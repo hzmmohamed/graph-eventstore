@@ -204,14 +204,14 @@ importers:
   packages/graph-eventstore:
     dependencies:
       '@effect/sql-pg':
-        specifier: 4.1.1
-        version: 4.1.1(effect@4.1.1)
+        specifier: 4.2.1
+        version: 4.2.1(effect@4.2.1)
       '@noble/hashes':
         specifier: ^2.2.0
         version: 2.5.0
       effect-wide-event:
         specifier: ^0.3.0
-        version: 0.3.0(effect@4.1.1)
+        version: 0.3.0(effect@4.2.1)
       json-logic-effect:
         specifier: workspace:*
         version: link:../json-logic-effect
@@ -229,11 +229,11 @@ importers:
         specifier: 0.87.5
         version: 0.87.5
       '@effect/sql-sqlite-node':
-        specifier: 4.1.1
-        version: 4.1.1(effect@4.1.1)
+        specifier: 4.2.1
+        version: 4.2.1(effect@4.2.1)
       '@effect/vitest':
-        specifier: 4.1.1
-        version: 4.1.1(effect@4.1.1)(vitest@5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.27.7)(tsx@4.23.15)))
+        specifier: 4.2.1
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.27.7)(tsx@4.23.15)))
       '@types/json-logic-js':
         specifier: ^2.0.8
         version: 2.0.8
@@ -244,8 +244,8 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
       effect:
-        specifier: 4.1.1
-        version: 4.1.1
+        specifier: 4.2.1
+        version: 4.2.1
       fast-check:
         specifier: ^4.3.0
         version: 4.10.2
@@ -265,15 +265,15 @@ importers:
   packages/json-logic-effect:
     dependencies:
       effect:
-        specifier: 4.1.1
-        version: 4.1.1
+        specifier: 4.2.1
+        version: 4.2.1
     devDependencies:
       '@effect/language-service':
         specifier: 0.87.5
         version: 0.87.5
       '@effect/vitest':
-        specifier: 4.1.1
-        version: 4.1.1(effect@4.1.1)(vitest@5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)))
+        specifier: 4.2.1
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)))
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.4
@@ -296,20 +296,20 @@ packages:
     resolution: {integrity: sha512-np/zJgk71/PyHxtoqyUKLYcpQhoRBI+L6+1Z0ILk35JSQ/lvXzwlwOwddYZLDkeC4bdF2ukKekqKlla/F88R5w==}
     hasBin: true
 
-  '@effect/sql-pg@4.1.1':
-    resolution: {integrity: sha512-NiCzHPTFyI85/fbRdGhQgSa3QpuvByqVv8QaENSBuCFavvuWemIdSbWpKPQXESXU3yYq6PUR0KHY8fFfmWrXlA==}
+  '@effect/sql-pg@4.2.1':
+    resolution: {integrity: sha512-C4WzGmF60i0oss4KAxw4XRgquLIx/dciz3DVFAxNluho0to5DXzfHLYXbvO00YNz/pngc3K89bTO8kmAFweV2w==}
     peerDependencies:
-      effect: ^4.1.1
+      effect: ^4.2.1
 
-  '@effect/sql-sqlite-node@4.1.1':
-    resolution: {integrity: sha512-vg4ZuqrVN2no19hQnueU0APEbzpSeJ58TMMcqZUek9k2LtfVVhmSOsAgPnkNS37NmQnfXoAHkMY1ZjZBt48D8A==}
+  '@effect/sql-sqlite-node@4.2.1':
+    resolution: {integrity: sha512-0GB2+aieNykbrC2IDNURRm1elicgk7TVxXRK0kIB1c50RCrE7XaVUKtzisXFsBt5+GY92gqwx7f32h8eNjb/0Q==}
     peerDependencies:
-      effect: ^4.1.1
+      effect: ^4.2.1
 
-  '@effect/vitest@4.1.1':
-    resolution: {integrity: sha512-VkE9EUXE4G7mXMmV3X3Iu+6k3pZswWjOf7PB2qiaHMoFAZAPtHp+eUZo9oJM4Ip5z+ghQ9K0IDAQM2iG6+w5MA==}
+  '@effect/vitest@4.2.1':
+    resolution: {integrity: sha512-7F/u/v1xbegPssiyTjGUzpFe2U0V/+jJ4I0KgPPjdc4HNHb35fDPJBWd57Ok8GdT2EDF9n8DIa6EHMcFCCFQfg==}
     peerDependencies:
-      effect: ^4.1.1
+      effect: ^4.2.1
       vitest: '>=5.0.0 <6.0.0'
 
   '@esbuild/aix-ppc64@0.27.7':
@@ -1157,8 +1157,8 @@ packages:
     peerDependencies:
       effect: '>=4.0.0-beta.66'
 
-  effect@4.1.1:
-    resolution: {integrity: sha512-XYu65BrcmNqu5i7PPvP4dqL+R5ma37zIsfuSPjcn78mog+6e5PkilNg7Xo+pBpjXJYlWEIpH4j91tMrfW05CMw==}
+  effect@4.2.1:
+    resolution: {integrity: sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw==}
 
   es-module-lexer@2.3.2:
     resolution: {integrity: sha512-poHGpORABojJJucnV9KbOavETW8lBVnphkW77ER5/BQ5Fz7oXSoCNek7IH3vR5nRjdsEz926ibFYX8KtLQmdyw==}
@@ -1643,22 +1643,22 @@ snapshots:
 
   '@effect/language-service@0.87.5': {}
 
-  '@effect/sql-pg@4.1.1(effect@4.1.1)':
+  '@effect/sql-pg@4.2.1(effect@4.2.1)':
     dependencies:
-      effect: 4.1.1
+      effect: 4.2.1
 
-  '@effect/sql-sqlite-node@4.1.1(effect@4.1.1)':
+  '@effect/sql-sqlite-node@4.2.1(effect@4.2.1)':
     dependencies:
-      effect: 4.1.1
+      effect: 4.2.1
 
-  '@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.27.7)(tsx@4.23.15)))':
+  '@effect/vitest@4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.27.7)(tsx@4.23.15)))':
     dependencies:
-      effect: 4.1.1
+      effect: 4.2.1
       vitest: 5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.27.7)(tsx@4.23.15))
 
-  '@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)))':
+  '@effect/vitest@4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)))':
     dependencies:
-      effect: 4.1.1
+      effect: 4.2.1
       vitest: 5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15))
 
   '@esbuild/aix-ppc64@0.27.7':
@@ -2129,11 +2129,11 @@ snapshots:
 
   detect-libc@2.1.2: {}
 
-  effect-wide-event@0.3.0(effect@4.1.1):
+  effect-wide-event@0.3.0(effect@4.2.1):
     dependencies:
-      effect: 4.1.1
+      effect: 4.2.1
 
-  effect@4.1.1: {}
+  effect@4.2.1: {}
 
   es-module-lexer@2.3.2: {}
 

@@ -4,7 +4,7 @@ exports[`emit: rendering > DemandPeriods: definitions (insert form) and renames 
 {
   "_id": "Result",
   "_tag": "Success",
-  "value": [
+  "success": [
     {
       "kind": "delete",
       "rows": 1,
@@ -31,7 +31,7 @@ exports[`emit: rendering > a composite-key delta table, and a logged one with an
 {
   "_id": "Result",
   "_tag": "Success",
-  "value": [
+  "success": [
     {
       "kind": "undo",
       "rows": 1,

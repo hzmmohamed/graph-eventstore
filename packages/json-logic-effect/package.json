@@ -22,11 +22,11 @@
 		"typecheck": "tsgo --noEmit --checkers 2 --declaration false --declarationMap false"
 	},
 	"dependencies": {
-		"effect": "4.1.1"
+		"effect": "4.2.1"
 	},
 	"devDependencies": {
 		"@effect/language-service": "0.87.5",
-		"@effect/vitest": "4.1.1",
+		"@effect/vitest": "4.2.1",
 		"tsup": "^8.5.0",
 		"tsx": "^4.21.0",
 		"typescript": "^5.9.3",
