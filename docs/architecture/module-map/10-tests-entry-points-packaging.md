@@ -214,7 +214,7 @@ An install of the package fetches `@effect/sql-pg`, `pg` and `pgsql-parser` for 
 | `name`, `version`, `private` | `graph-eventstore`, `0.1.0`, `true` (:2-4) |
 | `type` | `module` |
 | `license` | `MIT` |
-| `repository.url`, `homepage`, `bugs` | contain the placeholder `OWNER`: `git+https://github.com/OWNER/graph-eventstore.git` (:10), `https://github.com/OWNER/graph-eventstore/tree/main/packages/graph-eventstore#readme` (:13), `https://github.com/OWNER/graph-eventstore/issues` (:14) |
+| `repository.url`, `homepage`, `bugs` | contain the placeholder `OWNER`: `git+https://github.com/hzmmohamed/graph-eventstore.git` (:10), `https://github.com/hzmmohamed/graph-eventstore/tree/main/packages/graph-eventstore#readme` (:13), `https://github.com/hzmmohamed/graph-eventstore/issues` (:14) |
 | `files` | `dist`, `README.md`, `CHANGELOG.md`, `LICENSE` |
 | `sideEffects` | `false` |
 | `main`, `types` | `./dist/index.js`, `./dist/index.d.ts` |
