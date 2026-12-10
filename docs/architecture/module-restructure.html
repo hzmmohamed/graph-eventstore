@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>graph-eventstore: module restructuring</title>
+<style>
+  :root {
+    --c-move: var(--chart-1, #2f6fde);
+    --c-split: var(--chart-2, #8a56d8);
+    --c-merge: var(--chart-3, #c9861a);
+    --c-new: var(--chart-4, #2e9d6a);
+    --c-legacy: var(--chart-5, #b4573a);
+    --c-stay: var(--border, #c9ccd3);
+    --ink: var(--foreground, #1b1d22);
+    --ink-2: var(--muted-foreground, #6b7080);
+    --line: var(--border, #d9dbe1);
+    --chip: var(--card, #ffffff);
+    --box: var(--secondary, #f3f4f7);
+  }
+  body { font-family: var(--font-sans, system-ui, sans-serif); color: var(--ink); margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 4px; font-weight: 600; }
+  p.sub { font-size: 12.5px; color: var(--ink-2); margin: 0 0 10px; line-height: 1.45; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 10px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { font: inherit; font-size: 12.5px; padding: 5px 12px; background: transparent; color: var(--ink); border: 0; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--box); font-weight: 600; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  button.play { font: inherit; font-size: 12.5px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); cursor: pointer; }
+  input[type=range] { flex: 1 1 140px; min-width: 120px; accent-color: var(--ink-2); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; color: var(--ink-2); margin: 0 0 10px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; background: var(--c-stay); }
+  .stage { position: relative; }
+  .grp { position: absolute; left: 0; right: 0; border-radius: 8px; background: var(--box); }
+  .grp b { position: absolute; left: 8px; top: 4px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .grp small { font-weight: 400; color: var(--ink-2); font-size: 10.5px; margin-left: 6px; }
+  .chip { position: absolute; height: 20px; box-sizing: border-box; background: var(--chip); border: 1px solid var(--line);
+    border-left: 4px solid var(--c-stay); border-radius: 4px; font-size: 10px; line-height: 18px; overflow: hidden; cursor: default; }
+  .chip span { position: absolute; left: 4px; right: 3px; top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono, ui-monospace, monospace); }
+  .chip.move { border-left-color: var(--c-move); }
+  .chip.split { border-left-color: var(--c-split); }
+  .chip.merge { border-left-color: var(--c-merge); }
+  .chip.new { border-left-color: var(--c-new); }
+  .chip.legacy { border-left-color: var(--c-legacy); }
+  .chip.del { border-style: dashed; border-left-style: dashed; color: var(--ink-2); }
+  .chip.del span { text-decoration: line-through; }
+  .chip:hover { outline: 2px solid var(--ring, #8aa4ff); z-index: 5; }
+  .tip { position: fixed; z-index: 20; max-width: 300px; padding: 7px 9px; font-size: 11.5px; line-height: 1.4; border-radius: 6px;
+    background: var(--popover, #fff); color: var(--popover-foreground, var(--ink)); border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0,0,0,.18); pointer-events: none; display: none; }
+  .tip b { display: block; font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; }
+  .tip em { font-style: normal; color: var(--ink-2); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+  .cols h3 { font-size: 12.5px; margin: 0 0 6px; font-weight: 600; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 22px 0 16px; }
+  .stats { font-size: 12px; color: var(--ink-2); margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<h2>From one package to eleven: where every module goes</h2>
+<p class="sub">Each chip is a source file. Press play, or drag the slider, to move from today's layout (one package, grouped by area of the module map) to the proposed packages. A file that is split fans out into its parts; files that merge land on one chip. Hover a chip for what happens to it.</p>
+
+<div class="bar">
+  <div class="seg" role="group" aria-label="State">
+    <button id="bBefore" aria-pressed="true">Before</button>
+    <button id="bAfter" aria-pressed="false">After</button>
+  </div>
+  <button class="play" id="bPlay">▶ Play</button>
+  <input id="slider" type="range" min="0" max="1000" value="0" aria-label="Before to after">
+</div>
+<div class="legend" id="legend"></div>
+<div class="stage" id="stage"></div>
+<p class="stats" id="stats"></p>
+
+<hr>
+<h2>Side by side</h2>
+<p class="sub">The same two layouts, still. Colours mean the same thing on both sides, so a file's fate can be read on the left and its destination on the right.</p>
+<div class="cols">
+  <div><h3>Today: one package, eight entry points</h3><div class="stage" id="sOld"></div></div>
+  <div><h3>Proposed: ten public packages and one private</h3><div class="stage" id="sNew"></div></div>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+// [from, lines, oldGroup, to, newGroup, note]   from=null: new file.  to=null: deleted.
+const P = [
+// 01 definitions
+["EventRegistry.ts",1426,"a1","EventRegistry.ts","core","The registry class and definition types. Dead type helpers, HistoryGrade and schemaGraph removed; seal() made real."],
+["EventRegistry.ts",1426,"a1","CommutativityPath.ts","core","The path builder and its types (lines 300-570), self-contained."],
+["EventRegistry.ts",1426,"a1","StoreSchemas.ts","core","eventId(tag) and liveEventNode(tag) as free functions; the registry stops importing a service."],
+["EventHash.ts",237,"a1","EventHash.ts","core","Canonical form and hashing. Rejects values it cannot represent."],
+["EventHash.ts",237,"a1","WireIds.ts","sp","toWire*/fromWire* id helpers: a sync concern."],
+["GraphNode.ts",434,"a1","Event.ts","core","One plain event type: id, tag, payload, time, parents, ancestors."],
+["GraphNode.ts",434,"a1","Ancestors.ts","core","Ghosts (backlinks.x.fetch) become an opt-in wrapper."],
+["LiveEventNodeBuilder.ts",144,"a1","Event.ts","core","Merged into the plain event module."],
+["BacklinkMigration.ts",550,"a1","BacklinkMigration.ts","core","Kept; its cache is bounded."],
+["Commutativity.ts",328,"a1","AppendChecks.ts","core","Renamed: it holds every check a store runs at append."],
+["Uuid7.ts",46,"a1","internal/Uuid7.ts","core","Internal: instance and chain ids."],
+["DisplayAlias.ts",69,"a1","DisplayAlias.ts","core","Kept; loses its own entry point."],
+["TransientError.ts",315,"a1","TransientError.ts","pp","Postgres-specific retry classification; used only by projectors."],
+["src/AGENTS.md",139,"a1",null,"del","Describes a run loop that no longer exists."],
+// 02 chains, filters, commands
+["DraftEventChain.ts",1186,"a2","DraftEventChain.ts","core","Kept; provide/compose fixes; unused helpers removed."],
+[null,0,null,"ChainResolution.ts","core","New: resolveChain(), today written once in each of the four stores."],
+["EventChain.ts",258,"a2","WireChain.ts","sp","The wire form of a chain, used only by sync. Renamed and trimmed."],
+["LineageEventFilter.ts",200,"a2","LineageEventFilter.ts","core","Kept; a filter list becomes a union."],
+["FilterMatch.ts",97,"a2","FilterMatch.ts","core","Kept as the reference matcher; lineage per filter."],
+["Cursor.ts",108,"a2","Position.ts","core","Becomes the opaque position used by reads, contexts and subscriptions."],
+["CmdRegistry.ts",250,"a2","CommandRegistry.ts","core","Renamed; immutable and typed."],
+["CommandBuilder.ts",933,"a2","CommandBuilder.ts","core","Kept; returns ids; emits enforced; request context instead of userData."],
+["DomainPrecondition.ts",182,"a2","Precondition.ts","core","Plain builder kept; the user-scoped builder is deleted."],
+["ContextReads.ts",234,"a2","ContextReads.ts","core","Kept; the seed of the query engine's read layer."],
+// 03 contract, memory, kv
+["GraphEventStoreClient.ts",1332,"a3","EventStore.ts","core","The core service: eight members every store implements."],
+["GraphEventStoreClient.ts",1332,"a3","StoreErrors.ts","core","The error classes."],
+["GraphEventStoreClient.ts",1332,"a3","StoreCapabilities.ts","core","Sequenced, Frontier, Prunable: optional services a store may provide."],
+["GraphEventStoreClient.ts",1332,"a3","Ports.ts","sp","SyncQueue, SyncInbox, SyncStatus and the sync types leave the store contract."],
+["GraphEventStoreClientMemory.ts",1510,"a3","store-memory/*","mem","The reference store; strict; maps instead of the Graph structure."],
+["GraphEventStoreClientMemory.ts",1510,"a3","AppendPlan.ts","core","Its copy of resolve / closure / checks moves into the shared append plan."],
+["GraphEventStoreClientKV.ts",2264,"a3","Layout.ts","kv","Key formats and the in-memory index."],
+["GraphEventStoreClientKV.ts",2264,"a3","Append.ts","kv","Append on the shared plan; atomic chains with setMany."],
+["GraphEventStoreClientKV.ts",2264,"a3","Read.ts","kv","Queries, getById, contexts (with positions)."],
+["GraphEventStoreClientKV.ts",2264,"a3","Subscribe.ts","kv","Backlog and tail, per-writer heads."],
+["GraphEventStoreClientKV.ts",2264,"a3","SyncState.ts","kv","Pending, parking, scope progress, local stats."],
+["GraphEventStoreClientKV.ts",2264,"a3","Layers.ts","kv","The layer."],
+["GraphEventStoreClientKV.ts",2264,"a3","AppendPlan.ts","core","Its copy of resolve / closure / checks moves into the shared append plan."],
+["ListenableKeyValueStore.ts",36,"a3","ListenableKeyValueStore.ts","kv","The port; gains setMany."],
+["ListenableKeyValueStoreMemory.ts",47,"a3","ListenableKeyValueStoreMemory.ts","kv","In-memory implementation of the port."],
+["KVStoreMetrics.ts",65,"a3","Metrics.ts","kv","With the key-value store."],
+["EventDeletion.ts",102,"a3","EventDeletion.ts","core","With the Prunable capability."],
+["PendingChains.ts",83,"a3","PendingChains.ts","sd","Becomes the one pending-chain builder (four copies today)."],
+["FineGrainedContext.ts",36,"a3","ReadContext.ts","core","Renamed; holds a position, not a sequence number."],
+["LocalOnly.ts",62,"a3","LocalOnly.ts","sd","Only affects what is pending for sync."],
+// 04 postgres
+["GraphEventStoreClientPostgres.ts",3677,"a4","Schema.ts","pg","DDL, hash, migration; every owned object named per table."],
+["GraphEventStoreClientPostgres.ts",3677,"a4","FilterSql.ts","pg","One filter-to-SQL compiler used by queries, counts and conflict checks."],
+["GraphEventStoreClientPostgres.ts",3677,"a4","Decode.ts","pg","Row schema and node decoding."],
+["GraphEventStoreClientPostgres.ts",3677,"a4","Caches.ts","pg","Event cache, parent cache, batched lookups."],
+["GraphEventStoreClientPostgres.ts",3677,"a4","Append.ts","pg","Append on the shared plan; conflict check; the lock."],
+["GraphEventStoreClientPostgres.ts",3677,"a4","Read.ts","pg","queryStream, queryCount, getById, captureContext."],
+["GraphEventStoreClientPostgres.ts",3677,"a4","Subscribe.ts","pg","subscribe, readRange, the frontier members."],
+["GraphEventStoreClientPostgres.ts",3677,"a4","SyncTables.ts","pg","The sync side table, opt-in."],
+["GraphEventStoreClientPostgres.ts",3677,"a4","Layers.ts","pg","The layers."],
+["GraphEventStoreClientPostgres.ts",3677,"a4","AppendPlan.ts","core","Its copy of resolve / closure / checks moves into the shared append plan."],
+["PostgresLiveDelivery.ts",536,"a4","LiveDelivery.ts","pg","LISTEN connection and the frontier tracker."],
+["PostgresUtils.ts",210,"a4","Failure.ts","core","failureFields / failureMessage are driver-neutral."],
+["PostgresUtils.ts",210,"a4","SqlErrors.ts","pg","describeSqlError and the SQLSTATE helpers."],
+["DdlHash.ts",16,"a4","internal/DdlHash.ts","core","Used by both SQL stores and the setup gate."],
+// 05 sqlite
+["GraphEventStoreClientSqlite.ts",2348,"a5","Schema.ts","sq","DDL and migration; sequence counter in the meta table."],
+["GraphEventStoreClientSqlite.ts",2348,"a5","FilterSql.ts","sq","One filter-to-SQL compiler."],
+["GraphEventStoreClientSqlite.ts",2348,"a5","Append.ts","sq","Append on the shared plan; notify after commit."],
+["GraphEventStoreClientSqlite.ts",2348,"a5","Read.ts","sq","Reads that decode payloads like the other stores."],
+["GraphEventStoreClientSqlite.ts",2348,"a5","Subscribe.ts","sq","Backlog and tail."],
+["GraphEventStoreClientSqlite.ts",2348,"a5","SyncColumns.ts","sq","is_synced / is_replicated bookkeeping."],
+["GraphEventStoreClientSqlite.ts",2348,"a5","Layers.ts","sq","One layer (three duplicates deleted)."],
+["GraphEventStoreClientSqlite.ts",2348,"a5","AppendPlan.ts","core","Its copy of resolve / closure / checks moves into the shared append plan."],
+// 06 sync
+["SyncProtocol.ts",544,"a6","SyncProtocol.ts","sp","Wire schemas and errors; unused helpers removed."],
+["SyncRpc.ts",109,"a6","SyncRpc.ts","sp","The RPC group; neutral header name."],
+["SyncRpcMiddleware.ts",39,"a6","SyncRpcMiddleware.ts","sp","Auth middleware with the caller type as a parameter."],
+["SyncServer.ts",931,"a6","SyncServer.ts","sh","Hub: results in request order, duplicates acknowledged."],
+["SyncRpcServer.ts",103,"a6","SyncRpcServer.ts","sh","RPC handlers."],
+["SyncClient.ts",685,"a6","SyncClient.ts","sd","Worker with backoff and tests."],
+["PushScheduler.ts",425,"a6","PushScheduler.ts","sd","Tiers become named selectors supplied by the application."],
+["ReplicationStream.ts",202,"a6","ReplicationStream.ts","sd","Scope descriptors."],
+["Replicator.ts",670,"a6","Replicator.ts","sd","Records its runs; resolve and drainSeed deleted."],
+["StreamState.ts",513,"a6","StreamState.ts","sd","Watermarks; the legacy migration deleted."],
+[null,0,null,"Replication.ts","sd","New: one replicateFromRemote and one replicated-insert check (three and four copies today)."],
+// 07 classic projectors
+["RelationalProjector.ts",2441,"a7","RelationalProjector.ts","leg","Both classic builders leave the public surface; kept privately for RouteLab's migration."],
+["InMemoryProjector.ts",470,"a7","InMemoryProjector.ts","core","execute and the changes mode kept until the query module replaces it."],
+["ProjectorLease.ts",222,"a7","Lease.ts","pp","Merged: one election path, one keepalive."],
+["LeaseSession.ts",278,"a7","Lease.ts","pp","Merged with ProjectorLease."],
+["ProjectorSetup.ts",321,"a7","Setup.ts","pp","Merged with projector/Setup: one gate, one version string."],
+["ProjectorTrace.ts",239,"a7","Trace.ts","pp","Logger and diagram deleted; trace made lazy."],
+// 08 declared model
+["projector/Builder.ts",324,"a8","Builder.ts","pp","Projector.for and the builder."],
+["projector/Declaration.ts",627,"a8","Declaration.ts","pp","The declaration model without PostGraphile fields."],
+["projector/Declaration.ts",627,"a8","SmartTagSpec.ts","pgl","Smart-tag fields: an optional layer."],
+["projector/Ddl.ts",16,"a8","Ddl.ts","pp","The ddl tag."],
+["projector/Parse.ts",308,"a8","Parse.ts","pp","DDL parser (pgsql-parser)."],
+["projector/Lint.ts",295,"a8","Lint.ts","pp","Lint rules; three unused kinds deleted."],
+["projector/Lint.ts",295,"a8","LintRules.ts","pgl","The @foreignKey rule moves with the layer."],
+["projector/SmartTags.ts",94,"a8","SmartTags.ts","pgl","PostGraphile comment generation."],
+["projector/Intent.ts",210,"a8","Intent.ts","pj","Pure intents; deletes carry a stamp."],
+["projector/Intent.ts",210,"a8","SqlIntent.ts","pp","raw and restate, which hold SQL."],
+["projector/Combine.ts",373,"a8","Combine.ts","pj","The combiner; Sequential deleted."],
+["projector/internal/ModelTable.ts",227,"a8","ModelTable.ts","pj","Promoted from a test helper to the reference applier."],
+["projector/Rows.ts",239,"a8","Rows.ts","pp","Typed rows; header text as a parameter."],
+["projector/Emit.ts",855,"a8","SqlText.ts","pp","quoteIdent, literal, array casts (three copies today)."],
+["projector/Emit.ts",855,"a8","Carriers.ts","pp","Parameter binding."],
+["projector/Emit.ts",855,"a8","Statements.ts","pp","The statement renderers."],
+["projector/Emit.ts",855,"a8","Emit.ts","pp","Ordering and execution."],
+["projector/Catalog.ts",337,"a8","Catalog.ts","pp","Reads the live catalog."],
+["projector/Diff.ts",712,"a8","Diff.ts","pp","Plans DDL."],
+["projector/Setup.ts",325,"a8","Setup.ts","pp","Merged with ProjectorSetup."],
+["projector/Metadata.ts",246,"a8","Metadata.ts","pp","Projector metadata views."],
+["projector/Lookup.ts",197,"a8","Lookup.ts","pp","Handler lookups."],
+// 09 declared runtime
+["projector/Runtime.ts",1140,"a9","Runtime.ts","pp","The batch runtime."],
+["projector/CatchUp.ts",654,"a9","CatchUp.ts","pp","Bounded steps."],
+["projector/Checkpoint.ts",268,"a9","Checkpoint.ts","pp","Checkpoints and epoch fencing."],
+["projector/Undecodable.ts",210,"a9","Undecodable.ts","pp","The unreadable-event log."],
+[null,0,null,"ProjectionLocks.ts","pp","New: the advisory-lock key expression, written in three files today."],
+["projector/Feed.ts",737,"a9","Feed.ts","dl","Store-neutral shared feed."],
+["projector/TieredSemaphore.ts",133,"a9","TieredSemaphore.ts","dl","Priority permits."],
+["projector/Freshness.ts",160,"a9","Freshness.ts","dl","Latency tiers."],
+["projector/Consumer.ts",486,"a9","Consumer.ts","dl","The declared lane's cursor."],
+["projector/Consumer.ts",486,"a9","BatchPermits.ts","dl","The permit service."],
+["projector/Consumer.ts",486,"a9","QueueProducer.ts","leg","Serves only the classic builders."],
+[null,0,null,"ReadRange.ts","dl","New: one readRangeOf(store) (a native path and two different fallbacks today)."],
+["projector/Drain.ts",626,"a9","Drain.ts","ph","The serverless drain: one deployment's hosting."],
+["projector/ReadFreshness.ts",325,"a9","ReadFreshness.ts","ph","Read-time stepping."],
+["projector/Process.ts",42,"a9",null,"del","No caller."],
+["projector/testing.ts",337,"a9","testing.ts","pp","Helpers kept; the connection comes from the caller."],
+// entry files
+["index.ts",170,"a0",null,"del","Replaced by one index per package."],
+["memory.ts",7,"a0",null,"del","Replaced by one index per package."],
+["sqlite.ts",10,"a0",null,"del","Replaced by one index per package."],
+["postgres.ts",13,"a0",null,"del","Replaced by one index per package."],
+["kv.ts",20,"a0",null,"del","Replaced by one index per package."],
+["display-alias.ts",1,"a0",null,"del","A 69-line module needs no entry point."],
+["projector.ts",1,"a0",null,"del","Replaced by one index per package."],
+["projector/index.ts",94,"a0",null,"del","Replaced by one index per package."],
+// testing package
+[null,0,null,"conformance/*","tst","New: the store conformance suite, driven by capabilities, exported."],
+[null,0,null,"differential.ts","tst","New: random chains appended to two stores, results compared."],
+[null,0,null,"libraryRegistry.ts","tst","New: one neutral fixture (books, members, loans)."],
+];
+const OLD = [["a1","01 Definitions"],["a2","02 Chains, filters, commands"],["a3","03 Store contract, memory, key-value"],["a4","04 Postgres store"],["a5","05 SQLite store"],["a6","06 Sync"],["a7","07 Classic projectors"],["a8","08 Declared projector: model"],["a9","09 Declared projector: runtime"],["a0","Entry files"]];
+const NEW = [["core","graph-eventstore","core"],["mem","graph-eventstore","store-memory"],["dl","graph-eventstore","delivery"],
+  ["pg","graph-eventstore-postgres",""],["sq","graph-eventstore-sqlite",""],["kv","graph-eventstore-kv",""],
+  ["sp","graph-eventstore-sync","protocol"],["sh","graph-eventstore-sync","hub"],["sd","graph-eventstore-sync","device"],
+  ["pj","graph-eventstore-projection","pure"],["pp","graph-eventstore-projection-postgres",""],["pgl","graph-eventstore-projection-postgraphile",""],["ph","graph-eventstore-projection-hosting",""],
+  ["tst","graph-eventstore-testing",""],["leg","legacy-projectors","private"],["del","Deleted",""]];
+
+// derive fates
+const nFrom = {}, nTo = {};
+P.forEach(p => { if (p[0]) nFrom[p[0]] = (nFrom[p[0]]||0)+1; if (p[3]) { const k=p[4]+"/"+p[3]; nTo[k]=(nTo[k]||0)+1; } });
+const CORE = new Set(["core","mem","dl"]);
+function fate(p){
+  if (!p[0]) return "new"; if (!p[3]) return "del"; if (p[4]==="leg") return "legacy";
+  if (nFrom[p[0]]>1) return "split"; if (nTo[p[4]+"/"+p[3]]>1) return "merge";
+  return (CORE.has(p[4]) && p[4]==="core") ? "stay" : "move";
+}
+const FATES = {stay:"Stays in core",move:"Moves to another package",split:"Split into several files",merge:"Merged or extracted into one file",new:"New file",legacy:"Private, then deleted",del:"Deleted or replaced"};
+document.getElementById("legend").innerHTML = Object.entries(FATES).map(([k,v]) =>
+  `<span><i style="background:var(--c-${k==='del'||k==='stay'?'stay':k});${k==='del'?'background:transparent;border:1px dashed var(--ink-2)':''}"></i>${v}</span>`).join("");
+
+const GAP = 4, CH = 20, HEAD = 22, PAD = 6, GG = 8;
+function layout(W, which){
+  const groups = which==="old" ? OLD : NEW, pos = {}, boxes = [];
+  const n = Math.max(1, Math.floor((W - 2*PAD + GAP) / (104 + GAP))), cw = (W - 2*PAD - (n-1)*GAP) / n;
+  let y = 0;
+  groups.forEach(g => {
+    const keys = []; P.forEach(p => { const k = which==="old" ? (p[2]===g[0] ? p[0] : null) : (p[4]===g[0] ? (p[3] || "x:"+p[0]) : null); if (k && !keys.includes(k)) keys.push(k); });
+    if (!keys.length) return;
+    keys.forEach((k,i) => { pos[g[0]+"|"+k] = { x: PAD + (i%n)*(cw+GAP), y: y + HEAD + Math.floor(i/n)*(CH+GAP), w: cw }; });
+    const h = HEAD + Math.ceil(keys.length/n)*(CH+GAP) - GAP + PAD;
+    boxes.push({ id:g[0], y, h, title: which==="old" ? g[1] : g[1], sub: (which==="old" || !g[2] ? "" : g[2]+" · ") + keys.length + (keys.length===1 ? " file" : " files") });
+    y += h + GG;
+  });
+  return { pos, boxes, H: y - GG };
+}
+const oldKey = p => p[0] ? p[2]+"|"+p[0] : null;
+const newKey = p => p[4]+"|"+(p[3] || "x:"+p[0]);
+const short = s => s.replace("GraphEventStoreClient","GESClient").replace("projector/","p/").replace(/\.ts$/,"");
+
+const tip = document.getElementById("tip");
+function attachTip(el, p){
+  el.addEventListener("mousemove", e => {
+    const f = fate(p);
+    tip.innerHTML = `<b>${p[0] ? p[0] + (p[1] ? " · " + p[1] + " lines" : "") : "(new)"}</b>` +
+      `<b>→ ${p[3] ? (NEW.find(g=>g[0]===p[4])[1] + (NEW.find(g=>g[0]===p[4])[2] && p[4]!=="leg" ? " / "+NEW.find(g=>g[0]===p[4])[2] : "") + " / " + p[3]) : "deleted"}</b>` +
+      `<em>${FATES[f]}.</em> ${p[5]}`;
+    tip.style.display = "block";
+    const r = tip.getBoundingClientRect();
+    tip.style.left = Math.max(6, Math.min(window.innerWidth - r.width - 6, e.clientX + 12)) + "px";
+    tip.style.top = (e.clientY + 16 + r.height > window.innerHeight ? e.clientY - r.height - 10 : e.clientY + 16) + "px";
+  });
+  el.addEventListener("mouseleave", () => tip.style.display = "none");
+}
+function mkChip(p){
+  const el = document.createElement("div"); el.className = "chip " + fate(p);
+  const a = document.createElement("span"), b = document.createElement("span");
+  a.textContent = p[0] ? short(p[0]) : ""; b.textContent = p[3] ? short(p[3]) : short(p[0]);
+  el.append(a, b); attachTip(el, p); return { el, a, b };
+}
+function mkBox(b){ const el = document.createElement("div"); el.className = "grp"; el.style.top = b.y+"px"; el.style.height = b.h+"px"; el.innerHTML = `<b>${b.title}<small>${b.sub}</small></b>`; return el; }
+
+// animated stage
+const stage = document.getElementById("stage");
+let L0, L1, chips = [], boxes0 = [], boxes1 = [], t = 0;
+function build(){
+  const W = stage.clientWidth; stage.innerHTML = ""; chips = [];
+  L0 = layout(W, "old"); L1 = layout(W, "new");
+  boxes0 = L0.boxes.map(b => stage.appendChild(mkBox(b))); boxes1 = L1.boxes.map(b => stage.appendChild(mkBox(b)));
+  P.forEach(p => { const c = mkChip(p); c.p = p; c.to = L1.pos[newKey(p)]; c.from = p[0] ? L0.pos[oldKey(p)] : c.to; stage.appendChild(c.el); chips.push(c); });
+  draw();
+}
+const ease = x => x*x*(3-2*x);
+function draw(){
+  const e = ease(t), lab = Math.min(1, Math.max(0, (t-0.35)/0.3));
+  stage.style.height = (L0.H + (L1.H - L0.H)*e) + "px";
+  boxes0.forEach(b => { b.style.opacity = Math.max(0, 1 - t*2.5); });
+  boxes1.forEach(b => { b.style.opacity = Math.max(0, (t-0.6)*2.5); });
+  chips.forEach(c => {
+    const x = c.from.x + (c.to.x-c.from.x)*e, y = c.from.y + (c.to.y-c.from.y)*e;
+    c.el.style.transform = `translate(${x}px,${y}px)`; c.el.style.width = c.to.w+"px";
+    c.el.style.opacity = c.p[0] ? (c.p[3] ? 1 : 1 - 0.4*e) : e;
+    c.a.style.opacity = c.p[0] ? 1 - lab : 0; c.b.style.opacity = c.p[0] ? lab : 1;
+  });
+  slider.value = Math.round(t*1000);
+  bBefore.setAttribute("aria-pressed", t < 0.5); bAfter.setAttribute("aria-pressed", t >= 0.5);
+  bPlay.textContent = raf ? "❚❚ Pause" : (t >= 1 ? "◀ Play back" : "▶ Play");
+}
+let raf = 0;
+function run(target){
+  cancelAnimationFrame(raf); const from = t, dur = 2600*Math.abs(target-from) + 1; let st = 0;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { t = target; raf = 0; draw(); return; }
+  const step = ts => { if (!st) st = ts; const k = Math.min(1, (ts-st)/dur); t = from + (target-from)*k; raf = k < 1 ? requestAnimationFrame(step) : 0; draw(); };
+  raf = requestAnimationFrame(step);
+}
+const slider = document.getElementById("slider"), bBefore = document.getElementById("bBefore"), bAfter = document.getElementById("bAfter"), bPlay = document.getElementById("bPlay");
+slider.addEventListener("input", () => { cancelAnimationFrame(raf); raf = 0; t = slider.value/1000; draw(); });
+bBefore.addEventListener("click", () => run(0)); bAfter.addEventListener("click", () => run(1));
+bPlay.addEventListener("click", () => { if (raf) { cancelAnimationFrame(raf); raf = 0; draw(); } else run(t >= 1 ? 0 : 1); });
+
+// static panels
+function still(id, which){
+  const host = document.getElementById(id); host.innerHTML = "";
+  const L = layout(host.clientWidth, which); host.style.height = L.H+"px";
+  L.boxes.forEach(b => host.appendChild(mkBox(b)));
+  const seen = new Set();
+  P.forEach(p => {
+    const k = which==="old" ? oldKey(p) : newKey(p); if (!k || seen.has(k)) return; seen.add(k);
+    const c = mkChip(p), q = L.pos[k];
+    c.el.style.transform = `translate(${q.x}px,${q.y}px)`; c.el.style.width = q.w+"px";
+    c.a.style.opacity = which==="old" ? 1 : 0; c.b.style.opacity = which==="old" ? 0 : 1; host.appendChild(c.el);
+  });
+}
+function all(){ build(); still("sOld","old"); still("sNew","new"); }
+all(); let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(all, 120); });
+
+const olds = new Set(P.filter(p=>p[0]).map(p=>p[0])), news = new Set(P.filter(p=>p[3]).map(newKey));
+const c = k => new Set(P.filter(p => fate(p)===k).map(p => k==="new"||k==="merge" ? newKey(p) : p[0])).size;
+document.getElementById("stats").textContent =
+  `${olds.size} files today become ${news.size} files in ${new Set(NEW.filter(g=>g[0]!=="del").map(g=>g[1])).size} packages: ` +
+  `${c("split")} files are split, ${c("merge")} files are the result of a merge or extraction, ${c("new")} are new, ${c("del")} are deleted or replaced, ${c("legacy")} go private.`;
+</script>
+</body>
+</html>

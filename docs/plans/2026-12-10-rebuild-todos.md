@@ -37,6 +37,8 @@ block below.
 | 3 | Reshape the store contract: positions, capabilities, plain events | T26–T31 | Mostly sequential |
 | 4 | Commands and the intent algebra | T32–T40 | Two tracks (commands, projection), parallel with wave 3 |
 | 5 | Split the big files, then the packages; publishable | T41–T48 | Sequential within; after waves 2–4 |
+| 6 | Cloudflare: a scope store on Durable Objects; Postgres through Hyperdrive | C01–C16 | C02, C15 now; C13 after wave 1; the rest after waves 2–3 |
+| any | Second-pass additions: an Effect feature, the API report | E01, T49 | Independent |
 
 After wave 5 the evaluation's stage 2 (the query registry) can start; its three prerequisites are T22 (one filter
 rule), T27 (positions) and T36 (a closed intent algebra).
@@ -887,6 +889,249 @@ T37 → T38; T39 and T40 independent.
   packages/*/src --include=*.ts` matches nothing outside test fixtures named for the purpose; the example is
   type-checked in CI.
 - **Size:** L. **Risk:** low.
+
+---
+
+---
+
+## Second pass (2026-12-10): additions
+
+Three companion documents were written after this plan: [`interface-redundancy.md`](../architecture/interface-redundancy.md),
+[`effect-features.md`](../architecture/effect-features.md) and [`cloudflare.md`](../architecture/cloudflare.md).
+They add two independent todos, one wave, and scope notes to existing todos.
+
+### Scope notes for existing todos
+
+| Todo | Add to its scope | Source |
+|---|---|---|
+| T08 | Replace the hand-written event-cache resolver (PG:173-329) with `SqlResolver.findById` + `RequestResolver.batchN(1000)`; first write a test with two concurrent transactions calling `getById` (a batch must not run on another transaction's connection). Decode per entry; map `NoSuchElementError` to `EventNotFoundError` | effect-features 1.1 |
+| T09 | SQLite append as one bound `sql.insert(rows)`, chunked by bound-parameter count (make the chunk size an option; a Durable Object allows 100) | effect-features 1.4; cloudflare 2.1 |
+| T10 | One `add` (overloaded with a name) and one `concat(chains, { names })`; un-export `NodeRef`, `InputSlot`, `nodeRef`, `inputSlot`, `BacklinkValue`, `DraftNode`, `ConstrainedBacklinks`, `BuilderContext` and the four free concat functions | redundancy 4 |
+| T11 | `group` becomes an optional label; delete `defineGroups`' typing and `grade`; un-export the helper types listed in redundancy section 3 | redundancy 3 |
+| T12–T14 | One `Hub` client port in place of `Transport`, `Sender`, `Fetcher` and `RemoteSource`; batch-only submit; `SyncRpc.ts` derives its payloads from `SyncProtocol.ts`; push selectors as data | redundancy 7 |
+| T18, T46 | Generate random payloads with `Arbitrary.schema` from each event's schema | effect-features 4 |
+| T21 | The fix for `B3` is to call `checkConflicts` on the state read inside the existing `Effect.tx`; no new primitive | effect-features 3 |
+| T28 | Take the 16-member shape: `query(filters, { decode, from, upTo, onUndecodable })` replaces `queryStream` and `queryEncodedStream`; `count`; one `head { current, changes }` on `Sequenced` (the safe head) replaces `getLatestSequenceNumber`, `subscribeToLatestSequence`, `safeFrontier`, `safeFrontierChanges`; `recordSyncOutcome` replaces `markEventsSynced`, `recordSyncFailure`, `unparkEvents`; `syncProgress` replaces `localStats` and `scopeProgress`; delete `getPendingLocalEvents`; `advisory` moves from the filter to the command's read declaration | redundancy 2, 5 |
+| T29 | One `parents` field in place of `backlinks`, `immediateBacklinkIds`, `encodedBacklinks`; `persistedAt` off the node with `syncedAt`; bound the backlink-migration cache with `Cache.make` | redundancy 2; effect-features 2 |
+| T32–T35 | `.read` and `.require` only (`.queryById` as sugar with the same semantics); three failure names; `version` optional | redundancy 6 |
+| T38 | Typed array parameters (`PgTypes.Parameter` with an array OID from the column's declared type) in place of `bindableArray`'s inference workaround; geometry, enums and domains keep the text path | effect-features 1.5 |
+| T39, T40 | A built projector is `{ run, step, status }`; one freshness constructor; classify transient errors through `SqlError.reason`, keeping a short SQLSTATE list; make `projector/Parse.ts`'s parser load lazy and `projector/testing.ts` free of import-time reads | redundancy 8; effect-features 4; cloudflare 1.1 |
+| T43–T45 | Namespaces only from the projection packages; no symbol exported from two entry points; an `export` that reaches no entry point is removed or marked `@internal` | redundancy 8, 10 |
+
+### E01. Batch the backlink-migration side table
+
+- **Goal:** remove the one query per event on reads of a migrated tag.
+- **Files:** `GraphEventStoreClientPostgres.ts` (the side-table `load` and `save`, near lines 1598-1641, and the
+  places `migrator.apply` runs per node: `queryStream` near 1473, `decodeBatchRows` near 3355),
+  `BacklinkMigration.ts` (the `MigrationMaterialisation` port), a new case in
+  `src/test/PostgresRegistryEvolution.test.ts`.
+- **In scope:** `load` becomes a `SqlResolver.grouped` keyed on `event_id` (no rows means "derive"); `save` becomes
+  a `SqlResolver.void` (one multi-row insert); `apply` runs with `Stream.mapEffect(…, { concurrency: 16 })`, order
+  kept.
+- **Out of scope:** the other stores (in-process, nothing to batch).
+- **Depends on:** nothing; rebase over T08. **Parallel with:** anything not touching those regions.
+- **Done when:** a test reading 500 events of a tag with an added backlink issues at most 40 side-table reads
+  (counted with a wrapping `SqlClient`); results equal the unbatched path.
+- **Size:** S. **Risk:** low.
+
+### T49. An API report per package
+
+- **Goal:** the public surface is written down and cannot grow unnoticed (709 exported declarations today; 238
+  with no user in source, tests or the example).
+- **Files:** new `scripts/api-report.ts` (lists every exported declaration reachable from each `exports` path,
+  with its kind and source file); generated `api/<package>.api.md` checked in; a CI step that fails when the
+  generated files differ from the checked-in ones; a budget per package in `api/budget.json`.
+- **In scope:** the script and the first reports. Budgets start at today's counts and are lowered by the todos
+  that remove exports.
+- **Depends on:** nothing; most useful before T43. **Parallel with:** everything.
+- **Done when:** adding an export without updating the report fails CI; the core report after T43 lists fewer
+  than 120 declarations.
+- **Size:** S. **Risk:** low.
+
+---
+
+## Wave 6: Cloudflare
+
+Read [`cloudflare.md`](../architecture/cloudflare.md) first. Statements about the platform in it are marked as
+coming from memory; **each todo here starts by checking the limits it relies on against current Cloudflare
+documentation** and correcting the document. Installing `wrangler`, Miniflare or `@cloudflare/vitest-pool-workers`
+needs the owner's agreement (network).
+
+### C01. Design note: scopes and the home rule
+
+- **Goal:** settle what a scope is, which scope an event lives in, what is copied across, and how positions and
+  cursors are scoped.
+- **Files:** new `docs/decisions/2026-12-scopes.md`.
+- **Content:** registry additions (`scopeRoot: true` on a tag; `home: "<backlink key>"` on the others); where root
+  events live; foreign copies of ancestors (idempotent, re-hashed); cross-scope reads (parent scope fed by
+  outboxes, bounded fan-out, external read model); cross-scope commands (parent-scope writer, two-step protocol,
+  or refused); two identical commands in one frozen millisecond.
+- **Depends on:** T01, T26.
+- **Done when:** accepted by the owner; lists every signature it adds.
+- **Size:** S. **Risk:** low; needs the owner.
+
+### C02. A SQL port for Durable Objects and a Node shim
+
+- **Goal:** develop and test the scope store without Cloudflare tooling.
+- **Files:** new `src/store-sqlite/DoSql.ts` (port: `exec(sql, ...binds): Iterable<Row>` and
+  `transactionSync<A>(fn: () => A): A`); new `src/test/doSqlShim.ts` over `node:sqlite`'s `DatabaseSync` that
+  refuses what a Durable Object refuses: `BEGIN` / `SAVEPOINT` / `COMMIT` statements, more than 100 bound
+  parameters, statements over 100 KB, values over 2 MB (limits as constants, checked against the documentation).
+- **Depends on:** nothing.
+- **Done when:** a test shows each refusal; a round trip of a table works.
+- **Size:** S. **Risk:** low.
+
+### C03. A `SqlClient` over Durable Object SQLite
+
+- **Goal:** the SQLite store's reads run on the port of C02.
+- **Files:** first check whether the Effect 4 line publishes `@effect/sql-sqlite-do`; if so adopt it and record
+  how it treats transactions. Otherwise new `src/store-sqlite/DoSqlClient.ts`: `SqlClient.make` with a
+  single-connection acquirer over the port; `withTransaction` is a defect with a message naming C04's commit.
+- **Depends on:** C02.
+- **Done when:** the read contracts of the conformance suite pass on the shim-backed client.
+- **Size:** M. **Risk:** medium.
+
+### C04. A synchronous commit for the SQLite store
+
+- **Goal:** `append` and the replicated insert are an asynchronous prepare followed by one synchronous commit, on
+  every host.
+- **Files:** `src/store-sqlite/Append.ts`, `Schema.ts`, `SyncColumns.ts`; conformance cases.
+- **In scope:** prepare = `planAppend` (T18). `commit(plan, at)` is a plain synchronous function over the port:
+  conflict check after `at`, parents still present, sequence allocation, inserts, outbox rows; it returns what to
+  notify. On Node it runs inside the driver's transaction; on a Durable Object inside `transactionSync`. Notify
+  subscribers after it returns. A test proves that an asynchronous step inside the commit aborts it.
+- **Depends on:** T09, T18, T42, C02.
+- **Done when:** both hosts pass the subscribe and conflict cases of the conformance suite.
+- **Size:** L. **Risk:** high.
+
+### C05. A normalised ancestors table (option)
+
+- **Goal:** lineage queries and conflict checks probe an index instead of scanning JSON.
+- **Files:** `src/store-sqlite/Schema.ts` (`ancestors(ancestor_id, tag, seq)`, `WITHOUT ROWID`; a migration that
+  fills it from `flat_ids`), `FilterSql.ts` (lineage as `seq IN (SELECT seq FROM ancestors …)`), `Append.ts`.
+  Option `SqliteStoreOptions.lineage: "json" | "table"`.
+- **Depends on:** T23, C04.
+- **Done when:** the lineage and multi-filter conformance cases pass with either setting; a test counts rows read
+  (`EXPLAIN QUERY PLAN` or the port's row counter) and shows the table probing an index.
+- **Size:** M. **Risk:** medium.
+
+### C06. `graph-eventstore-do`: the scope store
+
+- **Goal:** a store layer for one Durable Object.
+- **Files:** new package `packages/graph-eventstore-do/`: `ScopeStoreLayer(registry, ctx)`, building one store
+  instance in the object's constructor on C03 and C04; capabilities `Sequenced`, `Frontier` (frontier = head),
+  `Prunable`, `SyncInbox`; a post-commit hook; a restore epoch in the cursor's instance id; cache sizes as options
+  with small defaults; the synchronous Effect scheduler.
+- **Depends on:** T24, T28, C03, C04, C05.
+- **Done when:** the conformance suite passes on the shim with no skip beyond the capability types.
+- **Size:** L. **Risk:** medium.
+
+### C07. Scope router and the `ScopeObject` class
+
+- **Goal:** commands reach the right object; ancestors from other scopes are copied in.
+- **Files:** `packages/graph-eventstore-do/src/Router.ts` (home scope from the registry declaration and a
+  command's input ids), `ScopeObject.ts` (runs `CommandBuilder.execute`; exposes reads), `Fetcher` over object
+  stubs that returns a whole closure in one call, `Outbox.ts` (rows written in the commit; delivered after it to
+  other scopes or a Queue; retried from an alarm).
+- **Depends on:** C01, C06, T19, T32, T33. Split into router and outbox if it grows.
+- **Done when:** a two-scope example (a library and a member registry) runs a command whose parent lives in the
+  other scope: the first attempt fails with `MissingCausalParent`, the router copies the closure in, the retry
+  succeeds, and the copied events re-hash to their ids.
+- **Size:** XL. **Risk:** high.
+
+### C08. WebSocket subscription bridge
+
+- **Goal:** `subscribe` for remote clients without a fibre per client.
+- **Files:** `packages/graph-eventstore-do/src/Subscriptions.ts`: accept a hibernatable socket with the filter
+  tags; keep filters and cursor in the socket's attachment; send the backlog in pages, then push after each commit
+  through `filterMatcher`; resume from a cursor; a stream variant for Worker-to-object calls.
+- **Depends on:** C06, T22, T27.
+- **Done when:** a test evicts the object between two appends and the client receives both, once each, in order.
+- **Size:** M. **Risk:** medium.
+
+### C09. Keyed alarm scheduler
+
+- **Goal:** many scheduled jobs on the one alarm an object has.
+- **Files:** `packages/graph-eventstore-do/src/Schedule.ts`: table `schedule(id, due_at, payload)`; the alarm is
+  set to the earliest due time; handlers run at least once; scheduling and cancelling happen inside the commit.
+- **Depends on:** C06.
+- **Done when:** tests cover: two jobs, the earlier fires first; a handler that fails is retried; a job scheduled
+  in a commit that aborts does not exist.
+- **Size:** M. **Risk:** low.
+
+### C10. SQLite projection target and an alarm step host
+
+- **Goal:** declared projections materialised in the object's own SQLite.
+- **Files:** new `packages/graph-eventstore-projection-sqlite/`: an emitter from the pure intents (T36, T37) with
+  `json_each(?)` carriers, upsert plus `changes()` in place of DML in CTEs, scalar `max()` for `GREATEST`, a
+  sentinel for `-infinity`; checkpoints without `pg_notify`; table declarations as typed specs (no SQL parser);
+  a step host driven by C09, and an inline mode that steps inside the append's commit. The Postgres-only
+  constructs to replace are listed in `cloudflare.md` 5.2.
+- **Depends on:** T15, T36–T39, C04, C09.
+- **Done when:** one intent fixture yields identical rows in Postgres, SQLite and `ModelTable`; an inline
+  projection is readable in the same request as the command that fed it.
+- **Size:** XL. **Risk:** high.
+
+### C11. Sync hub on a Durable Object
+
+- **Goal:** offline devices sync against scopes.
+- **Files:** `packages/graph-eventstore-do/src/SyncHub.ts`: `SyncRpc` served by the object over HTTP and
+  WebSocket; the Worker splits a submitted batch by home scope and reassembles results by `chainId`; cursors are
+  per scope.
+- **Depends on:** T12, T13, T28, T44, C07.
+- **Done when:** a memory-store device pushes chains for two scopes through the router and pulls both back.
+- **Size:** L. **Risk:** medium.
+
+### C12. Conformance under workerd
+
+- **Goal:** the suite runs in the real runtime, not only on the shim.
+- **Files:** a test Worker exporting `ScopeObject`; a vitest project using `@cloudflare/vitest-pool-workers` whose
+  tests call `runInDurableObject(stub, (_, state) => runConformance(ScopeStoreLayer(registry, state)))`.
+- **Depends on:** T46, C06; the owner's agreement to install the tooling.
+- **Done when:** the same case list passes on the shim and under workerd; differences between the two are fixed
+  in the shim.
+- **Size:** M. **Risk:** low.
+
+### C13. Postgres through Hyperdrive
+
+- **Goal:** the existing Postgres store and drain run from Workers.
+- **Files:** a guide and an example Worker; in `graph-eventstore-postgres`, a `stream` factory from
+  `cloudflare:sockets` if workerd's `node:net` falls short; a Queue consumer that runs `Drain` steps on
+  `onAppended`; the documentation says leases, the long-running runtime and the feed are not for this host.
+- **Depends on:** T05–T08, T39, T40.
+- **Done when:** with `live: false`, a Worker appends, a Queue-woken consumer steps a projector, and a read sees
+  the projection; verified under workerd (needs the tooling of C12).
+- **Size:** M. **Risk:** medium.
+
+### C14. R2 export and backfill
+
+- **Goal:** a scope's log can leave and return.
+- **Files:** `packages/graph-eventstore-do/src/Export.ts`: an alarm job writes segments
+  (`scope/<id>/<fromSeq>-<toSeq>.ndjson`) under a conditional PUT; import replays through the replicated insert
+  (hash-checked); fold-state snapshots.
+- **Depends on:** C06, C09.
+- **Done when:** export, wipe, import yields the same event ids and the same query results.
+- **Size:** M. **Risk:** low.
+
+### C15. Workers hygiene
+
+- **Goal:** importing any package has no side effect and needs no Node global.
+- **Files:** `projector/Parse.ts` (the parser's WebAssembly load becomes lazy, with a hook to supply a
+  pre-imported module); `projector/testing.ts` (no `process.env` at import); `projector/Runtime.ts:273`; a CI
+  script that bundles each entry for `workerd` conditions and fails on a `node:` import in the packages that
+  should have none, and on a gzipped size over a budget.
+- **Depends on:** nothing (folds into T39, T40 and T43 if they land first).
+- **Done when:** the script passes for core, memory, sync protocol and projection.
+- **Size:** S. **Risk:** low.
+
+### C16. Deploy example
+
+- **Goal:** the library-loans example deployed with one command.
+- **Files:** `examples/cloudflare/`: `wrangler.jsonc` (a Durable Object binding with a SQLite class migration),
+  a Worker with the router, the example's commands and one live query; the same as an Alchemy resource.
+- **Depends on:** C07, C08.
+- **Done when:** the README's three commands deploy it and a browser page shows a live list of open loans.
+- **Size:** M. **Risk:** low.
 
 ---
 

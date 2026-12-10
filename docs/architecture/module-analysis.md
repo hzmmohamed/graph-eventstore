@@ -12,6 +12,11 @@ or delete, where the new boundary is, and the evidence in the code. Section 2 li
 bugs found, each with an id (`B1`…) that the todo list refers to. Section 5 gives a verdict for every module.
 Section 6 is the target layout.
 
+**Companion documents (second pass, same day):** [`interface-redundancy.md`](interface-redundancy.md) (what in the public
+interfaces is unnecessary or says the same thing twice), [`effect-features.md`](effect-features.md) (which Effect 4
+features replace hand-written code here) and [`cloudflare.md`](cloudflare.md) (running on Cloudflare Workers and
+Durable Objects).
+
 **How sure this is.** The findings marked *checked* were re-read in the code by the author of this document. The
 others come from the area readers and carry their line references; none was confirmed by running a test. Where a
 reader wrote "not verified", this document says so.
@@ -752,7 +757,8 @@ Target names refer to section 6. "core" = `graph-eventstore`.
 
 ## 6. Target layout
 
-Nine public packages and one private one. Arrows are dependencies; nothing points up.
+Ten public packages (plus `json-logic-effect`) and one private one. Arrows are dependencies; nothing points up.
+An animated before-and-after map of every file is in [`module-restructure.html`](module-restructure.html).
 
 ```mermaid
 flowchart TD
