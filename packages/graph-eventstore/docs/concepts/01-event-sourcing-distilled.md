@@ -1801,6 +1801,15 @@ The event stream becomes the universal substrate—a simple, append-only log of 
 
 ---
 
+## Sources
+
+Ralf Westphal's articles, which the footnotes below cite by title:
+
+- [True Agility Requires Event Sourcing](https://ralfwestphal.substack.com/p/true-agility-requires-event-sourcing): why aggregates and a single model block incremental development, and why events don't.
+- [Command Context Consistency](https://ralfwestphal.substack.com/p/command-context-consistency): each command defines the slice of history it must be consistent with, instead of an aggregate boundary. This is the model behind the command registry and its preconditions.
+- [Slice me nice](https://ralfwestphal.substack.com/p/slice-me-nice): features as command and query slices that share only the event stream.
+- [Scoping Events](https://ralfwestphal.substack.com/p/scoping-events): hierarchical chains of events instead of domain models. Events reference the events that scope them, which became this library's backlinks and its event DAG.
+
 [^1]: See "Command Context Consistency" article, introduction
 [^2]: See "True Agility Requires Event Sourcing" article, section on DDD's mixed contribution
 [^3]: See "Scoping Events" article, discussion of Mary as student/team member/daughter

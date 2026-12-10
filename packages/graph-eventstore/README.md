@@ -281,11 +281,24 @@ eventstore` or an unscoped name on npm, once RouteLab's npm org exists)
 ## Credits
 
 Built by the [RouteLab](https://github.com/transportforcairo/routelab-oss) / Transport for Cairo
-team. The architecture draws on Ralf Westphal's writing on aggregateless
-event sourcing and Command Context Consistency — see
-`docs/architecture/event-sourcing/01-event-sourcing-distilled.md` in the
-RouteLab monorepo for the fuller treatment (all examples there are
-illustrative pseudocode, not RouteLab's own events).
+team.
+
+### Origins: Ralf Westphal's articles
+
+The central ideas of this library come from Ralf Westphal's writing, where the
+RouteLab team first encountered them: event sourcing without aggregates or
+entities, one event stream, per-command consistency, and events scoped by the
+events they reference. The library is an implementation of those ideas (with
+its own additions: content-addressed ids, typed backlinks, a transitive lineage
+index). Read these first:
+
+- [True Agility Requires Event Sourcing](https://ralfwestphal.substack.com/p/true-agility-requires-event-sourcing): why aggregates and a single model block incremental development, and why events don't.
+- [Command Context Consistency](https://ralfwestphal.substack.com/p/command-context-consistency): each command defines the slice of history it must be consistent with, instead of an aggregate boundary. This is the model behind the command registry and its preconditions.
+- [Slice me nice](https://ralfwestphal.substack.com/p/slice-me-nice): features as command and query slices that share only the event stream.
+- [Scoping Events](https://ralfwestphal.substack.com/p/scoping-events): hierarchical chains of events instead of domain models. Events reference the events that scope them, which became this library's backlinks and its event DAG.
+
+[`docs/concepts/01-event-sourcing-distilled.md`](./docs/concepts/01-event-sourcing-distilled.md)
+is a distillation of the four articles with notes on where this library differs.
 
 ## License
 

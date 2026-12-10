@@ -150,8 +150,12 @@ Not copied:
 
 - Two deployment documents (`2026-10-28-serverless-deployment-direction`, `2026-11-01-event-replication-to-serverless-design`):
   they describe RouteLab's cloud account, network and costs. Several copied documents link to them.
-- The four articles by Ralf Westphal that the approach is distilled from: they are his. `concepts/01-event-sourcing-distilled.md`
-  cites them.
+- The four articles by Ralf Westphal that the approach is distilled from: they are his, so they are linked, not copied.
+  They are the origin of the library's central ideas; read them first (also credited in the package README):
+  - [True Agility Requires Event Sourcing](https://ralfwestphal.substack.com/p/true-agility-requires-event-sourcing): why aggregates and a single model block incremental development, and why events don't.
+  - [Command Context Consistency](https://ralfwestphal.substack.com/p/command-context-consistency): each command defines the slice of history it must be consistent with, instead of an aggregate boundary. This is the model behind the command registry and its preconditions.
+  - [Slice me nice](https://ralfwestphal.substack.com/p/slice-me-nice): features as command and query slices that share only the event stream.
+  - [Scoping Events](https://ralfwestphal.substack.com/p/scoping-events): hierarchical chains of events instead of domain models. Events reference the events that scope them, which became this library's backlinks and its event DAG.
 - A recorded design conversation (about 9,000 lines) that the schema-graph documents index by line number.
 - RouteLab domain designs, app implementation plans, the security review of 2026-10-11, the audit of RouteLab's own
   events, the Effect 4 migration plan, and the open-source logistics notes. About 100 other monorepo documents mention
