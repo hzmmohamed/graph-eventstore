@@ -1,6 +1,6 @@
 # graph-eventstore: module map
 
-**Date:** 2026-12-10. **Source read:** `packages/graph-eventstore/src` (85 source modules, 38,900 lines outside tests;
+**Date:** 2026-12-10. **Source read:** `packages/graph-eventstore/src` (85 source modules, 38,300 lines outside tests;
 72 files under `src/test`) and `packages/json-logic-effect/src`, at commit `6988296`. No library code was changed.
 
 This map says, for every source file: what it is for, every exported symbol, the important private functions, how
@@ -135,7 +135,7 @@ Three things in this table are worth reading twice:
 
 - **The root entry point loads 50 modules**, including `projector/Parse.ts` (and so the `pgsql-parser` WebAssembly
   module) through `RelationalProjector → projector/CatchUp → projector/Lookup → projector/Emit →
-  projector/Declaration → projector/Parse`, `effect-wide-event` through `ProjectorTrace`, and `effect/unstable/rpc`
+  projector/Declaration → projector/Parse`, `effect-wide-event` through `ProjectorTrace`, and `effect/rpc`
   through `SyncRpc`. It does not load a store.
 - **Every store loads the sync client.** `memory`, `sqlite`, `postgres` and `kv` each load `SyncClient.ts`,
   `SyncProtocol.ts`, `PushScheduler.ts` and `ReplicationStream.ts`, because the stores import the `Fetcher` service
