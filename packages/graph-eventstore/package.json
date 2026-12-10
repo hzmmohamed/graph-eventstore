@@ -7,11 +7,11 @@
 	"license": "MIT",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/OWNER/graph-eventstore.git",
+		"url": "git+https://github.com/hzmmohamed/graph-eventstore.git",
 		"directory": "packages/graph-eventstore"
 	},
-	"homepage": "https://github.com/OWNER/graph-eventstore/tree/main/packages/graph-eventstore#readme",
-	"bugs": "https://github.com/OWNER/graph-eventstore/issues",
+	"homepage": "https://github.com/hzmmohamed/graph-eventstore/tree/main/packages/graph-eventstore#readme",
+	"bugs": "https://github.com/hzmmohamed/graph-eventstore/issues",
 	"keywords": [
 		"effect",
 		"effect-ts",
