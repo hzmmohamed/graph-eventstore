@@ -1,0 +1,236 @@
+import { describe, expect, it } from "@effect/vitest"
+import { DateTime, Effect, Fiber, Schema as S, Stream } from "effect"
+
+import { DraftEventChain } from "../DraftEventChain.js"
+import { hashEvent } from "../EventHash.js"
+import { EventRegistry } from "../EventRegistry.js"
+import { EventStore } from "../GraphEventStoreClient.js"
+import { makeLineageEventFilter } from "../LineageEventFilter.js"
+
+import type { Scope } from "effect"
+import type { CursorToken } from "../Cursor.js"
+import type { StoreLayerFactory } from "./queryWindowContract.js"
+
+/** A login and the location fixes under it: siblings, the widest shape in the real DAG. */
+export const subscribeRegistry = new EventRegistry()
+	.defineGroups({ Test: { label: "Test", description: "" } })
+	.add("Login", {
+		group: "Test",
+		payload: S.Struct({ device: S.String }),
+		backlinks: {},
+	})
+	.add("Fix", {
+		group: "Test",
+		payload: S.Struct({ n: S.Number }),
+		backlinks: { login: "Login" },
+	})
+
+const T0 = 1_700_000_000_000
+const at = (ms: number) => DateTime.makeUnsafe(ms)
+const logins = makeLineageEventFilter(subscribeRegistry, "Login", {
+	tracesTo: {},
+})
+const fixes = makeLineageEventFilter(subscribeRegistry, "Fix", { tracesTo: {} })
+
+const appendLogin = (occurredAtMs: number, device = "d1") =>
+	Effect.flatMap(EventStore, (store) =>
+		store.append(
+			DraftEventChain.create(subscribeRegistry).addWithRef("login", {
+				tag: "Login",
+				payload: { device },
+				backlinks: {},
+				occurredAt: at(occurredAtMs),
+			})
+		)
+	).pipe(Effect.map((r) => r.namedIds.login))
+
+type LoginId = Effect.Success<ReturnType<typeof appendLogin>>
+
+const appendFix = (login: LoginId, n: number, occurredAtMs: number) =>
+	Effect.flatMap(EventStore, (store) =>
+		store.append(
+			DraftEventChain.create(subscribeRegistry).addWithRef("fix", {
+				tag: "Fix",
+				payload: { n },
+				backlinks: { login },
+				occurredAt: at(occurredAtMs),
+			})
+		)
+	).pipe(Effect.map((r) => r.namedIds.fix))
+
+/** A live stream never ends: take what the test expects, and fail fast if it doesn't come. */
+const takeN = <A, E>(stream: Stream.Stream<A, E>, n: number) =>
+	Stream.runCollect(Stream.take(stream, n)).pipe(
+		Effect.map((xs) => Array.from(xs)),
+		Effect.timeout("3 seconds")
+	)
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- payload shape varies per tag
+const ns = (delivered: ReadonlyArray<{ readonly event: any }>) =>
+	delivered.map((d) => d.event.payload.n)
+
+export const describeSubscribeContract = (storeName: string, makeLayer: StoreLayerFactory) =>
+	describe(`${storeName}: subscribe`, () => {
+		// Cases also need a Scope, which it.scopedLive provides.
+		const run = <A, E>(self: Effect.Effect<A, E, EventStore | Scope.Scope>) =>
+			self.pipe(Effect.provide(makeLayer(subscribeRegistry)))
+
+		it.live("beginning: backlog then arrivals, filtered by tag; attaches before return", () =>
+			run(
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const login = yield* appendLogin(T0)
+					yield* appendFix(login, 1, T0 + 1_000)
+					const stream = yield* store.subscribe([fixes])
+					yield* appendFix(login, 2, T0 + 2_000) // before the first pull
+					expect(ns(yield* takeN(stream, 2))).toEqual([1, 2])
+				})
+			)
+		)
+
+		it.live("the backlog puts parents first even when clocks disagree", () =>
+			run(
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const login = yield* appendLogin(T0 + 60_000) // this clock runs a minute ahead
+					yield* appendFix(login, 1, T0)
+					const got = yield* takeN(yield* store.subscribe([logins, fixes]), 2)
+					expect(got.map((d) => d.event.tag)).toEqual(["Login", "Fix"])
+				})
+			)
+		)
+
+		it.live("now: arrivals only", () =>
+			run(
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const login = yield* appendLogin(T0)
+					yield* appendFix(login, 1, T0 + 1_000)
+					const stream = yield* store.subscribe([fixes], { from: "now" })
+					yield* appendFix(login, 2, T0 + 2_000)
+					expect(ns(yield* takeN(stream, 1))).toEqual([2])
+				})
+			)
+		)
+
+		it.live("a rewrite of an event already held is not delivered", () =>
+			run(
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const login = yield* appendLogin(T0)
+					const stream = yield* store.subscribe([fixes], { from: "now" })
+					const first = yield* appendFix(login, 1, T0 + 1_000)
+					yield* store.markEventsSynced([first])
+					yield* appendFix(login, 2, T0 + 2_000) // sentinel
+					expect(ns(yield* takeN(stream, 2))).toEqual([1, 2])
+				})
+			)
+		)
+
+		it.live("a filter's window applies to backlog and tail and never ends the stream", () =>
+			run(
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const login = yield* appendLogin(T0)
+					yield* appendFix(login, 0, T0)
+					yield* appendFix(login, 1, T0 + 1_000) // on `from`: in
+					yield* appendFix(login, 3, T0 + 3_000) // on `to`: out
+					const windowed = makeLineageEventFilter(subscribeRegistry, "Fix", {
+						occurredAt: { from: at(T0 + 1_000), to: at(T0 + 3_000) },
+					})
+					const stream = yield* store.subscribe([windowed])
+					yield* appendFix(login, 2, T0 + 2_000) // live, in
+					yield* appendFix(login, 4, T0 + 500) // live, late, out
+					yield* appendFix(login, 5, T0 + 2_500) // sentinel, in
+					expect(ns(yield* takeN(stream, 3))).toEqual([1, 2, 5])
+				})
+			)
+		)
+
+		it.live("resuming from the last backlog cursor delivers only what came after", () =>
+			run(
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const login = yield* appendLogin(T0)
+					yield* appendFix(login, 1, T0 + 1_000)
+					yield* appendFix(login, 2, T0 + 2_000)
+					const first = yield* takeN(yield* store.subscribe([fixes]), 2)
+					const saved: CursorToken = first[1]!.cursor
+					yield* appendFix(login, 3, T0 + 3_000)
+					const resumed = yield* takeN(yield* store.subscribe([fixes], { from: saved }), 1)
+					expect(ns(resumed)).toEqual([3])
+				})
+			)
+		)
+
+		it.live("a cursor saved mid-backlog repeats, never skips", () =>
+			run(
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const login = yield* appendLogin(T0)
+					yield* appendFix(login, 1, T0 + 1_000)
+					yield* appendFix(login, 2, T0 + 2_000)
+					const first = yield* takeN(yield* store.subscribe([fixes]), 1)
+					const resumed = yield* takeN(
+						yield* store.subscribe([fixes], { from: first[0]!.cursor }),
+						1
+					)
+					// Sequence stores resume at 2; the KV store may repeat 1. Never past 2.
+					expect(ns(resumed)[0]).toBeLessThanOrEqual(2)
+				})
+			)
+		)
+
+		it.live("an unreadable cursor replays from the beginning", () =>
+			run(
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const login = yield* appendLogin(T0)
+					yield* appendFix(login, 1, T0 + 1_000)
+					const got = yield* takeN(
+						yield* store.subscribe([fixes], { from: "garbage" as CursorToken }),
+						1
+					)
+					expect(ns(got)).toEqual([1])
+				})
+			)
+		)
+
+		it.live("until: completes at the end of the backlog when the event is already held", () =>
+			run(
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const login = yield* appendLogin(T0)
+					const target = yield* appendFix(login, 1, T0 + 1_000)
+					const all = yield* Stream.runCollect(
+						yield* store.subscribe([fixes], { until: target })
+					).pipe(Effect.timeout("3 seconds"))
+					expect(ns(Array.from(all))).toEqual([1])
+				})
+			)
+		)
+
+		it.live("until: completes when the named event arrives, even if it matches no filter", () =>
+			run(
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					yield* appendLogin(T0)
+					// Ids are content hashes, so an event's id is known before it's written.
+					const targetId = hashEvent({
+						tag: "Login",
+						payload: { device: "d2" },
+						occurredAt: at(T0 + 9_000),
+						backlinks: {},
+					})
+					const stream = yield* store.subscribe([fixes], {
+						from: "now",
+						until: targetId,
+					})
+					const done = yield* Effect.forkChild(Stream.runCollect(stream))
+					yield* appendLogin(T0 + 9_000, "d2")
+					const got = yield* Fiber.join(done).pipe(Effect.timeout("3 seconds"))
+					expect(got.length).toBe(0)
+				})
+			)
+		)
+	})

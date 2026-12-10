@@ -1,0 +1,37 @@
+{
+	"name": "json-logic-effect",
+	"private": true,
+	"version": "0.0.0",
+	"type": "module",
+	"description": "JSONLogic implementation in TypeScript with helpers using effect schema",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		}
+	},
+	"scripts": {
+		"build": "tsup",
+		"clean": "rm -rf dist node_modules",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"lint": "oxlint .",
+		"lint:fix": "oxlint --fix .",
+		"typecheck": "tsgo --noEmit --checkers 2 --declaration false --declarationMap false"
+	},
+	"dependencies": {
+		"effect": "4.1.1"
+	},
+	"devDependencies": {
+		"@effect/language-service": "0.87.5",
+		"@effect/vitest": "4.1.1",
+		"tsup": "^8.5.0",
+		"tsx": "^4.21.0",
+		"typescript": "^5.9.3",
+		"vitest": "^5.0.5",
+		"@types/node": "^24.0.0"
+	},
+	"sideEffects": false
+}

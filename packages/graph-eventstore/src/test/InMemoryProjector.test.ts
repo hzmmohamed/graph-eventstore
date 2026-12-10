@@ -1,0 +1,102 @@
+import { describe, expect, it } from "@effect/vitest"
+import { Effect, Layer, Schema as S, SubscriptionRef } from "effect"
+
+import { DraftEventChain } from "../DraftEventChain.js"
+import { EventRegistry } from "../EventRegistry.js"
+import { EventStore } from "../GraphEventStoreClient.js"
+import { KVStoreLayer } from "../GraphEventStoreClientKV.js"
+import { InMemoryProjector } from "../InMemoryProjector.js"
+import { makeMemoryListenableKV } from "../ListenableKeyValueStoreMemory.js"
+
+const registry = new EventRegistry()
+	.defineGroups({ Identity: { label: "Identity", description: "" } })
+	.add("UserAccountCreated", {
+		group: "Identity",
+		payload: S.Struct({ name: S.String }),
+		backlinks: {},
+	})
+
+const nameProjector = InMemoryProjector.for(registry)
+	.events(["UserAccountCreated"])
+	.withInitialState((): readonly string[] => [])
+	.handle("UserAccountCreated", (state, event) => Effect.succeed([...state, event.payload.name]))
+	.build()
+
+const appendUser = (name: string) =>
+	Effect.flatMap(EventStore, (store) =>
+		store.append(
+			DraftEventChain.create(registry).addWithRef("user", {
+				tag: "UserAccountCreated",
+				payload: { name },
+				backlinks: {},
+			})
+		)
+	)
+
+const storeLayer = () => KVStoreLayer(registry, { kv: makeMemoryListenableKV() })
+
+describe("InMemoryProjector over the KV store", () => {
+	it.live("execute folds history without sequence bounds", () =>
+		Effect.gen(function* () {
+			yield* appendUser("Alice")
+			yield* appendUser("Bob")
+			const names = yield* nameProjector.execute
+			expect([...names].sort()).toEqual(["Alice", "Bob"])
+		}).pipe(Effect.provide(storeLayer()))
+	)
+
+	it.live("executeLive in changes mode re-projects on append", () =>
+		Effect.gen(function* () {
+			yield* appendUser("Alice")
+
+			const ref = yield* nameProjector.executeLive({
+				mode: "changes",
+				debounce: "10 millis",
+			})
+			expect(yield* SubscriptionRef.get(ref)).toEqual(["Alice"])
+
+			yield* appendUser("Bob")
+			// Let the debounce window close and the re-projection land.
+			yield* Effect.sleep("200 millis")
+
+			const names = yield* SubscriptionRef.get(ref)
+			expect([...names].sort()).toEqual(["Alice", "Bob"])
+		}).pipe(Effect.provide(storeLayer()))
+	)
+
+	it.live("changes mode folds each new event in once, and ignores sync bookkeeping", () =>
+		Effect.gen(function* () {
+			let handlerCalls = 0
+			const counting = InMemoryProjector.for(registry)
+				.events(["UserAccountCreated"])
+				.withInitialState((): number => 0)
+				.handle("UserAccountCreated", (n) =>
+					Effect.sync(() => {
+						handlerCalls++
+						return n + 1
+					})
+				)
+				.build()
+
+			yield* appendUser("Alice")
+			const ref = yield* counting.executeLive({
+				mode: "changes",
+				debounce: "10 millis",
+			})
+			// History folds once.
+			expect(handlerCalls).toBe(1)
+
+			const bob = yield* appendUser("Bob")
+			yield* Effect.sleep("200 millis")
+			expect(yield* SubscriptionRef.get(ref)).toBe(2)
+			// Bob is folded in; history is not folded again.
+			expect(handlerCalls).toBe(2)
+			const afterArrival = handlerCalls
+
+			// A rewrite of Bob's metadata: must NOT refold.
+			yield* Effect.flatMap(EventStore, (s) => s.markEventsSynced([bob.namedIds.user]))
+			yield* Effect.sleep("200 millis")
+			expect(handlerCalls).toBe(afterArrival)
+		}).pipe(Effect.provide(storeLayer()))
+	)
+})

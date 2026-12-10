@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to this package will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project intends to adhere to [Semantic Versioning](https://semver.org/)
+once it reaches 1.0.0. Before 1.0.0, minor versions may contain breaking changes.
+
+## [0.1.0] — Unreleased
+
+Initial open-source preparation of the package RouteLab (Transport for Cairo)
+has used in production since 2026. Not yet published to npm — see README
+"Status" section.
+
+### Added
+
+- `EventRegistry`: typed event definitions, backlinks (single, union, optional),
+  revisions (`revisePayload`, `addBacklink`, `deprecate`), and commutativity rules.
+- `CmdRegistry` / `CommandBuilder` / `DomainPrecondition`: declarative commands
+  with payload-based invariants ("Command Context Consistency").
+- `DraftEventChain`: a composable, type-safe builder for appending sequences of
+  related events in one call, with named refs, input slots, `compose`,
+  `provide`, and `concat`/`concatAll`.
+- Four store backends behind one `GraphEventStoreClient` interface: in-memory
+  (`./memory`), SQLite (`./sqlite`), Postgres (`./postgres`), and a key-value
+  store over any `ListenableKeyValueStore` (`./kv`, used by the mobile app over
+  MMKV).
+- `LineageEventFilter` / `FilterMatch`: query events by DAG lineage
+  (`tracesTo`), with JSON-Logic predicates compiled to SQL where supported.
+- `DisplayAlias`: short, deterministic, content-derived display handles for
+  event ids (`./display-alias`).
+- A declarative projector builder (`./projector`, `./projector/testing`) with
+  automatic checkpointing, used internally to build read-optimized
+  projections from the event stream.
+- Replication primitives (`ReplicationStream`, `Replicator`, `StreamState`,
+  sync protocol/server/client, `PushScheduler`) supporting offline-first,
+  opportunistic sync between a local event store and a server.
+
+### Known gaps before a real release
+
+See the README's "Status" section for the full list (workspace-only
+dependency on `json-logic-effect`, licence re-check on `effect-wide-event`,
+no semver guarantees yet, limited standalone test coverage outside RouteLab's
+monorepo).

@@ -1,0 +1,55 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`emit: rendering > DemandPeriods: definitions (insert form) and renames (update form) 1`] = `
+{
+  "_id": "Result",
+  "_tag": "Success",
+  "value": [
+    {
+      "kind": "delete",
+      "rows": 1,
+      "table": "demand_periods",
+      "text": "WITH d AS (DELETE FROM "demand_periods" AS t USING (SELECT r."id" AS "id" FROM unnest($1::text[]) AS r("id")) AS u WHERE t."id" = u."id" RETURNING 1) SELECT count(*)::int AS touched, 0 AS missed FROM d",
+    },
+    {
+      "kind": "update",
+      "rows": 1,
+      "table": "demand_periods",
+      "text": "WITH u AS (SELECT r."id" AS "id", r."name" AS "name", r."name_at" AS "name_at", r."name_event" AS "name_event" FROM unnest($1::text[], $2::text[], $3::timestamp with time zone[], $4::text[]) AS r("id", "name", "name_at", "name_event")), w AS (UPDATE "demand_periods" AS t SET "name" = u."name", "name_at" = u."name_at", "name_event" = u."name_event" FROM u WHERE t."id" = u."id" AND ((u."name_at", u."name_event" COLLATE "C") > (t."name_at", t."name_event" COLLATE "C")) RETURNING 1) SELECT (SELECT count(*) FROM w)::int AS touched, (SELECT count(*) FROM u WHERE NOT EXISTS (SELECT 1 FROM "demand_periods" AS t WHERE t."id" = u."id"))::int AS missed",
+    },
+    {
+      "kind": "upsert",
+      "rows": 1,
+      "table": "demand_periods",
+      "text": "WITH w AS (INSERT INTO "demand_periods" AS t ("id", "created_at", "defined_by", "basis", "basis_at", "basis_event", "days_of_week", "name", "network_model_id", "name_at", "name_event") SELECT u."id", u."created_at", u."defined_by", u."basis", u."basis_at", u."basis_event", u."days_of_week", u."name", u."network_model_id", u."name_at", u."name_event" FROM (SELECT r."id" AS "id", r."created_at" AS "created_at", r."defined_by" AS "defined_by", r."basis" AS "basis", r."basis_at" AS "basis_at", r."basis_event" AS "basis_event", r."days_of_week" AS "days_of_week", r."name" AS "name", r."network_model_id" AS "network_model_id", r."name_at" AS "name_at", r."name_event" AS "name_event" FROM jsonb_to_recordset($1::jsonb) AS r("id" text, "created_at" timestamp with time zone, "defined_by" text, "basis" text, "basis_at" timestamp with time zone, "basis_event" text, "days_of_week" text[], "name" text, "network_model_id" text, "name_at" timestamp with time zone, "name_event" text)) AS u ON CONFLICT ("id") DO UPDATE SET "basis" = CASE WHEN (EXCLUDED."basis_at", EXCLUDED."basis_event" COLLATE "C") > (t."basis_at", t."basis_event" COLLATE "C") THEN EXCLUDED."basis" ELSE t."basis" END, "basis_at" = CASE WHEN (EXCLUDED."basis_at", EXCLUDED."basis_event" COLLATE "C") > (t."basis_at", t."basis_event" COLLATE "C") THEN EXCLUDED."basis_at" ELSE t."basis_at" END, "basis_event" = CASE WHEN (EXCLUDED."basis_at", EXCLUDED."basis_event" COLLATE "C") > (t."basis_at", t."basis_event" COLLATE "C") THEN EXCLUDED."basis_event" ELSE t."basis_event" END, "days_of_week" = CASE WHEN (EXCLUDED."name_at", EXCLUDED."name_event" COLLATE "C") > (t."name_at", t."name_event" COLLATE "C") THEN EXCLUDED."days_of_week" ELSE t."days_of_week" END, "name" = CASE WHEN (EXCLUDED."name_at", EXCLUDED."name_event" COLLATE "C") > (t."name_at", t."name_event" COLLATE "C") THEN EXCLUDED."name" ELSE t."name" END, "network_model_id" = CASE WHEN (EXCLUDED."name_at", EXCLUDED."name_event" COLLATE "C") > (t."name_at", t."name_event" COLLATE "C") THEN EXCLUDED."network_model_id" ELSE t."network_model_id" END, "name_at" = CASE WHEN (EXCLUDED."name_at", EXCLUDED."name_event" COLLATE "C") > (t."name_at", t."name_event" COLLATE "C") THEN EXCLUDED."name_at" ELSE t."name_at" END, "name_event" = CASE WHEN (EXCLUDED."name_at", EXCLUDED."name_event" COLLATE "C") > (t."name_at", t."name_event" COLLATE "C") THEN EXCLUDED."name_event" ELSE t."name_event" END WHERE (EXCLUDED."basis_at", EXCLUDED."basis_event" COLLATE "C") > (t."basis_at", t."basis_event" COLLATE "C") OR (EXCLUDED."name_at", EXCLUDED."name_event" COLLATE "C") > (t."name_at", t."name_event" COLLATE "C") RETURNING 1) SELECT count(*)::int AS touched, 0 AS missed FROM w",
+    },
+  ],
+}
+`;
+
+exports[`emit: rendering > a composite-key delta table, and a logged one with an undo 1`] = `
+{
+  "_id": "Result",
+  "_tag": "Success",
+  "value": [
+    {
+      "kind": "undo",
+      "rows": 1,
+      "table": "counts",
+      "text": "WITH u AS (SELECT r."key" AS "key", r."event_id" AS "event_id" FROM unnest($1::jsonb[], $2::text[]) AS r("key", "event_id")), prev AS (SELECT a.key, a.delta FROM "counts__applied" AS a JOIN u ON a.event_id = u.event_id AND a.key = u.key WHERE a.undone_at IS NULL AND a.delta IS NOT NULL), marked AS (INSERT INTO "counts__applied" AS a (event_id, key, delta, undone_at) SELECT u.event_id, u.key, NULL, now() FROM u ON CONFLICT (event_id, key) DO UPDATE SET undone_at = now() WHERE a.undone_at IS NULL RETURNING 1), s AS (SELECT p.key, sum(COALESCE((p.delta->>'n')::numeric, 0)) AS "n" FROM prev AS p GROUP BY p.key), remaining AS (SELECT DISTINCT a.key FROM "counts__applied" AS a JOIN s ON a.key = s.key WHERE a.undone_at IS NULL AND a.delta IS NOT NULL AND NOT EXISTS (SELECT 1 FROM u WHERE u.event_id = a.event_id AND u.key = a.key)), gone AS (DELETE FROM "counts" AS t USING s WHERE t."id" = (s.key->>'id')::text AND s.key NOT IN (SELECT key FROM remaining) RETURNING 1), w AS (UPDATE "counts" AS t SET "n" = t."n" - s."n" FROM s WHERE t."id" = (s.key->>'id')::text AND s.key IN (SELECT key FROM remaining) RETURNING 1) SELECT ((SELECT count(*) FROM w) + (SELECT count(*) FROM gone))::int AS touched, 0 AS missed",
+    },
+    {
+      "kind": "delta",
+      "rows": 1,
+      "table": "counts",
+      "text": "WITH u AS (SELECT r."id" AS "id", r."n" AS "n", r."__event" AS "__event", r."__key" AS "__key", r."__delta" AS "__delta" FROM unnest($1::text[], $2::integer[], $3::text[], $4::jsonb[], $5::jsonb[]) AS r("id", "n", "__event", "__key", "__delta")), logged AS (INSERT INTO "counts__applied" (event_id, key, delta) SELECT u.__event, u.__key, u.__delta FROM u ON CONFLICT (event_id, key) DO NOTHING RETURNING event_id, key), sums AS (SELECT u."id", sum(u."n") AS "n" FROM u JOIN logged l ON l.event_id = u.__event AND l.key = u.__key GROUP BY u."id"), w AS (INSERT INTO "counts" AS t ("id", "n") SELECT "id", "n" FROM sums ON CONFLICT ("id") DO UPDATE SET "n" = t."n" + EXCLUDED."n" RETURNING 1) SELECT count(*)::int AS touched, 0 AS missed FROM w",
+    },
+    {
+      "kind": "delta",
+      "rows": 1,
+      "table": "stop_activity",
+      "text": "WITH w AS (INSERT INTO "stop_activity" AS t ("stop_area_id", "direction_id", "bucket", "alightings", "boardings") SELECT "stop_area_id", "direction_id", "bucket", "alightings", "boardings" FROM (SELECT r."stop_area_id" AS "stop_area_id", r."direction_id" AS "direction_id", r."bucket" AS "bucket", r."alightings" AS "alightings", r."boardings" AS "boardings" FROM unnest($1::text[], $2::text[], $3::timestamp with time zone[], $4::integer[], $5::integer[]) AS r("stop_area_id", "direction_id", "bucket", "alightings", "boardings")) AS u ON CONFLICT ("stop_area_id", "direction_id", "bucket") DO UPDATE SET "alightings" = t."alightings" + EXCLUDED."alightings", "boardings" = t."boardings" + EXCLUDED."boardings" RETURNING 1) SELECT count(*)::int AS touched, 0 AS missed FROM w",
+    },
+  ],
+}
+`;

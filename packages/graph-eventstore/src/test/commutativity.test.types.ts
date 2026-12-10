@@ -1,0 +1,139 @@
+/** @effect-diagnostics floatingEffect:skip-file */
+/**
+ * Type tests for commutativity paths over union backlinks and for union-target
+ * `addBacklink` (checked by tsc, not run).
+ */
+import { Effect, Option, Schema as S } from "effect"
+
+import { DraftEventChain } from "../DraftEventChain.js"
+import { EventRegistry } from "../EventRegistry.js"
+
+import type { EventIdBrand, LiveEventNodeSingle } from "../GraphNode.js"
+
+const P = S.Struct({})
+const DIRECTION = ["RouteDocumented", "RouteReturnDirectionDocumented"] as const
+
+const base = new EventRegistry()
+	.defineGroups({})
+	.add("Org", { payload: P, backlinks: {} })
+	.add("Stop", { payload: P, backlinks: { org: "Org" } })
+	.add("RouteDocumented", { payload: P, backlinks: { org: "Org" } })
+	.add("RouteReturnDirectionDocumented", { payload: P, backlinks: { route: "RouteDocumented" } })
+	.add("Scheduled", {
+		payload: P,
+		backlinks: { direction: DIRECTION, place: ["Org", "Stop"] as const, stop: "Stop" },
+	})
+
+// ============================================================================
+// Union-path rules
+// ============================================================================
+
+base.add("Reassigned", {
+	payload: P,
+	backlinks: {
+		scheduling: "Scheduled",
+		direction: DIRECTION,
+		place: ["Org", "Stop"] as const,
+		route: "RouteDocumented",
+	},
+	commutes: (path, rule) => [
+		// Two paths ending on the same union backlink type compare by id.
+		rule(path.scheduling.direction, path.direction),
+		rule(path.direction, path.scheduling.direction),
+		rule(path.scheduling.place, path.place),
+		// `.narrow()` still walks through a branch.
+		rule(path.direction.narrow("RouteDocumented").org, path.scheduling.stop.org),
+		rule(path.direction.narrow("RouteDocumented"), path.route),
+
+		// @ts-expect-error -- a union compares only with the same union
+		rule(path.direction, path.place),
+		// @ts-expect-error -- a union never compares with one of its members
+		rule(path.direction, path.scheduling.direction.narrow("RouteDocumented")),
+		// @ts-expect-error -- nor a member with a union
+		rule(path.route, path.direction),
+		// @ts-expect-error -- nothing follows an un-narrowed union: the branch is unknown
+		rule(path.direction.org, path.route.org),
+	],
+})
+
+// ============================================================================
+// Union-target addBacklink
+// ============================================================================
+
+const legacy = base.add("Legacy", { payload: P, backlinks: { route: "RouteDocumented" } })
+
+const evolved = legacy
+	.addBacklink("Legacy", {
+		key: "direction",
+		target: DIRECTION,
+		required: true,
+		migrate: (event) => Effect.succeed(event.immediateBacklinkIds.route),
+	})
+	.addBacklink("Legacy", {
+		key: "maybeDirection",
+		target: DIRECTION,
+		migrate: (event) => Effect.succeed(Option.some(event.immediateBacklinkIds.direction)),
+	})
+
+// The added unions flow into path builders like a union declared in `.add`.
+evolved.add("Child", {
+	payload: P,
+	backlinks: { legacy: "Legacy", direction: DIRECTION, org: "Org" },
+	commutes: (path, rule) => [
+		rule(path.legacy.direction, path.direction),
+		rule(path.legacy.maybeDirection, path.direction),
+		rule(path.legacy.direction.narrow("RouteDocumented").org, path.org),
+		rule(path.legacy.maybeDirection.narrow("RouteDocumented").org, path.org),
+		// @ts-expect-error -- an added union is a union: no step without `.narrow()`
+		rule(path.legacy.maybeDirection.org, path.org),
+		// @ts-expect-error -- and it compares only with the same union
+		rule(path.legacy.maybeDirection, path.legacy.route),
+	],
+})
+
+legacy.addBacklink("Legacy", {
+	key: "direction",
+	target: DIRECTION,
+	required: true,
+	migrate: (event) =>
+		// @ts-expect-error -- migrate returns an id of a member, not of another tag
+		event.backlinks.route.pipe(Effect.map((route) => route.immediateBacklinkIds.org)),
+})
+
+legacy.addBacklink("Legacy", {
+	key: "direction",
+	target: DIRECTION,
+	// @ts-expect-error -- an optional union migration returns an Option
+	migrate: (event) => Effect.succeed(event.immediateBacklinkIds.route),
+})
+
+// Readers get a polymorphic ghost (`narrow`, `match`), writers may link any member.
+declare const node: LiveEventNodeSingle<typeof evolved, "Legacy">
+node.backlinks.direction.narrow("RouteReturnDirectionDocumented")
+node.backlinks.maybeDirection.pipe(
+	Effect.flatMap(
+		Option.match({ onNone: () => Effect.void, onSome: (ghost) => ghost.narrow("RouteDocumented") })
+	)
+)
+const required: EventIdBrand<"RouteDocumented"> | EventIdBrand<"RouteReturnDirectionDocumented"> =
+	node.immediateBacklinkIds.direction
+const optional: Option.Option<
+	EventIdBrand<"RouteDocumented"> | EventIdBrand<"RouteReturnDirectionDocumented">
+> = node.immediateBacklinkIds.maybeDirection
+
+declare const route: EventIdBrand<"RouteDocumented">
+declare const returnDirection: EventIdBrand<"RouteReturnDirectionDocumented">
+declare const org: EventIdBrand<"Org">
+DraftEventChain.create(evolved).add({
+	tag: "Legacy",
+	payload: {},
+	backlinks: { route, direction: returnDirection, maybeDirection: route },
+})
+DraftEventChain.create(evolved).add({
+	tag: "Legacy",
+	payload: {},
+	// @ts-expect-error -- not a member of the union
+	backlinks: { route, direction: org },
+})
+
+export { optional, required }

@@ -1,0 +1,170 @@
+export * from "./CmdRegistry.js"
+export { PreconditionViolated, type PreconditionOutcome } from "./DomainPrecondition.js"
+export {
+	type CommandDefinition,
+	type CommandDomainError,
+	type CommandInfrastructureError,
+	type CommandHandlerDefect,
+	type PreconditionErrorInfo,
+	PreconditionViolationError,
+} from "./CommandBuilder.js"
+export * from "./EventRegistry.js"
+export {
+	backlinkMigrationsOf,
+	type BacklinkMigrationSpec,
+	type ClosureBacklinks,
+	type ClosureNode,
+	type ClosureNodeSingle,
+} from "./BacklinkMigration.js"
+export {
+	EventIdSchema,
+	EventIdString,
+	canonicalStringify,
+	hashCanonical,
+	hashEvent,
+	type EventId,
+} from "./EventHash.js"
+export * from "./LineageEventFilter.js"
+export * from "./FilterMatch.js"
+export * from "./DisplayAlias.js"
+export { CursorToken, type Delivered, type SubscribeFrom, type SubscribeOptions } from "./Cursor.js"
+
+export * from "./DraftEventChain.js"
+export * from "./GraphEventStoreClient.js"
+export * from "./PendingChains.js"
+export { resolveLocalOnlyTags, type LocalOnlyOptions } from "./LocalOnly.js"
+export {
+	type DistributedEventIdBrand,
+	type EventIdBrand,
+	type LiveEventNode,
+	type LiveEventNodeSingle,
+} from "./GraphNode.js"
+export * from "./InMemoryProjector.js"
+export * from "./ProjectorLease.js"
+export { LeaseSession, layer as leaseSessionLayer } from "./LeaseSession.js"
+export type { LeaseHandle, LeaseSessionOptions } from "./LeaseSession.js"
+export * from "./ProjectorSetup.js"
+export * from "./ProjectorTrace.js"
+export * from "./RelationalProjector.js"
+export * from "./TransientError.js"
+export { failureFields, failureMessage } from "./PostgresUtils.js"
+
+// Replication streams — declarative scopes over the sync substrate
+export {
+	constant as constantReplicationStream,
+	define as defineReplicationStream,
+	deriveSeedKey,
+	deriveStreamKey,
+	isUnfiltered,
+	ReplicationStreamDescriptor,
+	seedOf,
+	type StreamKey,
+	type StreamSeed,
+} from "./ReplicationStream.js"
+export {
+	makeReplicator,
+	RemoteSource,
+	ReplicationDenied,
+	ReplicationIntegrityError,
+	ReplicationStorageError,
+	ReplicationUnavailable,
+	ReplicationUnsupported,
+	Replicator,
+	type FetchByFilterResult,
+	type RemoteCounts,
+	type RemoteSourceService,
+	type ReplicationError,
+	type ReplicationPlan,
+	type ReplicatorService,
+	type RunStats,
+} from "./Replicator.js"
+
+export {
+	emptyStreamState,
+	isCold,
+	isFresh,
+	makeKVStreamStateStore,
+	makeMemoryStreamStateStore,
+	oldestSeedConvergedAt,
+	recordedCounts,
+	RUN_HISTORY_LIMIT,
+	type ScopeState,
+	scopeConvergedAt,
+	type SeedWatermark,
+	SeedWatermarkSchema,
+	unconfirmedSeeds,
+	RunRecordSchema,
+	StreamStateSchema,
+	StreamStateStore,
+	type RunRecord,
+	type StreamState,
+	type StreamStateStoreService,
+} from "./StreamState.js"
+
+// Sync protocol and server
+export * from "./SyncProtocol.js"
+export { SyncGatekeeper, SyncServer, SyncServerLive } from "./SyncServer.js"
+export type { GateReadableNode, SyncCallerGate, SyncServerService } from "./SyncServer.js"
+
+// RPC contract, middleware, and server handlers
+export * from "./SyncRpc.js"
+export {
+	CurrentUser,
+	CurrentUserTag,
+	SyncAuthDenied,
+	SyncAuthMiddleware,
+} from "./SyncRpcMiddleware.js"
+export { EventSyncHandlers, SyncMaxBatchBytes } from "./SyncRpcServer.js"
+
+// EventChain (resolved chain type used by transport/sync)
+export { ChainId, EventChainSchema, type EventChain } from "./EventChain.js"
+
+// Transport ports + the outbound worker
+export {
+	defaultWorkerConfig,
+	drainPending,
+	Fetcher,
+	initialSyncHealth,
+	pushOnce,
+	Sender,
+	submitWithinBytes,
+	SubmitTransportError,
+	SyncWorker,
+	SyncWorkerLive,
+	Transport,
+} from "./SyncClient.js"
+export type {
+	DrainResult,
+	DrainStop,
+	PushBudget,
+	PushCycle,
+	RemoteEventFetcher,
+	RemoteEventSender,
+	SyncHealth,
+	SyncTransport,
+	SyncWorkerService,
+	WorkerConfig,
+} from "./SyncClient.js"
+
+// Push scheduling — which pending work goes next
+export {
+	PushScheduler,
+	PushSchedulerLive,
+	allPending,
+	allWindow,
+	between,
+	defaultPushSchedulerConfig,
+	defaultPushSettings,
+	olderThan,
+	since,
+} from "./PushScheduler.js"
+export type {
+	PushBatch,
+	PushSchedulerConfig,
+	PushSchedulerService,
+	PushSelector,
+	PushSettings,
+	PushTier,
+	PushWindow,
+	StandingScope,
+} from "./PushScheduler.js"

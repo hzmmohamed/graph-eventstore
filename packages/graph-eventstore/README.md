@@ -1,0 +1,292 @@
+# graph-eventstore
+
+Entity-less event sourcing over a graph event store, built with
+[Effect-TS](https://effect.website). No aggregates, no streams-per-entity: a
+single append-only log of content-addressed events, related to each other by
+typed backlinks instead of being partitioned into per-entity streams.
+
+Extracted from [RouteLab](https://github.com/transportforcairo/routelab-oss) — a transit-data
+platform that has run production write and sync traffic on this engine since
+2026 — and prepared here as a standalone package.
+
+> **Status: beta, not yet published.** This README documents the package as
+> it exists in RouteLab's monorepo today. See [Status](#status) before
+> depending on it.
+
+## Why not aggregates?
+
+Traditional event sourcing partitions events into one stream per aggregate
+(entity), because stream-based stores version-check a stream before
+appending to it, and because a decade of DDD tutorials said that's where
+consistency boundaries live. In practice this means every project starts
+with a round of "what are our aggregates?" design sessions, and those
+boundaries — once events are written against them — are expensive to change.
+
+This library drops the partition. Every event lives in **one** stream.
+Relationships between events are **backlinks**: a typed reference from a new
+event to the event(s) that caused or scoped it. An entity's identity is
+simply the id of the event that created it — there is no separate aggregate
+id to invent and keep in sync.
+
+```
+Global event stream:
+  BookAdded          { title: "Seeing Like a State" }
+  MemberRegistered   { name: "Mary" }
+  BookLoaned         { } ← backlinks: { book: BookAdded#1, member: MemberRegistered#1 }
+  BookReturned       { } ← backlinks: { loan: BookLoaned#1 }
+```
+
+Backlinks compose into a DAG (directed acyclic graph) that gives you, for
+free:
+
+- **Causal history** — which events caused or enabled which other events.
+- **Lineage queries** — "every `BookLoaned` that traces back to this book"
+  (`LineageEventFilter`, `tracesTo`), without a join table.
+- **Lifecycle enforcement** — a `BookReturned` can only reference a real
+  `BookLoaned`; the DAG itself guarantees the parent exists.
+
+Business rules that are _not_ about event relationships — uniqueness,
+cardinality limits, "this book has no open loan" — are enforced separately,
+as **invariants**: declarative, payload-based checks a command runs before
+it emits. This split (DAG enforces relationships, invariants enforce payload
+rules) is the library's one opinionated idea; everything else follows from
+it.
+
+## 5-minute example
+
+A small library-loans domain. Full runnable version in
+[`examples/library-loans.ts`](./examples/library-loans.ts) — run it with:
+
+```sh
+pnpm install
+pnpm exec tsx examples/library-loans.ts
+```
+
+**1. Define events and their backlinks** with `EventRegistry`:
+
+```ts
+import { EventRegistry } from "graph-eventstore"
+import { Schema as S } from "effect"
+
+const registry = new EventRegistry()
+	.defineGroups({
+		Catalog: { label: "Catalog", description: "Books in the library" },
+		Lending: { label: "Lending", description: "Loans and returns" },
+	})
+	.add("BookAdded", {
+		group: "Catalog",
+		payload: S.Struct({ title: S.String, isbn: S.String }),
+		backlinks: {},
+	})
+	.add("MemberRegistered", {
+		group: "Catalog",
+		payload: S.Struct({ name: S.String }),
+		backlinks: {},
+	})
+	.add("BookLoaned", {
+		group: "Lending",
+		payload: S.Struct({}),
+		backlinks: { book: "BookAdded", member: "MemberRegistered" },
+	})
+```
+
+`EventRegistry` is immutable and chainable — each `.add()` returns a new,
+more-typed registry. Backlinks can be a single tag, an array of tags
+(a union — "this event's parent is either an `A` or a `B`"), or `opt(...)`
+for an optional backlink. The registry also tracks **revisions**
+(`.revisePayload()`, `.addBacklink()`, `.deprecate()`), so changing an event
+never means editing its old definition in place.
+
+**2. Append a sequence of related events** with `DraftEventChain`, naming
+nodes so later ones can reference them without juggling ids by hand:
+
+```ts
+import { DraftEventChain } from "graph-eventstore"
+import { EventStore } from "graph-eventstore"
+import { InMemoryStoreLayer } from "graph-eventstore/memory"
+import { Effect } from "effect"
+
+const seed = DraftEventChain.create(registry)
+	.addWithRef("book", {
+		tag: "BookAdded",
+		payload: { title: "Seeing Like a State", isbn: "978-0300078152" },
+		backlinks: {},
+	})
+	.addWithRef("mary", {
+		tag: "MemberRegistered",
+		payload: { name: "Mary" },
+		backlinks: {},
+	})
+
+const program = Effect.gen(function* () {
+	const store = yield* EventStore
+	const { namedIds } = yield* store.append(seed)
+	// namedIds.book, namedIds.mary — typed EventIdBrands
+})
+
+Effect.runPromise(program.pipe(Effect.provide(InMemoryStoreLayer(registry))))
+```
+
+`DraftEventChain` is the composable builder for multi-event appends: nodes
+can reference earlier named nodes (`ctx.refs`), declare input slots a caller
+must fill (`ctx.input`), or take an id directly. Chains `compose()` into each
+other, `concat()` together, and the whole thing type-checks — `store.append`
+only accepts a chain with no unfilled slots.
+
+**3. Query by lineage** instead of joining tables:
+
+```ts
+import { makeLineageEventFilter } from "graph-eventstore"
+import { Stream } from "effect"
+
+const filter = makeLineageEventFilter(registry, "BookLoaned", {
+	tracesTo: { BookAdded: [namedIds.book] },
+})
+
+const loans = yield * store.queryStream([filter]).pipe(Effect.flatMap(Stream.runCollect))
+```
+
+This returns every `BookLoaned` event whose backlinks trace back (directly
+or transitively) to that one `BookAdded` event — no `loans` table, no
+`book_id` foreign key, just a walk over the DAG. `LineageEventFilter` also
+supports JSON-Logic payload predicates, compiled to SQL where the backing
+store supports it.
+
+## The four stores
+
+One `GraphEventStoreClient` interface (`EventStore` service), four
+interchangeable backends, each a separate subpath export so you only pull in
+the driver you need:
+
+| Store        | Import                      | Use it for                                                                                                                           |
+| ------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Memory**   | `graph-eventstore/memory`   | Tests, examples, anything that doesn't need to survive a process restart.                                                            |
+| **SQLite**   | `graph-eventstore/sqlite`   | A single-process server or an embedded/offline-capable app that wants a real file on disk without running Postgres.                  |
+| **Postgres** | `graph-eventstore/postgres` | Production: a server backing multiple clients, `LISTEN`/`NOTIFY` push subscriptions, full lineage-filter-to-SQL compilation.         |
+| **KV**       | `graph-eventstore/kv`       | Offline-first clients over any key-value store (built for a mobile app's local store, but works over any `ListenableKeyValueStore`). |
+
+Swapping stores is a layer swap — the rest of your code (registry, commands,
+chains, queries) is store-agnostic, and the same `EventRegistry` and
+`EventStore` service type work against all four.
+
+> **Note:** the Postgres store's live subscription uses PostgreSQL
+> `LISTEN`/`NOTIFY`. If you put PgBouncer in front of it, use session mode
+> (or skip PgBouncer) for the event-store connection — transaction mode
+> returns connections to the pool between transactions and silently drops
+> the `LISTEN` registration.
+
+## Commands and invariants (`CmdRegistry`)
+
+A `CommandRegistry` wraps an `EventRegistry` and gives you declarative
+commands: an input schema, named `.require(...)` invariants (reusable
+preconditions, each its own lineage-filtered read), and a handler that
+builds a `DraftEventChain`.
+
+```ts
+import { CommandRegistry } from "graph-eventstore"
+
+const cmdRegistry = new CommandRegistry(registry)
+
+const BookIsAvailable = cmdRegistry
+	.definePrecondition({
+		name: "Book is available",
+		description: "The book has no open loan.",
+		errorTypeName: "BookAlreadyLoaned",
+		defaultMessage: "This book is already on loan.",
+	})
+	.input(S.Struct({ book: S.String }))
+	.filters(({ book }) => ({ loans: openLoansForBook(book) }))
+	.validate((_input, context) =>
+		Effect.gen(function* () {
+			const rows = yield* Stream.runCollect(context.loans)
+			return rows.length === 0 // true passes, false (or a PreconditionViolated) rejects
+		})
+	)
+
+const loanBookCmd = cmdRegistry
+	.defineCommand("LoanBook", { version: "1.0.0" })
+	.withInput(S.Struct({ book: S.String, member: S.String }))
+	.emits(["BookLoaned"])
+	.require("available", BookIsAvailable, (p) => ({ book: p.book }))
+	.handler(({ payload }, chain) =>
+		chain.addWithRef("loan", {
+			tag: "BookLoaned",
+			payload: {},
+			backlinks: { book: payload.book, member: payload.member },
+		})
+	)
+	.build()
+```
+
+A precondition's filtered reads are **deduplicated and memoized** within one
+command execution: two preconditions (or a precondition and a `.query()`)
+that read the same lineage filter read it once, not twice. Invariants only
+ever see the command's **payload** plus whatever their filters pull from the
+store — this is the rule of thumb for the whole library: _if it's about
+event relationships, the DAG enforces it; if it's about payload contents,
+an invariant enforces it._ A backlink guarantees its parent event exists,
+scoped and ordered correctly — it says nothing about that parent's current
+state (not retracted, not superseded), which is what invariants like
+`BookIsAvailable` check.
+
+Note two things that surprise people the first time: a command's error
+outcome is a value (`Result`'s `Failure`/`Success`), not an `Effect` failure
+— `yield* cmd.execute(...)` resolves successfully either way, and you check
+`result._tag`. And two calls to the same command with **identical** payload,
+backlinks and timestamp produce the **same event id** (content-addressed) —
+that's a feature (two devices recording the same fact converge on one
+event), not a duplicate-submission bug, so a demo meant to show a rejected
+_second_ attempt needs that attempt to actually differ (see the Tom/Mary
+example in `examples/library-loans.ts`).
+
+## Limits and status
+
+- **Beta, RouteLab-internal today.** This code has run production write and
+  sync traffic inside RouteLab since 2026, but it has not shipped a single
+  npm release, has no independent semver history, and its test suite today
+  runs inside RouteLab's monorepo (some integration tests need a real
+  Postgres; most do not).
+- **A real dependency is not yet on npm.** `LineageEventFilter`'s
+  JSON-Logic-to-SQL compilation (used by the Postgres and SQLite stores) is
+  implemented in a sibling package, `json-logic-effect`, currently a
+  workspace-only package inside RouteLab's monorepo. This needs to ship to
+  npm (or be vendored) before `graph-eventstore` can be installed outside
+  that monorepo.
+- **`effect-wide-event`'s licence should be reconfirmed** before a real
+  release — its npm listing shows no licence field, though its README states
+  MIT. Only the declarative projector builder (`./projector`) depends on it;
+  the core event-store/command/chain/lineage surface documented above does
+  not.
+- **Peer dependency on `effect`** is pinned to the major version this
+  package was built against (`^4.0.0`); Effect 4 is a recent major and its
+  own API still moves (for instance, a command's error channel is
+  represented as a `Result` value rather than an `Effect` failure — see
+  above).
+- **Not exported for standalone use yet:** the declarative projector builder
+  (`./projector`, `./projector/testing`), the replication/sync protocol
+  (`SyncServer`, `SyncClient`, `Replicator`, `ReplicationStream`,
+  `PushScheduler`, …), and `DisplayAlias`. These ship in the package today
+  because RouteLab's own apps depend on them, and nothing in them is
+  RouteLab-specific, but they haven't been independently documented or
+  exercised outside RouteLab's own usage, and the projector builder in
+  particular is deeply wired into RouteLab's checkpoint/freshness/drain
+  machinery. Treat them as "present, works for us, not yet a public API
+  promise."
+- **The package name used in this README** (`graph-eventstore`, unscoped
+  imports) matches the workspace package as it exists in RouteLab's
+  monorepo today. The actual published name (likely `@routelab/graph-
+eventstore` or an unscoped name on npm, once RouteLab's npm org exists)
+  is not yet decided — see the open-source inventory plan for context.
+
+## Credits
+
+Built by the [RouteLab](https://github.com/transportforcairo/routelab-oss) / Transport for Cairo
+team. The architecture draws on Ralf Westphal's writing on aggregateless
+event sourcing and Command Context Consistency — see
+`docs/architecture/event-sourcing/01-event-sourcing-distilled.md` in the
+RouteLab monorepo for the fuller treatment (all examples there are
+illustrative pseudocode, not RouteLab's own events).
+
+## License
+
+MIT — see [LICENSE](./LICENSE).

@@ -1,0 +1,27 @@
+{
+	"exclude": ["dist", "node_modules"],
+	"include": ["src/**/*"],
+	"compilerOptions": {
+		"types": ["node"],
+		"outDir": "dist",
+		"rootDir": "src",
+		"strict": true,
+		"exactOptionalPropertyTypes": true,
+		"moduleDetection": "force",
+		"resolveJsonModule": true,
+		"declaration": true,
+		"skipLibCheck": true,
+		"moduleResolution": "NodeNext",
+		"lib": ["ES2022", "DOM", "DOM.Iterable"],
+		"isolatedModules": true,
+		"sourceMap": true,
+		"declarationMap": true,
+		"noImplicitAny": true,
+		"noImplicitThis": true,
+		"strictNullChecks": true,
+		"target": "ES2022",
+		"module": "NodeNext",
+		"incremental": true,
+		"noFallthroughCasesInSwitch": true
+	}
+}
