@@ -13,10 +13,13 @@ block below.
 
 - **Repository:** `/home/hfahmi/work/oss/graph-eventstore`, a pnpm workspace. The library is
   `packages/graph-eventstore` (source in `src/`, tests in `src/test/`); its sibling is
-  `packages/json-logic-effect`. Effect 4 (`effect` 4.1.1).
+  `packages/json-logic-effect`. Effect 4 (`effect` and `@effect/sql-pg` 4.2.1 since 2026-12-10; what changed from
+  4.1.1 is in [`../architecture/effect-4.2-changelog.md`](../architecture/effect-4.2-changelog.md)).
 - **Checks:** in `packages/graph-eventstore`: `pnpm typecheck` (TypeScript Go, also checks the `*.test.types.ts`
   files) and `pnpm test` (vitest). Until T01 lands, six test files fail without a Postgres at
-  `localhost:5432/routelab`; that is expected. Do not install or download anything without saying so.
+  `localhost:5432/routelab`; that is expected. With one (user `postgres`, password `password`) and
+  `PROJECTOR_IT=1` the whole suite runs: 55 files, 658 tests on 2026-12-10. Do not install or download anything
+  without saying so.
 - **Read first:** the module-map file for the area you touch (named in the todo) and the analysis section named in
   the todo. They hold the line references; verify each against the current code before relying on it, because
   earlier todos move lines.
@@ -38,7 +41,7 @@ block below.
 | 4 | Commands and the intent algebra | T32–T40 | Two tracks (commands, projection), parallel with wave 3 |
 | 5 | Split the big files, then the packages; publishable | T41–T48 | Sequential within; after waves 2–4 |
 | 6 | Cloudflare: a scope store on Durable Objects; Postgres through Hyperdrive | C01–C16 | C02, C15 now; C13 after wave 1; the rest after waves 2–3 |
-| any | Second-pass additions: an Effect feature, the API report | E01, T49 | Independent |
+| any | Second-pass additions: Effect features, the API report | E01, E02, E03, T49 | Independent |
 
 After wave 5 the evaluation's stage 2 (the query registry) can start; its three prerequisites are T22 (one filter
 rule), T27 (positions) and T36 (a closed intent algebra).
@@ -925,6 +928,77 @@ They add two independent todos, one wave, and scope notes to existing todos.
 | T39, T40 | A built projector is `{ run, step, status }`; one freshness constructor; classify transient errors through `SqlError.reason`, keeping a short SQLSTATE list; make `projector/Parse.ts`'s parser load lazy and `projector/testing.ts` free of import-time reads | redundancy 8; effect-features 4; cloudflare 1.1 |
 | T43–T45 | Namespaces only from the projection packages; no symbol exported from two entry points; an `export` that reaches no entry point is removed or marked `@internal` | redundancy 8, 10 |
 
+### Scope notes from the Effect 4.2.1 upgrade (2026-12-10)
+
+Source for every row: [`effect-4.2-changelog.md`](../architecture/effect-4.2-changelog.md). Two new todos follow
+(E02, E03).
+
+| Todo | Add to its scope | Changelog section |
+|---|---|---|
+| T05 | When measuring the read path, try `PgClient.queryTextValues` (4.1.6) for `queryEncodedStream` and the feed, which decode rows only to encode them again. Adopt only with a benchmark | 2 |
+| T06, T09 | If `Migrator` is taken, a baseline migration may be numbered `0`: the skip of id `0` was fixed in 4.1.6 | 3 |
+| T08 | Since 4.1.3 a statement under a transaction that has ended fails with `SqlError` "the transaction has already ended". Add two cases to the concurrent-transaction test: (1) a caller inside a transaction is interrupted while a caller outside waits on the same id: the outside caller gets the event, not that error; (2) a failed lookup is not cached (`timeToLive` as a function returning zero for a failure; today PG:306 caches failures for five minutes, as SQ:240 does). Use `SqlClient.activeTransactionConnection` where the code asks "is there a live transaction" (PG:318, PG:2744). `SqlResolver` is unchanged in 4.2.1, so the replacement stands | 1 |
+| T12 | In `SyncRpc.ts`, drop the middleware's errors from each RPC's own `error` schema: since 4.1.3 a handler may fail with them directly. Document for hosts that `RpcServer.make({ onInvalidRequest })` (4.2.0) reports requests rejected before dispatch | 2 |
+| T18 | In the Postgres `append`, send the insert and the `MAX(sequence_number)` read as one `sql.batch` (PG:2876, 2915), and the advisory lock with the first read. The pending-row insert depends on `RETURNING`; after T07 it is off by default, and when on it becomes a CTE of the insert. The property test uses `Arbitrary.checkEffect`, which hung on non-blank string filters before 4.2.1 | 2, 3 |
+| T38 | `bindableArray` now covers only arrays mixing `int4`, `int8` and `float8`: the all-null branch was deleted on the upgrade branch because sql-pg 4.2.0 binds arrays of only strings and nulls as an untyped literal itself. Typed parameters are still the goal. Plain string arrays are no longer `text[]`: keep the explicit `::type[]` cast on every array placeholder the emitter writes | 1, 3 |
+| T39 | A gauge per pool from `PgClient.poolStats` (`used`, `pending`, and `acquiring`, new in 4.2.0), so an exhausted pool is visible instead of silent. Optional: `Semaphore.withPermitsTraced` around the batch permits | 2 |
+| T40 | E03 does the connection-error part now; T40 finishes the move to `SqlError.reason`. Note for hosts: `PgClient.layer({ connectRetrySchedule })` (4.2.0) retries a failed connect before any statement is sent, which makes `retryTransient`'s connect cases a second line of defence | 1, 2 |
+| T46 | Same `Arbitrary` note as T18 | 3 |
+| T47 | The peer range `effect: ^4.0.0` is wider than what is tested and than the pinned `@effect/sql-pg` 4.2.1 allows. Set it to the tested floor (`^4.2.1`; `sql.batch` in E02 needs 4.2.0) | 5 |
+| C01 | Read `@effect/platform-cloudflare` (experimental, 4.1.3) as a second source for the Durable Object glue: one alarm per object, SQLite mailboxes, a length-prefixed name codec | 2 |
+| C03 | The check is answered: `@effect/sql-sqlite-do` 4.2.1 is on npm (`latest`, seen 2026-12-10). Adopt it; record how it treats transactions (the 4.2.1 `SqlClient` docs say it does not start one with a SQL statement). If a client is hand-built after all, pass `isTransaction` (statements after a rollback are then refused, 4.2.1) and implement `Connection.executeBatch` (4.2.0) so `sql.batch` is one synchronous commit, which is what C04 needs | 1, 2 |
+
+### E02. The projector step commit in one or two round trips
+
+- **Goal:** stop paying one network round trip per statement inside a projector step. Today a step that renders
+  N statements costs N + 5: `BEGIN`, `SET LOCAL search_path`, the N statements, the checkpoint write,
+  `pg_notify`, `COMMIT`.
+- **Read first:** `effect-4.2-changelog.md` section 2 and `effect-features.md` section 1 (the `SqlClient.batch`
+  table: unnamed statements, one implicit transaction, no dependent results).
+- **Files:** `projector/Emit.ts` (`execute`, near 816), `projector/Runtime.ts` (`inTransaction`, `checkpointWrite`,
+  `commit`, near 489-545, and the restate path near 414), `projector/Checkpoint.ts` (`advanceCheckpoint`,
+  `advanceCheckpointMeasured`, `notifyAdvanced`), `RelationalProjector.ts` (`makeSchemaSql`, near 231: the old
+  builders wrap every handler statement in its own `BEGIN; SET LOCAL; stmt; COMMIT`), a new case in
+  `src/test/projector/Emit.pg.test.ts` or `Runtime.pg.test.ts`.
+- **In scope:** (1) `execute` sends the rendered statements of a segment as one `sql.batch` and maps each
+  statement's `touched` / `missed` row as today. (2) Step two, only if step one measures well: the whole commit
+  (`SET LOCAL`, statements, checkpoint, notify) as one batch outside `withTransaction`, which Postgres runs as one
+  implicit transaction. The checkpoint statement must then raise when the lease epoch does not match (today the
+  caller reads its row count and fails), because a batch cannot branch on a result. (3) `makeSchemaSql` uses
+  `sql.batch([setLocal, statement])` instead of a transaction per statement. (4) Keep the failing statement
+  identifiable: a batch fails as a whole, so a poison event is found by re-running the segment statement by
+  statement on failure (the slow path already exists as today's code).
+- **Out of scope:** the store's `append` (T18 scope note); typed array parameters (T38); the measured-checkpoint
+  read from the event store, which is another database.
+- **Depends on:** nothing. Rebase over T15 and T38 if they land first. **Parallel with:** anything outside
+  `projector/Emit.ts` and `projector/Runtime.ts`.
+- **Done when:** a test with a counting `SqlClient` wrapper (or `pg_stat_statements`) shows a step of 20 rendered
+  statements issuing at most 5 client round trips (step one) or 2 (step two); the emitter snapshot and the
+  `PROJECTOR_IT=1` suites are unchanged; a failing statement still yields `ProjectorPoisonError` with the right
+  sequence number and tag; a note records the before and after of `FeedLoad.pg.test.ts` (`FEED_LOAD=1`), since a
+  batch skips the prepared-statement cache and could lose on a local database what it gains on a remote one.
+- **Size:** M. **Risk:** medium (the commit path of every declared projector; step one alone is low).
+
+### E03. A connection error from the driver is transient
+
+- **Goal:** `retryTransient` retries what `@effect/sql-pg` itself marks as retryable connection loss.
+- **Why now:** since sql-pg 4.2.0 a connection is retired when a cancelled statement is not confirmed by the
+  backend, and later queries on it fail with `SqlError(ConnectionError)`, message "Connection retired after
+  unconfirmed cancellation", with no SQLSTATE and no socket code. `isTransientError` (`TransientError.ts:73`)
+  finds no code and no known message (`:40`, node-postgres wording), so a projector under `retryTransient` ends
+  on an error whose `isRetryable` is `true`.
+- **Files:** `TransientError.ts`, `src/test/TransientError.test.ts`.
+- **In scope:** `isTransientError` returns true for a `SqlError` whose `reason._tag` is `ConnectionError` (walk the
+  existing `cause` chain; the `SqlError`'s `cause` is its reason). Keep the SQLSTATE and message tables as they
+  are. `transientCode` reports `ConnectionError` when there is no code.
+- **Out of scope:** replacing the SQLSTATE table by `SqlError.reason` everywhere, bounding `retryTransient`,
+  deleting the schedules (all T40). `SqlError(UnknownError)` "the transaction has already ended" stays
+  non-transient: retrying the same fibre cannot cure it.
+- **Depends on:** nothing. **Parallel with:** everything; T40 rebases over it.
+- **Done when:** tests: the retired-connection error is transient; an `AuthenticationError` and the
+  transaction-ended error are not; the existing cases pass.
+- **Size:** S. **Risk:** low (it widens what is retried, by one reason the driver already calls retryable).
+
 ### E01. Batch the backlink-migration side table
 
 - **Goal:** remove the one query per event on reads of a migrated tag.
@@ -936,6 +1010,8 @@ They add two independent todos, one wave, and scope notes to existing todos.
   a `SqlResolver.void` (one multi-row insert); `apply` runs with `Stream.mapEffect(…, { concurrency: 16 })`, order
   kept.
 - **Out of scope:** the other stores (in-process, nothing to batch).
+- **Effect 4.2.1:** unchanged. `SqlResolver.ts` is identical to 4.1.1; `sql.batch` (4.2.0) runs a fixed list of
+  statements and does not collect requests from different fibres, so it is not a substitute here.
 - **Depends on:** nothing; rebase over T08. **Parallel with:** anything not touching those regions.
 - **Done when:** a test reading 500 events of a tag with an added backlink issues at most 40 side-table reads
   (counted with a wrapping `SqlClient`); results equal the unbatched path.
