@@ -438,7 +438,7 @@ the same four store files: run one todo of each at a time and rebase. T17 is ind
 - **Files:** `FilterMatch.ts`, `LineageEventFilter.ts` (doc of the rule; delete the unused `GetLineageUnion`),
   `src/test/FilterMatch.test.ts`, Mem and KV call sites if they pre-pool lineage, `README.md` (the filters
   section).
-- **In scope (rule 2 of `docs/decisions/2026-12-contract-rules.md`: explicit combinators, no implicit list):** a
+- **In scope (rule 3 of `docs/decisions/2026-12-contract-rules.md`: explicit combinators, no implicit list):** a
   filter expression type (leaf filters plus `or` and `and`; decide and document whether `not` ships now) replaces
   `ReadonlyArray<filter>` in reads, counts, subscriptions and contexts; `filterMatcher(expr)` is the reference
   semantics; each leaf is matched on its own tag, window, ids, predicate and `tracesTo`. Remove the pooling at

@@ -21,7 +21,15 @@ Sync code that receives children before parents parks them as pending chains
 outside the store's append (as the key-value store does today); it does not
 weaken the rule.
 
-## 2. Filters combine only through explicit combinators
+## 2. Positions are opaque; sequence numbers are a capability
+
+Reads, subscriptions and command contexts take and return an opaque
+`Position` defined by the store. A store whose log has a total order can also
+offer sequence numbers through a `Sequenced` capability, but no core API takes
+a number. The key-value store (the phone's) gains command contexts, so
+commands run offline on the same contract.
+
+## 3. Filters combine only through explicit combinators
 
 There is no implicit meaning for a list of filters. Today a list means
 different things in different places (SQL stores AND payload predicates across
@@ -42,14 +50,6 @@ Within one leaf, several ids under one `tracesTo` key keep meaning "all of
 them". Reads and conflict checks evaluate the same expression, so a command's
 consistency boundary is exactly what it read. One reference matcher defines
 the semantics; the SQL compilers must agree with it (differential test, T23).
-
-## 3. Positions are opaque; sequence numbers are a capability
-
-Reads, subscriptions and command contexts take and return an opaque
-`Position` defined by the store. A store whose log has a total order can also
-offer sequence numbers through a `Sequenced` capability, but no core API takes
-a number. The key-value store (the phone's) gains command contexts, so
-commands run offline on the same contract.
 
 ## 4. SQLite decodes payloads like the other stores
 
