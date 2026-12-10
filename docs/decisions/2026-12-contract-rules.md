@@ -1,0 +1,58 @@
+# Store contract rules
+
+Decided by the owner on 2026-12-10 (todo T01). Every store (Postgres, SQLite,
+key-value, memory, and any future one) follows these rules, and the
+conformance suite (T03) enforces them. The divergences they settle are
+described in `docs/architecture/module-analysis.md` (section 1.3, `B1`, `B2`,
+`B4`) and `docs/architecture/module-map/11-store-conformance-matrix.md`.
+
+## 1. A missing parent is refused, on every store
+
+An `append` whose backlink points at an event that is neither stored nor
+earlier in the same chain fails with one error, `MissingCausalParent`, naming
+the event and the backlink. No store accepts it and stores a shortened
+lineage, because every lineage query, scope and conflict check relies on the
+ancestor closure being complete.
+
+    append(TaskAssigned { backlinks: { task: <id not in the store> } })
+    // => MissingCausalParent { tag: "TaskAssigned", backlink: "task", parent: <id> }
+
+Sync code that receives children before parents parks them as pending chains
+outside the store's append (as the key-value store does today); it does not
+weaken the rule.
+
+## 2. Filters combine only through explicit combinators
+
+There is no implicit meaning for a list of filters. Today a list means
+different things in different places (SQL stores AND payload predicates across
+filters and pool lineage; the reference matcher evaluates each filter alone),
+so the list goes away as a semantic carrier. A read, a count, a subscription
+and a command context take one filter expression, built from leaf filters
+(tag, window, ids, payload predicate, `tracesTo` lineage) with explicit
+combinators: `or`, `and` (and `not` where a store can support it; T22 decides
+whether it ships in the first cut).
+
+    Filter.or(
+      Filter.tag("TaskAssigned").tracesTo({ project: p1 }),
+      Filter.tag("TaskClosed").where(payload.reason == "duplicate"),
+    )
+
+Each leaf is evaluated on its own: lineage is never pooled across leaves.
+Within one leaf, several ids under one `tracesTo` key keep meaning "all of
+them". Reads and conflict checks evaluate the same expression, so a command's
+consistency boundary is exactly what it read. One reference matcher defines
+the semantics; the SQL compilers must agree with it (differential test, T23).
+
+## 3. Positions are opaque; sequence numbers are a capability
+
+Reads, subscriptions and command contexts take and return an opaque
+`Position` defined by the store. A store whose log has a total order can also
+offer sequence numbers through a `Sequenced` capability, but no core API takes
+a number. The key-value store (the phone's) gains command contexts, so
+commands run offline on the same contract.
+
+## 4. SQLite decodes payloads like the other stores
+
+Every read path decodes payloads through the registry, applying
+`revisePayload` upcasts, on every store. A row that does not decode is reported
+the same way everywhere (T24).

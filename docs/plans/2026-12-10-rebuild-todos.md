@@ -55,6 +55,10 @@ rule), T27 (positions) and T36 (a closed intent algebra).
   become a `Sequenced` capability, and the key-value store gets contexts; (3) a list of filters is a union and each
   filter is evaluated on its own (tag, window, ids, predicate, lineage); (4) SQLite decodes payloads like the other
   stores.
+- **Status: decided 2026-12-10**, recorded in `docs/decisions/2026-12-contract-rules.md`. Rules 1, 2 (positions) and
+  4 as recommended. **Rule 3 differs:** there is no implicit meaning for a list of filters; filters combine only
+  through explicit combinators (`or`, `and`, possibly `not`), each leaf evaluated on its own. T22 and T23 are
+  edited accordingly.
 - **Files:** new `docs/decisions/2026-12-contract-rules.md`. No code.
 - **Out of scope:** implementing any of them.
 - **Depends on:** nothing. **Blocks:** T03, T19, T22, T24, T27.
@@ -428,14 +432,17 @@ the same four store files: run one todo of each at a time and rebase. T17 is ind
   validated against one context with a pinned filter they all match: exactly one succeeds.
 - **Size:** M. **Risk:** medium.
 
-### T22. One rule for a list of filters, in the reference matcher (track B)
+### T22. Filter combinators and their reference matcher (track B)
 
 - **Goal:** the semantics of `B2`, decided in T01 (decision 3), implemented where it is defined.
 - **Files:** `FilterMatch.ts`, `LineageEventFilter.ts` (doc of the rule; delete the unused `GetLineageUnion`),
   `src/test/FilterMatch.test.ts`, Mem and KV call sites if they pre-pool lineage, `README.md` (the filters
   section).
-- **In scope:** `filterMatcher(filters)` returns true when the event matches at least one filter; a filter is
-  matched on its own tag, window, ids, predicate and `tracesTo`. Remove the pooling at `FilterMatch.ts:64-80`.
+- **In scope (rule 2 of `docs/decisions/2026-12-contract-rules.md`: explicit combinators, no implicit list):** a
+  filter expression type (leaf filters plus `or` and `and`; decide and document whether `not` ships now) replaces
+  `ReadonlyArray<filter>` in reads, counts, subscriptions and contexts; `filterMatcher(expr)` is the reference
+  semantics; each leaf is matched on its own tag, window, ids, predicate and `tracesTo`. Remove the pooling at
+  `FilterMatch.ts:64-80`. Callers that passed a list migrate to `or(...)` explicitly.
   Within one filter, several ids under one `tracesTo` key keep meaning "all of them" (state it in the doc).
   A predicate that throws during evaluation is a failure, not "no match" (`FilterMatch.ts:23-27`).
 - **Out of scope:** the SQL stores (T23); the operator set (T25).
@@ -453,8 +460,8 @@ the same four store files: run one todo of each at a time and rebase. T17 is ind
 - **Files:** PG (the builders near 341-391 and 1125-1404, `checkConflicts` near 1230-1290, the batched
   `captureContext` near 3330-3414, `subscribe`'s matcher near 3177); SQ (462-663, 740-813, 495-556, 2004-2012);
   new `PostgresFilterSql.ts` and `SqliteFilterSql.ts` beside them.
-- **In scope:** `compileFilters(filters, bounds)` renders `(f1) OR (f2) …` where each `fi` is that filter's tag,
-  window, ids, predicate and lineage; used by all three callers. Conflict checks honour windows. An append
+- **In scope:** `compileFilter(expr, bounds)` renders the combinator tree (`or` → `OR`, `and` → `AND`) where each
+  leaf is that filter's tag, window, ids, predicate and lineage; used by all three callers. Conflict checks honour windows. An append
   validated against a context with no pinned filter does not conflict (today `sql\`true\``, PG near 1268; `1=1`
   in SQ). `introspectSchema` results are cached per tag (today computed per filter per query). `subscribe`
   matches on the stored payload in both SQL stores (Postgres today matches on the decoded one).
