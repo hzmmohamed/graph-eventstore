@@ -1214,7 +1214,7 @@ export class CommandBuilder<
 				}
 
 				// Each read's stream, to the slot that declared it.
-				const queryStreams: Record<string, ContextStream<EReg>> = {}
+				const queryResults: Record<string, ContextStream<EReg>> = {}
 				const requirementStreams: Array<Record<string, ContextStream<EReg>>> =
 					runtimeRequirements.map(() => ({}))
 				for (const [index, { slot }] of reads.entries()) {
@@ -1225,14 +1225,14 @@ export class CommandBuilder<
 					}) as ContextStream<EReg>
 					switch (slot._tag) {
 						case "Query":
-							queryStreams[slot.key] = stream
+							queryResults[slot.key] = stream
 							break
 						case "ById": {
 							// 2b. A `.queryById` event must be there: a miss is invalid input.
 							const node = yield* Stream.runHead(stream)
 							if (Option.isNone(node))
 								return yield* Effect.fail(queryByIdMiss(slot.key, slot.id, slot.tag))
-							queryStreams[slot.key] = Stream.succeed(node.value)
+							queryResults[slot.key] = Stream.succeed(node.value)
 							break
 						}
 						case "Requirement":
@@ -1302,7 +1302,7 @@ export class CommandBuilder<
 
 				// 4. Construct Final Handler Context
 				const handlerContext: Parameters<typeof chainHandlerFn>[0]["filterResults"] = {
-					queries: queryStreams,
+					queries: queryResults,
 					requirements: Object.fromEntries(
 						runtimeRequirements.map(({ key }, index) => [key, requirementStreams[index]!])
 					),
