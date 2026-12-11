@@ -13,9 +13,13 @@ describe("internal/alchemy.ts", () => {
 		expect(Object.keys(Alchemy).filter((k) => k !== "PINNED").sort()).toEqual([...Alchemy.PINNED].sort())
 	})
 
-	it("ProviderLayer.dual and Binding.Service exist", () => {
+	it("ProviderLayer.dual, Binding.Service and the namespaces' functions exist", () => {
 		expect(typeof Alchemy.ProviderLayer.dual).toBe("function")
 		expect(typeof Alchemy.Binding.Service).toBe("function")
+		expect(typeof Alchemy.Provider.succeed).toBe("function")
+		expect(typeof Alchemy.Plan.make).toBe("function")
+		expect(typeof Alchemy.Apply.apply).toBe("function")
+		expect(typeof Alchemy.InMemoryState.inMemoryState).toBe("function")
 	})
 })
 

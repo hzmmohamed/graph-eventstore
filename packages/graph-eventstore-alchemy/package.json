@@ -71,7 +71,9 @@
 		"alchemy": ">=2.0.0-beta.88 <2.0.0-beta.89",
 		"effect": "^4.2.1",
 		"graph-eventstore": "workspace:^",
-		"graph-eventstore-postgres": "workspace:^"
+		"graph-eventstore-postgres": "workspace:^",
+		"graph-eventstore-testing": "workspace:^",
+		"pg": "^8.16.3"
 	},
 	"peerDependenciesMeta": {
 		"@alchemy.run/cloudflare": {
@@ -85,6 +87,7 @@
 		"@effect/sql-pg": "4.2.1",
 		"@effect/vitest": "4.2.1",
 		"@types/node": "^24.0.0",
+		"@types/pg": "^8.23.1",
 		"alchemy": "2.0.0-beta.88",
 		"effect": "4.2.1",
 		"graph-eventstore": "workspace:*",
