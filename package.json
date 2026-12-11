@@ -19,12 +19,17 @@
 		"error-catalogue": "node scripts/error-catalogue.ts",
 		"error-catalogue:check": "node scripts/error-catalogue.ts --check",
 		"bench:types": "node packages/graph-eventstore/bench/types/run.mjs",
-		"bench:runtime": "pnpm --filter graph-eventstore bench"
+		"bench:runtime": "pnpm --filter graph-eventstore bench",
+		"docs:reference": "node scripts/docs-site.ts reference",
+		"docs:examples": "node scripts/docs-site.ts examples",
+		"docs:build": "node scripts/docs-site.ts reference && vitepress build docs-site",
+		"docs:dev": "node scripts/docs-site.ts reference && vitepress dev docs-site"
 	},
 	"devDependencies": {
 		"@changesets/cli": "^3.1.0",
 		"@typescript/native-preview": "7.0.0-dev.20260707.2",
 		"oxlint": "^1.60.0",
-		"typescript": "^5.9.3"
+		"typescript": "^5.9.3",
+		"vitepress": "1.6.4"
 	}
 }

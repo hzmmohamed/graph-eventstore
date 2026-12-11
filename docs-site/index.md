@@ -1,0 +1,45 @@
+---
+title: graph-eventstore
+---
+
+# graph-eventstore
+
+Entity-less event sourcing: every fact is an event, events are content-addressed, and an event links to the
+events it depends on (its backlinks), so the store is a DAG rather than a set of aggregate streams. Commands
+check requirements against the events they read; queries fold the events their filters select. The library is
+built with [Effect](https://effect.website) and ships memory, SQLite and Postgres stores.
+
+> This site is a skeleton (DOC01). The getting-started guide, the "why entity-less" page, the side-by-side
+> comparison and the guides land with their own todos; see `docs/architecture/release.md` §5 in the repository.
+
+## A domain in a few lines
+
+Events are declared in a registry: a tag, its domain, its payload schema and its backlinks.
+
+```ts example
+import { Schema as S } from "effect"
+import { EventRegistry } from "graph-eventstore"
+
+export const registry = new EventRegistry()
+	.add("BookAdded", {
+		domain: "Catalog",
+		payload: S.Struct({ title: S.String, isbn: S.String }),
+		backlinks: {},
+	})
+	.add("MemberRegistered", {
+		domain: "Catalog",
+		payload: S.Struct({ name: S.String }),
+		backlinks: {},
+	})
+	.add("BookLoaned", {
+		domain: "Lending",
+		payload: S.Struct({}),
+		backlinks: { book: "BookAdded", member: "MemberRegistered" },
+	})
+```
+
+## Where to go
+
+- [Reference](/reference/): every package's public surface, the error catalogue and the specifications,
+  generated from the repository on each build.
+- [Contributing to the docs](/contributing): how pages are written and how their examples are checked.
