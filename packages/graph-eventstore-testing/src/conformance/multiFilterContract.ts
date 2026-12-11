@@ -10,7 +10,7 @@ import { Effect, Schema as S, Stream } from "effect"
 
 import { DraftEventChain, EventRegistry, EventStore, Filter, makeLineageEventFilter } from "graph-eventstore"
 import type { EventIdBrand, FilterExpr } from "graph-eventstore"
-import { itEffectUnless, itLiveUnless } from "./store.js"
+import { itEffectUnless, itLiveSubscribingUnless } from "./store.js"
 
 import type { ConformanceStore } from "./store.js"
 
@@ -215,7 +215,7 @@ export const describeMultiFilterContract = (subject: ConformanceStore) =>
 				}).pipe(Effect.provide(subject.layer(multiRegistry)))
 		)
 
-		itLiveUnless(subject, "T23")(
+		itLiveSubscribingUnless(subject, "T23")(
 			"subscribe with a role path delivers only events that reach the ancestor through it (DR-06)",
 			() =>
 				Effect.gen(function* () {

@@ -11,7 +11,7 @@ import { DraftEventChain, EventRegistry, EventStore, Filter, makeLineageEventFil
 import { stored, SyncInbox } from "../internal/coreSource.js"
 import type { UndecodableEvent } from "graph-eventstore"
 import { BOOK, libraryRegistry, MARY } from "../libraryRegistry.js"
-import { itEffectUnless } from "./store.js"
+import { itEffectUnless, itSubscribingUnless } from "./store.js"
 
 import type { ConformanceStore } from "./store.js"
 
@@ -125,7 +125,7 @@ const describeStoredRows = (subject: ConformanceStore) =>
 				}).pipe(Effect.provide(subject.layer(revisedRegistry)))
 		)
 
-		itEffectUnless(subject, "B20")(
+		itSubscribingUnless(subject, "B20")(
 			"subscribe reports a stored row that does not decode to a subscriber that asks, and skips it (B20)",
 			() =>
 				Effect.gen(function* () {

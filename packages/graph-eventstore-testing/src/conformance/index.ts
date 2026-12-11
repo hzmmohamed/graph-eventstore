@@ -31,6 +31,7 @@ import { describeSubscribeContract } from "./subscribeContract.js"
 import { describeUnionCommutativityContract } from "./unionCommutativityContract.js"
 
 import type { CapabilitiesOf, Capability, KnownGap } from "./capabilities.js"
+import { notLive, subscribes } from "./store.js"
 import type {
 	ConformanceLayerFactory,
 	ConformanceStore,
@@ -111,7 +112,8 @@ export const runConformance = <Caps extends Capability>(
 	) => Layer.Layer<EventStore | EventStoreReader | Caps, unknown>,
 	capabilities: CapabilitiesOf<Caps>,
 	knownBugs: ReadonlyArray<KnownGap> = [],
-	views?: ConformanceViewsFactory
+	views?: ConformanceViewsFactory,
+	options: { readonly live?: boolean } = {}
 ) => {
 	const subject: ConformanceStore = {
 		name,
@@ -121,11 +123,14 @@ export const runConformance = <Caps extends Capability>(
 		capabilities,
 		knownBugs,
 		...(views === undefined ? {} : { views }),
+		...(options.live === undefined ? {} : { live: options.live }),
 	}
+	const live = subscribes(subject)
 	describe(`${name}: conformance`, () => {
 		describeCapabilities(subject)
 		describeQueryWindowContract(subject)
-		describeSubscribeContract(subject)
+		if (live) describeSubscribeContract(subject)
+		else describe.skip(`${name}: subscribe ${notLive}`, () => {})
 		describeAdvisoryReadContract(subject)
 		describePositionContract(subject)
 		describeIdsReadContract(subject)
@@ -137,7 +142,8 @@ export const runConformance = <Caps extends Capability>(
 		describeAppendContract(subject)
 		describeMultiFilterContract(subject)
 		describeReadContract(subject)
-		describeDeliveryContract(subject)
+		if (live) describeDeliveryContract(subject)
+		else describe.skip(`${name}: delivery ${notLive}`, () => {})
 		describeQueryContract(subject)
 		describeReplicationContract(subject)
 		describeCanonicalFormContract(subject)

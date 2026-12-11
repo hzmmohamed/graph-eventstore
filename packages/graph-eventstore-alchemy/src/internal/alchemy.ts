@@ -9,6 +9,7 @@
  * |------------------|---------------------------------|
  * | `Action`         | `alchemy`                       |
  * | `Binding`        | `alchemy/Binding` (namespace)   |
+ * | `Hyperdrive`     | `@alchemy.run/cloudflare/Hyperdrive` (namespace: `Connect`, `ConnectBinding`, `Connection`; L05a) |
  * | `Callbacks`      | `alchemy`                       |
  * | `ObjectHost`     | `alchemy/Workers/ObjectHost`    |
  * | `Output`         | `alchemy/Output` (namespace)    |
@@ -23,6 +24,7 @@
  */
 export { Action, Callbacks, Provider, Resource, RuntimeContext, Stack } from "alchemy"
 export * as Binding from "alchemy/Binding"
+export * as Hyperdrive from "@alchemy.run/cloudflare/Hyperdrive"
 export * as Output from "alchemy/Output"
 export * as ProviderLayer from "alchemy/Local/ProviderLayer"
 export { ObjectHost } from "alchemy/Workers/ObjectHost"
@@ -32,6 +34,7 @@ export const PINNED = [
 	"Action",
 	"Binding",
 	"Callbacks",
+	"Hyperdrive",
 	"ObjectHost",
 	"Output",
 	"Provider",

@@ -54,6 +54,9 @@
 			],
 			"graph-eventstore/internal": [
 				"../graph-eventstore/src/internal/index.ts"
+			],
+			"graph-eventstore-postgres": [
+				"../graph-eventstore-postgres/src/index.ts"
 			]
 		}
 	}
