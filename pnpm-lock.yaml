@@ -382,6 +382,9 @@ importers:
       graph-eventstore-postgres:
         specifier: workspace:*
         version: link:../graph-eventstore-postgres
+      graph-eventstore-testing:
+        specifier: workspace:*
+        version: link:../graph-eventstore-testing
       pg:
         specifier: ^8.16.3
         version: 8.23.1

@@ -55,8 +55,14 @@
 			"graph-eventstore/internal": [
 				"../graph-eventstore/src/internal/index.ts"
 			],
+			"graph-eventstore/memory": [
+				"../graph-eventstore/src/memory.ts"
+			],
 			"graph-eventstore-postgres": [
 				"../graph-eventstore-postgres/src/index.ts"
+			],
+			"graph-eventstore-testing": [
+				"../graph-eventstore-testing/src/index.ts"
 			]
 		}
 	}

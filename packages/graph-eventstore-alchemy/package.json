@@ -89,6 +89,7 @@
 		"effect": "4.2.1",
 		"graph-eventstore": "workspace:*",
 		"graph-eventstore-postgres": "workspace:*",
+		"graph-eventstore-testing": "workspace:*",
 		"pg": "^8.16.3",
 		"tsup": "^8.5.0",
 		"typescript": "^5.9.3",
