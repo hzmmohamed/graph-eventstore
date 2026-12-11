@@ -14,11 +14,11 @@ import { Effect, Schema as S, Stream } from "effect"
 
 import { CommandRegistry } from "../src/CmdRegistry.js"
 import { DraftEventChain } from "../src/DraftEventChain.js"
-import { EventRegistry } from "../src/EventRegistry.js"
 import { EventStore } from "../src/GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../src/GraphEventStoreClientMemory.js"
 import type { EventIdBrand } from "../src/GraphNode.js"
 import { makeLineageEventFilter } from "../src/LineageEventFilter.js"
+import { libraryRegistry } from "../src/test/conformance/libraryRegistry.js"
 
 // ---------------------------------------------------------------------------
 // 1. Define events and their backlinks (the DAG's shape)
@@ -27,31 +27,11 @@ import { makeLineageEventFilter } from "../src/LineageEventFilter.js"
 // relationships are backlinks to the events that caused them. An event's own
 // id *is* the entity's identity — there is no separate "bookId" to invent.
 
-const registry = new EventRegistry()
-	.defineGroups({
-		Catalog: { label: "Catalog", description: "Books in the library" },
-		Lending: { label: "Lending", description: "Loans and returns" },
-	})
-	.add("BookAdded", {
-		group: "Catalog",
-		payload: S.Struct({ title: S.String, isbn: S.String }),
-		backlinks: {},
-	})
-	.add("MemberRegistered", {
-		group: "Catalog",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
-	.add("BookLoaned", {
-		group: "Lending",
-		payload: S.Struct({}),
-		backlinks: { book: "BookAdded", member: "MemberRegistered" },
-	})
-	.add("BookReturned", {
-		group: "Lending",
-		payload: S.Struct({}),
-		backlinks: { loan: "BookLoaned" },
-	})
+// The registry lives in the test fixtures (`src/test/conformance/libraryRegistry.ts`),
+// so the conformance suite runs on the same domain this walkthrough shows. Four
+// tags: BookAdded { title, isbn } and MemberRegistered { name } are roots;
+// BookLoaned backlinks a book and a member; BookReturned backlinks its loan.
+const registry = libraryRegistry
 
 // ---------------------------------------------------------------------------
 // 2. Commands: one invariant ("a book can have at most one open loan"),

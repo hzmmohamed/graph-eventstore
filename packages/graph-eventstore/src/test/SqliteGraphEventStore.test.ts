@@ -7,22 +7,19 @@ import { EventRegistry } from "../EventRegistry.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { SqliteStoreLayerWith } from "../GraphEventStoreClientSqlite.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
-import { describeAdvisoryReadContract } from "./advisoryReadContract.js"
-import { describeEncodedReadContract } from "./encodedReadContract.js"
-import { describeIdsReadContract } from "./idsReadContract.js"
-import { describeLocalOnlyContract } from "./localOnlyContract.js"
-import { describeDeleteContract } from "./deleteContract.js"
-import { describeQueryWindowContract } from "./queryWindowContract.js"
-import { describeSubscribeContract } from "./subscribeContract.js"
+import { runConformance, sqliteCapabilities } from "./conformance/index.js"
 
 import type { SealedEventRegistry } from "../EventRegistry.js"
+import type { LocalOnlyOptions } from "../LocalOnly.js"
 
 /**
  * A fresh in-memory SQLite store per layer build. `SqliteClient.layer` can fail
  * with ConfigError, which is why the contract helpers accept a failable layer.
  */
-const sqliteTestLayer = (registry: SealedEventRegistry) =>
-	SqliteStoreLayerWith(registry).pipe(Layer.provide(SqliteClient.layer({ filename: ":memory:" })))
+const sqliteTestLayer = (registry: SealedEventRegistry, options?: LocalOnlyOptions) =>
+	SqliteStoreLayerWith(registry, options).pipe(
+		Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
+	)
 
 const registry = new EventRegistry()
 	.defineGroups({ Test: { label: "Test", description: "" } })
@@ -48,27 +45,4 @@ describe("SQLite store", () => {
 	)
 })
 
-describeQueryWindowContract("SQLite store", sqliteTestLayer)
-
-describeSubscribeContract("SQLite store", sqliteTestLayer)
-
-describeAdvisoryReadContract("SQLite store", sqliteTestLayer)
-
-describeIdsReadContract("SQLite store", sqliteTestLayer, { contexts: true })
-
-describeEncodedReadContract("SQLite store", sqliteTestLayer, { sequences: true })
-
-describeLocalOnlyContract(
-	"SQLite store",
-	(registry, options) =>
-		SqliteStoreLayerWith(registry, options).pipe(
-			Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
-		),
-	{ parking: false }
-)
-
-describeDeleteContract("SQLite store", (registry, options) =>
-	SqliteStoreLayerWith(registry, options).pipe(
-		Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
-	)
-)
+runConformance("SQLite store", sqliteTestLayer, sqliteCapabilities, ["B1"])

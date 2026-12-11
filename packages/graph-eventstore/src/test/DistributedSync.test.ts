@@ -4,59 +4,14 @@ import { DateTime, Effect, Result, Layer, Schema as S, Stream } from "effect"
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventChainSchema } from "../EventChain.js"
 import { hashCanonical, hashEvent, toWireEventId } from "../EventHash.js"
-import { EventRegistry } from "../EventRegistry.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { SyncServer, SyncServerLive } from "../SyncServer.js"
 import { SyncProtocol } from "../SyncProtocol.js"
+import { BOOK, libraryRegistry, MARY, seedLibrary } from "./conformance/libraryRegistry.js"
 
 import type { FetchEventResponse } from "../SyncPorts.js"
-
-// ============================================================================
-// Test Registry — subset of RouteLab domain
-// ============================================================================
-
-const testRegistry = new EventRegistry()
-	.defineGroups({
-		Identity: { label: "Identity", description: "" },
-		ProjectManagement: { label: "Project Management", description: "" },
-		TrafficCounts: { label: "Traffic Counts", description: "" },
-	})
-	.add("UserAccountCreated", {
-		group: "Identity",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
-	.add("OrganizationCreated", {
-		group: "Identity",
-		payload: S.Struct({ name: S.String }),
-		backlinks: { creator: "UserAccountCreated" },
-	})
-	.add("ProjectCreated", {
-		group: "ProjectManagement",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {
-			organization: "OrganizationCreated",
-			createdBy: "UserAccountCreated",
-		},
-	})
-	.add("TrafficCountsEnabledInProject", {
-		group: "TrafficCounts",
-		payload: S.Struct({}),
-		backlinks: {
-			project: "ProjectCreated",
-			enabledBy: "UserAccountCreated",
-		},
-	})
-	.add("TrafficCountZoneCreated", {
-		group: "TrafficCounts",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {
-			trafficCountModule: "TrafficCountsEnabledInProject",
-			createdBy: "UserAccountCreated",
-		},
-	})
 
 // ============================================================================
 // Layer Factories — each call creates a fresh in-memory SQLite store
@@ -72,7 +27,7 @@ const testRegistry = new EventRegistry()
  * the SyncServer share the exact same store.
  */
 const makeNodeLayer = (_node: string = "events") => {
-	const eventStoreLayer = InMemoryStoreLayer(testRegistry)
+	const eventStoreLayer = InMemoryStoreLayer(libraryRegistry)
 	// `fresh`: v4 memoizes a layer already built by an enclosing provide, and
 	// `SyncServerLive` is one module-level value; each node must get its own
 	// server over its own store.
@@ -91,47 +46,6 @@ const nodeTest = (name: string, self: Effect.Effect<void, unknown, EventStore | 
 // Helpers
 // ============================================================================
 
-/**
- * Seeds a store with a base project hierarchy:
- * User → Organization → Project → TrafficCountModule
- *
- * Returns the named IDs for referencing in subsequent chains.
- */
-const seedProjectHierarchy = Effect.gen(function* () {
-	const store = yield* EventStore
-
-	const chain = DraftEventChain.create(testRegistry)
-		.addWithRef("user", {
-			tag: "UserAccountCreated",
-			payload: { name: "Alice" },
-			backlinks: {},
-		})
-		.addWithRef("org", (ctx) => ({
-			tag: "OrganizationCreated",
-			payload: { name: "Transport for Cairo" },
-			backlinks: { creator: ctx.refs.user },
-		}))
-		.addWithRef("project", (ctx) => ({
-			tag: "ProjectCreated",
-			payload: { name: "Cairo Metro Study" },
-			backlinks: {
-				organization: ctx.refs.org,
-				createdBy: ctx.refs.user,
-			},
-		}))
-		.addWithRef("tcModule", (ctx) => ({
-			tag: "TrafficCountsEnabledInProject",
-			payload: {},
-			backlinks: {
-				project: ctx.refs.project,
-				enabledBy: ctx.refs.user,
-			},
-		}))
-
-	const result = yield* store.append(chain)
-	return result.namedIds
-})
-
 //============================================================================
 // Tests
 // ============================================================================
@@ -143,11 +57,11 @@ describe("Distributed Sync — In-Memory Stores", () => {
 		nodeTest(
 			"should append and query events",
 			Effect.gen(function* () {
-				const ids = yield* seedProjectHierarchy
+				const ids = yield* seedLibrary
 				const store = yield* EventStore
 
-				const filter = makeLineageEventFilter(testRegistry, "ProjectCreated", {
-					tracesTo: { OrganizationCreated: [ids.org] },
+				const filter = makeLineageEventFilter(libraryRegistry, "BookLoaned", {
+					tracesTo: { BookAdded: [ids.book] },
 				})
 				const stream = yield* store.queryStream([filter])
 				const results = yield* stream.pipe(Stream.runCollect)
@@ -160,11 +74,11 @@ describe("Distributed Sync — In-Memory Stores", () => {
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const pendingBefore = yield* store.getPendingLocalEvents()
-				yield* seedProjectHierarchy
+				yield* seedLibrary
 
 				const pendingAfter = yield* store.getPendingLocalEvents()
-				// seedProjectHierarchy adds 4 events, all should be pending
-				expect(pendingAfter.length - pendingBefore.length).toBe(4)
+				// seedLibrary adds 3 events, all should be pending
+				expect(pendingAfter.length - pendingBefore.length).toBe(3)
 			})
 		)
 
@@ -173,13 +87,13 @@ describe("Distributed Sync — In-Memory Stores", () => {
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const pendingBefore = yield* store.getPendingLocalEvents()
-				const ids = yield* seedProjectHierarchy
+				const ids = yield* seedLibrary
 
-				yield* store.markEventsSynced([ids.user, ids.org])
+				yield* store.markEventsSynced([ids.member, ids.book])
 
 				const pendingAfter = yield* store.getPendingLocalEvents()
-				// 4 new events minus 2 synced = net +2 pending
-				expect(pendingAfter.length - pendingBefore.length).toBe(2)
+				// 3 new events minus 2 synced = net +1 pending
+				expect(pendingAfter.length - pendingBefore.length).toBe(1)
 			})
 		)
 	})
@@ -190,18 +104,21 @@ describe("Distributed Sync — In-Memory Stores", () => {
 		nodeTest(
 			"should fetch an existing event",
 			Effect.gen(function* () {
-				const ids = yield* seedProjectHierarchy
+				const ids = yield* seedLibrary
 				const syncServer = yield* SyncServer
 
 				const response = yield* syncServer.fetchEvent({
-					eventId: toWireEventId(ids.project),
+					eventId: toWireEventId(ids.book),
 				})
 
-				expect(response.id).toBe(ids.project)
-				expect(response.tag).toBe("ProjectCreated")
-				expect(response.payload).toEqual({ name: "Cairo Metro Study" })
-				expect(response.backlinks).toHaveProperty("organization")
-				expect(response.backlinks).toHaveProperty("createdBy")
+				expect(response.id).toBe(ids.book)
+				expect(response.tag).toBe("BookAdded")
+				expect(response.payload).toEqual(BOOK)
+				expect(response.backlinks).toEqual({})
+
+				const loan = yield* syncServer.fetchEvent({ eventId: toWireEventId(ids.loan) })
+				expect(loan.backlinks).toHaveProperty("book")
+				expect(loan.backlinks).toHaveProperty("member")
 			})
 		)
 
@@ -213,7 +130,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				// A validly-shaped content address that was never appended.
 				const missingId = toWireEventId(
 					hashEvent({
-						tag: "UserAccountCreated",
+						tag: "MemberRegistered",
 						payload: { name: "Nonexistent" },
 						occurredAt: DateTime.makeUnsafe("2020-01-01T00:00:00Z"),
 						backlinks: {},
@@ -242,21 +159,21 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				const storeALayer = makeNodeLayer("store_a")
 
 				const idsAndResponses = yield* Effect.gen(function* () {
-					const ids = yield* seedProjectHierarchy
+					const ids = yield* seedLibrary
 					const syncServer = yield* SyncServer
 
 					// Fetch all events as wire-format responses
-					const userResp = yield* syncServer.fetchEvent({
-						eventId: toWireEventId(ids.user),
+					const memberResp = yield* syncServer.fetchEvent({
+						eventId: toWireEventId(ids.member),
 					})
-					const orgResp = yield* syncServer.fetchEvent({
-						eventId: toWireEventId(ids.org),
+					const bookResp = yield* syncServer.fetchEvent({
+						eventId: toWireEventId(ids.book),
 					})
-					const projectResp = yield* syncServer.fetchEvent({
-						eventId: toWireEventId(ids.project),
+					const loanResp = yield* syncServer.fetchEvent({
+						eventId: toWireEventId(ids.loan),
 					})
 
-					return { ids, responses: [userResp, orgResp, projectResp] }
+					return { ids, responses: [memberResp, bookResp, loanResp] }
 				}).pipe(Effect.provide(storeALayer))
 
 				// ── Store B: replicate events ──
@@ -271,11 +188,10 @@ describe("Distributed Sync — In-Memory Stores", () => {
 					}
 
 					// Verify: store B can now retrieve these events
-					const projectNode = yield* store.getById(idsAndResponses.ids.project)
-					expect(projectNode.tag).toBe("ProjectCreated")
-					expect(projectNode.payload).toEqual({
-						name: "Cairo Metro Study",
-					})
+					const loanNode = yield* store.getById(idsAndResponses.ids.loan)
+					expect(loanNode.tag).toBe("BookLoaned")
+					const bookNode = yield* store.getById(idsAndResponses.ids.book)
+					expect(bookNode.payload).toEqual(BOOK)
 
 					// Verify: replicated events are NOT in pending
 					const pending = yield* store.getPendingLocalEvents()
@@ -291,30 +207,27 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				const storeALayer = makeNodeLayer("store_a")
 
 				const remoteResponses = yield* Effect.gen(function* () {
-					const ids = yield* seedProjectHierarchy
+					const ids = yield* seedLibrary
 					const syncServer = yield* SyncServer
 
 					// Fetch the events store B will need as parents
-					const userResp = yield* syncServer.fetchEvent({
-						eventId: toWireEventId(ids.user),
+					const memberResp = yield* syncServer.fetchEvent({
+						eventId: toWireEventId(ids.member),
 					})
-					const orgResp = yield* syncServer.fetchEvent({
-						eventId: toWireEventId(ids.org),
+					const bookResp = yield* syncServer.fetchEvent({
+						eventId: toWireEventId(ids.book),
 					})
-					const projectResp = yield* syncServer.fetchEvent({
-						eventId: toWireEventId(ids.project),
-					})
-					const tcModuleResp = yield* syncServer.fetchEvent({
-						eventId: toWireEventId(ids.tcModule),
+					const loanResp = yield* syncServer.fetchEvent({
+						eventId: toWireEventId(ids.loan),
 					})
 
 					return {
 						ids,
-						responses: [userResp, orgResp, projectResp, tcModuleResp],
+						responses: [memberResp, bookResp, loanResp],
 					}
 				}).pipe(Effect.provide(storeALayer))
 
-				// ── Store B: replicate parents, then create local zone ──
+				// ── Store B: replicate parents, then return the book locally ──
 				const storeBLayer = makeNodeLayer("store_b")
 
 				yield* Effect.gen(function* () {
@@ -325,33 +238,27 @@ describe("Distributed Sync — In-Memory Stores", () => {
 						yield* store.insertReplicatedEvent(resp)
 					}
 
-					// Create a local zone referencing the replicated tcModule and user
-					const zoneChain = DraftEventChain.create(testRegistry)
-						.addWithRef("zone", (ctx) => ({
-							tag: "TrafficCountZoneCreated",
-							payload: { name: "Downtown Zone" },
-							backlinks: {
-								trafficCountModule: ctx.input("tcModule", "TrafficCountsEnabledInProject"),
-								createdBy: ctx.input("user", "UserAccountCreated"),
-							},
+					// Return the book locally, referencing the replicated loan
+					const returnChain = DraftEventChain.create(libraryRegistry)
+						.addWithRef("returned", (ctx) => ({
+							tag: "BookReturned",
+							payload: {},
+							backlinks: { loan: ctx.input("loan", "BookLoaned") },
 						}))
-						.provide({
-							tcModule: remoteResponses.ids.tcModule as any,
-							user: remoteResponses.ids.user as any,
-						})
+						.provide({ loan: remoteResponses.ids.loan as any })
 
-					const result = yield* store.append(zoneChain)
-					expect(result.namedIds.zone).toBeDefined()
+					const result = yield* store.append(returnChain)
+					expect(result.namedIds.returned).toBeDefined()
 
-					// The zone should be in pending (local, unsynced)
+					// The return should be in pending (local, unsynced)
 					const pending = yield* store.getPendingLocalEvents()
 					expect(pending.length).toBe(1)
-					expect(pending[0].tag).toBe("TrafficCountZoneCreated")
+					expect(pending[0].tag).toBe("BookReturned")
 
-					// Verify lineage: zone traces to tcModule
-					const filter = makeLineageEventFilter(testRegistry, "TrafficCountZoneCreated", {
+					// Verify lineage: the return traces to the loan and, through it, the member
+					const filter = makeLineageEventFilter(libraryRegistry, "BookReturned", {
 						tracesTo: {
-							TrafficCountsEnabledInProject: [remoteResponses.ids.tcModule],
+							MemberRegistered: [remoteResponses.ids.member],
 						},
 					})
 					const stream = yield* store.queryStream([filter])
@@ -368,21 +275,21 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				const storeALayer = Layer.succeedContext(yield* Layer.build(makeNodeLayer("store_a")))
 				const storeBLayer = Layer.succeedContext(yield* Layer.build(makeNodeLayer("store_b")))
 
-				// ── Step 1: Store A creates user + org ──
+				// ── Step 1: Store A registers a member and adds a book ──
 				const storeAIds = yield* Effect.gen(function* () {
 					const store = yield* EventStore
 
-					const chain = DraftEventChain.create(testRegistry)
-						.addWithRef("user", {
-							tag: "UserAccountCreated",
-							payload: { name: "Alice" },
+					const chain = DraftEventChain.create(libraryRegistry)
+						.addWithRef("member", {
+							tag: "MemberRegistered",
+							payload: MARY,
 							backlinks: {},
 						})
-						.addWithRef("org", (ctx) => ({
-							tag: "OrganizationCreated",
-							payload: { name: "TfC" },
-							backlinks: { creator: ctx.refs.user },
-						}))
+						.addWithRef("book", {
+							tag: "BookAdded",
+							payload: BOOK,
+							backlinks: {},
+						})
 
 					const result = yield* store.append(chain)
 					return result.namedIds
@@ -391,13 +298,13 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				// ── Step 2: Replicate store A → store B ──
 				const storeAResponses = yield* Effect.gen(function* () {
 					const syncServer = yield* SyncServer
-					const userResp = yield* syncServer.fetchEvent({
-						eventId: toWireEventId(storeAIds.user),
+					const memberResp = yield* syncServer.fetchEvent({
+						eventId: toWireEventId(storeAIds.member),
 					})
-					const orgResp = yield* syncServer.fetchEvent({
-						eventId: toWireEventId(storeAIds.org),
+					const bookResp = yield* syncServer.fetchEvent({
+						eventId: toWireEventId(storeAIds.book),
 					})
-					return [userResp, orgResp]
+					return [memberResp, bookResp]
 				}).pipe(Effect.provide(storeALayer))
 
 				yield* Effect.gen(function* () {
@@ -407,52 +314,49 @@ describe("Distributed Sync — In-Memory Stores", () => {
 					}
 				}).pipe(Effect.provide(storeBLayer))
 
-				// ── Step 3: Store B creates a project referencing replicated org ──
-				const storeBProjectId = yield* Effect.gen(function* () {
+				// ── Step 3: Store B lends the replicated book to the replicated member ──
+				const storeBLoanId = yield* Effect.gen(function* () {
 					const store = yield* EventStore
 
-					const chain = DraftEventChain.create(testRegistry)
-						.addWithRef("project", (ctx) => ({
-							tag: "ProjectCreated",
-							payload: { name: "Alexandria Study" },
+					const chain = DraftEventChain.create(libraryRegistry)
+						.addWithRef("loan", (ctx) => ({
+							tag: "BookLoaned",
+							payload: {},
 							backlinks: {
-								organization: ctx.input("org", "OrganizationCreated"),
-								createdBy: ctx.input("user", "UserAccountCreated"),
+								book: ctx.input("book", "BookAdded"),
+								member: ctx.input("member", "MemberRegistered"),
 							},
 						}))
 						.provide({
-							org: storeAIds.org as any,
-							user: storeAIds.user as any,
+							book: storeAIds.book as any,
+							member: storeAIds.member as any,
 						})
 
 					const result = yield* store.append(chain)
-					return result.namedIds.project
+					return result.namedIds.loan
 				}).pipe(Effect.provide(storeBLayer))
 
-				// ── Step 4: Replicate store B project → store A ──
-				const storeBProjectResp = yield* Effect.gen(function* () {
+				// ── Step 4: Replicate store B loan → store A ──
+				const storeBLoanResp = yield* Effect.gen(function* () {
 					const syncServer = yield* SyncServer
 					return yield* syncServer.fetchEvent({
-						eventId: toWireEventId(storeBProjectId),
+						eventId: toWireEventId(storeBLoanId),
 					})
 				}).pipe(Effect.provide(storeBLayer))
 
 				yield* Effect.gen(function* () {
 					const store = yield* EventStore
-					yield* store.insertReplicatedEvent(storeBProjectResp)
+					yield* store.insertReplicatedEvent(storeBLoanResp)
 
-					// Store A should now see the project from store B
-					const projectNode = yield* store.getById(storeBProjectId)
-					expect(projectNode.tag).toBe("ProjectCreated")
-					expect(projectNode.payload).toEqual({
-						name: "Alexandria Study",
-					})
+					// Store A should now see the loan from store B
+					const loanNode = yield* store.getById(storeBLoanId)
+					expect(loanNode.tag).toBe("BookLoaned")
 
 					// Verify lineage works across stores:
-					// project traces to org (local in store A)
-					const filter = makeLineageEventFilter(testRegistry, "ProjectCreated", {
+					// the loan traces to the book (local in store A)
+					const filter = makeLineageEventFilter(libraryRegistry, "BookLoaned", {
 						tracesTo: {
-							OrganizationCreated: [storeAIds.org],
+							BookAdded: [storeAIds.book],
 						},
 					})
 					const stream = yield* store.queryStream([filter])
@@ -472,24 +376,27 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				const store = yield* EventStore
 				const syncServer = yield* SyncServer
 
-				// First create a user so chains can reference it
-				const userChain = DraftEventChain.create(testRegistry).addWithRef("user", {
-					tag: "UserAccountCreated",
-					payload: { name: "Bob" },
-					backlinks: {},
-				})
+				// First register a member and add a book so chains can reference them
+				const userChain = DraftEventChain.create(libraryRegistry)
+					.addWithRef("user", {
+						tag: "MemberRegistered",
+						payload: { name: "Bob" },
+						backlinks: {},
+					})
+					.addWithRef("book", { tag: "BookAdded", payload: BOOK, backlinks: {} })
 				const userResult = yield* store.append(userChain)
 				const userId = userResult.namedIds.user
+				const bookId = userResult.namedIds.book
 
-				// Submit a batch: org chain that references the user
+				// Submit a batch: a loan chain that references the member and the book
 				const now = yield* DateTime.now
 
 				const orgEventId = toWireEventId(
 					hashEvent({
-						tag: "OrganizationCreated",
-						payload: { name: "Batch Org" },
+						tag: "BookLoaned",
+						payload: {},
 						occurredAt: now,
-						backlinks: { creator: userId },
+						backlinks: { book: bookId, member: userId },
 					})
 				)
 				const decodeChain = S.decodeSync(EventChainSchema)
@@ -500,9 +407,9 @@ describe("Distributed Sync — In-Memory Stores", () => {
 					events: [
 						{
 							id: orgEventId,
-							tag: "OrganizationCreated",
-							payload: { name: "Batch Org" },
-							backlinks: { creator: userId },
+							tag: "BookLoaned",
+							payload: {},
+							backlinks: { book: bookId, member: userId },
 							occurredAt: DateTime.formatIso(now),
 						},
 					],
@@ -529,23 +436,26 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				const syncServer = yield* SyncServer
 
 				const userResult = yield* store.append(
-					DraftEventChain.create(testRegistry).addWithRef("user", {
-						tag: "UserAccountCreated",
-						payload: { name: "Dana" },
-						backlinks: {},
-					})
+					DraftEventChain.create(libraryRegistry)
+						.addWithRef("user", {
+							tag: "MemberRegistered",
+							payload: { name: "Dana" },
+							backlinks: {},
+						})
+						.addWithRef("book", { tag: "BookAdded", payload: BOOK, backlinks: {} })
 				)
 				const userId = userResult.namedIds.user
+				const bookId = userResult.namedIds.book
 
 				// The production shape: hashed over an x.5 ms instant, sent as the
 				// whole ms the wire carries. Built the old way (fraction included) so
 				// the id is what a pre-fix device minted.
 				const base = Date.UTC(2026, 9, 5, 9, 24, 42, 824)
 				const legacyId = hashCanonical({
-					tag: "OrganizationCreated",
-					payload: { name: "Forged Org" },
+					tag: "BookLoaned",
+					payload: {},
 					occurredAt: base + 0.5,
-					backlinks: { creator: userId },
+					backlinks: { book: bookId, member: userId },
 				})
 
 				const chain = S.decodeSync(EventChainSchema)({
@@ -555,9 +465,9 @@ describe("Distributed Sync — In-Memory Stores", () => {
 					events: [
 						{
 							id: legacyId,
-							tag: "OrganizationCreated",
-							payload: { name: "Forged Org" },
-							backlinks: { creator: userId },
+							tag: "BookLoaned",
+							payload: {},
+							backlinks: { book: bookId, member: userId },
 							occurredAt: new Date(base).toISOString(),
 						},
 					],
@@ -584,23 +494,26 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				const store = yield* EventStore
 				const syncServer = yield* SyncServer
 
-				const userChain = DraftEventChain.create(testRegistry).addWithRef("user", {
-					tag: "UserAccountCreated",
-					payload: { name: "Carol" },
-					backlinks: {},
-				})
+				const userChain = DraftEventChain.create(libraryRegistry)
+					.addWithRef("user", {
+						tag: "MemberRegistered",
+						payload: { name: "Carol" },
+						backlinks: {},
+					})
+					.addWithRef("book", { tag: "BookAdded", payload: BOOK, backlinks: {} })
 				const userResult = yield* store.append(userChain)
 				const userId = userResult.namedIds.user
+				const bookId = userResult.namedIds.book
 
 				const now = yield* DateTime.now
 
 				const chainId = crypto.randomUUID()
 				const dupEventId = toWireEventId(
 					hashEvent({
-						tag: "OrganizationCreated",
-						payload: { name: "Dup Org" },
+						tag: "BookLoaned",
+						payload: {},
 						occurredAt: now,
-						backlinks: { creator: userId },
+						backlinks: { book: bookId, member: userId },
 					})
 				)
 				const decodeChain = S.decodeSync(EventChainSchema)
@@ -611,9 +524,9 @@ describe("Distributed Sync — In-Memory Stores", () => {
 					events: [
 						{
 							id: dupEventId,
-							tag: "OrganizationCreated",
-							payload: { name: "Dup Org" },
-							backlinks: { creator: userId },
+							tag: "BookLoaned",
+							payload: {},
+							backlinks: { book: bookId, member: userId },
 							occurredAt: DateTime.formatIso(now),
 						},
 					],
@@ -646,19 +559,19 @@ describe("Distributed Sync — In-Memory Stores", () => {
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const syncServer = yield* SyncServer
-				const ids = yield* seedProjectHierarchy
+				const ids = yield* seedLibrary
 
 				const now = yield* DateTime.now
-				// `trafficCountModule` declares target `TrafficCountsEnabledInProject`;
-				// this wire event points it at `ids.project` instead — a real id
-				// (`ProjectCreated`), the wrong tag. Content-addressed, so it is a
-				// valid id for SOME event; the registry says not for this backlink.
-				const zoneEventId = toWireEventId(
+				// `loan` declares target `BookLoaned`; this wire event points it at
+				// `ids.book` instead — a real id (`BookAdded`), the wrong tag.
+				// Content-addressed, so it is a valid id for SOME event; the registry
+				// says not for this backlink.
+				const returnEventId = toWireEventId(
 					hashEvent({
-						tag: "TrafficCountZoneCreated",
-						payload: { name: "Wrong Module" },
+						tag: "BookReturned",
+						payload: {},
 						occurredAt: now,
-						backlinks: { trafficCountModule: ids.project, createdBy: ids.user },
+						backlinks: { loan: ids.book },
 					})
 				)
 				const decodeChain = S.decodeSync(EventChainSchema)
@@ -668,10 +581,10 @@ describe("Distributed Sync — In-Memory Stores", () => {
 					createdAt: DateTime.formatIso(now),
 					events: [
 						{
-							id: zoneEventId,
-							tag: "TrafficCountZoneCreated",
-							payload: { name: "Wrong Module" },
-							backlinks: { trafficCountModule: ids.project, createdBy: ids.user },
+							id: returnEventId,
+							tag: "BookReturned",
+							payload: {},
+							backlinks: { loan: ids.book },
 							occurredAt: DateTime.formatIso(now),
 						},
 					],
@@ -686,16 +599,16 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				if (Result.isFailure(result!)) {
 					expect(result.failure._tag).toBe("BacklinkTagMismatchError")
 					if (result.failure._tag === "BacklinkTagMismatchError") {
-						expect(result.failure.backlinkKey).toBe("trafficCountModule")
-						expect(result.failure.actualTag).toBe("ProjectCreated")
-						expect(result.failure.expectedTags).toEqual(["TrafficCountsEnabledInProject"])
+						expect(result.failure.backlinkKey).toBe("loan")
+						expect(result.failure.actualTag).toBe("BookAdded")
+						expect(result.failure.expectedTags).toEqual(["BookLoaned"])
 					}
 					// Final like ChainValidationError/MissingParentError — retrying
 					// this chain forever would be the exact bug class 2026-11-08 was.
 					expect(SyncProtocol.isRetryable(result.failure)).toBe(false)
 				}
 				// …and nothing was stored.
-				const stored = yield* store.getById(zoneEventId as never).pipe(Effect.option)
+				const stored = yield* store.getById(returnEventId as never).pipe(Effect.option)
 				expect(stored._tag).toBe("None")
 			})
 		)
@@ -708,10 +621,10 @@ describe("Distributed Sync — In-Memory Stores", () => {
 			"should count events matching filters",
 			Effect.gen(function* () {
 				const store = yield* EventStore
-				const ids = yield* seedProjectHierarchy
+				const ids = yield* seedLibrary
 
-				const filter = makeLineageEventFilter(testRegistry, "TrafficCountsEnabledInProject", {
-					tracesTo: { ProjectCreated: [ids.project] },
+				const filter = makeLineageEventFilter(libraryRegistry, "BookLoaned", {
+					tracesTo: { BookAdded: [ids.book] },
 				})
 				const count = yield* store.queryCount([filter])
 				expect(count).toBe(1)
@@ -722,9 +635,9 @@ describe("Distributed Sync — In-Memory Stores", () => {
 			"should return 0 for no matches",
 			Effect.gen(function* () {
 				const store = yield* EventStore
-				yield* seedProjectHierarchy
+				yield* seedLibrary
 
-				const filter = makeLineageEventFilter(testRegistry, "TrafficCountZoneCreated", {
+				const filter = makeLineageEventFilter(libraryRegistry, "BookReturned", {
 					tracesTo: {},
 				})
 				const count = yield* store.queryCount([filter])
@@ -746,14 +659,14 @@ describe("Distributed Sync — In-Memory Stores", () => {
 
 				// ── Edge A: field researcher creates survey data ──
 				const edgeAIds = yield* Effect.gen(function* () {
-					return yield* seedProjectHierarchy
+					return yield* seedLibrary
 				}).pipe(Effect.provide(edgeALayer))
 
 				// ── Edge A → Central: replicate all events ──
 				const edgeAResponses = yield* Effect.gen(function* () {
 					const syncServer = yield* SyncServer
 					const responses: FetchEventResponse[] = []
-					for (const id of [edgeAIds.user, edgeAIds.org, edgeAIds.project, edgeAIds.tcModule]) {
+					for (const id of [edgeAIds.member, edgeAIds.book, edgeAIds.loan]) {
 						responses.push(yield* syncServer.fetchEvent({ eventId: toWireEventId(id) }))
 					}
 					return responses
@@ -765,21 +678,21 @@ describe("Distributed Sync — In-Memory Stores", () => {
 						yield* store.insertReplicatedEvent(resp)
 					}
 
-					// Central now has all 4 events
+					// Central now has all 3 events
 					const seqNum = yield* store.getLatestSequenceNumber
-					expect(seqNum).toBe(4)
+					expect(seqNum).toBe(3)
 				}).pipe(Effect.provide(centralLayer))
 
-				// ── Central → Edge B: replicate subset (user + org only) ──
+				// ── Central → Edge B: replicate subset (member + book only) ──
 				const centralResponses = yield* Effect.gen(function* () {
 					const syncServer = yield* SyncServer
-					const userResp = yield* syncServer.fetchEvent({
-						eventId: toWireEventId(edgeAIds.user),
+					const memberResp = yield* syncServer.fetchEvent({
+						eventId: toWireEventId(edgeAIds.member),
 					})
-					const orgResp = yield* syncServer.fetchEvent({
-						eventId: toWireEventId(edgeAIds.org),
+					const bookResp = yield* syncServer.fetchEvent({
+						eventId: toWireEventId(edgeAIds.book),
 					})
-					return [userResp, orgResp]
+					return [memberResp, bookResp]
 				}).pipe(Effect.provide(centralLayer))
 
 				yield* Effect.gen(function* () {
@@ -793,12 +706,10 @@ describe("Distributed Sync — In-Memory Stores", () => {
 					const seqNum = yield* store.getLatestSequenceNumber
 					expect(seqNum).toBe(2)
 
-					// Edge B can query the org
-					const orgNode = yield* store.getById(edgeAIds.org)
-					expect(orgNode.tag).toBe("OrganizationCreated")
-					expect(orgNode.payload).toEqual({
-						name: "Transport for Cairo",
-					})
+					// Edge B can query the book
+					const bookNode = yield* store.getById(edgeAIds.book)
+					expect(bookNode.tag).toBe("BookAdded")
+					expect(bookNode.payload).toEqual(BOOK)
 
 					// Edge B has no pending local events
 					const pending = yield* store.getPendingLocalEvents()
@@ -817,21 +728,20 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				const store = yield* EventStore
 				const syncServer = yield* SyncServer
 
-				const ids = yield* seedProjectHierarchy
+				const ids = yield* seedLibrary
 				const response = yield* syncServer.fetchEvent({
-					eventId: toWireEventId(ids.user),
+					eventId: toWireEventId(ids.member),
 				})
 
 				// Simulate replicating to self (INSERT OR IGNORE)
 				yield* store.insertReplicatedEvent(response)
 				yield* store.insertReplicatedEvent(response)
 
-				// Should still have original 4 + 1 replicated = 5
-				// (the replicated one has same ID, so INSERT OR IGNORE
-				// means it was inserted once or ignored)
-				const filter = makeLineageEventFilter(testRegistry, "UserAccountCreated", { tracesTo: {} })
+				// The replicated member has the seeded one's id, so INSERT OR IGNORE
+				// leaves one member.
+				const filter = makeLineageEventFilter(libraryRegistry, "MemberRegistered", { tracesTo: {} })
 				const count = yield* store.queryCount([filter])
-				// Original user + replicated attempt (same ID → still 1)
+				// Original member + replicated attempt (same ID → still 1)
 				expect(count).toBe(1)
 			})
 		)

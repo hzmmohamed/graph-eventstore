@@ -8,15 +8,15 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Option, Schema as S } from "effect"
 
-import { DraftEventChain } from "../DraftEventChain.js"
-import { toWireEventId } from "../EventHash.js"
-import { EventRegistry } from "../EventRegistry.js"
-import { EventStore, EventStoreReader } from "../GraphEventStoreClient.js"
-import { stored } from "./registryEvolutionFixtures.js"
+import { DraftEventChain } from "../../DraftEventChain.js"
+import { toWireEventId } from "../../EventHash.js"
+import { EventRegistry } from "../../EventRegistry.js"
+import { EventStore, EventStoreReader } from "../../GraphEventStoreClient.js"
+import { stored } from "../registryEvolutionFixtures.js"
 
-import type { CommutativityViolationError } from "../GraphEventStoreClient.js"
-import type { DistributedEventIdBrand, EventIdBrand, LiveEventNodeSingle } from "../GraphNode.js"
-import type { StoreLayerFactory } from "./queryWindowContract.js"
+import type { CommutativityViolationError } from "../../GraphEventStoreClient.js"
+import type { DistributedEventIdBrand, EventIdBrand, LiveEventNodeSingle } from "../../GraphNode.js"
+import type { ConformanceStore } from "./store.js"
 
 // ============================================================================
 // Registry
@@ -167,15 +167,12 @@ const evidence = (subject: Direction, elsewhere: EventIdBrand<"Elsewhere">) =>
 		backlinks: { subject, elsewhere },
 	})
 
-export const describeUnionCommutativityContract = (
-	storeName: string,
-	makeLayer: StoreLayerFactory
-) =>
-	describe(`${storeName}: commutativity over unions`, () => {
+export const describeUnionCommutativityContract = (subject: ConformanceStore) =>
+	describe(`${subject.name}: commutativity over unions`, () => {
 		const run = <A, E>(self: Effect.Effect<A, E, EventStore | EventStoreReader>) =>
 			self.pipe(
 				Effect.provideServiceEffect(EventStoreReader, EventStore),
-				Effect.provide(makeLayer(registry))
+				Effect.provide(subject.layer(registry))
 			)
 
 		describe("union-path rules", () => {
@@ -264,7 +261,8 @@ export const describeUnionCommutativityContract = (
 			)
 		})
 
-		describe("union-target addBacklink", () => {
+		// Old events come in as replicated ones: the inbound side.
+		describe.skipIf(!subject.capabilities.syncInbox)("union-target addBacklink", () => {
 			it.effect("old events derive the backlink on the right branch", () =>
 				run(
 					Effect.gen(function* () {

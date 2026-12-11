@@ -1,28 +1,20 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Cause, Effect, Exit, Schema as S, Stream } from "effect"
 
-import { DraftEventChain } from "../DraftEventChain.js"
-import { EventRegistry } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { InMemoryProjector } from "../InMemoryProjector.js"
-import { makeLineageEventFilter } from "../LineageEventFilter.js"
+import { DraftEventChain } from "../../DraftEventChain.js"
+import { EventRegistry } from "../../EventRegistry.js"
+import { EventStore } from "../../GraphEventStoreClient.js"
+import { InMemoryProjector } from "../../InMemoryProjector.js"
+import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 
-import type { SealedEventRegistry } from "../EventRegistry.js"
-import type { EventStoreReader } from "../GraphEventStoreClient.js"
-import type { EventIdBrand } from "../GraphNode.js"
-import type { LocalOnlyOptions } from "../LocalOnly.js"
-import type { Layer } from "effect"
+import type { EventIdBrand } from "../../GraphNode.js"
+import type { ConformanceStore } from "./store.js"
 
 /**
  * Local-only tags, the same in every store: an event of such a tag is
  * appended, read back, queried and folded like any other, and is never
  * pending, never in a chain, never marked synced and never counted as waiting.
  */
-
-export type LocalOnlyStoreLayerFactory = (
-	registry: SealedEventRegistry,
-	options: LocalOnlyOptions
-) => Layer.Layer<EventStore | EventStoreReader, unknown>
 
 export const localOnlyRegistry = new EventRegistry()
 	.defineGroups({ Test: { label: "Test", description: "" } })
@@ -105,13 +97,9 @@ const defectMessage = (exit: Exit.Exit<unknown, unknown>): string =>
 				.join("\n")
 		: ""
 
-export const describeLocalOnlyContract = (
-	storeName: string,
-	makeLayer: LocalOnlyStoreLayerFactory,
-	options: { readonly parking: boolean }
-) =>
-	describe(`${storeName}: local-only tags`, () => {
-		it.effect("a local-only event is read, queried and folded, and never pending", () =>
+export const describeLocalOnlyContract = (subject: ConformanceStore) =>
+	describe(`${subject.name}: local-only tags`, () => {
+		it.effect.skipIf(!subject.capabilities.syncQueue)("a local-only event is read, queried and folded, and never pending", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const { network, item } = yield* seed
@@ -142,10 +130,10 @@ export const describeLocalOnlyContract = (
 					localOnly: 1,
 				})
 				expect(stats.find((s) => s.tag === "Item")).toMatchObject({ pending: 1, localOnly: 0 })
-			}).pipe(Effect.provide(makeLayer(localOnlyRegistry, LOCAL_ONLY)))
+			}).pipe(Effect.provide(subject.layer(localOnlyRegistry, LOCAL_ONLY)))
 		)
 
-		it.effect("marking synced ignores a local-only event", () =>
+		it.effect.skipIf(!subject.capabilities.syncQueue)("marking synced ignores a local-only event", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const { network, item } = yield* seed
@@ -157,37 +145,36 @@ export const describeLocalOnlyContract = (
 				expect(stats.find((s) => s.tag === "Draft")).toMatchObject({ uploaded: 0, localOnly: 1 })
 				// Still there to fold.
 				expect(yield* draftProjector.execute).toEqual(["first"])
-			}).pipe(Effect.provide(makeLayer(localOnlyRegistry, LOCAL_ONLY)))
+			}).pipe(Effect.provide(subject.layer(localOnlyRegistry, LOCAL_ONLY)))
 		)
 
-		it.effect("without the option the same event pends like any other", () =>
+		it.effect.skipIf(!subject.capabilities.syncQueue)("without the option the same event pends like any other", () =>
 			Effect.gen(function* () {
 				const { item } = yield* seed
 				const draft = yield* appendDraft(item, "first")
 				expect(yield* pendingIds).toContain(draft)
-			}).pipe(Effect.provide(makeLayer(localOnlyRegistry, {})))
+			}).pipe(Effect.provide(subject.layer(localOnlyRegistry, {})))
 		)
 
-		if (options.parking)
-			it.effect("is never parked and never counted in a scope's progress", () =>
-				Effect.gen(function* () {
-					const store = yield* EventStore
-					const { network, item } = yield* seed
-					const draft = yield* appendDraft(item, "first")
+		it.effect.skipIf(!subject.capabilities.syncStatus)("is never parked and never counted in a scope's progress", () =>
+			Effect.gen(function* () {
+				const store = yield* EventStore
+				const { network, item } = yield* seed
+				const draft = yield* appendDraft(item, "first")
 
-					yield* store.recordSyncFailure([draft], "refused", 1)
-					expect(yield* store.getParkedEvents()).toEqual([])
-					expect([...(yield* pendingIds)].sort()).toEqual([network, item].sort())
+				yield* store.recordSyncFailure([draft], "refused", 1)
+				expect(yield* store.getParkedEvents()).toEqual([])
+				expect([...(yield* pendingIds)].sort()).toEqual([network, item].sort())
 
-					const progress = yield* store.scopeProgress([])
-					expect(progress.unmatched).toMatchObject({ total: 2, pending: 2, blocked: 0 })
-				}).pipe(Effect.provide(makeLayer(localOnlyRegistry, LOCAL_ONLY)))
-			)
+				const progress = yield* store.scopeProgress([])
+				expect(progress.unmatched).toMatchObject({ total: 2, pending: 2, blocked: 0 })
+			}).pipe(Effect.provide(subject.layer(localOnlyRegistry, LOCAL_ONLY)))
+		)
 
 		it.effect("layer construction dies when an event backlinks a local-only tag", () =>
 			Effect.gen(function* () {
 				const exit = yield* Effect.exit(
-					Effect.asVoid(EventStore).pipe(Effect.provide(makeLayer(backlinkedRegistry, LOCAL_ONLY)))
+					Effect.asVoid(EventStore).pipe(Effect.provide(subject.layer(backlinkedRegistry, LOCAL_ONLY)))
 				)
 				expect(Exit.isFailure(exit)).toBe(true)
 				expect(defectMessage(exit)).toContain("Submitted.draft -> Draft")
@@ -198,7 +185,7 @@ export const describeLocalOnlyContract = (
 			Effect.gen(function* () {
 				const exit = yield* Effect.exit(
 					Effect.asVoid(EventStore).pipe(
-						Effect.provide(makeLayer(localOnlyRegistry, { localOnlyTags: ["Drafts"] }))
+						Effect.provide(subject.layer(localOnlyRegistry, { localOnlyTags: ["Drafts"] }))
 					)
 				)
 				expect(defectMessage(exit)).toContain("Drafts")

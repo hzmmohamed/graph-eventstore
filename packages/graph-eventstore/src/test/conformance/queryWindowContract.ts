@@ -1,15 +1,12 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Schema as S, Stream } from "effect"
 
-import { DraftEventChain } from "../DraftEventChain.js"
-import { EventRegistry } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { makeLineageEventFilter } from "../LineageEventFilter.js"
+import { DraftEventChain } from "../../DraftEventChain.js"
+import { EventRegistry } from "../../EventRegistry.js"
+import { EventStore } from "../../GraphEventStoreClient.js"
+import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 
-import type { Layer } from "effect"
-import type { SealedEventRegistry } from "../EventRegistry.js"
-
-export type StoreLayerFactory = (registry: SealedEventRegistry) => Layer.Layer<EventStore, unknown>
+import type { ConformanceStore } from "./store.js"
 
 export const windowRegistry = new EventRegistry()
 	.defineGroups({ Test: { label: "Test", description: "" } })
@@ -22,8 +19,8 @@ export const windowRegistry = new EventRegistry()
 const at = (ms: number) => DateTime.makeUnsafe(ms)
 const T0 = 1_700_000_000_000
 
-export const describeQueryWindowContract = (storeName: string, makeLayer: StoreLayerFactory) =>
-	describe(`${storeName}: query window`, () => {
+export const describeQueryWindowContract = (subject: ConformanceStore) =>
+	describe(`${subject.name}: query window`, () => {
 		it.effect("queryStream and queryCount honour a half-open occurredAt window", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
@@ -46,6 +43,6 @@ export const describeQueryWindowContract = (storeName: string, makeLayer: StoreL
 				)
 				expect(got.map((e) => (e.payload as { n: number }).n)).toEqual([1, 2])
 				expect(yield* store.queryCount([filter])).toBe(2)
-			}).pipe(Effect.provide(makeLayer(windowRegistry)))
+			}).pipe(Effect.provide(subject.layer(windowRegistry)))
 		)
 	})

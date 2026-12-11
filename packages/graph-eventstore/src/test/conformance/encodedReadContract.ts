@@ -1,14 +1,14 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Schema as S, SchemaTransformation, Stream } from "effect"
 
-import { DraftEventChain } from "../DraftEventChain.js"
-import { EventRegistry } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { makeLineageEventFilter } from "../LineageEventFilter.js"
+import { DraftEventChain } from "../../DraftEventChain.js"
+import { EventRegistry } from "../../EventRegistry.js"
+import { EventStore } from "../../GraphEventStoreClient.js"
+import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 
-import type { EventIdBrand } from "../GraphNode.js"
-import type { LineageEventFilter } from "../LineageEventFilter.js"
-import type { StoreLayerFactory } from "./queryWindowContract.js"
+import type { EventIdBrand } from "../../GraphNode.js"
+import type { LineageEventFilter } from "../../LineageEventFilter.js"
+import type { ConformanceStore } from "./store.js"
 
 /**
  * `queryEncodedStream`, the same in every store: for the same filters and
@@ -115,12 +115,8 @@ const bothReads = (
 		return { live, encoded, decodesDuringEncodedRead: decodes.count - before }
 	})
 
-export const describeEncodedReadContract = (
-	storeName: string,
-	makeLayer: StoreLayerFactory,
-	options: { readonly sequences: boolean }
-) =>
-	describe(`${storeName}: encoded read`, () => {
+export const describeEncodedReadContract = (subject: ConformanceStore) =>
+	describe(`${subject.name}: encoded read`, () => {
 		it.effect("returns queryStream's events, in its order, for the same filters", () =>
 			Effect.gen(function* () {
 				const { n1, items } = yield* seed
@@ -153,7 +149,7 @@ export const describeEncodedReadContract = (
 				)
 				// The cases are not vacuous.
 				expect(reads.map((r) => r.live.length)).toEqual([4, 3, 1, 2, 2, 5, 0])
-			}).pipe(Effect.provide(makeLayer(encodedRegistry)))
+			}).pipe(Effect.provide(subject.layer(encodedRegistry)))
 		)
 
 		it.effect("returns each payload as stored, with queryStream's metadata, decoding none", () =>
@@ -196,29 +192,28 @@ export const describeEncodedReadContract = (
 					(e) => S.decodeUnknownSync(S.Struct({ name: S.String }))(e.encodedPayload).name
 				)
 				expect(names).toEqual(["a", "c", "d"])
-			}).pipe(Effect.provide(makeLayer(encodedRegistry)))
+			}).pipe(Effect.provide(subject.layer(encodedRegistry)))
 		)
 
-		if (options.sequences)
-			it.effect("honours queryStream's sequence bounds", () =>
-				Effect.gen(function* () {
-					yield* seed
-					const all = [makeLineageEventFilter(encodedRegistry, "Item")]
-					const { live: everything } = yield* bothReads(all)
-					const second = everything[1]!.sequenceNumber
-					const third = everything[2]!.sequenceNumber
-					const bounded = yield* Effect.forEach(
-						[
-							[third, undefined],
-							[undefined, second],
-							[third, second],
-						] as const,
-						([max, from]) => bothReads(all, max, from)
-					)
-					expect(bounded.map((r) => r.encoded.map((e) => e.id))).toEqual(
-						bounded.map((r) => r.live.map((e) => e.id))
-					)
-					expect(bounded.map((r) => r.live.length)).toEqual([3, 3, 2])
-				}).pipe(Effect.provide(makeLayer(encodedRegistry)))
-			)
+		it.effect.skipIf(!subject.capabilities.sequenced)("honours queryStream's sequence bounds", () =>
+			Effect.gen(function* () {
+				yield* seed
+				const all = [makeLineageEventFilter(encodedRegistry, "Item")]
+				const { live: everything } = yield* bothReads(all)
+				const second = everything[1]!.sequenceNumber
+				const third = everything[2]!.sequenceNumber
+				const bounded = yield* Effect.forEach(
+					[
+						[third, undefined],
+						[undefined, second],
+						[third, second],
+					] as const,
+					([max, from]) => bothReads(all, max, from)
+				)
+				expect(bounded.map((r) => r.encoded.map((e) => e.id))).toEqual(
+					bounded.map((r) => r.live.map((e) => e.id))
+				)
+				expect(bounded.map((r) => r.live.length)).toEqual([3, 3, 2])
+			}).pipe(Effect.provide(subject.layer(encodedRegistry)))
+		)
 	})

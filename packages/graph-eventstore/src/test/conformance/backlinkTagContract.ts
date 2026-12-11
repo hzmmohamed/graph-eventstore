@@ -9,14 +9,15 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Result, Schema as S } from "effect"
 
-import { DraftEventChain } from "../DraftEventChain.js"
-import { EventRegistry } from "../EventRegistry.js"
-import { toWireEventId } from "../EventHash.js"
-import { EventStore, EventStoreReader } from "../GraphEventStoreClient.js"
-import { stored } from "./registryEvolutionFixtures.js"
+import { DraftEventChain } from "../../DraftEventChain.js"
+import { EventRegistry } from "../../EventRegistry.js"
+import { toWireEventId } from "../../EventHash.js"
+import { EventStore, EventStoreReader } from "../../GraphEventStoreClient.js"
+import { stored } from "../registryEvolutionFixtures.js"
+import { itEffectUnless } from "./store.js"
 
-import type { EventIdBrand } from "../GraphNode.js"
-import type { StoreLayerFactory } from "./queryWindowContract.js"
+import type { EventIdBrand } from "../../GraphNode.js"
+import type { ConformanceStore } from "./store.js"
 
 const Named = S.Struct({ name: S.optional(S.String) })
 
@@ -54,12 +55,12 @@ const setup = Effect.gen(function* () {
 /** The wire shape an `asEventId`-style cast would have produced: a real id, the wrong brand. */
 const asWrongTag = <Tag extends string>(id: string) => id as unknown as EventIdBrand<Tag>
 
-export const describeBacklinkTagContract = (storeName: string, makeLayer: StoreLayerFactory) =>
-	describe(`${storeName}: backlink tag enforcement`, () => {
+export const describeBacklinkTagContract = (subject: ConformanceStore) =>
+	describe(`${subject.name}: backlink tag enforcement`, () => {
 		const run = <A, E>(self: Effect.Effect<A, E, EventStore | EventStoreReader>) =>
 			self.pipe(
 				Effect.provideServiceEffect(EventStoreReader, EventStore),
-				Effect.provide(makeLayer(registry))
+				Effect.provide(subject.layer(registry))
 			)
 
 		describe("append", () => {
@@ -147,38 +148,34 @@ export const describeBacklinkTagContract = (storeName: string, makeLayer: StoreL
 				)
 			)
 
-			it.effect("skips a target this store doesn't have locally yet, rather than failing", () =>
-				run(
-					Effect.gen(function* () {
-						const { store, ids } = yield* setup
-						// An external id no store in this contract has been given —
-						// "reference events arrive late" (project rule): a local store
-						// must not refuse an append merely because it hasn't replicated
-						// a reference yet. The real guarantee lives server-side, in
-						// `insertReplicatedEvent`, tested below.
-						const neverSeen = asWrongTag<"Assignment">(
-							"wrongtag-0000000000000000000000000000000000000000000000000000"
-						)
-						const chain = DraftEventChain.create(registry).addWithRef("refused", {
-							tag: "Refused",
-							payload: {},
-							backlinks: { assignment: neverSeen },
+			// Contract rule 1: an external parent the store does not hold refuses the
+			// append with `MissingCausalParent`, never a tag mismatch. Today memory
+			// and Postgres accept the append and SQLite fails with
+			// `ChainExecutionError` (B1).
+			itEffectUnless(subject, "B1")(
+				"refuses a target the store does not hold as MissingCausalParent, not a tag mismatch (B1)",
+				() =>
+					run(
+						Effect.gen(function* () {
+							const { store } = yield* setup
+							const neverSeen = asWrongTag<"Assignment">(
+								"wrongtag-0000000000000000000000000000000000000000000000000000"
+							)
+							const chain = DraftEventChain.create(registry).addWithRef("refused", {
+								tag: "Refused",
+								payload: {},
+								backlinks: { assignment: neverSeen },
+							})
+							const result = yield* store.append(chain).pipe(Effect.result)
+							expect(Result.isFailure(result) ? result.failure._tag : "Success").toBe(
+								"MissingCausalParent"
+							)
 						})
-						// Not a type mismatch to report on, and not a `MissingCausalParent`
-						// either — `append` does not check external existence (see
-						// `Commutativity.ts`'s module doc) — so this either succeeds or
-						// fails for a reason that has nothing to do with the tag check.
-						const result = yield* store.append(chain).pipe(Effect.result)
-						if (Result.isFailure(result)) {
-							expect(result.failure._tag).not.toBe("InvalidBacklinkTag")
-						}
-						void ids
-					})
-				)
+					)
 			)
 		})
 
-		describe("insertReplicatedEvent", () => {
+		describe.skipIf(!subject.capabilities.syncInbox)("insertReplicatedEvent", () => {
 			it.effect("refuses a backlink naming a stored event of the wrong tag", () =>
 				run(
 					Effect.gen(function* () {

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema as S, Stream } from "effect"
 
-import { DraftEventChain } from "../DraftEventChain.js"
-import { EventRegistry } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { makeLineageEventFilter } from "../LineageEventFilter.js"
+import { DraftEventChain } from "../../DraftEventChain.js"
+import { EventRegistry } from "../../EventRegistry.js"
+import { EventStore } from "../../GraphEventStoreClient.js"
+import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 
-import type { EventIdBrand } from "../GraphNode.js"
-import type { StoreLayerFactory } from "./queryWindowContract.js"
+import type { EventIdBrand } from "../../GraphNode.js"
+import type { ConformanceStore } from "./store.js"
 
 /**
  * Advisory (unpinned) reads, the same in every store that checks conflicts
@@ -33,8 +33,8 @@ type Reg = typeof advisoryRegistry
 
 const REASON = { reason: "test: an app version a command cannot hold" }
 
-export const describeAdvisoryReadContract = (storeName: string, makeLayer: StoreLayerFactory) =>
-	describe(`${storeName}: advisory reads`, () => {
+export const describeAdvisoryReadContract = (subject: ConformanceStore) =>
+	describe(`${subject.name}: advisory reads`, () => {
 		const seed = Effect.gen(function* () {
 			const store = yield* EventStore
 			const { namedIds } = yield* store.append(
@@ -91,7 +91,7 @@ export const describeAdvisoryReadContract = (storeName: string, makeLayer: Store
 					.append(work(account, "dispatch"), { validatedAgainst: context })
 					.pipe(Effect.result)
 				expect(result._tag).toBe("Success")
-			}).pipe(Effect.provide(makeLayer(advisoryRegistry)))
+			}).pipe(Effect.provide(subject.layer(advisoryRegistry)))
 		)
 
 		it.effect("a pinned read of the same filter still conflicts", () =>
@@ -106,7 +106,7 @@ export const describeAdvisoryReadContract = (storeName: string, makeLayer: Store
 					.pipe(Effect.result)
 				expect(result._tag).toBe("Failure")
 				if (result._tag === "Failure") expect(result.failure._tag).toBe("OptimisticLockError")
-			}).pipe(Effect.provide(makeLayer(advisoryRegistry)))
+			}).pipe(Effect.provide(subject.layer(advisoryRegistry)))
 		)
 
 		it.effect("pinned and advisory together: only the pinned filter conflicts", () =>
@@ -136,6 +136,6 @@ export const describeAdvisoryReadContract = (storeName: string, makeLayer: Store
 					.pipe(Effect.result)
 				expect(result._tag).toBe("Failure")
 				if (result._tag === "Failure") expect(result.failure._tag).toBe("OptimisticLockError")
-			}).pipe(Effect.provide(makeLayer(advisoryRegistry)))
+			}).pipe(Effect.provide(subject.layer(advisoryRegistry)))
 		)
 	})

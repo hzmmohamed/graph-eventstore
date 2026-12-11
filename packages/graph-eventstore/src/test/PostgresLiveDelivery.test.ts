@@ -8,7 +8,7 @@ import { EventStore } from "../GraphEventStoreClient.js"
 import { PostgresStoreLayer } from "../GraphEventStoreClientPostgres.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { describePg, TestSqlLayer } from "./postgresFixtures.js"
-import { subscribeRegistry } from "./subscribeContract.js"
+import { subscribeRegistry } from "./conformance/subscribeContract.js"
 
 import type { Duration, Scope } from "effect"
 
