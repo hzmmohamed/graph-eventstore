@@ -51,16 +51,16 @@ import { filterMatcher } from "./FilterMatch.js"
 import { describeSqlError } from "./PostgresUtils.js"
 import { makeLiveFrontier, runListenSession, watchSubscription } from "./PostgresLiveDelivery.js"
 import type { HighWaterMark, LiveFrontier } from "./PostgresLiveDelivery.js"
-import { decodeFailureOf } from "./ChainDecodeFailure.js"
-import { ChainExecutionError, isInputSlot, isNodeRef } from "./DraftEventChain.js"
+import { planAppend } from "./AppendPlan.js"
+import { ChainExecutionError } from "./DraftEventChain.js"
 import {
 	backlinkMigrationsOf,
 	lacksMigratedKey,
 	makeBacklinkMigrator,
 } from "./BacklinkMigration.js"
-import { backlinkPathEntry, enforceCommutativity, ensureEmittable, presentBacklinks } from "./AppendChecks.js"
+import { presentBacklinks } from "./AppendChecks.js"
 import { backlinkTagMismatch, EventTagSchema } from "./EventRegistry.js"
-import { EventIdSchema, hashEvent } from "./EventHash.js"
+import { EventIdSchema } from "./EventHash.js"
 import {
 	buildEncodedEventNode,
 	buildLiveEventNode as buildLiveEventNodeShared,
@@ -2337,11 +2337,6 @@ export const make = <Reg extends SealedEventRegistry>(
 						>
 					: never =>
 					Effect.gen(function* () {
-						yield* ensureEmittable(
-							eventRegistry,
-							chain.nodes.map((n) => n.tag)
-						)
-
 						const startTime = yield* DateTime.now
 						const eventTags = chain.nodes.map((n) => n.tag).join(",")
 
@@ -2358,219 +2353,96 @@ export const make = <Reg extends SealedEventRegistry>(
 							eventTags,
 						})
 
-						// Content-addressed IDs are derived, not allocated: an event's id
-						// is hashEvent(tag, canonical payload, occurredAt, resolved
-						// backlinks). Because a child's backlinks resolve to earlier nodes'
-						// already-computed hashes and the chain is topologically ordered,
-						// each id is computed inside the single resolution pass below.
-						//
-						// occurredAt is part of the hash and must equal the stored value,
-						// so resolve `occurredAt ?? now` ONCE and reuse it.
 						const now = yield* DateTime.now
-						const occurredAts = chain.nodes.map((n) => n.occurredAt ?? now)
-
-						// Canonically encode each payload via its declared Schema before
-						// hashing, so DateTime/HashSet/etc. normalize identically across
-						// every store.
-						const encodedPayloads = yield* Effect.all(
-							chain.nodes.map((node) => {
-								// A payload that failed to decode when the chain was built fails the
-								// append here (`add` does not throw on it).
-								const decodeFailure = decodeFailureOf(node)
-								if (decodeFailure !== undefined) {
-									return Effect.fail(
-										new ChainExecutionError({
-											refName: node.name ?? node.tag,
-											message: `Payload decoding failed for node "${node.name ?? node.tag}": ${decodeFailure}`,
-										})
-									)
-								}
-								return Schema.encodeEffect(eventRegistry.events[node.tag].payload)(node.payload).pipe(
-									Effect.mapError(
-										(e) =>
-											new ChainExecutionError({
-												refName: node.name ?? node.tag,
-												message: `Payload encoding failed for node "${node.name ?? node.tag}": ${String(e)}`,
-											})
-									)
-								)
-							})
-						)
-
-						// Resolve NodeRefs, compute content-addressed ids, and build
-						// namedIds — all in one topological pass.
-						const ids: string[] = []
-						const namedIds: Record<string, string> = {}
-						const nameToId = new Map<string, string>()
-						const resolvedNodes: Array<{
-							name: string | null
-							tag: string
-							payload: unknown
-							resolvedBacklinks: Record<string, string>
-						}> = []
-
-						for (let i = 0; i < chain.nodes.length; i++) {
-							const node = chain.nodes[i]
-
-							// Resolve backlinks
-							const resolvedBacklinks: Record<string, string> = {}
-							for (const [key, value] of Object.entries(node.backlinks)) {
-								if (isNodeRef(value)) {
-									const resolvedId = nameToId.get(value.name)
-									if (!resolvedId) {
-										return yield* Effect.fail(
-											new ChainExecutionError({
-												refName: value.name,
-												message:
-													`Cannot resolve reference to "${value.name}" in node "${node.name}". ` +
-													`The referenced node must be defined earlier in the chain.`,
-											})
-										)
-									}
-									resolvedBacklinks[key] = resolvedId
-								} else if (isInputSlot(value)) {
-									return yield* Effect.fail(
-										new ChainExecutionError({
-											refName: value.name,
-											message:
-												`Unsatisfied input slot "${value.name}" in node "${node.name}". ` +
-												`Use provide() or compose() to satisfy all inputs before appending.`,
-										})
-									)
-								} else if (value == null) {
-									return yield* Effect.fail(
-										new ChainExecutionError({
-											refName: key,
-											message:
-												`Backlink "${key}" in node "${node.name ?? node.tag}" resolved to null. ` +
-												`This usually means a ctx.refs reference pointed to a non-existent name.`,
-										})
-									)
-								} else {
-									// It's an existing EventIdBrand (string)
-									resolvedBacklinks[key] = value as string
-								}
-							}
-
-							// Backlinks resolved → the content-addressed id is determined.
-							const nodeId = hashEvent({
-								tag: node.tag,
-								payload: encodedPayloads[i],
-								occurredAt: occurredAts[i],
-								backlinks: resolvedBacklinks,
-							})
-							ids.push(nodeId)
-
-							if (node.name !== null) {
-								nameToId.set(node.name, nodeId)
-								namedIds[node.name] = nodeId
-							}
-
-							resolvedNodes.push({
-								name: node.name,
-								tag: node.tag,
-								payload: node.payload,
-								resolvedBacklinks,
-							})
-						}
-
-						// Serialise appends. Held until this transaction commits, so:
-						// (1) the conflict check below sees every earlier commit, which is
-						//     what makes requirements hold under concurrency (READ COMMITTED
-						//     alone lets two commands both pass, then both commit), and
-						// (2) commits land in sequence_number order, so a checkpoint "up
-						//     to N" can never overtake an N-1 still in flight.
-						// Keyed per table, so separate stores never contend.
-						yield* sql`SELECT pg_advisory_xact_lock(hashtext(${`graph_eventstore.append:${table}`}))`.withoutTransform.pipe(
-							Effect.mapError(
-								(e) =>
-									new PersistedStorageError({
-										message: describeSqlError(e),
-										cause: e,
-									})
-							)
-						)
-
-						// 3. Conflict check. Deferred until here (rather than the top of
-						// append) because it needs the chain's content-addressed ids in
-						// order to exempt them — see checkConflicts.
-						if (options?.validatedAgainst) {
-							yield* Effect.logDebug("Checking for optimistic lock conflicts", {
-								expectedSequence: options.validatedAgainst.atSequence,
-							})
-
-							yield* checkConflicts(options.validatedAgainst, ids).pipe(
-								Effect.catchTag("OptimisticLockError", (error) => {
-									return Metric.update(appendConflictsTotal, 1).pipe(
-										Effect.andThen(
-											Effect.annotateCurrentSpan({
-												"append.conflict_detected": true,
-												"append.expected_sequence": error.expectedSequence,
-												"append.actual_sequence": error.actualSequence,
-											})
-										),
-										Effect.andThen(() =>
-											Effect.logWarning("Optimistic lock conflict detected", {
-												expectedSequence: error.expectedSequence,
-												actualSequence: error.actualSequence,
-											})
-										),
-										Effect.andThen(() => Effect.fail(error))
-									)
-								})
-							)
-						}
-
-						// 4. Compute flat_ids for all nodes
-						const inChainIds = new Set(ids)
-						const flatIdsPerNode: string[][] = []
-						const backlinkPathsPerNode: Array<Record<string, unknown>> = []
-
-						// Collect all external parent IDs we need to look up
-						const externalParentIds = new Set<string>()
-						for (const node of resolvedNodes) {
-							for (const parentId of Object.values(node.resolvedBacklinks)) {
-								if (!inChainIds.has(parentId)) {
-									externalParentIds.add(parentId)
-								}
-							}
-						}
-
-						// External parents' flat_ids and backlink_paths: from the parent
-						// cache, the misses in one batch read. The rows read are cached
+						// The rows `parents` read from the table (cache misses), cached
 						// after the commit (see rememberParents).
-						const parentLookups = yield* Effect.forEach([...externalParentIds], (id) =>
-							Effect.map(Cache.getOption(parentMetaCache, id), (meta) => ({ id, meta }))
-						)
-						const parentMisses = parentLookups.flatMap(({ id, meta }) =>
-							Option.isNone(meta) ? [id] : []
-						)
-						const parentsRead: ReadonlyArray<readonly [string, ParentMeta]> =
-							parentMisses.length === 0
-								? []
-								: (yield* sql`
-											SELECT id, tag, flat_ids, backlink_paths FROM ${sql(table)}
-											WHERE id IN ${sql.in(parentMisses)}
-										`).map(
-										(row) =>
-											[
-												row.id as string,
-												{
-													tag: row.tag as string,
-													flatIds: row.flat_ids as ReadonlyArray<string>,
-													backlinkPaths: (row.backlink_paths ?? {}) as Record<string, unknown>,
-												},
-											] as const
+						let parentsRead: ReadonlyArray<readonly [string, ParentMeta]> = []
+						const { events, namedIds } = yield* planAppend(eventRegistry, chain, {
+							now,
+							checkConflicts: (ids) =>
+								Effect.gen(function* () {
+									// Serialise appends. Held until this transaction commits, so:
+									// (1) the conflict check below sees every earlier commit, which is
+									//     what makes requirements hold under concurrency (READ COMMITTED
+									//     alone lets two commands both pass, then both commit), and
+									// (2) commits land in sequence_number order, so a checkpoint "up
+									//     to N" can never overtake an N-1 still in flight.
+									// Keyed per table, so separate stores never contend.
+									yield* sql`SELECT pg_advisory_xact_lock(hashtext(${`graph_eventstore.append:${table}`}))`.withoutTransform.pipe(
+										Effect.mapError(
+											(e) =>
+												new PersistedStorageError({
+													message: describeSqlError(e),
+													cause: e,
+												})
+										)
 									)
-						const externalParents = new Map<string, ParentMeta>([
-							...parentLookups.flatMap(({ id, meta }) =>
-								Option.match(meta, {
-									onNone: () => [],
-									onSome: (m) => [[id, m] as const],
-								})
-							),
-							...parentsRead,
-						])
+									if (!options?.validatedAgainst) return
+									// The chain's own ids are exempt — see checkConflicts.
+									yield* Effect.logDebug("Checking for optimistic lock conflicts", {
+										expectedSequence: options.validatedAgainst.atSequence,
+									})
+									yield* checkConflicts(options.validatedAgainst, ids).pipe(
+										Effect.catchTag("OptimisticLockError", (error) =>
+											Metric.update(appendConflictsTotal, 1).pipe(
+												Effect.andThen(
+													Effect.annotateCurrentSpan({
+														"append.conflict_detected": true,
+														"append.expected_sequence": error.expectedSequence,
+														"append.actual_sequence": error.actualSequence,
+													})
+												),
+												Effect.andThen(() =>
+													Effect.logWarning("Optimistic lock conflict detected", {
+														expectedSequence: error.expectedSequence,
+														actualSequence: error.actualSequence,
+													})
+												),
+												Effect.andThen(() => Effect.fail(error))
+											)
+										)
+									)
+								}),
+							// From the parent cache, the misses in one batch read.
+							parents: (parentIds) =>
+								Effect.gen(function* () {
+									const lookups = yield* Effect.forEach(parentIds, (id) =>
+										Effect.map(Cache.getOption(parentMetaCache, id), (meta) => ({ id, meta }))
+									)
+									const misses = lookups.flatMap(({ id, meta }) => (Option.isNone(meta) ? [id] : []))
+									parentsRead =
+										misses.length === 0
+											? []
+											: (yield* sql`
+													SELECT id, tag, flat_ids, backlink_paths FROM ${sql(table)}
+													WHERE id IN ${sql.in(misses)}
+												`).map(
+													(row) =>
+														[
+															row.id as string,
+															{
+																tag: row.tag as string,
+																flatIds: row.flat_ids as ReadonlyArray<string>,
+																backlinkPaths: (row.backlink_paths ?? {}) as Record<string, unknown>,
+															},
+														] as const
+												)
+									return new Map<string, ParentMeta>([
+										...lookups.flatMap(({ id, meta }) =>
+											Option.match(meta, {
+												onNone: () => [],
+												onSome: (m) => [[id, m] as const],
+											})
+										),
+										...parentsRead,
+									])
+								}),
+							missingParents: "accept",
+							backlinkPaths: true,
+							derivePending: migrator.derivePending,
+							commutativity: commutativityReader,
+						})
+						const ids = events.map((event) => event.id)
 						// Only an outermost transaction's commit makes the rows read
 						// durable for us: nested in a caller's transaction, a parent the
 						// caller wrote earlier in it could still roll back.
@@ -2579,116 +2451,17 @@ export const make = <Reg extends SealedEventRegistry>(
 							([, depth]) => depth === 0
 						)
 
-						// Compute flat_ids for each node in order
-						for (let i = 0; i < resolvedNodes.length; i++) {
-							const node = resolvedNodes[i]
-							const parentIds = Object.values(node.resolvedBacklinks)
-
-							let flatIds: string[] = [...parentIds]
-
-							for (const parentId of parentIds) {
-								if (inChainIds.has(parentId)) {
-									// Parent is in this chain - find its flat_ids
-									const parentIndex = ids.indexOf(parentId)
-									if (parentIndex >= 0 && parentIndex < i) {
-										flatIds = [...flatIds, ...flatIdsPerNode[parentIndex]]
-									}
-								} else {
-									// Parent is external - use fetched flat_ids
-									const parentFlat = externalParents.get(parentId)?.flatIds ?? []
-									flatIds = [...flatIds, ...parentFlat]
-								}
-							}
-
-							flatIdsPerNode.push(Array.from(new Set(flatIds)))
-
-							// Compute backlink_paths for this node
-							const backlinkPaths: Record<string, unknown> = {}
-							for (const [key, parentId] of Object.entries(node.resolvedBacklinks)) {
-								let parentTag: string
-								let parentBP: Record<string, unknown>
-
-								if (inChainIds.has(parentId)) {
-									const parentIndex = ids.indexOf(parentId)
-									parentTag = resolvedNodes[parentIndex].tag
-									parentBP =
-										parentIndex >= 0 && parentIndex < i
-											? (backlinkPathsPerNode[parentIndex] as Record<string, unknown>)
-											: {}
-								} else {
-									const meta = externalParents.get(parentId)
-									parentTag = meta?.tag ?? ""
-									parentBP = (meta?.backlinkPaths ?? {}) as Record<string, unknown>
-								}
-
-								// A real id of the wrong tag (2026-11-08 incident), checked on
-								// `parentTag` already in hand — in-chain from `resolvedNodes`,
-								// external from the ONE batched `externalParents` read above
-								// (the same `WHERE id IN (...)` this loop already pays for).
-								// No added query. Unresolved (`""`, an external parent this
-								// batch didn't find) is skipped, not failed: existence is a
-								// separate, server-side concern (`insertReplicatedEvent`).
-								if (parentTag !== "") {
-									const expectedTags = backlinkTagMismatch(eventRegistry, node.tag, key, parentTag)
-									if (expectedTags !== undefined) {
-										return yield* Effect.fail(
-											new InvalidBacklinkTag({
-												eventTag: node.tag,
-												backlinkKey: key,
-												targetId: parentId,
-												actualTag: parentTag,
-												expectedTags,
-											})
-										)
-									}
-								}
-
-								backlinkPaths[key] = backlinkPathEntry(
-									eventRegistry.events[node.tag]?.backlinks[key],
-									parentId,
-									parentTag,
-									parentBP
-								)
-							}
-							backlinkPathsPerNode.push(backlinkPaths)
-						}
-
-						// 4b. Enforce commutativity rules, over the backlinks reads will
-						// present: an added key the writer omitted is derived first.
-						const effectiveBacklinks = yield* migrator.derivePending(
-							resolvedNodes.map((node, i) => ({
-								id: ids[i],
-								tag: node.tag,
-								encodedPayload: encodedPayloads[i],
-								encodedBacklinks: node.resolvedBacklinks,
-								occurredAt: occurredAts[i],
-								ancestorClosure: flatIdsPerNode[i],
-							}))
-						)
-						const commutativityNodes = resolvedNodes.map((node, i) => ({
-							id: ids[i],
-							tag: node.tag,
-							backlinks: effectiveBacklinks[i],
-							backlinkPaths: backlinkPathsPerNode[i],
-							ancestorClosure: flatIdsPerNode[i],
-						}))
-						// Backlink tags were already checked above, against `parentTag`
-						// — the one batched external-parent read, not a second pass.
-						yield* enforceCommutativity(eventRegistry, commutativityNodes, commutativityReader)
-
-						// 5. Bulk insert all events.
-						// (now, occurredAts, and encodedPayloads were computed up front so
-						// the stored occurredAt matches the value folded into each id.)
-						const encodedRows = resolvedNodes.map((node, i) => ({
-							id: ids[i],
-							tag: node.tag,
-							payload: JSON.stringify(encodedPayloads[i]),
-							occurred_at: DateTime.formatIso(occurredAts[i]),
+						// Bulk insert all events; the stored occurredAt is the one folded into each id.
+						const encodedRows = events.map((event) => ({
+							id: event.id,
+							tag: event.tag,
+							payload: JSON.stringify(event.encodedPayload),
+							occurred_at: DateTime.formatIso(event.occurredAt),
 							persisted_at: DateTime.formatIso(now),
 							synced_at: DateTime.formatIso(now),
-							backlinks: JSON.stringify(node.resolvedBacklinks),
-							flat_ids: JSON.stringify(flatIdsPerNode[i]),
-							backlink_paths: JSON.stringify(backlinkPathsPerNode[i]),
+							backlinks: JSON.stringify(event.backlinks),
+							flat_ids: JSON.stringify(event.ancestorClosure),
+							backlink_paths: JSON.stringify(event.backlinkPaths),
 						}))
 
 						let lastSequenceNumber: SequenceNumber
