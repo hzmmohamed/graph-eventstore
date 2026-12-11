@@ -2,7 +2,8 @@
  * The store laws of V03 (`laws/StoreLaws.ts`) on every store of 0.1:
  * idempotence, order and missing parent (part 1); filter algebra, agreement
  * with `filterMatcher` (the SQL compilers), conformance with the memory store
- * and convergence through `insertReplicatedEvent` (part 2), each over 200
+ * and convergence through `insertReplicatedEvent` (part 2); positions and
+ * registry evolution (part 3), each over 200
  * generated histories of the library fixture. Postgres runs with `GES_PG_URL` (skipped and listed
  * otherwise). A divergence a law finds is marked on its store with its bug id
  * (`docs/architecture/module-analysis.md` §2): the law runs as `it.fails`
@@ -25,12 +26,19 @@ import * as History from "../laws/History.js"
 import * as StoreLaws from "../laws/StoreLaws.js"
 import { libraryRegistry } from "./conformance/libraryRegistry.js"
 import { describePg, TestSqlLayer } from "./postgresFixtures.js"
+import * as Evolution from "./registryEvolutionFixtures.js"
 
 import type * as Orders from "../laws/Orders.js"
 import type { KnownGap } from "./conformance/index.js"
 
 /** Histories per law per store (the V03 "Done when"). */
 const HISTORIES = 200
+
+/**
+ * The evolution law's registry revisions: n, and n+1 adding backlinks to
+ * `TripObserved` (derived at read time) and deprecating `OldThing`.
+ */
+const evolution = { before: Evolution.base.seal(), after: Evolution.registry }
 
 type Law =
 	| "idempotence"
@@ -41,6 +49,8 @@ type Law =
 	| "filterAgreement"
 	| "conformance"
 	| "convergence"
+	| "positions"
+	| "evolution"
 
 interface LawConfig<R> {
 	readonly name: string
@@ -69,7 +79,14 @@ const runStoreLaws = <R>(config: LawConfig<R>): void => {
 			plan: History.HistoryPlan,
 			seed: number
 		) => Effect.Effect<
-			{ coverage?: Orders.Coverage; tried?: number; filters?: StoreLaws.FilterCoverage; converged?: boolean },
+			{
+				coverage?: Orders.Coverage
+				tried?: number
+				filters?: StoreLaws.FilterCoverage
+				converged?: boolean
+				positions?: StoreLaws.PositionCoverage
+				evolution?: StoreLaws.EvolutionCoverage
+			},
 			StoreLaws.StoreLawViolation,
 			R
 		>
@@ -127,6 +144,13 @@ const runStoreLaws = <R>(config: LawConfig<R>): void => {
 	filterLaw("conformance", "conformance", "reads, counts and subscriptions equal the memory store's")
 	law("convergence", "two replicas exchanging halves through insertReplicatedEvent, in any legal order, hold the same events", histories, (plan, seed) =>
 		StoreLaws.convergence(libraryRegistry, config.layer, plan, { seed }).pipe(Effect.as({ converged: true }))
+	)
+	law("positions", "a subscription resumed from any position has no gap and no repeat", histories, (plan, seed) =>
+		StoreLaws.positions(libraryRegistry, config.layer, plan, { seed }).pipe(Effect.map((positions) => ({ positions })))
+	)
+	const evolving = History.accepted(evolution.before, { maxEvents: config.maxEvents }).arbitrary
+	law("evolution", "a history written under revision n reads under n+1, payloads decoding and migrated backlinks inside the closure", evolving, (plan) =>
+		StoreLaws.evolution(evolution.before, evolution.after, config.layer, plan).pipe(Effect.map((evolution) => ({ evolution })))
 	)
 }
 
