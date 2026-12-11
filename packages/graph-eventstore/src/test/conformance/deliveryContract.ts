@@ -1,7 +1,7 @@
 /**
  * Who hears an event, and how often: a replicated insert of an event already
  * held is not delivered again, nor announced as a new sequence number (B8); a reader view hears what a writer view of
- * the same store appends, when the two are built separately (B9).
+ * the same store appends (B9, fixed by T20: memory and SQLite derive both views from one instance).
  */
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Fiber, Schedule, Schema as S, Stream } from "effect"
@@ -90,10 +90,8 @@ export const describeDeliveryContract = (subject: ConformanceStore) =>
 			})
 		})
 
-		// Memory's views are two stores; SQLite's share the rows but not the
-		// in-process notification.
-		describe.skipIf(subject.views === undefined)("separately built views", () => {
-			itLiveUnless(subject, "B9")(
+		describe.skipIf(subject.views === undefined)("reader and writer views", () => {
+			it.live(
 				"a reader view reads and hears what a writer view appends (B9)",
 				() =>
 					Effect.gen(function* () {

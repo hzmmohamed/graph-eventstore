@@ -1031,202 +1031,78 @@ export class EventStore extends Context.Service<
 >()("EventStore") {}
 
 /**
- * Read-only subset of the EventStore.
+ * The members of {@link EventStore} a reader sees: reads, subscriptions and the
+ * pending-work queries. {@link EventStoreReader}'s shape is exactly this pick.
+ */
+const readerMembers = [
+	"registry",
+	"getLatestSequenceNumber",
+	"safeFrontier",
+	"unregisteredTagsBetween",
+	"safeFrontierChanges",
+	"readRange",
+	"subscribe",
+	"getById",
+	"captureContext",
+	"queryStream",
+	"queryEncodedStream",
+	"queryCount",
+	"subscribeToLatestSequence",
+	"getPendingLocalEvents",
+	"getPendingChains",
+] as const satisfies ReadonlyArray<keyof EventStore["Service"]>
+
+/**
+ * The members of {@link EventStore} a writer sees: append and the replication
+ * writes. {@link EventStoreWriter}'s shape is exactly this pick.
+ */
+const writerMembers = [
+	"registry",
+	"append",
+	"replicateFromRemote",
+	"insertReplicatedEvent",
+	"markEventsSynced",
+] as const satisfies ReadonlyArray<keyof EventStore["Service"]>
+
+/**
+ * Read-only view of the EventStore: a `Pick` of its members.
  * Use this for consumers that only need to query/subscribe (e.g. projectors).
+ * Each store's layer provides it from the same instance as `EventStore` (B9).
  */
 export class EventStoreReader extends Context.Service<
 	EventStoreReader,
-	{
-		readonly registry: SealedEventRegistry
-
-		readonly getLatestSequenceNumber: Effect.Effect<number, PersistedStorageError>
-
-		/**
-		 * The safe frontier, when the store has one (Postgres): every sequence
-		 * number at or below it is committed or will never appear, so nothing
-		 * can still be inserted below it. Stores that commit synchronously
-		 * (memory) leave it out; their head is already safe.
-		 */
-		readonly safeFrontier?: Effect.Effect<number, PersistedStorageError>
-
-		/**
-		 * Events of tags this registry does not know, per tag, in `(after, upTo]`,
-		 * when the store can count them (Postgres). No read delivers them; the
-		 * projector runtimes call it when they advance past such a range, to say so.
-		 */
-		readonly unregisteredTagsBetween?: (
-			after: number,
-			upTo: number
-		) => Effect.Effect<ReadonlyArray<UnregisteredTagCount>, PersistedStorageError>
-
-		/**
-		 * The safe frontier as it advances (the live tracker's changes; the
-		 * current value first), when the store has one (Postgres). The shared
-		 * feed (`projector/Feed.ts`) wakes on it.
-		 */
-		readonly safeFrontierChanges?: Stream.Stream<number>
-
-		/**
-		 * Rows in `(after, upTo]`, ascending by sequence, at most `limit`, decoded
-		 * as `subscribe` decodes them (added backlinks migrated). A row that does
-		 * not decode is its marker, in its place. Never reads past `upTo`; the
-		 * caller passes a sequence at or below the safe frontier. Postgres only.
-		 */
-		readonly readRange?: (
-			options: RangeReadOptions
-		) => Effect.Effect<RangeRead, PersistedStorageError>
-
-		/**
-		 * Matching events as they are held: the backlog, then arrivals.
-		 *
-		 * Delivers NEW events only; a rewrite of an event already held (sync
-		 * bookkeeping) is never delivered. It attaches before returning, so a
-		 * write after this resolves is delivered however late the stream is
-		 * first pulled, and the backlog/tail seam neither drops nor repeats an
-		 * event. The backlog puts parents before children; arrivals come in
-		 * arrival order. See `SubscribeOptions` and `Delivered` for `from`,
-		 * `until` and the cursor contract.
-		 */
-		readonly subscribe: <
-			Reg extends SealedEventRegistry,
-			Tag extends keyof Reg["events"] & string,
-			Filters extends FilterExpr<Reg, Tag>,
-		>(
-			filter: Filters,
-			options?: SubscribeOptions
-		) => Effect.Effect<
-			Stream.Stream<
-				Delivered<LiveEventNode<Reg, TagsOfFilter<Filters>>>,
-				PersistedStorageError
-			>,
-			PersistedStorageError,
-			Scope.Scope
-		>
-
-		readonly getById: <Reg extends SealedEventRegistry, T extends keyof Reg["events"] & string>(
-			id: string
-		) => Effect.Effect<LiveEventNode<Reg, T>, EventNotFoundError | PersistedStorageError, never>
-
-		readonly captureContext: <
-			Reg extends SealedEventRegistry,
-			F extends Record<string, FilterExpr<Reg>>,
-		>(
-			filters: F
-		) => Effect.Effect<FineGrainedContext<Reg, F>, PersistedStorageError, never>
-
-		readonly queryStream: <
-			F extends FilterExpr<SealedEventRegistry, string>,
-			Reg extends SealedEventRegistry = RegistryOfFilter<F>,
-		>(
-			filter: F,
-			maxSequenceNumber?: number,
-			fromSequenceNumber?: number,
-			readOptions?: ReadOptions
-		) => Effect.Effect<
-			Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
-			PersistedStorageError
-		>
-
-		readonly queryEncodedStream: <
-			F extends FilterExpr<SealedEventRegistry, string>,
-			Reg extends SealedEventRegistry = RegistryOfFilter<F>,
-		>(
-			filter: F,
-			maxSequenceNumber?: number,
-			fromSequenceNumber?: number
-		) => Effect.Effect<
-			Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
-			PersistedStorageError
-		>
-
-		readonly queryCount: <
-			Reg extends SealedEventRegistry,
-			T extends keyof Reg["events"] & string,
-			F extends FilterExpr<Reg, T>,
-		>(
-			filter: F,
-			maxSequenceNumber?: number,
-			fromSequenceNumber?: number
-		) => Effect.Effect<number, PersistedStorageError>
-
-		readonly subscribeToLatestSequence: Effect.Effect<
-			Stream.Stream<number, PersistedStorageError>,
-			PersistedStorageError
-		>
-
-		readonly getPendingLocalEvents: <Reg extends SealedEventRegistry>() => Effect.Effect<
-			ReadonlyArray<LiveEventNode<Reg>>,
-			PersistedStorageError
-		>
-
-		readonly getPendingChains: (
-			deviceId: string
-		) => Effect.Effect<ReadonlyArray<EventChain>, PersistedStorageError>
-	}
+	Pick<EventStore["Service"], (typeof readerMembers)[number]>
 >()("EventStoreReader") {}
 
 /**
- * Write-only subset of the EventStore.
+ * Write-only view of the EventStore: a `Pick` of its members.
  * Use this for consumers that only need to append events (e.g. command handlers).
+ * Each store's layer provides it from the same instance as `EventStore` (B9).
  */
 export class EventStoreWriter extends Context.Service<
 	EventStoreWriter,
-	{
-		readonly registry: SealedEventRegistry
-
-		readonly append: <
-			Reg extends SealedEventRegistry,
-			Defined extends Record<string, string>,
-			Required extends Record<string, string>,
-		>(
-			chain: DraftEventChain<Reg, Defined, Required>,
-			options?: { readonly validatedAgainst?: FineGrainedContext<Reg> }
-		) => keyof Required extends never
-			? Effect.Effect<
-					AppendResult<Reg, Defined>,
-					OptimisticLockError | GraphStoreError | ChainExecutionError
-				>
-			: never
-
-		readonly replicateFromRemote: (
-			eventId: string
-		) => Effect.Effect<
-			ReplicationResult,
-			| PersistedStorageError
-			| ContentAddressMismatch
-			| UnregisteredEventTag
-			| MissingCausalParent
-			| InvalidBacklinkTag,
-			Fetcher
-		>
-
-		/**
-		 * Insert an event received from a remote.
-		 *
-		 * Fails as the store's `insertReplicatedEvent`: {@link ContentAddressMismatch},
-		 * {@link UnregisteredEventTag}, {@link MissingCausalParent} or
-		 * {@link InvalidBacklinkTag} (`checkReplicated`, `Replication.ts`). The ancestor
-		 * closure is DERIVED from those parents rather than taken from the
-		 * sender — reachability is what scopes are built on, so a store that
-		 * restated a remote's claim about it would let a peer place an event in
-		 * scopes it does not belong to, and out of ones it does.
-		 */
-		readonly insertReplicatedEvent: (
-			event: FetchEventResponse
-		) => Effect.Effect<
-			void,
-			| PersistedStorageError
-			| ContentAddressMismatch
-			| UnregisteredEventTag
-			| MissingCausalParent
-			| InvalidBacklinkTag
-		>
-
-		readonly markEventsSynced: (
-			eventIds: ReadonlyArray<string>
-		) => Effect.Effect<void, PersistedStorageError>
-	}
+	Pick<EventStore["Service"], (typeof writerMembers)[number]>
 >()("EventStoreWriter") {}
+
+/** The named members of `store` that it defines (an optional member it leaves out stays out). */
+const pickMembers = <S extends object, K extends keyof S>(
+	store: S,
+	keys: ReadonlyArray<K>
+): Pick<S, K> => {
+	const view: Partial<Pick<S, K>> = {}
+	for (const key of keys) {
+		if (store[key] !== undefined) view[key] = store[key]
+	}
+	return view as Pick<S, K>
+}
+
+/** The reader view of a store instance: its {@link readerMembers}, the same functions. */
+export const readerOf = (store: EventStore["Service"]): EventStoreReader["Service"] =>
+	pickMembers(store, readerMembers)
+
+/** The writer view of a store instance: its {@link writerMembers}, the same functions. */
+export const writerOf = (store: EventStore["Service"]): EventStoreWriter["Service"] =>
+	pickMembers(store, writerMembers)
 
 /**
  * Creates a registry-scoped `getByIdAndTag` function that provides

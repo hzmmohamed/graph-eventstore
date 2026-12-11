@@ -78,6 +78,8 @@ import {
 	PersistedStorageError,
 	UndecodableEvent,
 	projectLayer,
+	readerOf,
+	writerOf,
 } from "./GraphEventStoreClient.js"
 import type {
 	OnUndecodable,
@@ -3199,7 +3201,8 @@ export const liveNodesCreatedTotal = Metric.counter(
 /**
  * Creates a Layer that provides the Postgres implementation
  * of our GraphEventStore, including EventStoreReader and EventStoreWriter.
- * All three tags share the same underlying instance (single `make` call).
+ * All three tags share the same underlying instance (single `make` call);
+ * the reader and writer are its views (`readerOf`, `writerOf`).
  */
 export const PostgresStoreLayer = (
 	registry: SealedEventRegistry,
@@ -3208,40 +3211,16 @@ export const PostgresStoreLayer = (
 	const base = Layer.effect(EventStore, make(registry, options))
 	return Layer.mergeAll(
 		base,
-		projectLayer(base, EventStore, EventStoreReader, (store) => ({
-			registry: store.registry,
-			getLatestSequenceNumber: store.getLatestSequenceNumber,
-			...(store.safeFrontier === undefined ? {} : { safeFrontier: store.safeFrontier }),
-			...(store.safeFrontierChanges === undefined
-				? {}
-				: { safeFrontierChanges: store.safeFrontierChanges }),
-			...(store.readRange === undefined ? {} : { readRange: store.readRange }),
-			...(store.unregisteredTagsBetween === undefined
-				? {}
-				: { unregisteredTagsBetween: store.unregisteredTagsBetween }),
-			getById: store.getById,
-			queryStream: store.queryStream,
-			queryEncodedStream: store.queryEncodedStream,
-			queryCount: store.queryCount,
-			subscribe: store.subscribe,
-			subscribeToLatestSequence: store.subscribeToLatestSequence,
-			captureContext: store.captureContext,
-			getPendingLocalEvents: store.getPendingLocalEvents,
-			getPendingChains: store.getPendingChains,
-		})),
-		projectLayer(base, EventStore, EventStoreWriter, (store) => ({
-			registry: store.registry,
-			append: store.append,
-			replicateFromRemote: store.replicateFromRemote,
-			insertReplicatedEvent: store.insertReplicatedEvent,
-			markEventsSynced: store.markEventsSynced,
-		}))
+		projectLayer(base, EventStore, EventStoreReader, readerOf),
+		projectLayer(base, EventStore, EventStoreWriter, writerOf)
 	)
 }
 
 /**
- * Standalone read-side layer. Creates its own event store instance.
- * Use PostgresStoreLayer instead when reads and writes coexist.
+ * Standalone read-side layer. Creates its own event store instance over the
+ * same database: it reads what any writer on that database committed, and
+ * hears it through the database's notifications.
+ * Use PostgresStoreLayer instead when reads and writes coexist in one process.
  */
 export const PostgresReaderLayer = (
 	registry: SealedEventRegistry,
@@ -3251,32 +3230,13 @@ export const PostgresReaderLayer = (
 		Layer.effect(EventStore, make(registry, options)),
 		EventStore,
 		EventStoreReader,
-		(store) => ({
-			registry: store.registry,
-			getLatestSequenceNumber: store.getLatestSequenceNumber,
-			...(store.safeFrontier === undefined ? {} : { safeFrontier: store.safeFrontier }),
-			...(store.safeFrontierChanges === undefined
-				? {}
-				: { safeFrontierChanges: store.safeFrontierChanges }),
-			...(store.readRange === undefined ? {} : { readRange: store.readRange }),
-			...(store.unregisteredTagsBetween === undefined
-				? {}
-				: { unregisteredTagsBetween: store.unregisteredTagsBetween }),
-			getById: store.getById,
-			queryStream: store.queryStream,
-			queryEncodedStream: store.queryEncodedStream,
-			queryCount: store.queryCount,
-			subscribe: store.subscribe,
-			subscribeToLatestSequence: store.subscribeToLatestSequence,
-			captureContext: store.captureContext,
-			getPendingLocalEvents: store.getPendingLocalEvents,
-			getPendingChains: store.getPendingChains,
-		})
+		readerOf
 	)
 
 /**
- * Standalone write-side layer. Creates its own event store instance.
- * Use PostgresStoreLayer instead when reads and writes coexist.
+ * Standalone write-side layer. Creates its own event store instance over the
+ * same database.
+ * Use PostgresStoreLayer instead when reads and writes coexist in one process.
  */
 export const PostgresWriterLayer = (
 	registry: SealedEventRegistry,
@@ -3286,13 +3246,7 @@ export const PostgresWriterLayer = (
 		Layer.effect(EventStore, make(registry, options)),
 		EventStore,
 		EventStoreWriter,
-		(store) => ({
-			registry: store.registry,
-			append: store.append,
-			replicateFromRemote: store.replicateFromRemote,
-			insertReplicatedEvent: store.insertReplicatedEvent,
-			markEventsSynced: store.markEventsSynced,
-		})
+		writerOf
 	)
 
 /**

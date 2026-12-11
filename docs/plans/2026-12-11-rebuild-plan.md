@@ -661,6 +661,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** M · **depends on** T19 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Review round 1:** No aliases kept before 0.1 (C-05).
+- **Done in PR56:** `EventStoreReader` and `EventStoreWriter` are `Pick`s of `EventStore`'s service (one `getPendingChains` signature); `readerOf`/`writerOf` give an instance's views, and memory, SQLite and Postgres build their store layer as one instance with both views projected from it. Deleted without aliases: `InMemoryReaderLayer`, `InMemoryWriterLayer`, `SqliteReaderLayerWith`, `SqliteWriterLayerWith`, `SqliteStoreLayer` (`SqliteStoreLayerWith` stays). `PostgresReaderLayer`/`PostgresWriterLayer` keep separate instances over the shared database; the conformance case "a reader view reads and hears what a writer view appends" runs on all three (B9 fixed, its `it.fails` gone). Type test: `src/test/ReaderWriterViews.test.ts`. The key-value store is out of the build (KV00) and was not touched. T20 is done.
 
 #### T21. Memory store: strict, and simple inside
 
