@@ -1,5 +1,5 @@
 import type { LocalTagStats } from "./SyncPorts.js"
-import { selectPendingChains } from "./PendingChains.js"
+import { buildPendingChains, isPending } from "./PendingChains.js"
 import type { PendingChainsOptions } from "./PendingChains.js"
 import type { LocalOnlyOptions } from "./LocalOnly.js"
 import { resolveLocalOnlyTags } from "./LocalOnly.js"
@@ -521,7 +521,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				Effect.flatMap((state) => {
 					const pending: EventNode[] = []
 					for (const [, nodeData] of state.graph) {
-						if (!nodeData.isReplicated && !nodeData.isSynced && !localOnly.has(nodeData.tag)) {
+						if (isPending(nodeData, localOnly)) {
 							pending.push(nodeData)
 						}
 					}
@@ -536,130 +536,38 @@ export const make = <Reg extends SealedEventRegistry>(
 				Effect.mapError((e) => new PersistedStorageError({ cause: e }))
 			)
 
-		// Budget and window applied after the fact: these stores build every
-		// chain anyway, and none of them runs on a UI thread.
+		// Budget and window applied after the fact (`buildPendingChains`): this
+		// store builds every chain anyway, and does not run on a UI thread.
 		const getPendingChains = (
-			deviceId: string,
-			scope?: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>,
-			options?: PendingChainsOptions
-		): Effect.Effect<ReadonlyArray<EventChain>, PersistedStorageError> =>
-			allPendingChains(deviceId, scope).pipe(
-				Effect.map((chains) => selectPendingChains(chains, options))
-			)
-
-		const allPendingChains = (
 			deviceId: string,
 			// Scoped selection is a push-prioritisation feature and lands with
 			// the intentional-sync work. Dying is deliberate: silently ignoring
 			// a scope would send the WRONG events first while looking like it
 			// worked.
-			scope?: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>
+			scope?: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>,
+			options?: PendingChainsOptions
 		): Effect.Effect<ReadonlyArray<EventChain>, PersistedStorageError> =>
 			scope !== undefined && scope.length > 0
 				? Effect.die(new Error("getPendingChains(scope) is implemented only by the KV store"))
 				: Effect.gen(function* () {
 						const state = yield* Effect.tx(TxRef.get(stateRef))
-
-						const unsyncedEvents: EventNode[] = []
+						const pending: EventNode[] = []
 						for (const [, nodeData] of state.graph) {
-							if (!nodeData.isReplicated && !nodeData.isSynced && !localOnly.has(nodeData.tag)) {
-								unsyncedEvents.push(nodeData)
-							}
+							if (isPending(nodeData, localOnly)) pending.push(nodeData)
 						}
-
-						if (unsyncedEvents.length === 0) return []
-
-						const unsyncedIds = new Set<string>(unsyncedEvents.map((e) => e.id))
-						const eventsById = new Map<string, EventNode>(unsyncedEvents.map((e) => [e.id, e]))
-						const childrenOf = new Map<string, string[]>()
-
-						// Build parent→child adjacency
-						for (const event of unsyncedEvents) {
-							for (const parentId of Object.values(event.backlinks)) {
-								if (unsyncedIds.has(parentId)) {
-									const children = childrenOf.get(parentId) ?? []
-									children.push(event.id)
-									childrenOf.set(parentId, children)
-								}
-							}
-						}
-
-						// Find roots (events whose backlinks all point to synced/external events)
-						const roots: string[] = []
-						for (const event of unsyncedEvents) {
-							const allParentsSynced = Object.values(event.backlinks).every(
-								(parentId) => !unsyncedIds.has(parentId)
-							)
-							if (allParentsSynced) roots.push(event.id)
-						}
-
-						// BFS forward from each root to discover connected components
-						const visited = new Set<string>()
-						const chains: EventChain[] = []
-						const now = yield* DateTime.now
-
-						for (const rootId of roots) {
-							if (visited.has(rootId)) continue
-
-							const componentIds: string[] = []
-							const queue = [rootId]
-							while (queue.length > 0) {
-								const current = queue.shift()
-								if (current === undefined) break
-								if (visited.has(current)) continue
-								visited.add(current)
-								componentIds.push(current)
-								for (const childId of childrenOf.get(current) ?? []) {
-									if (!visited.has(childId)) queue.push(childId)
-								}
-							}
-
-							// Topological sort via Kahn's algorithm
-							const inDegree = new Map<string, number>()
-							const componentSet = new Set(componentIds)
-							for (const id of componentIds) inDegree.set(id, 0)
-							for (const id of componentIds) {
-								for (const childId of childrenOf.get(id) ?? []) {
-									if (componentSet.has(childId)) {
-										inDegree.set(childId, (inDegree.get(childId) ?? 0) + 1)
-									}
-								}
-							}
-
-							const sorted: PersistedEvent[] = []
-							const topoQueue = componentIds.filter((id) => inDegree.get(id) === 0)
-							while (topoQueue.length > 0) {
-								const id = topoQueue.shift()
-								if (id === undefined) break
-								const event = eventsById.get(id)
-								if (event === undefined) continue
-								sorted.push({
+						pending.sort((a, b) => a.sequenceNumber - b.sequenceNumber)
+						return yield* buildPendingChains(
+							pending.map(
+								(event): PersistedEvent => ({
 									id: toWireEventId(event.id as EventIdBrand),
 									tag: event.tag,
 									payload: event.payload,
 									backlinks: toWireBacklinks(event.backlinks as Record<string, EventIdBrand>),
 									occurredAt: event.occurredAt,
-								} satisfies PersistedEvent)
-								for (const childId of childrenOf.get(id) ?? []) {
-									if (!componentSet.has(childId)) continue
-									const deg = (inDegree.get(childId) ?? 1) - 1
-									inDegree.set(childId, deg)
-									if (deg === 0) topoQueue.push(childId)
-								}
-							}
-
-							if (sorted.length > 0) {
-								const [chainId] = yield* generateIds(1)
-								chains.push({
-									chainId,
-									events: sorted,
-									createdAt: now,
-									deviceId,
-								} as EventChain)
-							}
-						}
-
-						return chains
+								})
+							),
+							{ ...options, deviceId }
+						)
 					}).pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
 
 		// ================================================================
@@ -1084,7 +992,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							found.map(({ node }) => ({
 								id: node.id,
 								tag: node.tag,
-								pending: !node.isReplicated && !node.isSynced && !localOnly.has(node.tag),
+								pending: isPending(node, localOnly),
 							})),
 							withDescendants
 						)
