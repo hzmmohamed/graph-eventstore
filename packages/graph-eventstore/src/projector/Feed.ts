@@ -23,6 +23,7 @@
  * `PROJECTOR_FEED=1`; the runtimes pick it up from context
  * (`Effect.serviceOption(EventFeed)`), and run their old path without it.
  */
+import { Sequenced } from "../StoreCapabilities.js"
 import {
 	Clock,
 	Context,
@@ -42,13 +43,16 @@ import * as Arr from "effect/Array"
 import type { Scope } from "effect"
 
 import { or } from "../Filter.js"
-import { EventStoreReader, PersistedStorageError } from "../GraphEventStoreClient.js"
+import { EventStoreReader } from "../EventStore.js"
+import { PersistedStorageError } from "../StoreErrors.js"
+import type {
+	UndecodableEvent,
+} from "../EventStore.js"
 import type {
 	RangeItem,
 	RangeRead,
 	RangeReadOptions,
-	UndecodableEvent,
-} from "../GraphEventStoreClient.js"
+} from "../StoreCapabilities.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { ownPositions, sequenceRange } from "../Position.js"
 import { toRecord } from "./Freshness.js"
@@ -482,7 +486,7 @@ export const make = (
 ): Effect.Effect<
 	Context.Service.Shape<typeof EventFeed>,
 	PersistedStorageError,
-	EventStoreReader | Scope.Scope
+	EventStoreReader | Sequenced | Scope.Scope
 > =>
 	Effect.gen(function* () {
 		const { startAt: _startAt, settingsFor: _settingsFor, ...overrides } = options
@@ -499,8 +503,9 @@ export const make = (
 		})
 		const caps: WindowCaps = { events: config.windowEvents, bytes: config.windowBytes }
 		const store = yield* EventStoreReader
-		const readRange = store.readRange ?? readRangeVia(store)
-		const frontierNow = store.safeFrontier ?? store.getLatestSequenceNumber
+		const sequenced = yield* Sequenced
+		const readRange = sequenced.readRange ?? readRangeVia(store)
+		const frontierNow = sequenced.safeFrontier ?? sequenced.getLatestSequenceNumber
 
 		const frontier0 = yield* frontierNow
 		const startAt = yield* Option.match(Option.fromNullishOr(options.startAt), {
@@ -578,7 +583,7 @@ export const make = (
 		)
 
 		const awaitFrontierAbove = (hi: number) =>
-			Option.match(Option.fromNullishOr(store.safeFrontierChanges), {
+			Option.match(Option.fromNullishOr(sequenced.safeFrontierChanges), {
 				onNone: () => Effect.sleep(config.pollInterval),
 				onSome: (changes) =>
 					changes.pipe(
@@ -609,7 +614,7 @@ export const make = (
 				const now = yield* Clock.currentTimeMillis
 				const at = yield* Ref.get(movedAt)
 				const pos = yield* SubscriptionRef.get(position)
-				const head = yield* store.getLatestSequenceNumber.pipe(Effect.orElseSucceed(() => pos))
+				const head = yield* sequenced.getLatestSequenceNumber.pipe(Effect.orElseSucceed(() => pos))
 				if (now - at > stallMs && head > pos) {
 					yield* Effect.logWarning(
 						`feed: the position has not advanced for ${Math.round((now - at) / 1000)}s while the store moved on (position ${pos}, head ${head})`
@@ -735,5 +740,5 @@ export const make = (
 /** The process's feed, over the `EventStoreReader` in context. */
 export const layer = (
 	options: FeedOptions = {}
-): Layer.Layer<EventFeed, PersistedStorageError, EventStoreReader> =>
+): Layer.Layer<EventFeed, PersistedStorageError, EventStoreReader | Sequenced> =>
 	Layer.effect(EventFeed, make(options))

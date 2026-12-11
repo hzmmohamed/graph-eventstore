@@ -12,7 +12,7 @@ import { Effect, Exit, Schema as S, Stream } from "effect"
 
 import { CommandRegistry } from "../CommandRegistry.js"
 import { DraftEventChain } from "../DraftEventChain.js"
-import { EventStore } from "../GraphEventStoreClient.js"
+import { EventStore } from "../EventStore.js"
 import * as Model from "../Model.js"
 import * as Rule from "../Rule.js"
 import { eventIdSchema } from "../StoreSchemas.js"

@@ -1,7 +1,7 @@
 import { DateTime, Duration, Effect, Metric, Option } from "effect"
 
 import { backlinkTargets, isOptionalBacklink } from "./EventRegistry.js"
-import { EventStoreReader } from "./GraphEventStoreClient.js"
+import { EventStoreReader } from "./EventStore.js"
 
 import type {
 	OptionalBacklinkKeys,
@@ -13,8 +13,8 @@ import type {
 	EventNotFoundError,
 	EventTagMismatchError,
 	PersistedStorageError,
-} from "./GraphEventStoreClient.js"
-import { EventTagMismatchError as EventTagMismatchErrorValue } from "./GraphEventStoreClient.js"
+} from "./StoreErrors.js"
+import { EventTagMismatchError as EventTagMismatchErrorValue } from "./StoreErrors.js"
 import type { Brand, Schema } from "effect"
 
 // Metrics for ghost node operations

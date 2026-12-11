@@ -27,11 +27,12 @@
  * under a `SqlError`). The run's summary and its per-unit concerns
  * (`concernsOf`) are the caller's, which reads where each unit was left.
  */
+import { Sequenced } from "../StoreCapabilities.js"
 import * as SqlClient from "effect/sql/SqlClient"
 import { Cause, Clock, Data, Duration, Effect, HashMap, Metric, Option, pipe } from "effect"
 import * as Arr from "effect/Array"
 
-import { EventStoreReader } from "../GraphEventStoreClient.js"
+import { EventStoreReader } from "../EventStore.js"
 import { failureFields, failureMessage } from "../PostgresUtils.js"
 import * as CatchUp from "./CatchUp.js"
 import type { CatchUpUnit, StepOutcome } from "./CatchUp.js"
@@ -161,13 +162,13 @@ const drainUnit = (
 	owner: boolean,
 	deadlineAt: number,
 	sliceMs: number
-): Effect.Effect<UnitDrain, never, SqlClient.SqlClient | EventStoreReader> => {
+): Effect.Effect<UnitDrain, never, SqlClient.SqlClient | EventStoreReader | Sequenced> => {
 	const loop = (
 		steps: number,
 		applied: number,
 		skipped: number,
 		size: number
-	): Effect.Effect<UnitDrain, CatchUp.StepFailed, SqlClient.SqlClient | EventStoreReader> =>
+	): Effect.Effect<UnitDrain, CatchUp.StepFailed, SqlClient.SqlClient | EventStoreReader | Sequenced> =>
 		Effect.gen(function* () {
 			const remaining = deadlineAt - (yield* Clock.currentTimeMillis)
 			if (remaining <= 0) return UnitDrain.OutOfTime({ steps, applied, skipped })
@@ -263,14 +264,14 @@ const drainUnit = (
  */
 export const run = (
 	options: DrainOptions
-): Effect.Effect<DrainReport, never, SqlClient.SqlClient | EventStoreReader> =>
+): Effect.Effect<DrainReport, never, SqlClient.SqlClient | EventStoreReader | Sequenced> =>
 	Effect.gen(function* () {
 		const start = yield* Clock.currentTimeMillis
 		const deadlineAt = start + Duration.toMillis(options.budget)
 		const head = yield* Option.match(Option.fromNullishOr(options.to), {
 			onSome: Effect.succeed,
 			onNone: () =>
-				Effect.flatMap(EventStoreReader, (store) => store.getLatestSequenceNumber).pipe(
+				Effect.flatMap(Sequenced, (sequenced) => sequenced.getLatestSequenceNumber).pipe(
 					Effect.orDie
 				),
 		})
@@ -391,14 +392,14 @@ export const describeUnit = (outcome: UnitDrain): string =>
  */
 export const runAll = (
 	options: Omit<DrainOptions, "owner">
-): Effect.Effect<DrainReport, UnitIncomplete, SqlClient.SqlClient | EventStoreReader> =>
+): Effect.Effect<DrainReport, UnitIncomplete, SqlClient.SqlClient | EventStoreReader | Sequenced> =>
 	Effect.gen(function* () {
 		const start = yield* Clock.currentTimeMillis
 		const deadlineAt = start + Duration.toMillis(options.budget)
 		const head = yield* Option.match(Option.fromNullishOr(options.to), {
 			onSome: Effect.succeed,
 			onNone: () =>
-				Effect.flatMap(EventStoreReader, (store) => store.getLatestSequenceNumber).pipe(
+				Effect.flatMap(Sequenced, (sequenced) => sequenced.getLatestSequenceNumber).pipe(
 					Effect.orDie
 				),
 		})
@@ -442,7 +443,7 @@ const settleUnit = (
 	outcome: UnitDrain,
 	owner: boolean,
 	deadlineAt: number
-): Effect.Effect<UnitDrain, never, SqlClient.SqlClient | EventStoreReader> =>
+): Effect.Effect<UnitDrain, never, SqlClient.SqlClient | EventStoreReader | Sequenced> =>
 	pipe(
 		Option.fromNullishOr(unit.settle),
 		Option.filter(() => UnitDrain.$is("CaughtUp")(outcome) || UnitDrain.$is("AtHead")(outcome)),

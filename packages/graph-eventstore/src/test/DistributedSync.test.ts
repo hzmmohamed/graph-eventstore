@@ -1,11 +1,12 @@
+import { Sequenced } from "../StoreCapabilities.js"
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Result, Layer, Schema as S, Stream } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventChainSchema } from "../EventChain.js"
 import { hashCanonical, hashEvent, toWireEventId } from "../EventHash.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { EventStore } from "../EventStore.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { SyncServer, SyncServerLive } from "../SyncServer.js"
 import { SyncProtocol } from "../SyncProtocol.js"
@@ -674,12 +675,13 @@ describe("Distributed Sync — In-Memory Stores", () => {
 
 				yield* Effect.gen(function* () {
 					const store = yield* EventStore
+					const sequenced = yield* Sequenced
 					for (const resp of edgeAResponses) {
 						yield* store.insertReplicatedEvent(resp)
 					}
 
 					// Central now has all 3 events
-					const seqNum = yield* store.getLatestSequenceNumber
+					const seqNum = yield* sequenced.getLatestSequenceNumber
 					expect(seqNum).toBe(3)
 				}).pipe(Effect.provide(centralLayer))
 
@@ -697,13 +699,14 @@ describe("Distributed Sync — In-Memory Stores", () => {
 
 				yield* Effect.gen(function* () {
 					const store = yield* EventStore
+					const sequenced = yield* Sequenced
 
 					for (const resp of centralResponses) {
 						yield* store.insertReplicatedEvent(resp)
 					}
 
 					// Edge B has 2 replicated events
-					const seqNum = yield* store.getLatestSequenceNumber
+					const seqNum = yield* sequenced.getLatestSequenceNumber
 					expect(seqNum).toBe(2)
 
 					// Edge B can query the book

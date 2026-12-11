@@ -42,8 +42,8 @@
 import { Data, DateTime, Effect, Equal, Stream } from "effect"
 import * as fc from "fast-check"
 
-import { EventStore } from "../GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { EventStore } from "../EventStore.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import * as History from "./History.js"
 import * as Orders from "./Orders.js"
 

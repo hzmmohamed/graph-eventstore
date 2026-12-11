@@ -6,8 +6,8 @@ export {
 	decodeLiveEventNode,
 	toLiveEventNode,
 	postgresStoreSchema,
-} from "./GraphEventStoreClientPostgres.js"
-export type { PostgresStoreOptions, PostgresStoreSchema } from "./GraphEventStoreClientPostgres.js"
+} from "./EventStorePostgres.js"
+export type { PostgresStoreOptions, PostgresStoreSchema } from "./EventStorePostgres.js"
 
 export { describeSqlError } from "./PostgresUtils.js"
 

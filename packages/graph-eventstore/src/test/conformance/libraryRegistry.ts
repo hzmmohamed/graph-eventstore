@@ -12,7 +12,7 @@ import { Effect } from "effect"
 
 import { libraryRegistry } from "../../../examples/library/registry.js"
 import { DraftEventChain } from "../../DraftEventChain.js"
-import { EventStore } from "../../GraphEventStoreClient.js"
+import { EventStore } from "../../EventStore.js"
 
 export { libraryRegistry, type LibraryRegistry } from "../../../examples/library/registry.js"
 

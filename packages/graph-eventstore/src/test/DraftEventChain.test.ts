@@ -4,9 +4,9 @@ import { DateTime, Effect, Layer, Schema as S } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventRegistry } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
-import { SqliteStoreLayerWith } from "../GraphEventStoreClientSqlite.js"
+import { EventStore } from "../EventStore.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
+import { SqliteStoreLayerWith } from "../EventStoreSqlite.js"
 
 const testRegistry = new EventRegistry()
 	.add("UserAccountCreated", {

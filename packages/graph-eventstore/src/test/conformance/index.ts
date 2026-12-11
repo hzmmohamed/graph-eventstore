@@ -6,10 +6,11 @@
  * cases named by bug id.
  */
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Exit, Schema as S } from "effect"
+import { Context, Effect, Layer, Option, Schema as S } from "effect"
 
 import { EventRegistry } from "../../EventRegistry.js"
-import { EventStore } from "../../GraphEventStoreClient.js"
+import { EventStore } from "../../EventStore.js"
+import { Prunable, Sequenced } from "../../StoreCapabilities.js"
 import { describeAdvisoryReadContract } from "./advisoryReadContract.js"
 import { describeAppendContract } from "./appendContract.js"
 import { describeBacklinkTagContract } from "./backlinkTagContract.js"
@@ -29,7 +30,10 @@ import { describeReplicationContract } from "./replicationContract.js"
 import { describeSubscribeContract } from "./subscribeContract.js"
 import { describeUnionCommutativityContract } from "./unionCommutativityContract.js"
 
-import type { Capabilities, KnownGap } from "./capabilities.js"
+import type { CapabilitiesOf, Capability, KnownGap } from "./capabilities.js"
+import type { SealedEventRegistry } from "../../EventRegistry.js"
+import type { EventStoreReader } from "../../EventStore.js"
+import type { LocalOnlyOptions } from "../../LocalOnly.js"
 import type {
 	ConformanceLayerFactory,
 	ConformanceStore,
@@ -48,24 +52,38 @@ const capabilityRegistry = new EventRegistry()
 	.add("Thing", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
 
 /**
- * What a declared capability means today: a store that does not declare
- * `syncStatus` still carries its members, and they die. T28 takes them off the
- * core; this case then asserts they are absent instead.
+ * The capabilities a store declares are the ones its layer provides (the type
+ * fixes them, see `CapabilitiesOf`; this checks the built layer agrees), and
+ * the members no store implements are gone from the core.
  */
 const describeCapabilities = (subject: ConformanceStore) =>
 	describe(`${subject.name}: capabilities`, () => {
-		it.effect.skipIf(subject.capabilities.syncStatus)(
-			"without syncStatus, the sync-status members die",
-			() =>
-				Effect.gen(function* () {
-					const store = yield* EventStore
-					const dies = [
-						Exit.hasDies(yield* Effect.exit(store.recordSyncFailure([], "refused", 1))),
-						Exit.hasDies(yield* Effect.exit(store.getParkedEvents())),
-						Exit.hasDies(yield* Effect.exit(store.scopeProgress([]))),
-					]
-					expect(dies).toEqual([true, true, true])
-				}).pipe(Effect.provide(subject.layer(capabilityRegistry)))
+		it.effect("the layer provides exactly the declared capabilities", () =>
+			Effect.gen(function* () {
+				const context = yield* Layer.build(subject.layer(capabilityRegistry))
+				expect({
+					sequenced: Option.isSome(Context.getOption(context, Sequenced)),
+					prunable: Option.isSome(Context.getOption(context, Prunable)),
+				}).toEqual({
+					sequenced: subject.capabilities.sequenced,
+					prunable: subject.capabilities.prunable,
+				})
+			}).pipe(Effect.scoped)
+		)
+
+		it.effect("the core carries no capability member and no member that dies", () =>
+			Effect.gen(function* () {
+				const store: object = yield* EventStore
+				const absent = [
+					"getLatestSequenceNumber",
+					"deleteEvents",
+					"recordSyncFailure",
+					"getParkedEvents",
+					"unparkEvents",
+					"scopeProgress",
+				].filter((member) => member in store)
+				expect(absent).toEqual([])
+			}).pipe(Effect.provide(subject.layer(capabilityRegistry)))
 		)
 	})
 
@@ -74,16 +92,21 @@ const describeCapabilities = (subject: ConformanceStore) =>
  * views an application wires (see `ConformanceViewsFactory`); without it their
  * case is skipped.
  */
-export const runConformance = (
+export const runConformance = <Caps extends Capability>(
 	name: string,
-	layer: ConformanceLayerFactory,
-	capabilities: Capabilities,
+	layer: (
+		registry: SealedEventRegistry,
+		options?: LocalOnlyOptions
+	) => Layer.Layer<EventStore | EventStoreReader | Caps, unknown>,
+	capabilities: CapabilitiesOf<Caps>,
 	knownBugs: ReadonlyArray<KnownGap> = [],
 	views?: ConformanceViewsFactory
 ) => {
 	const subject: ConformanceStore = {
 		name,
-		layer,
+		// A case that needs a capability `Caps` leaves out is skipped by
+		// `capabilities`, which the type ties to `Caps`.
+		layer: layer as ConformanceLayerFactory,
 		capabilities,
 		knownBugs,
 		...(views === undefined ? {} : { views }),

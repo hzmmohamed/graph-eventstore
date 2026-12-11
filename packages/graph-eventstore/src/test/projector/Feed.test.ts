@@ -11,8 +11,8 @@ import * as Arr from "effect/Array"
 
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
-import { EventStore } from "../../GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "../../GraphEventStoreClientMemory.js"
+import { EventStore } from "../../EventStore.js"
+import { InMemoryStoreLayer } from "../../EventStoreMemory.js"
 import * as Feed from "../../projector/Feed.js"
 import type { Entry, FeedItem, WindowState } from "../../projector/Feed.js"
 

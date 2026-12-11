@@ -1,3 +1,4 @@
+import { Sequenced } from "../StoreCapabilities.js"
 import { describe, expect, it } from "@effect/vitest"
 import { Cause, DateTime, Effect, Exit, Layer, Result, Scheduler, Schema as S, Stream } from "effect"
 
@@ -5,8 +6,9 @@ import { DraftEventChain } from "../DraftEventChain.js"
 import { hashEvent, toWireEventId } from "../EventHash.js"
 import { EventRegistry } from "../EventRegistry.js"
 import { and, or } from "../Filter.js"
-import { EventStore, StoredPayloadUndecodable } from "../GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { EventStore } from "../EventStore.js"
+import { StoredPayloadUndecodable } from "../StoreErrors.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { memoryCapabilities, runConformance } from "./conformance/index.js"
 import { positionRegistry } from "./conformance/positionContract.js"
@@ -17,7 +19,7 @@ import { stored } from "./registryEvolutionFixtures.js"
 import type { Scope } from "effect"
 
 import type { SealedEventRegistry } from "../EventRegistry.js"
-import type { UndecodableEvent } from "../GraphEventStoreClient.js"
+import type { UndecodableEvent } from "../EventStore.js"
 import type { FetchEventResponse } from "../SyncPorts.js"
 
 // ============================================================================
@@ -33,7 +35,7 @@ const makeMemoryLayer = () => InMemoryStoreLayer(libraryRegistry)
  * to the same event IDs — a shared store would silently dedup the second seed.
  * Provisioning a fresh store per test keeps each one hermetic.
  */
-const storeTest = (name: string, self: Effect.Effect<void, unknown, EventStore>) =>
+const storeTest = (name: string, self: Effect.Effect<void, unknown, EventStore | Sequenced>) =>
 	it.effect(name, () => self.pipe(Effect.provide(makeMemoryLayer())))
 
 // ============================================================================
@@ -81,12 +83,13 @@ describe("In-Memory Graph Event Store", () => {
 			"should track sequence numbers",
 			Effect.gen(function* () {
 				const store = yield* EventStore
+				const sequenced = yield* Sequenced
 
-				const seqBefore = yield* store.getLatestSequenceNumber
+				const seqBefore = yield* sequenced.getLatestSequenceNumber
 
 				yield* seedLibrary // appends 3 events
 
-				const seqAfter = yield* store.getLatestSequenceNumber
+				const seqAfter = yield* sequenced.getLatestSequenceNumber
 				expect(seqAfter - seqBefore).toBe(3)
 			})
 		)
@@ -400,7 +403,7 @@ describe("In-Memory Graph Event Store: positions across instances", () => {
 		backlinks: {},
 	})
 	const instance = Effect.provide(
-		Effect.service(EventStore),
+		Effect.map(Effect.all([EventStore, Sequenced]), ([store, sequenced]) => ({ ...store, ...sequenced })),
 		InMemoryStoreLayer(positionRegistry)
 	)
 

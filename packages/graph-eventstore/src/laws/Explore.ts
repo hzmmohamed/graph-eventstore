@@ -42,12 +42,13 @@
  *
  * @module
  */
+import { Sequenced } from "../StoreCapabilities.js"
 import { Arbitrary, Clock, DateTime, Effect, Layer, Option, Result, Schema, Stream } from "effect"
 
 import { isCanonicalValue } from "../EventHash.js"
 import { filterMatcher } from "../FilterMatch.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { EventStore } from "../EventStore.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { ownPositions, sequencePosition, sequenceRange } from "../Position.js"
 import { eventIdFields } from "../StoreSchemas.js"
@@ -501,7 +502,8 @@ const searchSpace = (registry: AnyCommandRegistry, options: ExploreOptions) =>
 		): Effect.Effect<A> =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
-				const position = Effect.orDie(store.getLatestSequenceNumber)
+				const sequenced = yield* Sequenced
+				const position = Effect.orDie(sequenced.getLatestSequenceNumber)
 				if (options.setup !== undefined)
 					yield* Effect.orDie(options.setup).pipe(Effect.provideService(Clock.Clock, fixedClock(0)))
 				const positions = [yield* position]

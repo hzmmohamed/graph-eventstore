@@ -4,7 +4,7 @@ import { DateTime, Effect, Schema as S, SchemaTransformation, Stream } from "eff
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
 import { or } from "../../Filter.js"
-import { EventStore } from "../../GraphEventStoreClient.js"
+import { EventStore } from "../../EventStore.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 
 import { sequenceRange } from "../../Position.js"

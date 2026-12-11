@@ -5,7 +5,7 @@ import type { PendingChainsOptions, PendingMeta } from "./PendingChains.js"
 import type { LocalOnlyOptions } from "./LocalOnly.js"
 import { resolveLocalOnlyTags } from "./LocalOnly.js"
 import { refusalOf } from "./EventDeletion.js"
-import type { EventDeletionRefused } from "./GraphEventStoreClient.js"
+import type { EventDeletionRefused } from "./StoreErrors.js"
 import {
 	Filter,
 	Cache,
@@ -69,28 +69,36 @@ import {
 } from "./LiveEventNodeBuilder.js"
 import type { CommutativityReader } from "./AppendChecks.js"
 import {
+	EventStore,
+	EventStoreReader,
+	EventStoreWriter,
+	UndecodableEvent,
+	coreOf,
+	getByIdWithTag,
+	projectLayer,
+	readerOf,
+	writerOf,
+} from "./EventStore.js"
+import { Sequenced, sequencedOf, sequencedPrunableLayer } from "./StoreCapabilities.js"
+import type { SequencedPrunableInstance } from "./StoreCapabilities.js"
+import {
 	EventNotFoundError,
 	EventStoreSchemaPendingError,
 	InvalidBacklinkTag,
 	MissingCausalParent,
-	EventStore,
-	EventStoreReader,
-	EventStoreWriter,
 	OptimisticLockError,
 	PersistedStorageError,
-	UndecodableEvent,
-	projectLayer,
-	readerOf,
-	writerOf,
-} from "./GraphEventStoreClient.js"
+} from "./StoreErrors.js"
 import type {
 	OnUndecodable,
+	ReadOptions,
+} from "./EventStore.js"
+import type {
 	RangeItem,
 	RangeRead,
 	RangeReadOptions,
-	ReadOptions,
 	UnregisteredTagCount,
-} from "./GraphEventStoreClient.js"
+} from "./StoreCapabilities.js"
 import { makeUuid7s } from "./Uuid7.js"
 import {
 	type FilterExpr,
@@ -108,9 +116,13 @@ import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { ReadContext } from "./ReadContext.js"
 import type {
 	AppendResult,
+} from "./EventStore.js"
+import type {
 	GraphStoreError,
+} from "./StoreErrors.js"
+import type {
 	SequenceNumber,
-} from "./GraphEventStoreClient.js"
+} from "./StoreCapabilities.js"
 import type { ReplicationResult } from "./SyncPorts.js"
 import type { LiveEventNode } from "./GraphNode.js"
 import type { FetchEventResponse } from "./SyncPorts.js"
@@ -560,7 +572,7 @@ export const make = <Reg extends SealedEventRegistry>(
 	eventRegistry: Reg,
 	options?: PostgresStoreOptions
 ): Effect.Effect<
-	Context.Service.Shape<typeof EventStore>,
+	SequencedPrunableInstance,
 	SqlError.SqlError | EventStoreSchemaPendingError | StoreLayoutTooNew,
 	// The scope of the layer that builds the store: its background loops live in it.
 	PgClient.PgClient | Scope.Scope
@@ -1871,16 +1883,9 @@ export const make = <Reg extends SealedEventRegistry>(
 			// this store builds every chain anyway, and does not run on a UI thread.
 			const getPendingChains = (
 				deviceId: string,
-				// Scoped selection is a push-prioritisation feature and lands with
-				// the intentional-sync work. Dying is deliberate: silently ignoring
-				// a scope would send the WRONG events first while looking like it
-				// worked.
-				scope?: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>,
 				options?: PendingChainsOptions
 			): Effect.Effect<ReadonlyArray<EventChain>, PersistedStorageError> =>
-				scope !== undefined && scope.length > 0
-					? Effect.die(new Error("getPendingChains(scope) is implemented only by the KV store"))
-					: !trackPending
+				!trackPending
 						? Effect.succeed([])
 						: Effect.gen(function* () {
 							const rows = yield* sql`
@@ -2221,7 +2226,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					})
 				)
 			/**
-			 * Delete events (EventStore.deleteEvents, rules in EventDeletion.ts).
+			 * Delete events (Prunable.deleteEvents, rules in EventDeletion.ts).
 			 * The hub never deletes (its log is what projectors replay); this is
 			 * here so the store contract is the same in all four stores.
 			 *
@@ -2345,18 +2350,6 @@ export const make = <Reg extends SealedEventRegistry>(
 				getPendingLocalEvents,
 				markEventsSynced,
 				deleteEvents,
-				// Parking is push-side bookkeeping and only the KV store — the one
-				// the mobile app pushes from — implements it. Dying is deliberate:
-				// silently accepting a failure record would leave the worker
-				// believing it had backoff when it had none.
-				recordSyncFailure: () =>
-					Effect.die(new Error("recordSyncFailure is implemented only by the KV store")),
-				getParkedEvents: () =>
-					Effect.die(new Error("getParkedEvents is implemented only by the KV store")),
-				unparkEvents: () =>
-					Effect.die(new Error("unparkEvents is implemented only by the KV store")),
-				scopeProgress: () =>
-					Effect.die(new Error("scopeProgress is implemented only by the KV store")),
 				// The sidecar records only what is still pending (see its design
 				// note above), so a settled event's provenance is gone: this store
 				// cannot tell uploaded from received and reports it as received —
@@ -2966,7 +2959,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							(e) => new PersistedStorageError({ message: describeSqlError(e), cause: e })
 						)
 					),
-				getById: <R extends Reg, T extends keyof R["events"] & string>(id: string) =>
+				getById: getByIdWithTag((id: string) =>
 					Effect.gen(function* () {
 						yield* Effect.logDebug("Getting event by ID", { id })
 						yield* Effect.annotateCurrentSpan({
@@ -2982,7 +2975,7 @@ export const make = <Reg extends SealedEventRegistry>(
 									e._tag === "SqlError" ? storageError(e) : e
 							)
 						)
-						const result = node as LiveEventNode<R, T>
+						const result = node
 						if (hit) yield* Metric.update(cacheHitsTotal, 1)
 
 						yield* Effect.annotateCurrentSpan({
@@ -3004,12 +2997,13 @@ export const make = <Reg extends SealedEventRegistry>(
 								"cache.key": id,
 							},
 						})
-					),
+					)
+				),
 
 				captureContext<const F extends Record<string, FilterExpr<Reg>>>(
 					filters: F
 				): Effect.Effect<ReadContext<Reg, F>, PersistedStorageError, never> {
-					// @ts-expect-error -- streams record type cannot be inferred precisely (same shape as GraphEventStoreClientSqlite.ts / GraphEventStoreClientMemory.ts's captureContext)
+					// @ts-expect-error -- streams record type cannot be inferred precisely (same shape as EventStoreSqlite.ts / EventStoreMemory.ts's captureContext)
 					return Effect.gen({ self: this }, function* () {
 						const startTime = yield* DateTime.now
 						const filterKeys = Object.keys(filters)
@@ -3026,7 +3020,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						})
 
 						// 1. Get the consistency fence
-						const maxSeq = yield* this.getLatestSequenceNumber
+						const maxSeq = yield* getLatestSequenceNumber
 
 						yield* Effect.logDebug("Captured sequence number", {
 							sequenceNumber: maxSeq,
@@ -3229,38 +3223,34 @@ export const liveNodesCreatedTotal = Metric.counter(
 	"graph_eventstore_live_node_instances_created_total"
 )
 /**
- * Creates a Layer that provides the Postgres implementation
- * of our GraphEventStore, including EventStoreReader and EventStoreWriter.
- * All three tags share the same underlying instance (single `make` call);
- * the reader and writer are its views (`readerOf`, `writerOf`).
+ * The Postgres store's layer: `EventStore`, its reader and writer views,
+ * `Sequenced` and `Prunable`, all from one instance.
  */
 export const PostgresStoreLayer = (
 	registry: SealedEventRegistry,
 	options?: PostgresStoreOptions
-) => {
-	const base = Layer.effect(EventStore, make(registry, options))
-	return Layer.mergeAll(
-		base,
-		projectLayer(base, EventStore, EventStoreReader, readerOf),
-		projectLayer(base, EventStore, EventStoreWriter, writerOf)
-	)
-}
+) => sequencedPrunableLayer(make(registry, options))
 
 /**
- * Standalone read-side layer. Creates its own event store instance over the
- * same database: it reads what any writer on that database committed, and
- * hears it through the database's notifications.
+ * Standalone read-side layer: `EventStoreReader` and `Sequenced` over an event
+ * store instance of its own on the same database. It reads what any writer on
+ * that database committed, and hears it through the database's notifications.
  * Use PostgresStoreLayer instead when reads and writes coexist in one process.
  */
 export const PostgresReaderLayer = (
 	registry: SealedEventRegistry,
 	options?: PostgresStoreOptions
-) =>
-	projectLayer(
-		Layer.effect(EventStore, make(registry, options)),
-		EventStore,
-		EventStoreReader,
-		readerOf
+): Layer.Layer<
+	EventStoreReader | Sequenced,
+	SqlError.SqlError | EventStoreSchemaPendingError | StoreLayoutTooNew,
+	PgClient.PgClient
+> =>
+	Layer.effectContext(
+		Effect.map(make(registry, options), (instance) =>
+			Context.make(EventStoreReader, readerOf(instance)).pipe(
+				Context.add(Sequenced, sequencedOf(instance))
+			)
+		)
 	)
 
 /**
@@ -3273,7 +3263,7 @@ export const PostgresWriterLayer = (
 	options?: PostgresStoreOptions
 ) =>
 	projectLayer(
-		Layer.effect(EventStore, make(registry, options)),
+		Layer.effect(EventStore, Effect.map(make(registry, options), coreOf)),
 		EventStore,
 		EventStoreWriter,
 		writerOf

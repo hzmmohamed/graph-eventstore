@@ -9,12 +9,12 @@ import * as Actor from "../Actor.js"
 
 import { CommandRegistry } from "../CommandRegistry.js"
 import * as Requirement from "../Requirement.js"
-import { EventStoreReader } from "../GraphEventStoreClient.js"
+import { EventStoreReader } from "../EventStore.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { stressRegistry } from "./fixtures.js"
 
 import type { CommandSuccess } from "../CommandBuilder.js"
-import type { EventStore } from "../GraphEventStoreClient.js"
+import type { EventStore } from "../EventStore.js"
 import type { EventIdBrand } from "../GraphNode.js"
 import type { Position } from "../Position.js"
 

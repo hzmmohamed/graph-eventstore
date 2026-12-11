@@ -2,7 +2,7 @@ import { Effect, Option, Result, Schema, SchemaIssue } from "effect"
 import type { DateTime } from "effect"
 
 import { ghostTagOf, isOptionalBacklink } from "./EventRegistry.js"
-import { UndecodableEvent } from "./GraphEventStoreClient.js"
+import { UndecodableEvent } from "./EventStore.js"
 import { makeGhost } from "./GraphNode.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { EventIdBrand, LiveEventNode } from "./GraphNode.js"
@@ -10,7 +10,7 @@ import type {
 	EncodedEventNode,
 	OnUndecodable,
 	UndecodableReason,
-} from "./GraphEventStoreClient.js"
+} from "./EventStore.js"
 
 /**
  * One stored event, normalized to the shape every store's row maps to before
@@ -41,7 +41,7 @@ export interface RawEventRecord {
  * Builds the ghost backlink graph and assembles the `LiveEventNode` for one
  * raw record plus its payload (decoded or not, per the calling store).
  *
- * This is the single home for the pattern every store (`GraphEventStoreClientPostgres`,
+ * This is the single home for the pattern every store (`EventStorePostgres`,
  * `…Sqlite`, `…KV`, `…Memory`) used to duplicate as its own `toLiveEventNode`/
  * `buildLiveEventNode`: walk the event's backlink definitions, wrap each
  * immediate backlink id as a ghost (`makeGhost`), and assemble the result.

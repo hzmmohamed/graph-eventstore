@@ -1,7 +1,7 @@
 export {
 	SqliteStoreLayerWith,
 	toLiveEventNode,
-} from "./GraphEventStoreClientSqlite.js"
-export type { SqliteStoreOptions } from "./GraphEventStoreClientSqlite.js"
+} from "./EventStoreSqlite.js"
+export type { SqliteStoreOptions } from "./EventStoreSqlite.js"
 
 export { sequencePosition } from "./Position.js"

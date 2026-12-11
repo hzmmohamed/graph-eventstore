@@ -6,6 +6,7 @@
  *
  * @module
  */
+import { Sequenced } from "./StoreCapabilities.js"
 import { Context, DateTime, Effect, Option, Result, Layer, Ref, Stream } from "effect"
 
 import { EventChain, type EventChain as EventChainType } from "./EventChain.js"
@@ -19,7 +20,8 @@ import {
 	toWireEventIds,
 } from "./EventHash.js"
 import { or } from "./Filter.js"
-import { EventStore, InvalidBacklinkTag, PersistedStorageError } from "./GraphEventStoreClient.js"
+import { EventStore } from "./EventStore.js"
+import { InvalidBacklinkTag, PersistedStorageError } from "./StoreErrors.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { EventIdBrand, LiveEventNodeSingle } from "./GraphNode.js"
 import type { LineageEventFilter } from "./LineageEventFilter.js"
@@ -313,6 +315,7 @@ type ServedNode = Pick<
  */
 export const make = Effect.gen(function* () {
 	const eventStore = yield* EventStore
+	const sequenced = yield* Sequenced
 
 	// Track processed chains for idempotency (chainId -> processedAt)
 	const processedRef = yield* Ref.make<Map<string, DateTime.Utc>>(new Map())
@@ -468,7 +471,7 @@ export const make = Effect.gen(function* () {
 				})
 
 				// Get the latest sequence number after insertion
-				const serverSeq = yield* eventStore.getLatestSequenceNumber
+				const serverSeq = yield* sequenced.getLatestSequenceNumber
 
 				return {
 					chainId: chain.chainId,
@@ -934,7 +937,7 @@ export const make = Effect.gen(function* () {
 /**
  * Layer that provides the SyncServer service.
  */
-export const SyncServerLive: Layer.Layer<SyncServer, never, EventStore> = Layer.effect(
+export const SyncServerLive: Layer.Layer<SyncServer, never, EventStore | Sequenced> = Layer.effect(
 	SyncServer,
 	make
 )

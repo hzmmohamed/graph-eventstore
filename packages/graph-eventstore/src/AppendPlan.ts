@@ -22,7 +22,7 @@ import { Effect } from "effect"
 
 import { backlinkPathEntry, enforceBacklinkTags, enforceCommutativity, ensureEmittable } from "./AppendChecks.js"
 import { resolveChain } from "./ChainResolution.js"
-import { EventNotFoundError, MissingCausalParent } from "./GraphEventStoreClient.js"
+import { EventNotFoundError, MissingCausalParent } from "./StoreErrors.js"
 
 import type { DateTime } from "effect"
 import type { CommutativityNode, CommutativityReader } from "./AppendChecks.js"
@@ -33,7 +33,7 @@ import type {
 	CommutativityViolationError,
 	DeprecatedEventEmitted,
 	InvalidBacklinkTag,
-} from "./GraphEventStoreClient.js"
+} from "./StoreErrors.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 
 /** What the plan reads of a stored parent. */

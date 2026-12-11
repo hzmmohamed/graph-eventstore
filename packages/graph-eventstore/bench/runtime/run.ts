@@ -20,7 +20,7 @@ import { parseArgs } from "node:util"
 import { Effect, Stream } from "effect"
 import type { Layer } from "effect"
 
-import { EventStore, Filter, makeLineageEventFilter } from "graph-eventstore"
+import { EventStore, Filter, Sequenced, makeLineageEventFilter } from "graph-eventstore"
 import pg from "pg"
 
 import { measureBundles } from "./bundle.ts"
@@ -55,10 +55,10 @@ const record = (key: string, value: number) => {
 }
 
 // `any`: the store layers differ in their error types
-type AnyLayer = Layer.Layer<EventStore, any, never>
+type AnyLayer = Layer.Layer<EventStore | Sequenced, any, never>
 
 /** Runs `program` against a new store instance over `place`. */
-const onStore = <A>(place: Place, program: Effect.Effect<A, unknown, EventStore>): Promise<A> =>
+const onStore = <A>(place: Place, program: Effect.Effect<A, unknown, EventStore | Sequenced>): Promise<A> =>
 	Effect.runPromise(program.pipe(Effect.provide(storeLayer(place) as AnyLayer)) as Effect.Effect<A>)
 
 const now = () => Effect.sync(() => performance.now())
@@ -184,8 +184,8 @@ const queryScenario = async (store: StoreName, n: number) => {
 /** The first read: the latest sequence number, then the lineage query. */
 const firstRead = (seeded: Seeded) =>
 	Effect.gen(function* () {
-		const store = yield* EventStore
-		yield* store.getLatestSequenceNumber
+		const sequenced = yield* Sequenced
+		yield* sequenced.getLatestSequenceNumber
 		return yield* runQuery("lineage", seeded)
 	})
 

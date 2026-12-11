@@ -4,7 +4,7 @@
 import { Schema as S } from "effect"
 
 import { EventRegistry } from "../EventRegistry.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 
 // Simulating a realistic 5-level domain hierarchy
 export const stressRegistry = new EventRegistry()

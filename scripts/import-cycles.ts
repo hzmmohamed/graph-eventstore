@@ -9,7 +9,7 @@
  * reported counting both kinds; value-only cycles are listed separately.
  *
  * Fails (exit 1) when, in `packages/graph-eventstore/src`:
- *   - a cycle contains `GraphEventStoreClient.ts` and a `Sync*.ts` file other than `SyncPorts.ts` (T16: the
+ *   - a cycle contains `EventStore.ts` and a `Sync*.ts` file other than `SyncPorts.ts` (T16: the
  *     store contract must not need the sync modules, and they need the store). `SyncPorts.ts` is the store's
  *     side of the seam: it imports only `effect` and contract modules, so it sits inside the contract's own
  *     type cycle by design, and the sync modules depend on it, never the reverse;
@@ -172,11 +172,11 @@ for (const pkg of readdirSync(packagesDir).sort()) {
 	for (const c of value) console.log(`  value cycle (${c.length}): ${show(c)}`);
 
 	if (pkg !== "graph-eventstore") continue;
-	const gesc = join(srcDir, "GraphEventStoreClient.ts");
+	const gesc = join(srcDir, "EventStore.ts");
 	for (const c of all) {
 		const sync = c.filter((f) => /^Sync(?!Ports\.ts$)[^/]*\.ts$/.test(posix(relative(srcDir, f))));
 		if (c.includes(gesc) && sync.length > 0) {
-			failures.push(`${pkg}: a cycle contains GraphEventStoreClient and ${sync.map(name).join(", ")}: ${show(c)}`);
+			failures.push(`${pkg}: a cycle contains EventStore and ${sync.map(name).join(", ")}: ${show(c)}`);
 		}
 	}
 	const memory = join(srcDir, "memory.ts");

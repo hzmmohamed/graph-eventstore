@@ -1,3 +1,4 @@
+import { Sequenced } from "../StoreCapabilities.js"
 import { describe, expect, it } from "@effect/vitest"
 import { Cause, Effect, Exit, Option, Result, Schema as S, Stream } from "effect"
 
@@ -10,16 +11,15 @@ import {
 } from "../CommandBuilder.js"
 import * as Requirement from "../Requirement.js"
 import { DraftEventChain } from "../DraftEventChain.js"
+import { EventStore } from "../EventStore.js"
 import {
 	CommutativityViolationError,
-	CycleDetected,
 	DeprecatedEventEmitted,
 	EventNotFoundError,
-	EventStore,
 	InvalidBacklinkTag,
 	MissingCausalParent,
 	PersistedStorageError,
-} from "../GraphEventStoreClient.js"
+} from "../StoreErrors.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { MemoryTestLayer, stressRegistry } from "./fixtures.js"
 
@@ -199,7 +199,8 @@ describe("CommandBuilder - what execute returns (T32)", () => {
 		it.effect("a chain with a tag outside .emits is a defect, and nothing is appended", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
-				const before = yield* store.getLatestSequenceNumber
+				const sequenced = yield* Sequenced
+				const before = yield* sequenced.getLatestSequenceNumber
 				const cmd = registry
 					.defineCommand("SneaksAProject", { version: "1.0.0" })
 					.withInput(S.Struct({}))
@@ -228,7 +229,7 @@ describe("CommandBuilder - what execute returns (T32)", () => {
 					tags: ["Project"],
 					emits: ["Organization"],
 				})
-				expect(yield* store.getLatestSequenceNumber).toBe(before)
+				expect(yield* sequenced.getLatestSequenceNumber).toBe(before)
 			})
 		)
 	)
@@ -318,7 +319,8 @@ describe("CommandBuilder - execution (T34)", () => {
 		it.effect("a rejection comes back through execute, and nothing is appended", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
-				const before = yield* store.getLatestSequenceNumber
+				const sequenced = yield* Sequenced
+				const before = yield* sequenced.getLatestSequenceNumber
 				const cmd = registry
 					.defineCommand("Rejected", {})
 					.withInput(S.Struct({}))
@@ -337,7 +339,7 @@ describe("CommandBuilder - execution (T34)", () => {
 						{ requirementName: "closed", errorTypeName: "ClosedError", message: "Closed refused." },
 					],
 				})
-				expect(yield* store.getLatestSequenceNumber).toBe(before)
+				expect(yield* sequenced.getLatestSequenceNumber).toBe(before)
 			})
 		)
 
@@ -635,7 +637,6 @@ describe("CommandBuilder - execution (T34)", () => {
 
 	it.layer(MemoryTestLayer())("test layer", (it) => {
 		const defects = [
-			new CycleDetected({ eventTags: ["Organization"] }),
 			new MissingCausalParent({ id: "p" }),
 			new InvalidBacklinkTag({
 				eventTag: "Project",

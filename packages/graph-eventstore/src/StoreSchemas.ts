@@ -11,7 +11,7 @@
 import { Effect, SchemaAST, SchemaGetter, SchemaIssue, Schema as S } from "effect"
 
 import { EventIdString } from "./EventHash.js"
-import { EventStoreReader } from "./GraphEventStoreClient.js"
+import { EventStoreReader } from "./EventStore.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { EventIdBrand, LiveEventNodeSingle } from "./GraphNode.js"

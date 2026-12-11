@@ -25,8 +25,8 @@
  */
 import { Cache, Effect, HashMap, HashSet, Option, SchemaIssue, Predicate, Schema } from "effect"
 
-import { BacklinkMigrationError, PersistedStorageError } from "./GraphEventStoreClient.js"
-import type { EventNotFoundError } from "./GraphEventStoreClient.js"
+import { BacklinkMigrationError, PersistedStorageError } from "./StoreErrors.js"
+import type { EventNotFoundError } from "./StoreErrors.js"
 import { ghostTagOf, isOptionalBacklink } from "./EventRegistry.js"
 import type {
 	OptionalBacklink,

@@ -21,8 +21,8 @@ import { DateTime, Effect, HashSet, Schema as S, SchemaTransformation } from "ef
 import { DraftEventChain } from "../DraftEventChain.js"
 import { hashEvent } from "../EventHash.js"
 import { EventRegistry } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { EventStore } from "../EventStore.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 
 // --- payload features -------------------------------------------------------
 

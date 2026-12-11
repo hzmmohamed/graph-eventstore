@@ -1,4 +1,5 @@
 import * as SqlClient from "effect/sql/SqlClient"
+import { Sequenced } from "../StoreCapabilities.js"
 import {
 	Cause,
 	Clock,
@@ -26,8 +27,8 @@ import { WideEvent, withWideEvent } from "effect-wide-event"
 
 import { ownPositions, sequencePosition, sequenceRange } from "../Position.js"
 import { or } from "../Filter.js"
-import { EventStoreReader, UndecodableEvent } from "../GraphEventStoreClient.js"
-import type { PersistedStorageError } from "../GraphEventStoreClient.js"
+import { EventStoreReader, UndecodableEvent } from "../EventStore.js"
+import type { PersistedStorageError } from "../StoreErrors.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { runWhileLeased } from "../ProjectorLease.js"
@@ -245,7 +246,7 @@ export interface BuiltRuntimeProjector<
 	readonly openTenure: Effect.Effect<
 		Tenure,
 		SetupError | SqlError.SqlError,
-		SqlClient.SqlClient | EventStoreReader | Scope.Scope
+		SqlClient.SqlClient | EventStoreReader | Sequenced | Scope.Scope
 	>
 	/**
 	 * Processes every stored event of the projector's tags after the checkpoint,
@@ -259,7 +260,7 @@ export interface BuiltRuntimeProjector<
 		| ProjectorPoisonError
 		| SqlError.SqlError
 		| PersistedStorageError,
-		SqlClient.SqlClient | EventStoreReader
+		SqlClient.SqlClient | EventStoreReader | Sequenced
 	>
 	/**
 	 * The step (inline projections design §5.2): one bounded transaction, no
@@ -452,11 +453,12 @@ export const make = <const Id extends string = string>(
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient
 			const store = yield* EventStoreReader
+			const sequenced = yield* Sequenced
 			const declared = yield* declaration
 			yield* setPhase("setup")
 			const outcome = yield* installSetup
 			const replayUntil = outcome.replay
-				? Option.some(yield* store.safeFrontier ?? store.getLatestSequenceNumber)
+				? Option.some(yield* sequenced.safeFrontier ?? sequenced.getLatestSequenceNumber)
 				: Option.none<number>()
 			yield* SubscriptionRef.set(statusRef, {
 				phase: outcome.replay ? "replaying" : "live",
@@ -789,13 +791,14 @@ export const make = <const Id extends string = string>(
 	const runUntilCaughtUp: BuiltRuntimeProjector["runUntilCaughtUp"] = Effect.scoped(
 		Effect.gen(function* () {
 			const store = yield* EventStoreReader
+			const sequenced = yield* Sequenced
 			const tenure = yield* openTenure
-			const head = yield* store.safeFrontier ?? store.getLatestSequenceNumber
+			const head = yield* sequenced.safeFrontier ?? sequenced.getLatestSequenceNumber
 			const events = yield* backlog(yield* tenure.checkpoint, head)
 			yield* Effect.forEach(Arr.chunksOf(events, batchSize), tenure.process, { discard: true })
 			const checkpoint = yield* tenure.checkpoint
 			if (head > checkpoint) {
-				yield* Undecodable.warnUnregistered(store, projectorName, checkpoint, head)
+				yield* Undecodable.warnUnregistered(sequenced, projectorName, checkpoint, head)
 				yield* tenure.advanceTo(head)
 			}
 			// What the batches deferred: once, now that it is caught up.
@@ -808,12 +811,13 @@ export const make = <const Id extends string = string>(
 	const idleStep = (tenure: Tenure) =>
 		Effect.gen(function* () {
 			const store = yield* EventStoreReader
-			const frontier = yield* store.safeFrontier ?? store.getLatestSequenceNumber
+			const sequenced = yield* Sequenced
+			const frontier = yield* sequenced.safeFrontier ?? sequenced.getLatestSequenceNumber
 			const checkpoint = yield* tenure.checkpoint
 			if (frontier <= checkpoint) return
 			const pending = yield* ownPositions(store.queryCount(or(...filters), sequenceRange({ after: checkpoint, upTo: frontier })))
 			if (pending > 0) return
-			yield* Undecodable.warnUnregistered(store, projectorName, checkpoint, frontier)
+			yield* Undecodable.warnUnregistered(sequenced, projectorName, checkpoint, frontier)
 			yield* tenure.advanceTo(frontier)
 		})
 
@@ -891,6 +895,7 @@ export const make = <const Id extends string = string>(
 		Effect.scoped(
 			Effect.gen(function* () {
 				const store = yield* EventStoreReader
+				const sequenced = yield* Sequenced
 				const sql = yield* SqlClient.SqlClient
 				const consumer = yield* Consumer.make(feed, {
 					id: projectorId,
@@ -1009,7 +1014,7 @@ export const make = <const Id extends string = string>(
 							yield* Effect.raceFirst(consumer.wake(cursor), Effect.sleep(Duration.millis(wait)))
 							return cursor
 						}
-						yield* Undecodable.warnUnregistered(store, projectorName, checkpoint, cursor)
+						yield* Undecodable.warnUnregistered(sequenced, projectorName, checkpoint, cursor)
 						yield* Ref.set(pending, { items: [], after: null })
 						yield* consumer.withBatchPermit(tenure.advanceTo(cursor))
 						yield* Ref.set(lastIdleWrite, now)
@@ -1130,8 +1135,9 @@ export const make = <const Id extends string = string>(
 		getCheckpoint,
 		getLag: Effect.gen(function* () {
 			const store = yield* EventStoreReader
+			const sequenced = yield* Sequenced
 			const checkpoint = yield* getCheckpoint
-			return (yield* store.getLatestSequenceNumber) - checkpoint
+			return (yield* sequenced.getLatestSequenceNumber) - checkpoint
 		}),
 		checkpointStream: Stream.concat(Stream.make(null), Stream.fromQueue(cpMailbox)),
 		openTenure,

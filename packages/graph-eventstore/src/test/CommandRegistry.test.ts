@@ -8,7 +8,7 @@ import { Effect, Result, Schema as S, Stream } from "effect"
 import { CommandRegistry } from "../CommandRegistry.js"
 import * as Requirement from "../Requirement.js"
 import { EventRegistry } from "../EventRegistry.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { stressRegistry } from "./fixtures.js"
 

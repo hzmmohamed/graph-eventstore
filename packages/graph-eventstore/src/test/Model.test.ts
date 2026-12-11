@@ -8,7 +8,7 @@ import { Effect, Result, Schema as S } from "effect"
 
 import { CommandRegistry } from "../CommandRegistry.js"
 import { EventRegistry } from "../EventRegistry.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import * as Model from "../Model.js"
 import * as Queries from "../Queries.js"
 import * as Rule from "../Rule.js"

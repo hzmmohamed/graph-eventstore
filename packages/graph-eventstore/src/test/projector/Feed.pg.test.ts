@@ -16,6 +16,7 @@
  * - the old builders on the feed, without a gap filler;
  * - the window's byte estimate against the heap (`FEED_BYTES_FACTOR`).
  */
+import { Sequenced } from "../../StoreCapabilities.js"
 import { randomBytes } from "node:crypto"
 import { SqlClient } from "effect/sql"
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
@@ -42,8 +43,8 @@ import { describePg, pgLayer } from "../postgresFixtures.js"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { hashEvent } from "../../EventHash.js"
 import { EventRegistry } from "../../EventRegistry.js"
-import { EventStore, EventStoreReader } from "../../GraphEventStoreClient.js"
-import { PostgresStoreLayer } from "../../GraphEventStoreClientPostgres.js"
+import { EventStore, EventStoreReader } from "../../EventStore.js"
+import { PostgresStoreLayer } from "../../EventStorePostgres.js"
 import * as LeaseSession from "../../LeaseSession.js"
 import { FreeRelationalProjector, RelationalProjector } from "../../RelationalProjector.js"
 import { readCheckpoint } from "../../projector/Checkpoint.js"
@@ -284,8 +285,12 @@ const seenCount = (schema: string) =>
 	)
 
 const runForked = <A, E>(
-	execute: Effect.Effect<A, E, EventStoreReader | SqlClient.SqlClient>
-): Effect.Effect<Fiber.Fiber<A, E>, never, EventStoreReader | SqlClient.SqlClient | Scope.Scope> =>
+	execute: Effect.Effect<A, E, EventStoreReader | Sequenced | SqlClient.SqlClient>
+): Effect.Effect<
+	Fiber.Fiber<A, E>,
+	never,
+	EventStoreReader | Sequenced | SqlClient.SqlClient | Scope.Scope
+> =>
 	Effect.forkScoped(execute)
 
 // ============================================================================
@@ -619,7 +624,7 @@ describePg("shared feed: Postgres", () => {
 				yield* Effect.forEach(Arr.range(1, 40), () => appendThroughStore(250, user), {
 					discard: true,
 				})
-				const store = yield* EventStoreReader
+				const sequenced = yield* Sequenced
 				const top = yield* head
 				const readAll = (
 					after: number,
@@ -631,7 +636,7 @@ describePg("shared feed: Postgres", () => {
 				> =>
 					after >= top
 						? Effect.succeed({ pages: acc, bytes })
-						: Effect.flatMap(store.readRange!({ after, upTo: top, limit: 1_000 }), (read) =>
+						: Effect.flatMap(sequenced.readRange!({ after, upTo: top, limit: 1_000 }), (read) =>
 								readAll(
 									read.complete,
 									[...acc, read.items],

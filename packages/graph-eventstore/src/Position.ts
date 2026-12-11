@@ -1,6 +1,6 @@
 import { Effect, Option, Result, Schema } from "effect"
 
-import type { OnUndecodable } from "./GraphEventStoreClient.js"
+import type { OnUndecodable } from "./EventStore.js"
 
 /**
  * An opaque store position (`docs/architecture/queries.md` §4): where a

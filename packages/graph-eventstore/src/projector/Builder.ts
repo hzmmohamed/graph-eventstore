@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import * as Arr from "effect/Array"
 
 import type { SealedEventRegistry } from "../EventRegistry.js"
-import type { EventStoreReader } from "../GraphEventStoreClient.js"
+import type { EventStoreReader } from "../EventStore.js"
 import type { LiveEventNode } from "../GraphNode.js"
 import type { DdlText } from "./Ddl.js"
 import type { Freshness } from "./Freshness.js"

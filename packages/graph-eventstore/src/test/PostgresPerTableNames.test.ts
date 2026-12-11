@@ -3,12 +3,13 @@
  * stores share a database without sharing a notify function, a NOTIFY channel
  * or an index name; layout 2 migrates a table the layout-1 DDL created.
  */
+import { Sequenced } from "../StoreCapabilities.js"
 import { describe, expect, it } from "@effect/vitest"
 import { Context, Effect, Fiber, Layer, Schedule, Stream } from "effect"
 import { SqlClient } from "effect/sql"
 
 import { DraftEventChain } from "../DraftEventChain.js"
-import { EventStore } from "../GraphEventStoreClient.js"
+import { EventStore } from "../EventStore.js"
 import {
 	notifyChannelOf,
 	notifyFunctionOf,
@@ -16,11 +17,11 @@ import {
 	POSTGRES_LAYOUT_VERSION,
 	PostgresStoreLayer,
 	postgresStoreSchema,
-} from "../GraphEventStoreClientPostgres.js"
+} from "../EventStorePostgres.js"
 import { layoutRegistry } from "./layoutContract.js"
 import { describePg, TestSqlLayer } from "./postgresFixtures.js"
 
-import type { PostgresStoreObject } from "../GraphEventStoreClientPostgres.js"
+import type { PostgresStoreObject } from "../EventStorePostgres.js"
 
 const dropStore = (table: string) =>
 	Effect.flatMap(SqlClient.SqlClient, (sql) =>
@@ -32,7 +33,7 @@ const dropStore = (table: string) =>
 /** Builds a store on `table` in the current scope. */
 const openStore = (table: string) =>
 	Layer.build(PostgresStoreLayer(layoutRegistry, { tableName: table })).pipe(
-		Effect.map((context) => Context.get(context, EventStore))
+		Effect.map((context) => ({ ...Context.get(context, EventStore), ...Context.get(context, Sequenced) }))
 	)
 
 const appendThing = (store: Context.Service.Shape<typeof EventStore>, name: string) =>
@@ -41,7 +42,7 @@ const appendThing = (store: Context.Service.Shape<typeof EventStore>, name: stri
 	)
 
 /** Every number `subscribeToLatestSequence` emits, collected in the background. */
-const watchSequence = (store: Context.Service.Shape<typeof EventStore>) =>
+const watchSequence = (store: Context.Service.Shape<typeof Sequenced>) =>
 	Effect.gen(function* () {
 		const seen: Array<number> = []
 		const numbers = yield* store.subscribeToLatestSequence

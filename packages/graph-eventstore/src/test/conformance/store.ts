@@ -6,9 +6,9 @@ import type {
 	EventStore,
 	EventStoreReader,
 	EventStoreWriter,
-} from "../../GraphEventStoreClient.js"
+} from "../../EventStore.js"
 import type { LocalOnlyOptions } from "../../LocalOnly.js"
-import type { Capabilities, KnownGap } from "./capabilities.js"
+import type { Capabilities, Capability, KnownGap } from "./capabilities.js"
 
 /**
  * A fresh store per call: every case provides its own, so no case sees another's
@@ -18,7 +18,7 @@ import type { Capabilities, KnownGap } from "./capabilities.js"
 export type ConformanceLayerFactory = (
 	registry: SealedEventRegistry,
 	options?: LocalOnlyOptions
-) => Layer.Layer<EventStore | EventStoreReader, unknown>
+) => Layer.Layer<EventStore | EventStoreReader | Capability, unknown>
 
 /**
  * The reader and writer views an application wires: for memory and SQLite,

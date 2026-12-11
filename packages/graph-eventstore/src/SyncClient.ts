@@ -31,7 +31,7 @@ import {
 	SubscriptionRef,
 } from "effect"
 
-import { EventStore } from "./GraphEventStoreClient.js"
+import { EventStore } from "./EventStore.js"
 import { PushScheduler } from "./PushScheduler.js"
 import {
 	BatchTooLargeError,
@@ -441,38 +441,9 @@ export const pushOnce = (
 				)
 		}
 
-		// Count the failure against the events themselves. Without
-		// this the loop is a busy-wait on a permanently poisoned
-		// chain: discovery finds it again next pass, forever, at warn
-		// level, head-of-line blocking everything behind it.
-		//
-		// Note what does NOT reach here. A whole-call failure —
-		// offline, timeout, 5xx — was caught above and yields no
-		// per-chain results, so it counts against nothing. That is
-		// the intended asymmetry: an FR offline for a day must not
-		// come back to a parked backlog. Only a hub that answered,
-		// and answered "no", is evidence about the events.
-		//
-		// The attribution is per CHAIN, not per event, because that
-		// is the granularity the hub rejects at — an all-or-nothing
-		// submit. One poison event therefore parks its causal
-		// neighbours too, and parking them stops the retries that
-		// would otherwise have narrowed it down. Acceptable while
-		// the alternative is retrying forever; worth revisiting if
-		// rejections ever carry an offending event id.
-		yield* Effect.forEach(
-			rejected,
-			(r) =>
-				store
-					.recordSyncFailure(r.ids, r.error)
-					.pipe(
-						Effect.catch((err) =>
-							Effect.logWarning(`[SyncWorker] recordSyncFailure failed: ${String(err)}`)
-						)
-					),
-			{ concurrency: 1 }
-		)
-
+		// A rejection is logged above and counted here; no store records
+		// per-event sync failures in 0.1, so the chain is offered again next
+		// cycle (the sync redesign in 0.2 brings back parking).
 		yield* Effect.logDebug(
 			`[SyncWorker] batch result: ${ackedEventIds.length} events acked, ${rejected.length} chains failed out of ${batch.length}`
 		)

@@ -15,6 +15,7 @@
  * - a slow store never leaves the target session idle in transaction;
  * - a unit whose step dies is Failed, and the drain goes on.
  */
+import { Sequenced } from "../../StoreCapabilities.js"
 import { describe, expect, it } from "@effect/vitest"
 import { SqlClient } from "effect/sql"
 import {
@@ -34,7 +35,7 @@ import * as Arr from "effect/Array"
 import { describePg, pgLayer } from "../postgresFixtures.js"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
-import { EventStore, EventStoreReader } from "../../GraphEventStoreClient.js"
+import { EventStore, EventStoreReader } from "../../EventStore.js"
 import { RelationalProjector } from "../../RelationalProjector.js"
 import { Projector } from "../../projector/Builder.js"
 import * as CatchUp from "../../projector/CatchUp.js"
@@ -78,7 +79,7 @@ const append = (
 
 const head = (store: StoreContext) =>
 	Effect.provide(
-		Effect.flatMap(EventStoreReader, (r) => r.getLatestSequenceNumber),
+		Effect.flatMap(Sequenced, (s) => s.getLatestSequenceNumber),
 		store
 	)
 
@@ -155,12 +156,12 @@ const idleGuardLayer = pgLayer({
 	startupParameters: { idle_in_transaction_session_timeout: "1000" },
 })
 
-/** The store with a reader that takes `delay` to answer for its head. */
+/** The store with a `Sequenced` that takes `delay` to answer for its head. */
 const slowHead = (store: StoreContext, delay: Duration.Duration): StoreContext => {
-	const reader = Context.get(store, EventStoreReader)
-	return Context.add(store, EventStoreReader, {
-		...reader,
-		getLatestSequenceNumber: Effect.delay(reader.getLatestSequenceNumber, delay),
+	const sequenced = Context.get(store, Sequenced)
+	return Context.add(store, Sequenced, {
+		...sequenced,
+		getLatestSequenceNumber: Effect.delay(sequenced.getLatestSequenceNumber, delay),
 	})
 }
 

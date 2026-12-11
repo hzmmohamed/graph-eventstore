@@ -4,8 +4,8 @@ import { Effect, Layer, Option, Ref, Schedule, Stream } from "effect"
 import * as Arr from "effect/Array"
 
 import { DraftEventChain } from "../DraftEventChain.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { PostgresStoreLayer } from "../GraphEventStoreClientPostgres.js"
+import { EventStore } from "../EventStore.js"
+import { PostgresStoreLayer } from "../EventStorePostgres.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { describePg, TestSqlLayer } from "./postgresFixtures.js"
 import {

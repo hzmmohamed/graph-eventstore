@@ -228,7 +228,7 @@ domain's file, one `CommandRegistry`, the map picking the order), see the guide
 
 ## The three stores
 
-One `GraphEventStoreClient` interface (`EventStore` service), three
+One `EventStore` service, three
 interchangeable backends, each a separate subpath export so you only pull in
 the driver you need:
 

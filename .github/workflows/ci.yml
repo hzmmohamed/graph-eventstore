@@ -40,7 +40,7 @@ jobs:
       - run: pnpm api-report:check
       # Fails when api/errors.md is stale or an exported error class has no entry in ErrorCatalogue.ts (ER01).
       - run: pnpm error-catalogue:check
-      # Fails on a type cycle through GraphEventStoreClient and a Sync* module, or memory.ts loading sync (T16).
+      # Fails on a type cycle through EventStore and a Sync* module, or memory.ts loading sync (T16).
       - run: pnpm import-cycles
       # No database here: without GES_PG_URL the Postgres suites skip (the `postgres` job runs them).
       - run: pnpm test

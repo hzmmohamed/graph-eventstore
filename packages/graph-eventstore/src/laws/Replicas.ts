@@ -41,11 +41,12 @@
  *
  * @module
  */
+import { Sequenced } from "../StoreCapabilities.js"
 import { Clock, Data, DateTime, Effect, Layer, Stream } from "effect"
 
 import { tag as tagFilter } from "../Filter.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { EventStore } from "../EventStore.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import * as Explore from "./Explore.js"
 import * as Rules from "./Rules.js"
 
@@ -298,7 +299,7 @@ export const make = (
 				throw new RangeError(`Replicas: no replica ${replica} of ${k}`)
 			}
 		}
-		const on = <A, E>(replica: number, effect: Effect.Effect<A, E, EventStore>): Effect.Effect<A, E> =>
+		const on = <A, E>(replica: number, effect: Effect.Effect<A, E, EventStore | Sequenced>): Effect.Effect<A, E> =>
 			Effect.suspend(() => {
 				check(replica)
 				return Effect.provide(effect, stores[replica]!)
@@ -320,7 +321,8 @@ export const make = (
 					replica,
 					Effect.gen(function* () {
 						const store = yield* EventStore
-						const snapshot = yield* Effect.orDie(store.getLatestSequenceNumber)
+						const sequenced = yield* Sequenced
+						const snapshot = yield* Effect.orDie(sequenced.getLatestSequenceNumber)
 						const { outcome } = yield* Explore.runDecision(
 							{ model: { command: definition }, input: input as Readonly<Record<string, unknown>>, snapshot },
 							time

@@ -122,7 +122,7 @@ numbers are compared with the same budgets but are only reported.
 ## Notes
 
 <!-- notes:start -->
-- **Memory start-up is quadratic.** `insertReplicatedEvent` in `GraphEventStoreClientMemory.ts` calls
+- **Memory start-up is quadratic.** `insertReplicatedEvent` in `EventStoreMemory.ts` calls
   `Graph.beginMutation`, which copies the whole graph, once per event: loading 5,000 events took 2 s, 10,000
   took 9 s, 20,000 took 41 s, 100,000 took 21 minutes (one run, marked ¹). §4's "under 1 s at 10,000" is not met. Append is not affected the same way
   (one copy per chain), which is why seeding 100,000 events in chains of 100 takes seconds. Not fixed here

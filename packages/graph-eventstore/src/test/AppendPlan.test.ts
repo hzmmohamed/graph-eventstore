@@ -31,8 +31,8 @@ import { decodeFailureOf } from "../ChainDecodeFailure.js"
 import { ChainExecutionError, DraftEventChain, isInputSlot, isNodeRef } from "../DraftEventChain.js"
 import { hashEvent, isCanonicalValue } from "../EventHash.js"
 import { EventRegistry } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { EventStore } from "../EventStore.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 
 import type { SealedEventRegistry } from "../EventRegistry.js"
 

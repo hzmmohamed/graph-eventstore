@@ -3,12 +3,13 @@
  * held is not delivered again, nor announced as a new sequence number (B8); a reader view hears what a writer view of
  * the same store appends (B9, fixed by T20: memory and SQLite derive both views from one instance).
  */
+import { Sequenced } from "../../StoreCapabilities.js"
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Fiber, Schedule, Schema as S, Stream } from "effect"
 
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
-import { EventStore, EventStoreReader, EventStoreWriter } from "../../GraphEventStoreClient.js"
+import { EventStore, EventStoreReader, EventStoreWriter } from "../../EventStore.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import { stored } from "../registryEvolutionFixtures.js"
 import { itLiveUnless } from "./store.js"
@@ -64,7 +65,8 @@ export const describeDeliveryContract = (subject: ConformanceStore) =>
 					() =>
 						Effect.gen(function* () {
 							const store = yield* EventStore
-							const numbers = yield* store.subscribeToLatestSequence
+							const sequenced = yield* Sequenced
+							const numbers = yield* sequenced.subscribeToLatestSequence
 							const seen: Array<number> = []
 							const collected = yield* Stream.runForEach(numbers, (n) =>
 								Effect.sync(() => void seen.push(n))
