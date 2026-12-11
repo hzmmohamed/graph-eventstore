@@ -650,6 +650,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** L · **depends on** T16, T18 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Review round 2:** Lands as two PRs (shared `replicateFromRemote` and `checkReplicated`; then the pending-chain builder). Three stores (KV00).
+- **First half done in PR44:** `src/Replication.ts`: `checkReplicated(registry, event, parents)` re-hashes the event (`ContentAddressMismatch`), refuses a tag the registry does not declare (new `UnregisteredEventTag`, catalogued 400, sync `refused`), refuses an absent parent (`MissingCausalParent`) and a parent of an undeclared tag (`InvalidBacklinkTag`), and returns the derived closure; every store's `insertReplicatedEvent` runs it before its "already held" shortcut. `replicateFromRemote(inbox, eventId)` over `{ has, insertReplicated }` and `Fetcher` (held → `AlreadyExists`; fetch, re-hash against the requested id before any parent is fetched, parents depth-first, insert → `Fetched`; a failed fetch is a `PersistedStorageError` with the remote's error as `cause`) is the one implementation on memory, SQLite and Postgres (which died before). `SyncServer` maps the two new refusals to a non-retryable `SyncPersistenceError`, the replicator `UnregisteredEventTag` to `ReplicationIntegrityError`. Conformance: `test/conformance/replicationContract.ts`. B21 fixed. Still open for PR50: `buildPendingChains`, `isPending`.
 
 #### T20. Reader and writer are derived; no second store instance
 
