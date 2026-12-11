@@ -4,11 +4,12 @@
  * role paths through a union backlink included, under `or` and `and`). The
  * reference is `filterMatcher` over a model of the stored events; every
  * store's `queryStream` and `queryCount` must select exactly what it selects.
- * Memory always runs; Postgres when `GES_PG_URL` is set.
+ * Memory and SQLite always run; Postgres when `GES_PG_URL` is set.
  *
  * `GES_DIFF_SEEDS` (default 5) datasets × `GES_DIFF_EXPRESSIONS` (default 40)
  * expressions per dataset.
  */
+import { SqliteClient } from "@effect/sql-sqlite-node"
 import { SqlClient } from "effect/sql"
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Layer, Schema as S, Stream } from "effect"
@@ -21,6 +22,7 @@ import { filterMatcher } from "../FilterMatch.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { PostgresStoreLayer } from "../GraphEventStoreClientPostgres.js"
+import { SqliteStoreLayerWith } from "../GraphEventStoreClientSqlite.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { pgEnabled, TestSqlLayer } from "./postgresFixtures.js"
 
@@ -254,6 +256,12 @@ const differential = (layer: () => Layer.Layer<EventStore, unknown>) =>
 
 const memoryLayer = () => InMemoryStoreLayer(registry as unknown as SealedEventRegistry)
 
+/** A fresh in-memory database per dataset. */
+const sqliteLayer = () =>
+	SqliteStoreLayerWith(registry as unknown as SealedEventRegistry).pipe(
+		Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
+	)
+
 const postgresLayer = () =>
 	PostgresStoreLayer(registry as unknown as SealedEventRegistry, {
 		tableName: "filter_differential_events",
@@ -275,6 +283,18 @@ describe("filter expressions: stores agree with filterMatcher (differential)", (
 			Effect.map(differential(memoryLayer), ({ checked, nonEmpty }) => {
 				console.log(
 					`differential (memory): ${checked} expressions agree (${SEEDS} seeds; ${nonEmpty} select at least one event)`
+				)
+				expect(checked).toBe(SEEDS * EXPRESSIONS)
+			}),
+		120_000
+	)
+
+	it.live(
+		"SQLite",
+		() =>
+			Effect.map(differential(sqliteLayer as never), ({ checked, nonEmpty }) => {
+				console.log(
+					`differential (SQLite): ${checked} expressions agree (${SEEDS} seeds; ${nonEmpty} select at least one event)`
 				)
 				expect(checked).toBe(SEEDS * EXPRESSIONS)
 			}),

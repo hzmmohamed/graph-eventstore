@@ -155,10 +155,10 @@ describe("SQLite store", () => {
 					.add("b", { tag: "Thing", payload: { name: "b" }, backlinks: {} })
 			)
 			// As a layout-1 build left it: no counter, old index names.
-			yield* sql`DELETE FROM events_schema_meta WHERE key IN ('last_sequence_number', 'migration:2', 'migration:3')`
+			yield* sql`DELETE FROM events_schema_meta WHERE key IN ('last_sequence_number', 'migration:2', 'migration:3', 'migration:4')`
 			yield* sql`UPDATE events_schema_meta SET value = '1' WHERE key = 'layout_version'`
 			const upgraded = yield* make(registry)
-			expect(upgraded.layout.version).toBe(3)
+			expect(upgraded.layout.version).toBe(4)
 			expect(yield* upgraded.getLatestSequenceNumber).toBe(2)
 		}).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
 	)
@@ -168,7 +168,6 @@ runConformance(
 	"SQLite store",
 	sqliteTestLayer,
 	sqliteCapabilities,
-	// T23: role paths wait on the SQLite filter compiler (PR41).
-	["B1", "B2", "B4", "B9", "B10", "B20", "B38", "B39", "T23"],
+	["B1", "B9", "B10", "B20"],
 	sqliteViews
 )
