@@ -21,7 +21,7 @@ import * as fc from "fast-check"
 
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { PostgresStoreLayer } from "../store-postgres/Layers.js"
-import { SqliteStoreLayerWith } from "../store-sqlite/Store.js"
+import { SqliteStoreLayerWith } from "../store-sqlite/Layers.js"
 import * as History from "../laws/History.js"
 import * as StoreLaws from "../laws/StoreLaws.js"
 import { libraryRegistry } from "./conformance/libraryRegistry.js"

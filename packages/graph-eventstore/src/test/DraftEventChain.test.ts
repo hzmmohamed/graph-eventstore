@@ -6,7 +6,7 @@ import { DraftEventChain } from "../DraftEventChain.js"
 import { EventRegistry } from "../EventRegistry.js"
 import { EventStore } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
-import { SqliteStoreLayerWith } from "../store-sqlite/Store.js"
+import { SqliteStoreLayerWith } from "../store-sqlite/Layers.js"
 
 const testRegistry = new EventRegistry()
 	.add("UserAccountCreated", {

@@ -22,7 +22,7 @@ import { filterMatcher } from "../FilterMatch.js"
 import { EventStore } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { PostgresStoreLayer } from "../store-postgres/Layers.js"
-import { SqliteStoreLayerWith } from "../store-sqlite/Store.js"
+import { SqliteStoreLayerWith } from "../store-sqlite/Layers.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { pgEnabled, TestSqlLayer } from "./postgresFixtures.js"
 

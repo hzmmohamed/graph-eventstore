@@ -17,7 +17,7 @@ import { EventRegistry } from "../EventRegistry.js"
 import { hashEvent } from "../EventHash.js"
 import { EventStoreReader } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
-import { SqliteStoreLayerWith } from "../store-sqlite/Store.js"
+import { SqliteStoreLayerWith } from "../store-sqlite/Layers.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { SyncServer, SyncServerLive } from "../SyncServer.js"
 import {
