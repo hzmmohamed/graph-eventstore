@@ -270,7 +270,6 @@ const postgresLayer = () =>
 		Layer.tap((context) =>
 			Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient
-				yield* sql`DELETE FROM ${sql("filter_differential_events_sync_status")}`
 				yield* sql`DELETE FROM ${sql("filter_differential_events")}`
 			}).pipe(Effect.provide(context), Effect.orDie)
 		)

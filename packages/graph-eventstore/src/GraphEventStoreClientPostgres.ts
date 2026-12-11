@@ -407,6 +407,11 @@ export interface PostgresStoreSchema {
 	readonly layout: number
 	/** Every object the store owns; each name is derived from `table`, so two stores never share one. */
 	readonly objects: ReadonlyArray<PostgresStoreObject>
+	/**
+	 * Whether the store keeps the `<table>_sync_status` side table (the
+	 * manifest's `store.syncTable`; the store option `trackPending`).
+	 */
+	readonly syncTable: boolean
 	/** sha256 of the layout, the objects and the payload indexes: equal hashes, equal structure. */
 	readonly ddlHash: string
 }
@@ -418,10 +423,11 @@ export interface PostgresStoreSchema {
  * and diff their structure). Every name is derived from the table name.
  */
 export const postgresStoreSchema = (
-	options?: Pick<PostgresStoreOptions, "tableName" | "payloadIndexes">
+	options?: Pick<PostgresStoreOptions, "tableName" | "payloadIndexes" | "trackPending">
 ): PostgresStoreSchema => {
 	const table = options?.tableName ?? "events"
 	const payloadIndexes = options?.payloadIndexes ?? []
+	const syncTable = options?.trackPending ?? false
 	const sideTable = (suffix: string): ReadonlyArray<PostgresStoreObject> => [
 		{ kind: "table", name: `${table}_${suffix}` },
 		{ kind: "index", name: `${table}_${suffix}_pkey`, on: `${table}_${suffix}` },
@@ -444,13 +450,14 @@ export const postgresStoreSchema = (
 		{ kind: "trigger", name: notifyTriggerOf(table), on: table },
 		{ kind: "channel", name: notifyChannelOf(table) },
 		...sideTable("schema_meta"),
-		...sideTable("sync_status"),
+		...(syncTable ? sideTable("sync_status") : []),
 		...sideTable("backlink_migrations"),
 	]
 	return {
 		table,
 		layout: POSTGRES_LAYOUT_VERSION,
 		objects,
+		syncTable,
 		ddlHash: hashDdl([
 			JSON.stringify({ layout: POSTGRES_LAYOUT_VERSION, objects, payloadIndexes }),
 		]),
@@ -486,8 +493,8 @@ export interface PostgresStoreOptions extends LocalOnlyOptions {
 	 */
 	readonly listenCycleInterval?: Duration.Input
 	/**
-	 * Run the schema migration (events table, meta table, sync-status
-	 * sidecar). `false` for services that only read the store and are not
+	 * Run the schema migration (events table, meta table, and the
+	 * sync-status sidecar when `trackPending`). `false` for services that only read the store and are not
 	 * members of its owner role: they wait until an owner service has
 	 * migrated the current DDL hash instead. Defaults to true.
 	 */
@@ -554,6 +561,17 @@ export interface PostgresStoreOptions extends LocalOnlyOptions {
 	 * none.
 	 */
 	readonly payloadIndexes?: ReadonlyArray<PayloadIndex>
+	/**
+	 * Keep the outbound sync queue: a `<table>_sync_status` side table with one
+	 * row per locally appended event not yet marked synced, written in the
+	 * append's transaction (T07, B7). Only a store that pushes its own appends
+	 * somewhere needs it. `false` (the default): no side table, no row per
+	 * append, and the pending members (`getPendingLocalEvents`,
+	 * `getPendingChains`) report nothing pending, `markEventsSynced` does
+	 * nothing, and `localStats` counts every event as received. A side table
+	 * left by an earlier build is neither read nor dropped.
+	 */
+	readonly trackPending?: boolean
 }
 
 export const make = <Reg extends SealedEventRegistry>(
@@ -585,6 +603,8 @@ export const make = <Reg extends SealedEventRegistry>(
 			 * and its readers (projectors, replication) rely on that.
 			 */
 			const syncStatusTable = `${table}_sync_status`
+			/** Whether {@link syncStatusTable} exists and is written: {@link PostgresStoreOptions.trackPending}. */
+			const trackPending = options?.trackPending ?? false
 			/**
 			 * Kept here, never sent: see {@link LocalOnlyOptions}. Never enqueued
 			 * in the sidecar, and filtered from its reads too, so a store that
@@ -1138,14 +1158,18 @@ export const make = <Reg extends SealedEventRegistry>(
 				// (getPendingLocalEvents / getPendingChains), never independently.
 				// ON DELETE CASCADE keeps dev/test truncation of the events table
 				// working; production events are append-only and never deleted.
-				yield* sql`
-					CREATE TABLE IF NOT EXISTS ${sql(syncStatusTable)} (
-						event_id TEXT PRIMARY KEY REFERENCES ${sql(table)} (id) ON DELETE CASCADE
-					)`.withoutTransform.pipe(
-					Effect.withSpan("graph_eventstore.init.create_sync_status_table", {
-						attributes: { "db.table": syncStatusTable },
-					})
-				)
+				// Only with `trackPending` (T07): a store that pushes nothing keeps
+				// no queue, and pays no row per append.
+				if (trackPending) {
+					yield* sql`
+						CREATE TABLE IF NOT EXISTS ${sql(syncStatusTable)} (
+							event_id TEXT PRIMARY KEY REFERENCES ${sql(table)} (id) ON DELETE CASCADE
+						)`.withoutTransform.pipe(
+						Effect.withSpan("graph_eventstore.init.create_sync_status_table", {
+							attributes: { "db.table": syncStatusTable },
+						})
+					)
+				}
 
 				// ================================================================
 				// Backlink-migration side table
@@ -1164,37 +1188,11 @@ export const make = <Reg extends SealedEventRegistry>(
 						attributes: { "db.table": migrationsTable },
 					})
 				)
-				// Legacy migration: older schemas kept mutable is_replicated/is_synced
-				// columns on the events table. Backfill the sidecar from them, then
-				// DROP the columns (their indexes are dropped automatically) so no
-				// UPDATE-able column remains to break append-only guarantees.
-				const legacyColumns = yield* sql`
-					SELECT column_name FROM information_schema.columns
-					WHERE table_schema = ${schema}
-						AND table_name = ${table}
-						AND column_name IN ('is_replicated', 'is_synced')`.withoutTransform
-
-				yield* Effect.when(
-					Effect.gen(function* () {
-						yield* Effect.logInfo("eventstore init: migrating legacy sync columns to sidecar")
-						yield* sql`
-							INSERT INTO ${sql(syncStatusTable)} (event_id)
-							SELECT id FROM ${sql(table)}
-							WHERE is_replicated = FALSE AND is_synced = FALSE
-							ON CONFLICT (event_id) DO NOTHING`.withoutTransform
-						// yield* sql`
-						// 	ALTER TABLE ${sql(table)}
-						// 	DROP COLUMN IF EXISTS is_replicated,
-						// 	DROP COLUMN IF EXISTS is_synced`.withoutTransform
-						yield* Effect.logInfo("eventstore init: legacy sync columns dropped")
-					}).pipe(
-						sql.withTransaction,
-						Effect.withSpan("graph_eventstore.init.migrate_sync_columns", {
-							attributes: { "db.table": table, "db.sidecar": syncStatusTable },
-						})
-					),
-					Effect.sync(() => legacyColumns.length === 2)
-				)
+				// No legacy-column step (T07): stores from before the sidecar kept
+				// `is_replicated` / `is_synced` columns, and every boot re-queued
+				// from them, undoing `markEventsSynced` (B7). Each such store has
+				// booted through builds that copied them into the sidecar, and no
+				// compatibility with them is kept (DR-15); the columns stay, unread.
 			})
 
 			const awaitMigrated = readLayoutVersion(sql, schemaMetaTable).pipe(
@@ -1820,6 +1818,8 @@ export const make = <Reg extends SealedEventRegistry>(
 				PersistedStorageError
 			> =>
 				Effect.gen(function* () {
+					// No queue kept: nothing is pending (T07).
+					if (!trackPending) return []
 					const rows = yield* sql`
 						SELECT e.id, e.tag, e.payload, e.backlinks, e.flat_ids, e.occurred_at, e.persisted_at, e.synced_at, e.sequence_number
 						FROM ${sql(table)} e
@@ -1844,7 +1844,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				eventIds: ReadonlyArray<string>
 			): Effect.Effect<void, PersistedStorageError> =>
 				Effect.gen(function* () {
-					if (eventIds.length === 0) return
+					if (eventIds.length === 0 || !trackPending) return
 
 					yield* sql`
 						DELETE FROM ${sql(syncStatusTable)}
@@ -1882,7 +1882,9 @@ export const make = <Reg extends SealedEventRegistry>(
 			): Effect.Effect<ReadonlyArray<EventChain>, PersistedStorageError> =>
 				scope !== undefined && scope.length > 0
 					? Effect.die(new Error("getPendingChains(scope) is implemented only by the KV store"))
-					: Effect.gen(function* () {
+					: !trackPending
+						? Effect.succeed([])
+						: Effect.gen(function* () {
 							const rows = yield* sql`
 						SELECT e.id, e.tag, e.payload, e.backlinks, e.flat_ids, e.occurred_at, e.persisted_at, e.synced_at, e.sequence_number
 						FROM ${sql(table)} e
@@ -2334,10 +2336,12 @@ export const make = <Reg extends SealedEventRegistry>(
 						readonly tag: string
 						readonly unsynced: boolean
 					}>(
-						`SELECT e.id, e.tag, (s.event_id IS NOT NULL) AS unsynced
+						trackPending
+							? `SELECT e.id, e.tag, (s.event_id IS NOT NULL) AS unsynced
 						 FROM ${quoted} e
 						 LEFT JOIN ${quoteIdentifier(syncStatusTable)} s ON s.event_id = e.id
-						 WHERE e.id = ANY($1::text[])`,
+						 WHERE e.id = ANY($1::text[])`
+							: `SELECT e.id, e.tag, FALSE AS unsynced FROM ${quoted} e WHERE e.id = ANY($1::text[])`,
 						[ids]
 					).withoutTransform
 					const held = yield* sql.unsafe<{ readonly ancestor: string }>(
@@ -2415,15 +2419,23 @@ export const make = <Reg extends SealedEventRegistry>(
 				// note above), so a settled event's provenance is gone: this store
 				// cannot tell uploaded from received and reports it as received —
 				// on the hub, that is what nearly all of it is. No parking either.
+				// Without `trackPending` nothing is pending: every event counts as received.
 				localStats: () =>
-					sql`
+					(trackPending
+						? sql`
 						SELECT e.tag,
 						       COUNT(s.event_id)::int AS pending,
 						       (COUNT(*) - COUNT(s.event_id))::int AS received
 						FROM ${sql(table)} e
 						LEFT JOIN ${sql(syncStatusTable)} s ON s.event_id = e.id
 						GROUP BY e.tag
-					`.withoutTransform.pipe(
+					`
+						: sql`
+						SELECT tag, 0 AS pending, COUNT(*)::int AS received
+						FROM ${sql(table)}
+						GROUP BY tag
+					`
+					).withoutTransform.pipe(
 						Effect.map((rows) =>
 							(
 								rows as ReadonlyArray<{
@@ -2619,8 +2631,8 @@ export const make = <Reg extends SealedEventRegistry>(
 							// is skipped rather than rejected. RETURNING then yields only
 							// the rows this call actually wrote.
 							//
-							// Locally originated events are pending sync: the `pending` CTE
-							// enqueues them in the sync-status sidecar in the same
+							// With `trackPending` (T07), locally originated events are
+							// pending sync: the `pending` CTE enqueues them in the sync-status sidecar in the same
 							// statement, keeping the events table itself strictly
 							// append-only. Only newly inserted events are enqueued: a
 							// converged event was already stored, and may well have been
@@ -2639,12 +2651,16 @@ export const make = <Reg extends SealedEventRegistry>(
 									)}
 									ON CONFLICT (id) DO NOTHING
 									RETURNING id, sequence_number, tag
-								), pending AS (
+								)${
+									trackPending
+										? raw`, pending AS (
 									INSERT INTO ${raw(syncStatusTable)} (event_id)
 									SELECT id FROM inserted
 									${localOnly.size > 0 ? raw`WHERE tag NOT IN ${raw.in([...localOnly])}` : raw``}
 									ON CONFLICT (event_id) DO NOTHING
-								)
+								)`
+										: raw``
+								}
 								SELECT id, sequence_number, tag FROM inserted
 							`
 							// Highest sequence number across the whole chain — newly
