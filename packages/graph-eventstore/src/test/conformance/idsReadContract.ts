@@ -33,7 +33,7 @@ type Reg = typeof idsRegistry
 const T0 = DateTime.makeUnsafe(1_700_000_000_000)
 
 const item = (network: EventIdBrand<"Network">, name: string) =>
-	DraftEventChain.create(idsRegistry).addWithRef("item", {
+	DraftEventChain.create(idsRegistry).add("item", {
 		tag: "Item",
 		payload: { name },
 		backlinks: { network },
@@ -46,7 +46,7 @@ const note = (name: string) =>
 const seed = Effect.gen(function* () {
 	const store = yield* EventStore
 	const network = (yield* store.append(
-		DraftEventChain.create(idsRegistry).addWithRef("network", {
+		DraftEventChain.create(idsRegistry).add("network", {
 			tag: "Network",
 			payload: { name: "n" },
 			backlinks: {},

@@ -39,8 +39,8 @@ export const describeAdvisoryReadContract = (subject: ConformanceStore) =>
 			const store = yield* EventStore
 			const { namedIds } = yield* store.append(
 				DraftEventChain.create(advisoryRegistry)
-					.addWithRef("account", { tag: "Account", payload: { name: "fr" }, backlinks: {} })
-					.addWithRef("report", (ctx) => ({
+					.add("account", { tag: "Account", payload: { name: "fr" }, backlinks: {} })
+					.add("report", (ctx) => ({
 						tag: "Report",
 						payload: { level: 2 },
 						backlinks: { account: ctx.refs.account },

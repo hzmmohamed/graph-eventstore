@@ -40,23 +40,23 @@ const seed = Effect.gen(function* () {
 	const store = yield* EventStore
 	const { namedIds } = yield* store.append(
 		DraftEventChain.create(deleteRegistry)
-			.addWithRef("network", { tag: "Network", payload: { name: "n" }, backlinks: {} })
-			.addWithRef("item", (ctx) => ({
+			.add("network", { tag: "Network", payload: { name: "n" }, backlinks: {} })
+			.add("item", (ctx) => ({
 				tag: "Item",
 				payload: { name: "i" },
 				backlinks: { network: ctx.refs.network },
 			}))
-			.addWithRef("fix1", (ctx) => ({
+			.add("fix1", (ctx) => ({
 				tag: "Fix",
 				payload: { at: 1 },
 				backlinks: { network: ctx.refs.network },
 			}))
-			.addWithRef("fix2", (ctx) => ({
+			.add("fix2", (ctx) => ({
 				tag: "Fix",
 				payload: { at: 2 },
 				backlinks: { network: ctx.refs.network },
 			}))
-			.addWithRef("draft", (ctx) => ({
+			.add("draft", (ctx) => ({
 				tag: "Draft",
 				payload: { answer: "a" },
 				backlinks: { item: ctx.refs.item },

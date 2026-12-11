@@ -74,23 +74,23 @@ const commTest = (name: string, self: Effect.Effect<void, unknown, EventStore>) 
 
 // --- Helper: build the standard "same network" graph ---
 const sameNetworkChain = DraftEventChain.create(commutativityRegistry)
-	.addWithRef("org", { tag: "Org", payload: {}, backlinks: {} })
-	.addWithRef("network", (ctx) => ({
+	.add("org", { tag: "Org", payload: {}, backlinks: {} })
+	.add("network", (ctx) => ({
 		tag: "Network",
 		payload: {},
 		backlinks: { org: ctx.refs.org },
 	}))
-	.addWithRef("terminal1", (ctx) => ({
+	.add("terminal1", (ctx) => ({
 		tag: "Terminal",
 		payload: {},
 		backlinks: { network: ctx.refs.network },
 	}))
-	.addWithRef("terminal2", (ctx) => ({
+	.add("terminal2", (ctx) => ({
 		tag: "Terminal",
 		payload: {},
 		backlinks: { network: ctx.refs.network },
 	}))
-	.addWithRef("agency", (ctx) => ({
+	.add("agency", (ctx) => ({
 		tag: "Agency",
 		payload: {},
 		backlinks: { network: ctx.refs.network },
@@ -106,7 +106,7 @@ describe("Commutativity Enforcement", () => {
 
 				const setup = yield* store.append(sameNetworkChain)
 
-				const tripChain = DraftEventChain.create(commutativityRegistry).addWithRef("trip", {
+				const tripChain = DraftEventChain.create(commutativityRegistry).add("trip", {
 					tag: "Trip",
 					payload: {},
 					backlinks: {
@@ -130,37 +130,37 @@ describe("Commutativity Enforcement", () => {
 				// Two genuinely-distinct networks (distinct root Orgs) — so
 				// origin.network ≠ destination.network and the rule is violated.
 				const divergentChain = DraftEventChain.create(commutativityRegistry)
-					.addWithRef("org1", {
+					.add("org1", {
 						tag: "Org",
 						payload: { name: "Org 1" },
 						backlinks: {},
 					})
-					.addWithRef("org2", {
+					.add("org2", {
 						tag: "Org",
 						payload: { name: "Org 2" },
 						backlinks: {},
 					})
-					.addWithRef("network1", (ctx) => ({
+					.add("network1", (ctx) => ({
 						tag: "Network",
 						payload: {},
 						backlinks: { org: ctx.refs.org1 },
 					}))
-					.addWithRef("network2", (ctx) => ({
+					.add("network2", (ctx) => ({
 						tag: "Network",
 						payload: {},
 						backlinks: { org: ctx.refs.org2 },
 					}))
-					.addWithRef("terminal1", (ctx) => ({
+					.add("terminal1", (ctx) => ({
 						tag: "Terminal",
 						payload: {},
 						backlinks: { network: ctx.refs.network1 },
 					}))
-					.addWithRef("terminal2", (ctx) => ({
+					.add("terminal2", (ctx) => ({
 						tag: "Terminal",
 						payload: {},
 						backlinks: { network: ctx.refs.network2 },
 					}))
-					.addWithRef("agency", (ctx) => ({
+					.add("agency", (ctx) => ({
 						tag: "Agency",
 						payload: {},
 						backlinks: { network: ctx.refs.network1 },
@@ -168,7 +168,7 @@ describe("Commutativity Enforcement", () => {
 
 				const setup = yield* store.append(divergentChain)
 
-				const tripChain = DraftEventChain.create(commutativityRegistry).addWithRef("trip", {
+				const tripChain = DraftEventChain.create(commutativityRegistry).add("trip", {
 					tag: "Trip",
 					payload: {},
 					backlinks: {
@@ -196,7 +196,7 @@ describe("Commutativity Enforcement", () => {
 				const setup = yield* store.append(sameNetworkChain)
 
 				// UnionEvent with ref pointing to Agency — narrow("Terminal") should skip
-				const chain = DraftEventChain.create(commutativityRegistry).addWithRef("unionEvent", {
+				const chain = DraftEventChain.create(commutativityRegistry).add("unionEvent", {
 					tag: "UnionEvent",
 					payload: {},
 					backlinks: {
@@ -219,18 +219,18 @@ describe("Commutativity Enforcement", () => {
 				// network1 and network2 are genuinely distinct (distinct names) —
 				// so terminal.network (network1) ≠ network2 and the rule is violated.
 				const divergent = DraftEventChain.create(commutativityRegistry)
-					.addWithRef("org", { tag: "Org", payload: {}, backlinks: {} })
-					.addWithRef("network1", (ctx) => ({
+					.add("org", { tag: "Org", payload: {}, backlinks: {} })
+					.add("network1", (ctx) => ({
 						tag: "Network",
 						payload: { name: "Network 1" },
 						backlinks: { org: ctx.refs.org },
 					}))
-					.addWithRef("network2", (ctx) => ({
+					.add("network2", (ctx) => ({
 						tag: "Network",
 						payload: { name: "Network 2" },
 						backlinks: { org: ctx.refs.org },
 					}))
-					.addWithRef("terminal", (ctx) => ({
+					.add("terminal", (ctx) => ({
 						tag: "Terminal",
 						payload: {},
 						backlinks: { network: ctx.refs.network1 },
@@ -239,7 +239,7 @@ describe("Commutativity Enforcement", () => {
 				const setup = yield* store.append(divergent)
 
 				// ref=Terminal (narrow matches), but terminal's network ≠ network2
-				const chain = DraftEventChain.create(commutativityRegistry).addWithRef("unionEvent", {
+				const chain = DraftEventChain.create(commutativityRegistry).add("unionEvent", {
 					tag: "UnionEvent",
 					payload: {},
 					backlinks: {
@@ -262,7 +262,7 @@ describe("Commutativity Enforcement", () => {
 				const setup = yield* store.append(sameNetworkChain)
 
 				// Trip in same network — origin.network.org is walkable (3 hops)
-				const tripChain = DraftEventChain.create(commutativityRegistry).addWithRef("trip", {
+				const tripChain = DraftEventChain.create(commutativityRegistry).add("trip", {
 					tag: "Trip",
 					payload: {},
 					backlinks: {
@@ -285,28 +285,28 @@ describe("Commutativity Enforcement", () => {
 
 				// origin in network1, destination AND agency in network2
 				const chain = DraftEventChain.create(commutativityRegistry)
-					.addWithRef("org", { tag: "Org", payload: {}, backlinks: {} })
-					.addWithRef("net1", (ctx) => ({
+					.add("org", { tag: "Org", payload: {}, backlinks: {} })
+					.add("net1", (ctx) => ({
 						tag: "Network",
 						payload: { name: "Net 1" },
 						backlinks: { org: ctx.refs.org },
 					}))
-					.addWithRef("net2", (ctx) => ({
+					.add("net2", (ctx) => ({
 						tag: "Network",
 						payload: { name: "Net 2" },
 						backlinks: { org: ctx.refs.org },
 					}))
-					.addWithRef("t1", (ctx) => ({
+					.add("t1", (ctx) => ({
 						tag: "Terminal",
 						payload: {},
 						backlinks: { network: ctx.refs.net1 },
 					}))
-					.addWithRef("t2", (ctx) => ({
+					.add("t2", (ctx) => ({
 						tag: "Terminal",
 						payload: {},
 						backlinks: { network: ctx.refs.net2 },
 					}))
-					.addWithRef("agency", (ctx) => ({
+					.add("agency", (ctx) => ({
 						tag: "Agency",
 						payload: {},
 						backlinks: { network: ctx.refs.net2 },
@@ -314,7 +314,7 @@ describe("Commutativity Enforcement", () => {
 
 				const setup = yield* store.append(chain)
 
-				const tripChain = DraftEventChain.create(commutativityRegistry).addWithRef("trip", {
+				const tripChain = DraftEventChain.create(commutativityRegistry).add("trip", {
 					tag: "Trip",
 					payload: {},
 					backlinks: {
@@ -338,8 +338,8 @@ describe("Commutativity Enforcement", () => {
 				const store = yield* EventStore
 
 				const chain = DraftEventChain.create(commutativityRegistry)
-					.addWithRef("org", { tag: "Org", payload: {}, backlinks: {} })
-					.addWithRef("noRules", (ctx) => ({
+					.add("org", { tag: "Org", payload: {}, backlinks: {} })
+					.add("noRules", (ctx) => ({
 						tag: "NoRulesEvent",
 						payload: {},
 						backlinks: { org: ctx.refs.org },
@@ -357,24 +357,24 @@ describe("Commutativity Enforcement", () => {
 				const store = yield* EventStore
 
 				const chain = DraftEventChain.create(commutativityRegistry)
-					.addWithRef("org1", { tag: "Org", payload: { name: "Org 1" }, backlinks: {} })
-					.addWithRef("org2", { tag: "Org", payload: { name: "Org 2" }, backlinks: {} })
-					.addWithRef("net1", (ctx) => ({
+					.add("org1", { tag: "Org", payload: { name: "Org 1" }, backlinks: {} })
+					.add("org2", { tag: "Org", payload: { name: "Org 2" }, backlinks: {} })
+					.add("net1", (ctx) => ({
 						tag: "Network",
 						payload: {},
 						backlinks: { org: ctx.refs.org1 },
 					}))
-					.addWithRef("net2", (ctx) => ({
+					.add("net2", (ctx) => ({
 						tag: "Network",
 						payload: {},
 						backlinks: { org: ctx.refs.org2 },
 					}))
-					.addWithRef("t1", (ctx) => ({
+					.add("t1", (ctx) => ({
 						tag: "Terminal",
 						payload: {},
 						backlinks: { network: ctx.refs.net1 },
 					}))
-					.addWithRef("t2", (ctx) => ({
+					.add("t2", (ctx) => ({
 						tag: "Terminal",
 						payload: {},
 						backlinks: { network: ctx.refs.net2 },
@@ -382,7 +382,7 @@ describe("Commutativity Enforcement", () => {
 
 				const setup = yield* store.append(chain)
 
-				const convergesToChain = DraftEventChain.create(commutativityRegistry).addWithRef("evt", {
+				const convergesToChain = DraftEventChain.create(commutativityRegistry).add("evt", {
 					tag: "ConvergesToEvent",
 					payload: {},
 					backlinks: {
@@ -404,13 +404,13 @@ describe("Commutativity Enforcement", () => {
 
 				const setup = yield* store.append(
 					DraftEventChain.create(commutativityRegistry)
-						.addWithRef("org", { tag: "Org", payload: {}, backlinks: {} })
-						.addWithRef("net1", (ctx) => ({
+						.add("org", { tag: "Org", payload: {}, backlinks: {} })
+						.add("net1", (ctx) => ({
 							tag: "Network",
 							payload: { name: "Net 1" },
 							backlinks: { org: ctx.refs.org },
 						}))
-						.addWithRef("net2", (ctx) => ({
+						.add("net2", (ctx) => ({
 							tag: "Network",
 							payload: { name: "Net 2" },
 							backlinks: { org: ctx.refs.org },
@@ -425,7 +425,7 @@ describe("Commutativity Enforcement", () => {
 					discard: true,
 				})
 
-				const tripChain = DraftEventChain.create(commutativityRegistry).addWithRef("trip", {
+				const tripChain = DraftEventChain.create(commutativityRegistry).add("trip", {
 					tag: "Trip",
 					payload: {},
 					backlinks: {
@@ -448,28 +448,28 @@ describe("Commutativity Enforcement", () => {
 				const store = yield* EventStore
 
 				const setupChain = DraftEventChain.create(commutativityRegistry)
-					.addWithRef("org", { tag: "Org", payload: {}, backlinks: {} })
-					.addWithRef("net1", (ctx) => ({
+					.add("org", { tag: "Org", payload: {}, backlinks: {} })
+					.add("net1", (ctx) => ({
 						tag: "Network",
 						payload: { name: "Net 1" },
 						backlinks: { org: ctx.refs.org },
 					}))
-					.addWithRef("net2", (ctx) => ({
+					.add("net2", (ctx) => ({
 						tag: "Network",
 						payload: { name: "Net 2" },
 						backlinks: { org: ctx.refs.org },
 					}))
-					.addWithRef("t1", (ctx) => ({
+					.add("t1", (ctx) => ({
 						tag: "Terminal",
 						payload: {},
 						backlinks: { network: ctx.refs.net1 },
 					}))
-					.addWithRef("t2", (ctx) => ({
+					.add("t2", (ctx) => ({
 						tag: "Terminal",
 						payload: {},
 						backlinks: { network: ctx.refs.net2 },
 					}))
-					.addWithRef("agency", (ctx) => ({
+					.add("agency", (ctx) => ({
 						tag: "Agency",
 						payload: {},
 						backlinks: { network: ctx.refs.net1 },
@@ -479,12 +479,12 @@ describe("Commutativity Enforcement", () => {
 
 				// Chain with: valid NoRulesEvent first, then invalid Trip second
 				const mixedChain = DraftEventChain.create(commutativityRegistry)
-					.addWithRef("ok", {
+					.add("ok", {
 						tag: "NoRulesEvent",
 						payload: {},
 						backlinks: { org: setup.namedIds.org },
 					})
-					.addWithRef("bad", {
+					.add("bad", {
 						tag: "Trip",
 						payload: {},
 						backlinks: {

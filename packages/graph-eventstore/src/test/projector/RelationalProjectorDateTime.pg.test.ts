@@ -46,7 +46,7 @@ const registry = new EventRegistry()
 const occurredAt = DateTime.makeUnsafe("2026-10-29T07:00:00.000Z")
 const payloadAt = DateTime.makeUnsafe("2026-10-29T08:30:00.000Z")
 
-const history = DraftEventChain.create(registry).addWithRef("stamped", {
+const history = DraftEventChain.create(registry).add("stamped", {
 	tag: "Stamped",
 	payload: { at: payloadAt },
 	backlinks: {},
@@ -126,8 +126,7 @@ describePg("old RelationalProjector: array binding", () => {
 				yield* Effect.provide(
 					Effect.flatMap(EventStore, (s) =>
 						s.append(
-							DraftEventChain.concatAll(
-								registry,
+							DraftEventChain.concat(
 								measured.map((values) =>
 									DraftEventChain.create(registry).add({
 										tag: "Measured",

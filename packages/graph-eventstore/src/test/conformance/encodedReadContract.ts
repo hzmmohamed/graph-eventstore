@@ -53,7 +53,7 @@ const seed = Effect.gen(function* () {
 	const networks = yield* Effect.forEach(["n1", "n2"], (name) =>
 		Effect.map(
 			store.append(
-				DraftEventChain.create(encodedRegistry).addWithRef("network", {
+				DraftEventChain.create(encodedRegistry).add("network", {
 					tag: "Network",
 					payload: { name },
 					backlinks: {},
@@ -72,7 +72,7 @@ const seed = Effect.gen(function* () {
 	const items = yield* Effect.forEach(placed, ([network, name, n]) =>
 		Effect.map(
 			store.append(
-				DraftEventChain.create(encodedRegistry).addWithRef("item", {
+				DraftEventChain.create(encodedRegistry).add("item", {
 					tag: "Item",
 					payload: { name, count: String(n) },
 					backlinks: { network },

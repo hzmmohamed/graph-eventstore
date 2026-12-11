@@ -37,7 +37,7 @@ const userChain = (name: string, minute: number) =>
 	})
 
 const namedUser = <Name extends string>(name: Name) =>
-	DraftEventChain.create(testRegistry).addWithRef(name, {
+	DraftEventChain.create(testRegistry).add(name, {
 		tag: "UserAccountCreated",
 		payload: { name },
 		backlinks: {},
@@ -56,27 +56,27 @@ describe("DraftEventChain composition", () => {
 	it("concat throws on a node name defined by two chains, naming both", () => {
 		expect(() =>
 			// @ts-expect-error -- node name "alice" is defined by more than one chain
-			DraftEventChain.concat(namedUser("alice"), namedUser("bob"), namedUser("alice"))
+			DraftEventChain.concat([namedUser("alice"), namedUser("bob"), namedUser("alice")])
 		).toThrow('DraftEventChain.concat: node name "alice" is defined by chain #0 and chain #2')
 	})
 
 	it("concat throws on a chain with unfilled input slots", () => {
 		expect(() =>
 			// @ts-expect-error -- input slot "creator" is unfilled
-			DraftEventChain.concat(namedUser("alice"), orgNeedingCreator())
+			DraftEventChain.concat([namedUser("alice"), orgNeedingCreator()])
 		).toThrow("DraftEventChain.concat: chain #1 has unfilled input slots")
 	})
 
 	it("concat keeps every chain's names", () => {
-		const merged = DraftEventChain.concat(namedUser("alice"), namedUser("bob"))
+		const merged = DraftEventChain.concat([namedUser("alice"), namedUser("bob")])
 		expect(merged.getDefinedNodes()).toEqual([
 			{ name: "alice", tag: "UserAccountCreated" },
 			{ name: "bob", tag: "UserAccountCreated" },
 		])
 	})
 
-	it("concatAll keeps array order", () => {
-		const batch = DraftEventChain.concatAll(testRegistry, [
+	it("concat keeps list order", () => {
+		const batch = DraftEventChain.concat([
 			userChain("a", 0),
 			userChain("b", 1),
 			userChain("c", 2),
@@ -89,19 +89,43 @@ describe("DraftEventChain composition", () => {
 		expect(batch.getDefinedNodes()).toEqual([])
 	})
 
-	it("concatAll of nothing is an empty chain", () => {
-		expect(DraftEventChain.concatAll(testRegistry, []).nodes).toEqual([])
+	it("concat of nothing throws: an empty list has no registry", () => {
+		const none: ReadonlyArray<ReturnType<typeof userChain>> = []
+		expect(() => DraftEventChain.concat(none)).toThrow(
+			"DraftEventChain.concat: requires at least one chain"
+		)
 	})
 
-	it("concatAll rejects a chain with named events", () => {
+	it("concat keeps the names of a list built at runtime, refusing one name twice", () => {
+		const chains: ReadonlyArray<ReturnType<typeof userChain> | ReturnType<typeof namedUser>> = [
+			userChain("a", 0),
+			namedUser("alice"),
+			namedUser("alice"),
+		]
 		expect(() =>
-			// @ts-expect-error -- concatAll only accepts chains without named events
-			DraftEventChain.concatAll(testRegistry, [userChain("a", 0), namedUser("alice")])
-		).toThrow("DraftEventChain.concatAll: chain #1 has named events; use concat for named chains")
+			// @ts-expect-error -- a list built at runtime keeps no names
+			DraftEventChain.concat(chains)
+		).toThrow('DraftEventChain.concat: node name "alice" is defined by chain #1 and chain #2')
+	})
+
+	it("add(name, event) and add(event) add a named and an anonymous node", () => {
+		const chain = DraftEventChain.create(testRegistry)
+			.add("alice", { tag: "UserAccountCreated", payload: { name: "alice" }, backlinks: {} })
+			.add((ctx) => ({
+				tag: "OrganizationCreated",
+				payload: { name: "Org" },
+				backlinks: { creator: ctx.refs.alice },
+			}))
+		expect(chain.getDefinedNodes()).toEqual([{ name: "alice", tag: "UserAccountCreated" }])
+		expect(chain.nodes.map((node) => node.name)).toEqual(["alice", null])
+		expect(() =>
+			// @ts-expect-error -- node name "alice" is already defined
+			chain.add("alice", { tag: "UserAccountCreated", payload: { name: "again" }, backlinks: {} })
+		).toThrow('DraftEventChain: Node name "alice" is already defined.')
 	})
 
 	it("compose throws when both chains require one slot with different tags", () => {
-		const source = DraftEventChain.create(testRegistry).addWithRef("org", (ctx) => ({
+		const source = DraftEventChain.create(testRegistry).add("org", (ctx) => ({
 			tag: "OrganizationCreated",
 			payload: { name: "Source" },
 			backlinks: { creator: ctx.input("creator", "UserAccountCreated") },
@@ -119,12 +143,12 @@ describe("DraftEventChain composition", () => {
 		)
 	})
 
-	it.effect("a concatAll batch yields the ids of appending each chain separately", () =>
+	it.effect("a concat of anonymous chains yields the ids of appending each chain separately", () =>
 		Effect.gen(function* () {
 			const chains = [userChain("a", 0), userChain("b", 1), userChain("c", 2)]
 			const batched = yield* Effect.gen(function* () {
 				const store = yield* EventStore
-				return yield* store.append(DraftEventChain.concatAll(testRegistry, chains))
+				return yield* store.append(DraftEventChain.concat(chains))
 			}).pipe(Effect.provide(InMemoryStoreLayer(testRegistry)))
 			const separate = yield* Effect.gen(function* () {
 				const store = yield* EventStore
@@ -136,13 +160,13 @@ describe("DraftEventChain composition", () => {
 
 	const userWithOrg = (name: string, minute: number) =>
 		DraftEventChain.create(testRegistry)
-			.addWithRef("user", {
+			.add("user", {
 				tag: "UserAccountCreated",
 				payload: { name },
 				backlinks: {},
 				occurredAt: at(minute),
 			})
-			.addWithRef("org", (ctx) => ({
+			.add("org", (ctx) => ({
 				tag: "OrganizationCreated",
 				payload: { name: `${name}'s org` },
 				backlinks: { creator: ctx.refs.user },
@@ -155,11 +179,10 @@ describe("DraftEventChain composition", () => {
 				occurredAt: at(minute),
 			}))
 
-	it("concatAllScoped keeps array order and defines each chain's names as \"i:name\"", () => {
-		const batch = DraftEventChain.concatAllScoped(testRegistry, [
-			userWithOrg("a", 0),
-			userWithOrg("b", 1),
-		])
+	it("an indexed concat keeps list order and defines each chain's names as \"i:name\"", () => {
+		const batch = DraftEventChain.concat([userWithOrg("a", 0), userWithOrg("b", 1)], {
+			names: "indexed",
+		})
 		expect(batch.nodes.map((node) => node.payload)).toEqual([
 			{ name: "a" },
 			{ name: "a's org" },
@@ -177,21 +200,21 @@ describe("DraftEventChain composition", () => {
 		expect(batch.hasUnsatisfiedInputs()).toBe(false)
 	})
 
-	it("concatAllScoped rejects a chain with unfilled input slots", () => {
+	it("an indexed concat rejects a chain with unfilled input slots", () => {
 		expect(() =>
-			// @ts-expect-error -- concatAllScoped takes satisfied chains
-			DraftEventChain.concatAllScoped(testRegistry, [userWithOrg("a", 0), orgNeedingCreator()])
-		).toThrow("DraftEventChain.concatAllScoped: chain #1 has unfilled input slots")
+			// @ts-expect-error -- concat takes satisfied chains
+			DraftEventChain.concat([userWithOrg("a", 0), orgNeedingCreator()], { names: "indexed" })
+		).toThrow("DraftEventChain.concat: chain #1 has unfilled input slots")
 	})
 
 	it.effect(
-		"a concatAllScoped batch of chains sharing names yields each chain's ids, as appended separately",
+		"an indexed concat of chains sharing names yields each chain's ids, as appended separately",
 		() =>
 			Effect.gen(function* () {
 				const chains = [userWithOrg("a", 0), userWithOrg("b", 1), userWithOrg("c", 2)]
 				const batched = yield* Effect.gen(function* () {
 					const store = yield* EventStore
-					return yield* store.append(DraftEventChain.concatAllScoped(testRegistry, chains))
+					return yield* store.append(DraftEventChain.concat(chains, { names: "indexed" }))
 				}).pipe(Effect.provide(InMemoryStoreLayer(testRegistry)))
 				const separate = yield* Effect.gen(function* () {
 					const store = yield* EventStore
@@ -239,7 +262,7 @@ describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
 			'DraftEventChain: Input "creator" is required as UserAccountCreated and as OrganizationCreated.'
 		)
 		expect(() =>
-			orgNeedingCreator().addWithRef("team", (ctx) => ({
+			orgNeedingCreator().add("team", (ctx) => ({
 				tag: "TeamCreated",
 				payload: { name: "Team" },
 				backlinks: { organization: ctx.input("creator", "OrganizationCreated") },
@@ -264,7 +287,7 @@ describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
 		expect(() =>
 			DraftEventChain.create(testRegistry)
 				.add({ tag: "UserAccountCreated", payload: badPayload, backlinks: {} })
-				.addWithRef("user", { tag: "UserAccountCreated", payload: badPayload, backlinks: {} })
+				.add("user", { tag: "UserAccountCreated", payload: badPayload, backlinks: {} })
 		).not.toThrow()
 	})
 
@@ -278,7 +301,7 @@ describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
 		],
 	] as const)("a payload that fails to decode is a ChainExecutionError at append (%s store)", ([, layer]) =>
 		Effect.gen(function* () {
-			const chain = namedUser("alice").addWithRef("bad", {
+			const chain = namedUser("alice").add("bad", {
 				tag: "UserAccountCreated",
 				payload: badPayload,
 				backlinks: {},
@@ -293,10 +316,10 @@ describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
 		})
 	)
 
-	it.effect("concatAllScoped types namedIds with the \"i:name\" keys the store returns", () =>
+	it.effect("an indexed concat types namedIds with the \"i:name\" keys the store returns", () =>
 		Effect.gen(function* () {
 			const chains = [namedUser("user"), namedUser("user")]
-			const scoped = DraftEventChain.concatAllScoped(testRegistry, chains)
+			const scoped = DraftEventChain.concat(chains, { names: "indexed" })
 			expect(scoped.getDefinedNodes()).toEqual([
 				{ name: "0:user", tag: "UserAccountCreated" },
 				{ name: "1:user", tag: "UserAccountCreated" },
@@ -319,24 +342,26 @@ describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
 				payload: S.Struct({ name: S.String }),
 				backlinks: {},
 			})
-		const foreign = DraftEventChain.create(otherRegistry).addWithRef("bob", {
+		const foreign = DraftEventChain.create(otherRegistry).add("bob", {
 			tag: "UserAccountCreated",
 			payload: { name: "bob" },
 			backlinks: {},
 		})
-		expect(() => DraftEventChain.concat(namedUser("alice"), foreign)).toThrow(
-			"DraftEventChain.concat: chain #1 is built on a different registry than chain #0"
-		)
+		// The registries' types differ too, so these are also compile errors.
 		expect(() =>
-			DraftEventChain.concatAll(testRegistry, [
+			// @ts-expect-error -- concat takes chains built on one registry
+			DraftEventChain.concat([namedUser("alice"), foreign])
+		).toThrow("DraftEventChain.concat: chain #1 is built on a different registry than chain #0")
+		expect(() =>
+			// @ts-expect-error -- concat takes chains built on one registry
+			DraftEventChain.concat([
 				userChain("a", 0),
-				// @ts-expect-error -- the registries' types differ too, so this one is also a compile error
 				DraftEventChain.create(otherRegistry).add({
 					tag: "UserAccountCreated",
 					payload: { name: "b" },
 					backlinks: {},
 				}),
 			])
-		).toThrow("DraftEventChain.concatAll: chain #1 is built on a different registry than the one given")
+		).toThrow("DraftEventChain.concat: chain #1 is built on a different registry than chain #0")
 	})
 })

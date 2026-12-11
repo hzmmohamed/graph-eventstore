@@ -45,9 +45,9 @@ export const seedLibrary = Effect.gen(function* () {
 	const store = yield* EventStore
 	const { namedIds } = yield* store.append(
 		DraftEventChain.create(libraryRegistry)
-			.addWithRef("member", { tag: "MemberRegistered", payload: MARY, backlinks: {} })
-			.addWithRef("book", { tag: "BookAdded", payload: BOOK, backlinks: {} })
-			.addWithRef("loan", (ctx) => ({
+			.add("member", { tag: "MemberRegistered", payload: MARY, backlinks: {} })
+			.add("book", { tag: "BookAdded", payload: BOOK, backlinks: {} })
+			.add("loan", (ctx) => ({
 				tag: "BookLoaned",
 				payload: {},
 				backlinks: { book: ctx.refs.book, member: ctx.refs.member },

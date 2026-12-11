@@ -78,7 +78,7 @@ const seedPosts = (posts: number) =>
 	Effect.gen(function* () {
 		const store = yield* EventStore
 		const { namedIds } = yield* store.append(
-			DraftEventChain.create(stressRegistry).addWithRef("org", {
+			DraftEventChain.create(stressRegistry).add("org", {
 				tag: "Organization",
 				payload: {},
 				backlinks: {},

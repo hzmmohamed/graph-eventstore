@@ -107,12 +107,12 @@ import { InMemoryStoreLayer } from "graph-eventstore/memory"
 import { Effect } from "effect"
 
 const seed = DraftEventChain.create(registry)
-	.addWithRef("book", {
+	.add("book", {
 		tag: "BookAdded",
 		payload: { title: "Seeing Like a State", isbn: "978-0300078152" },
 		backlinks: {},
 	})
-	.addWithRef("mary", {
+	.add("mary", {
 		tag: "MemberRegistered",
 		payload: { name: "Mary" },
 		backlinks: {},
@@ -127,11 +127,14 @@ const program = Effect.gen(function* () {
 Effect.runPromise(program.pipe(Effect.provide(InMemoryStoreLayer(registry))))
 ```
 
-`DraftEventChain` is the composable builder for multi-event appends: nodes
+`DraftEventChain` is the composable builder for multi-event appends:
+`add(name, event)` adds a named node, `add(event)` an anonymous one. Nodes
 can reference earlier named nodes (`ctx.refs`), declare input slots a caller
 must fill (`ctx.input`), or take an id directly. Chains `compose()` into each
-other, `concat()` together, and the whole thing type-checks — `store.append`
-only accepts a chain with no unfilled slots.
+other and `concat([a, b])` together (`concat(chains, { names: "indexed" })`
+for a batch built at runtime, each chain's names becoming `"<index>:<name>"`),
+and the whole thing type-checks — `store.append` only accepts a chain with no
+unfilled slots.
 
 **3. Query by lineage** instead of joining tables:
 
@@ -211,7 +214,7 @@ const loanBookCmd = cmdRegistry
 	.emits(["BookLoaned"])
 	.require("available", BookIsAvailable, (p) => ({ book: p.book }))
 	.handler(({ payload }, chain) =>
-		chain.addWithRef("loan", {
+		chain.add("loan", {
 			tag: "BookLoaned",
 			payload: {},
 			backlinks: { book: payload.book, member: payload.member },

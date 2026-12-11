@@ -70,7 +70,7 @@ const loanBookCmd = cmdRegistry
 	.emits(["BookLoaned"])
 	.require("available", BookIsAvailable, (p) => ({ book: p.book }))
 	.handler(({ payload }, chain) =>
-		chain.addWithRef("loan", {
+		chain.add("loan", {
 			tag: "BookLoaned",
 			payload: {},
 			backlinks: { book: payload.book as any, member: payload.member as any },
@@ -90,17 +90,17 @@ const program = Effect.gen(function* () {
 	// A DraftEventChain appends several related events atomically, wiring
 	// backlinks between them by name instead of juggling ids by hand.
 	const seed = DraftEventChain.create(registry)
-		.addWithRef("book", {
+		.add("book", {
 			tag: "BookAdded",
 			payload: { title: "Seeing Like a State", isbn: "978-0300078152" },
 			backlinks: {},
 		})
-		.addWithRef("mary", {
+		.add("mary", {
 			tag: "MemberRegistered",
 			payload: { name: "Mary" },
 			backlinks: {},
 		})
-		.addWithRef("tom", {
+		.add("tom", {
 			tag: "MemberRegistered",
 			payload: { name: "Tom" },
 			backlinks: {},

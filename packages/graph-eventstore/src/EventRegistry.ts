@@ -864,7 +864,7 @@ export class EventRegistry<
 	 * Retires an event: it can no longer be emitted, but stays readable.
 	 *
 	 * - Type level: the tag drops out of `EmittableTag`, so `DraftEventChain`'s
-	 *   `add` / `addWithRef` and a command's `.emits([...])` reject it.
+	 *   `add` and a command's `.emits([...])` reject it.
 	 * - Runtime: every store's `append` fails with `DeprecatedEventEmitted`
 	 *   for a chain containing it. Replicated events (`insertReplicatedEvent`)
 	 *   are still accepted — an offline device running an older build may

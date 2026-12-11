@@ -78,26 +78,26 @@ const at = (seconds: number) => DateTime.add(base, { seconds })
 
 /** Org, Note ok, Note bad (undecodable now), Note ok, Gone (unknown now, the head). */
 const history = DraftEventChain.create(writer)
-	.addWithRef("org", { tag: "Org", payload: { name: "o" }, backlinks: {}, occurredAt: at(0) })
-	.addWithRef("ok1", (ctx) => ({
+	.add("org", { tag: "Org", payload: { name: "o" }, backlinks: {}, occurredAt: at(0) })
+	.add("ok1", (ctx) => ({
 		tag: "Note",
 		payload: { text: "ok" },
 		backlinks: { org: ctx.refs.org },
 		occurredAt: at(1),
 	}))
-	.addWithRef("bad", (ctx) => ({
+	.add("bad", (ctx) => ({
 		tag: "Note",
 		payload: { text: "bad" },
 		backlinks: { org: ctx.refs.org },
 		occurredAt: at(2),
 	}))
-	.addWithRef("ok2", (ctx) => ({
+	.add("ok2", (ctx) => ({
 		tag: "Note",
 		payload: { text: "ok" },
 		backlinks: { org: ctx.refs.org },
 		occurredAt: at(3),
 	}))
-	.addWithRef("gone", (ctx) => ({
+	.add("gone", (ctx) => ({
 		tag: "Gone",
 		payload: {},
 		backlinks: { org: ctx.refs.org },

@@ -40,7 +40,7 @@ const nextOccurredAt = () => DateTime.makeUnsafe(T0 + ++clock * 1_000)
 const appendLogin = (device: string) =>
 	Effect.flatMap(EventStore, (store) =>
 		store.append(
-			DraftEventChain.create(subscribeRegistry).addWithRef("login", {
+			DraftEventChain.create(subscribeRegistry).add("login", {
 				tag: "Login",
 				payload: { device },
 				backlinks: {},

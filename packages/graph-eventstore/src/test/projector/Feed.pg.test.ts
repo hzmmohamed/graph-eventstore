@@ -105,8 +105,7 @@ const feedLayer = (options: Feed.FeedOptions) =>
 const appendThroughStore = (count: number, user: string) =>
 	Effect.flatMap(EventStore, (store) =>
 		store.append(
-			DraftEventChain.concatAll(
-				registry,
+			DraftEventChain.concat(
 				Arr.map(Arr.range(1, count), (): DraftEventChain<typeof registry, {}, {}, any> => {
 					const n = next()
 					return n % 3 === 0
@@ -129,7 +128,7 @@ const appendThroughStore = (count: number, user: string) =>
 
 const createUser = Effect.flatMap(EventStore, (store) =>
 	store.append(
-		DraftEventChain.create(registry).addWithRef("user", {
+		DraftEventChain.create(registry).add("user", {
 			tag: "User",
 			payload: { name: `u${next()}` },
 			backlinks: {},
@@ -423,8 +422,7 @@ describePg("shared feed: Postgres", () => {
 
 				const appended = yield* Effect.flatMap(EventStore, (store) =>
 					store.append(
-						DraftEventChain.concatAll(
-							registry,
+						DraftEventChain.concat(
 							Arr.map(Arr.range(1, 30), () => {
 								const n = next()
 								return DraftEventChain.create(registry).add({

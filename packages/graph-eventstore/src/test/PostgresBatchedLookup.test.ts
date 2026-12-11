@@ -28,8 +28,8 @@ const store = PostgresStoreLayer(stressRegistry, { tableName: TABLE }).pipe(
 const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, minute))
 
 const orgAndProject = DraftEventChain.create(stressRegistry)
-	.addWithRef("org", { tag: "Organization", payload: {}, backlinks: {}, occurredAt: at(0) })
-	.addWithRef("project", (ctx) => ({
+	.add("org", { tag: "Organization", payload: {}, backlinks: {}, occurredAt: at(0) })
+	.add("project", (ctx) => ({
 		tag: "Project",
 		payload: {},
 		backlinks: { org: ctx.refs.org },
@@ -37,7 +37,7 @@ const orgAndProject = DraftEventChain.create(stressRegistry)
 	}))
 
 const trip = (project: EventIdBrand<"Project">, minute: number) =>
-	DraftEventChain.create(stressRegistry).addWithRef("trip", {
+	DraftEventChain.create(stressRegistry).add("trip", {
 		tag: "Trip",
 		payload: {},
 		backlinks: { project },
@@ -135,7 +135,7 @@ describePg("Postgres getById: cache misses batched", () => {
 				const surveys = yield* Effect.forEach(ids, (id, i) =>
 					Effect.flatMap(
 						events.append(
-							DraftEventChain.create(stressRegistry).addWithRef("survey", {
+							DraftEventChain.create(stressRegistry).add("survey", {
 								tag: "Survey",
 								payload: {},
 								backlinks: { trip: id },

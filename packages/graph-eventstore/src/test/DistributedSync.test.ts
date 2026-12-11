@@ -240,7 +240,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 
 					// Return the book locally, referencing the replicated loan
 					const returnChain = DraftEventChain.create(libraryRegistry)
-						.addWithRef("returned", (ctx) => ({
+						.add("returned", (ctx) => ({
 							tag: "BookReturned",
 							payload: {},
 							backlinks: { loan: ctx.input("loan", "BookLoaned") },
@@ -280,12 +280,12 @@ describe("Distributed Sync — In-Memory Stores", () => {
 					const store = yield* EventStore
 
 					const chain = DraftEventChain.create(libraryRegistry)
-						.addWithRef("member", {
+						.add("member", {
 							tag: "MemberRegistered",
 							payload: MARY,
 							backlinks: {},
 						})
-						.addWithRef("book", {
+						.add("book", {
 							tag: "BookAdded",
 							payload: BOOK,
 							backlinks: {},
@@ -319,7 +319,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 					const store = yield* EventStore
 
 					const chain = DraftEventChain.create(libraryRegistry)
-						.addWithRef("loan", (ctx) => ({
+						.add("loan", (ctx) => ({
 							tag: "BookLoaned",
 							payload: {},
 							backlinks: {
@@ -378,12 +378,12 @@ describe("Distributed Sync — In-Memory Stores", () => {
 
 				// First register a member and add a book so chains can reference them
 				const userChain = DraftEventChain.create(libraryRegistry)
-					.addWithRef("user", {
+					.add("user", {
 						tag: "MemberRegistered",
 						payload: { name: "Bob" },
 						backlinks: {},
 					})
-					.addWithRef("book", { tag: "BookAdded", payload: BOOK, backlinks: {} })
+					.add("book", { tag: "BookAdded", payload: BOOK, backlinks: {} })
 				const userResult = yield* store.append(userChain)
 				const userId = userResult.namedIds.user
 				const bookId = userResult.namedIds.book
@@ -437,12 +437,12 @@ describe("Distributed Sync — In-Memory Stores", () => {
 
 				const userResult = yield* store.append(
 					DraftEventChain.create(libraryRegistry)
-						.addWithRef("user", {
+						.add("user", {
 							tag: "MemberRegistered",
 							payload: { name: "Dana" },
 							backlinks: {},
 						})
-						.addWithRef("book", { tag: "BookAdded", payload: BOOK, backlinks: {} })
+						.add("book", { tag: "BookAdded", payload: BOOK, backlinks: {} })
 				)
 				const userId = userResult.namedIds.user
 				const bookId = userResult.namedIds.book
@@ -495,12 +495,12 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				const syncServer = yield* SyncServer
 
 				const userChain = DraftEventChain.create(libraryRegistry)
-					.addWithRef("user", {
+					.add("user", {
 						tag: "MemberRegistered",
 						payload: { name: "Carol" },
 						backlinks: {},
 					})
-					.addWithRef("book", { tag: "BookAdded", payload: BOOK, backlinks: {} })
+					.add("book", { tag: "BookAdded", payload: BOOK, backlinks: {} })
 				const userResult = yield* store.append(userChain)
 				const userId = userResult.namedIds.user
 				const bookId = userResult.namedIds.book

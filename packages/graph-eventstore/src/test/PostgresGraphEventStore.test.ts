@@ -79,12 +79,12 @@ describePg("PostgresGraphEventStore Integration Tests", () => {
 
 				// Create chain with Organization and Project
 				const chain = DraftEventChain.create(stressRegistry)
-					.addWithRef("org", {
+					.add("org", {
 						tag: "Organization",
 						payload: {},
 						backlinks: {},
 					})
-					.addWithRef("project", (ctx) => ({
+					.add("project", (ctx) => ({
 						tag: "Project",
 						payload: {},
 						backlinks: { org: ctx.refs.org },
@@ -115,27 +115,27 @@ describePg("PostgresGraphEventStore Performance", () => {
 
 				const createChain = Effect.gen(function* () {
 					const chain = DraftEventChain.create(stressRegistry)
-						.addWithRef("org", {
+						.add("org", {
 							tag: "Organization",
 							payload: {},
 							backlinks: {},
 						})
-						.addWithRef("project", (ctx) => ({
+						.add("project", (ctx) => ({
 							tag: "Project",
 							payload: {},
 							backlinks: { org: ctx.refs.org },
 						}))
-						.addWithRef("trip", (ctx) => ({
+						.add("trip", (ctx) => ({
 							tag: "Trip",
 							payload: {},
 							backlinks: { project: ctx.refs.project },
 						}))
-						.addWithRef("survey", (ctx) => ({
+						.add("survey", (ctx) => ({
 							tag: "Survey",
 							payload: {},
 							backlinks: { trip: ctx.refs.trip },
 						}))
-						.addWithRef("validation", (ctx) => ({
+						.add("validation", (ctx) => ({
 							tag: "Validation",
 							payload: {},
 							backlinks: { survey: ctx.refs.survey },
@@ -169,17 +169,17 @@ describePg("Graph Polymorphism", () => {
 
 				// Create chain with Organization -> Post -> Comment
 				const chain = DraftEventChain.create(stressRegistry)
-					.addWithRef("org", {
+					.add("org", {
 						tag: "Organization",
 						payload: {},
 						backlinks: {},
 					})
-					.addWithRef("post", (ctx) => ({
+					.add("post", (ctx) => ({
 						tag: "Post",
 						payload: { title: "Polymorphism in Effect" },
 						backlinks: { org: ctx.refs.org },
 					}))
-					.addWithRef("comment", (ctx) => ({
+					.add("comment", (ctx) => ({
 						tag: "Comment",
 						payload: { text: "Great architecture!" },
 						backlinks: { parent: ctx.refs.post },
@@ -224,7 +224,7 @@ describePg("PostgresGraphEventStore concurrency", () => {
 				yield* truncate
 				const store = yield* EventStore
 				const { namedIds } = yield* store.append(
-					DraftEventChain.create(stressRegistry).addWithRef("org", {
+					DraftEventChain.create(stressRegistry).add("org", {
 						tag: "Organization",
 						payload: {},
 						backlinks: {},
@@ -242,7 +242,7 @@ describePg("PostgresGraphEventStore concurrency", () => {
 				const appendPost = (title: string) =>
 					store
 						.append(
-							DraftEventChain.create(stressRegistry).addWithRef("post", {
+							DraftEventChain.create(stressRegistry).add("post", {
 								tag: "Post",
 								payload: { title },
 								backlinks: { org: namedIds.org },
@@ -502,7 +502,7 @@ describePg("live: false", () => {
 				expect(store.safeFrontier).toBeUndefined()
 
 				const appended = yield* store.append(
-					DraftEventChain.create(stressRegistry).addWithRef("org", {
+					DraftEventChain.create(stressRegistry).add("org", {
 						tag: "Organization",
 						payload: {},
 						backlinks: {},
@@ -561,25 +561,25 @@ describePg("readRange per tag", () => {
 				const at = (n: number) => DateTime.makeUnsafe(Date.UTC(2020, 0, 1, 0, n))
 				const mixed = yield* store.append(
 					DraftEventChain.create(stressRegistry)
-						.addWithRef("org", {
+						.add("org", {
 							tag: "Organization",
 							payload: {},
 							backlinks: {},
 							occurredAt: at(1),
 						})
-						.addWithRef("p1", (c) => ({
+						.add("p1", (c) => ({
 							tag: "Project",
 							payload: {},
 							backlinks: { org: c.refs.org },
 							occurredAt: at(2),
 						}))
-						.addWithRef("post", (c) => ({
+						.add("post", (c) => ({
 							tag: "Post",
 							payload: { title: "x" },
 							backlinks: { org: c.refs.org },
 							occurredAt: at(3),
 						}))
-						.addWithRef("p2", (c) => ({
+						.add("p2", (c) => ({
 							tag: "Project",
 							payload: {},
 							backlinks: { org: c.refs.org },

@@ -149,7 +149,7 @@ describe("addBacklink: read-time migration", () => {
 		Effect.gen(function* () {
 			const store = yield* seed
 			const { namedIds } = yield* store.append(
-				DraftEventChain.create(registry).addWithRef("trip", {
+				DraftEventChain.create(registry).add("trip", {
 					tag: "TripObserved",
 					payload: { count: 1 },
 					backlinks: {
@@ -234,7 +234,7 @@ describe("addBacklink: types", () => {
 
 	it("writers must supply a required added backlink", () => {
 		const chain = () =>
-			DraftEventChain.create(registry).addWithRef("trip", {
+			DraftEventChain.create(registry).add("trip", {
 				tag: "TripObserved",
 				payload: { count: 1 },
 				// @ts-expect-error -- `network` is required now
@@ -298,7 +298,7 @@ describe("deprecate", () => {
 
 	it("deprecated tags cannot be emitted (types)", () => {
 		const attempts = () => [
-			DraftEventChain.create(registry).addWithRef("old", {
+			DraftEventChain.create(registry).add("old", {
 				// @ts-expect-error -- OldThing is deprecated
 				tag: "OldThing",
 				payload: { name: "x" },
@@ -328,7 +328,7 @@ describe("deprecate", () => {
 			Effect.gen(function* () {
 				const store = yield* seed
 				// Built around the types, as a stale caller would.
-				const chain = DraftEventChain.create(base).addWithRef("old", {
+				const chain = DraftEventChain.create(base).add("old", {
 					tag: "OldThing",
 					payload: { name: "new" },
 					backlinks: {},

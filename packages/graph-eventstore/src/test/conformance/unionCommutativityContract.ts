@@ -88,34 +88,34 @@ type Scheduled = LiveEventNodeSingle<typeof registry, "Scheduled">
 
 /** Two orgs; route r1 (with return direction d1) and r2 in org A; route r3 in org B. */
 const network = DraftEventChain.create(registry)
-	.addWithRef("orgA", { tag: "Org", payload: { name: "A" }, backlinks: {} })
-	.addWithRef("orgB", { tag: "Org", payload: { name: "B" }, backlinks: {} })
-	.addWithRef("r1", (ctx) => ({
+	.add("orgA", { tag: "Org", payload: { name: "A" }, backlinks: {} })
+	.add("orgB", { tag: "Org", payload: { name: "B" }, backlinks: {} })
+	.add("r1", (ctx) => ({
 		tag: "RouteDocumented",
 		payload: { name: "1" },
 		backlinks: { org: ctx.refs.orgA },
 	}))
-	.addWithRef("d1", (ctx) => ({
+	.add("d1", (ctx) => ({
 		tag: "RouteReturnDirectionDocumented",
 		payload: {},
 		backlinks: { route: ctx.refs.r1 },
 	}))
-	.addWithRef("r2", (ctx) => ({
+	.add("r2", (ctx) => ({
 		tag: "RouteDocumented",
 		payload: { name: "2" },
 		backlinks: { org: ctx.refs.orgA },
 	}))
-	.addWithRef("r3", (ctx) => ({
+	.add("r3", (ctx) => ({
 		tag: "RouteDocumented",
 		payload: { name: "3" },
 		backlinks: { org: ctx.refs.orgB },
 	}))
-	.addWithRef("elsewhereA", (ctx) => ({
+	.add("elsewhereA", (ctx) => ({
 		tag: "Elsewhere",
 		payload: { name: "A" },
 		backlinks: { org: ctx.refs.orgA },
 	}))
-	.addWithRef("elsewhereB", (ctx) => ({
+	.add("elsewhereB", (ctx) => ({
 		tag: "Elsewhere",
 		payload: { name: "B" },
 		backlinks: { org: ctx.refs.orgB },
@@ -130,7 +130,7 @@ const setup = Effect.gen(function* () {
 type Direction = DistributedEventIdBrand<(typeof DIRECTION)[number]>
 
 const schedule = (route: EventIdBrand<"RouteDocumented">, direction: Direction, name: string) =>
-	DraftEventChain.create(registry).addWithRef("scheduled", {
+	DraftEventChain.create(registry).add("scheduled", {
 		tag: "Scheduled",
 		payload: { name },
 		backlinks: { route, direction },
@@ -141,7 +141,7 @@ const reassign = (
 	direction: Direction,
 	earlierScheduling?: EventIdBrand<"Scheduled">
 ) =>
-	DraftEventChain.create(registry).addWithRef("reassigned", {
+	DraftEventChain.create(registry).add("reassigned", {
 		tag: "Reassigned",
 		payload: {},
 		backlinks:
@@ -161,7 +161,7 @@ const violationsOf = (error: unknown) => (error as CommutativityViolationError).
 // ============================================================================
 
 const evidence = (subject: Direction, elsewhere: EventIdBrand<"Elsewhere">) =>
-	DraftEventChain.create(registry).addWithRef("evidence", {
+	DraftEventChain.create(registry).add("evidence", {
 		tag: "Evidence",
 		payload: {},
 		backlinks: { subject, elsewhere },
@@ -244,12 +244,12 @@ export const describeUnionCommutativityContract = (subject: ConformanceStore) =>
 					Effect.gen(function* () {
 						const { store, ids } = yield* setup
 						const chain = DraftEventChain.create(registry)
-							.addWithRef("scheduled", {
+							.add("scheduled", {
 								tag: "Scheduled",
 								payload: { name: "in chain" },
 								backlinks: { route: ids.r1, direction: ids.d1 },
 							})
-							.addWithRef("reassigned", (ctx) => ({
+							.add("reassigned", (ctx) => ({
 								tag: "Reassigned",
 								payload: {},
 								backlinks: { scheduling: ctx.refs.scheduled, direction: ids.r1 },
@@ -351,7 +351,7 @@ export const describeUnionCommutativityContract = (subject: ConformanceStore) =>
 
 		describe("omitted added backlinks", () => {
 			const followed = (scheduling: EventIdBrand<"Scheduled">, direction: Direction) =>
-				DraftEventChain.create(registry).addWithRef("followed", {
+				DraftEventChain.create(registry).add("followed", {
 					tag: "Followed",
 					payload: {},
 					backlinks: { scheduling, direction },
@@ -387,12 +387,12 @@ export const describeUnionCommutativityContract = (subject: ConformanceStore) =>
 						const { store, ids } = yield* setup
 						const chain = (direction: Direction) =>
 							DraftEventChain.create(registry)
-								.addWithRef("scheduled", {
+								.add("scheduled", {
 									tag: "Scheduled",
 									payload: { name: "in chain" },
 									backlinks: { route: ids.r1, direction: ids.d1 },
 								})
-								.addWithRef("followed", (ctx) => ({
+								.add("followed", (ctx) => ({
 									tag: "Followed",
 									payload: {},
 									backlinks: { scheduling: ctx.refs.scheduled, direction },
