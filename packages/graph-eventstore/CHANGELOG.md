@@ -123,6 +123,14 @@ has used in production since 2026. Not yet published to npm — see README
   compiles; at run time such a chain dies with `UndeclaredEventEmitted` (new)
   before anything is appended (T32).
 - `CommandMetadata.version` is optional.
+- Request context replaces `userData` (T33): `execute(input)` takes one
+  argument; `.uses(Tag)` (new) declares a service the handler reads with
+  `yield* Tag`, and it joins `execute`'s environment. `Actor` (new) is
+  `Actor.Service<A>()`, a `Context.Service` whose value type the application
+  declares (DR-29); requirements run without it. Removed, with no alias:
+  `withUserData`, the handler's `userData`, `defineUserScopedPrecondition` and
+  the `UserScoped*` types. Migration: `withUserData(schema)` becomes a
+  `Context.Service` the host provides per request (see the changeset).
 
 ### Fixed
 
