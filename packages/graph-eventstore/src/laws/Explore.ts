@@ -37,7 +37,7 @@
  * - **Seeded walks.** {@link walk} draws random sequences for depths beyond
  *   exhaustive search, reproducible from their seed.
  *
- * Out of scope: replicas (V07). Rules (V06) are checked by `Rules.ts` over
+ * Replicas (V07) run commands the same way, in `Replicas.ts`. Rules (V06) are checked by `Rules.ts` over
  * the sequences explored here, each read back with {@link replay}.
  *
  * @module
@@ -230,8 +230,8 @@ const snapshotStore = (sequence: number, onCapture: (filters: AnyFilters) => voi
 		}))
 	)
 
-/** A clock that stands still at logical time `time`. */
-const fixedClock = (time: number) => {
+/** A clock that stands still at logical time `time` (shared with `Replicas.ts`). */
+export const fixedClock = (time: number) => {
 	const millis = EPOCH + time * 1000
 	const nanos = BigInt(millis) * 1_000_000n
 	return {
@@ -249,7 +249,8 @@ const fixedClock = (time: number) => {
 // Inputs
 // ============================================================================
 
-interface CommandModel {
+/** A command with its inputs formed (shared with `Replicas.ts`). */
+export interface CommandModel {
 	readonly command: AnyCommandDefinition
 	/** Event-id field → tag. */
 	readonly ids: ReadonlyArray<readonly [string, string]>
@@ -265,7 +266,8 @@ const fieldsOf = (command: AnyCommandDefinition): Readonly<Record<string, Schema
 const CANONICAL_REDRAWS = 16
 const REDRAW_STRIDE = 1_000_003
 
-const modelOf = (command: AnyCommandDefinition, inputs: CommandInputs = {}) =>
+/** A command's inputs: its event-id fields and its base inputs (shared with `Replicas.ts`). */
+export const modelOf = (command: AnyCommandDefinition, inputs: CommandInputs = {}) =>
 	Effect.gen(function* () {
 		const fields = fieldsOf(command)
 		const detected = eventIdFields(command.inputSchema as Schema.Top)
@@ -365,7 +367,11 @@ interface Effects {
 	readonly filters: ReadonlyArray<FilterExpr<SealedEventRegistry>>
 }
 
-const runDecision = (
+/**
+ * Runs one command on the store in context, its context captured at
+ * `snapshot` and its clock standing at `time` (shared with `Replicas.ts`).
+ */
+export const runDecision = (
 	decision: Pick<Decision, "input" | "snapshot"> & { readonly model: Pick<CommandModel, "command"> },
 	time: number
 ) =>
