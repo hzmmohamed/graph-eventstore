@@ -16,7 +16,6 @@ import { Stream } from "effect"
 
 import * as Actor from "./Actor.js"
 import { readContext } from "./ContextReads.js"
-import { pinnedPart } from "./FilterLeaves.js"
 import { makeLineageEventFilter } from "./LineageEventFilter.js"
 import { DraftEventChain } from "./DraftEventChain.js"
 import { drawCommandSeed } from "./EventHash.js"
@@ -36,6 +35,7 @@ import type {
 import type { ChainExecutionError } from "./DraftEventChain.js"
 import type * as Requirement from "./Requirement.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
+import type { AdvisoryRead } from "./ReadContext.js"
 import type {
 	AppendResult,
 } from "./EventStore.js"
@@ -224,6 +224,24 @@ export interface CommandLimits {
 	readonly contextRowBudget?: number
 }
 
+/**
+ * Options of a command's read declaration (`.query`, `.require`).
+ */
+export interface ReadDeclarationOptions {
+	/**
+	 * The declaration's reads are advisory: read inside the command's
+	 * snapshot like any other, but left out of the conflict check at append,
+	 * so an event they match landing after the snapshot does not fail the
+	 * command (`CaptureOptions.advisory`). Absent: pinned.
+	 *
+	 * Only for facts a command cannot hold anyway (an app's version, a
+	 * device's state): misused, it turns a requirement into a check-then-act
+	 * race. The reason says why; it is not interpreted. A read another
+	 * declaration of the same command pins stays pinned.
+	 */
+	readonly advisory?: AdvisoryRead
+}
+
 interface ExecutionSettings extends CommandLimits {
 	/** Re-runs of the whole pipeline on an `OptimisticLockError`. */
 	readonly retryOnConflict: number
@@ -247,6 +265,8 @@ interface ResolvedRequirement<EReg extends SealedEventRegistry> {
 		) => Effect.Effect<Requirement.Outcome>
 	}
 	readonly metadata: RequirementMetadata
+	/** Declared advisory: its reads are left out of the conflict check. */
+	readonly advisory: AdvisoryRead | undefined
 }
 
 /** Resolves requirement inputs and rules, in declaration order. */
@@ -268,6 +288,7 @@ const resolveRequirements = <EReg extends SealedEventRegistry>(
 				input,
 				rule,
 				metadata: description.metadata,
+				advisory: bound.advisory,
 			}))
 		},
 		{ concurrency }
@@ -478,6 +499,10 @@ export class CommandBuilder<
 		private readonly requirements: Requirements = {} as Requirements,
 		private readonly queryFilters: (payload: S.Schema.Type<Input>) => Queries = () =>
 			({}) as Queries,
+		/** The `.query()` keys declared advisory, with why (`.query(…, { advisory })`). */
+		private readonly queryAdvisory: (
+			payload: S.Schema.Type<Input>
+		) => Readonly<Record<string, AdvisoryRead>> = () => ({}),
 		private readonly chainHandlerFn?: ErasedHandler<EReg, Services>,
 		/**
 		 * By-id fetch specs, keyed by query name. Each resolves a single event by
@@ -543,6 +568,7 @@ export class CommandBuilder<
 			this.emitTags,
 			this.requirements,
 			this.queryFilters,
+			this.queryAdvisory,
 			undefined,
 			this.queryByIdFn,
 			this.replySchema,
@@ -569,6 +595,8 @@ export class CommandBuilder<
 	 * only; requirements never read the `Actor` (DR-29). The requirement may be
 	 * defined against another registry than the command's, a domain's rule over
 	 * its own tags (R04): its context in the handler is typed by its registry.
+	 * With `options.advisory`, its reads are advisory
+	 * ({@link ReadDeclarationOptions}).
 	 */
 	require<
 		K extends string,
@@ -591,7 +619,8 @@ export class CommandBuilder<
 		>,
 		key: K,
 		requirement: RequirementDescription<I, PReg, F, M>,
-		map: (payload: S.Schema.Type<Input>) => I
+		map: (payload: S.Schema.Type<Input>) => I,
+		options?: ReadDeclarationOptions
 	): CommandBuilder<
 		EReg,
 		Input,
@@ -610,6 +639,7 @@ export class CommandBuilder<
 		const bound: BoundRequirement<S.Schema.Type<Input>, I, PReg, F, M> = {
 			description: requirement,
 			map,
+			...(options?.advisory === undefined ? {} : { advisory: options.advisory }),
 		}
 		return new CommandBuilder(
 			this.eventRegistry,
@@ -622,6 +652,7 @@ export class CommandBuilder<
 				[P in K]: BoundRequirement<S.Schema.Type<Input>, I, PReg, F, M>
 			},
 			this.queryFilters,
+			this.queryAdvisory,
 			undefined,
 			this.queryByIdFn,
 			this.replySchema,
@@ -631,7 +662,10 @@ export class CommandBuilder<
 
 	/**
 	 * Adds supplementary data fetching. A key another `.query()` or a
-	 * `.queryById` already declared does not compile.
+	 * `.queryById` already declared does not compile. With
+	 * `options.advisory`, every read of this call is advisory: read inside
+	 * the command's snapshot, left out of the conflict check at append
+	 * ({@link ReadDeclarationOptions}).
 	 */
 	query<C extends Record<string, FilterExpr<EReg>>>(
 		this: CommandBuilder<
@@ -646,7 +680,8 @@ export class CommandBuilder<
 			Named,
 			Name
 		>,
-		queryFn: (payload: S.Schema.Type<Input>) => C & NewQueryKeys<keyof C, keyof Queries>
+		queryFn: (payload: S.Schema.Type<Input>) => C & NewQueryKeys<keyof C, keyof Queries>,
+		options?: ReadDeclarationOptions
 	): CommandBuilder<
 		EReg,
 		Input,
@@ -668,6 +703,12 @@ export class CommandBuilder<
 			this.emitTags,
 			this.requirements,
 			(p) => ({ ...this.queryFilters(p), ...queryFn(p) }),
+			options?.advisory === undefined
+				? this.queryAdvisory
+				: (p) => ({
+						...this.queryAdvisory(p),
+						...Object.fromEntries(Object.keys(queryFn(p)).map((key) => [key, options.advisory!])),
+					}),
 			undefined,
 			this.queryByIdFn,
 			this.replySchema,
@@ -739,6 +780,7 @@ export class CommandBuilder<
 			this.queryFilters as unknown as (
 				payload: S.Schema.Type<Input>
 			) => Queries & { [P in K]: LineageEventFilter<EReg, T> },
+			this.queryAdvisory,
 			undefined,
 			(p) => ({ ...this.queryByIdFn(p), [key]: { id: getId(p), tag } }),
 			this.replySchema,
@@ -836,6 +878,7 @@ export class CommandBuilder<
 			this.emitTags,
 			this.requirements,
 			this.queryFilters,
+			this.queryAdvisory,
 			erased,
 			this.queryByIdFn,
 			this.replySchema,
@@ -883,6 +926,7 @@ export class CommandBuilder<
 			this.emitTags,
 			this.requirements,
 			this.queryFilters,
+			this.queryAdvisory,
 			undefined,
 			this.queryByIdFn,
 			schema,
@@ -918,6 +962,7 @@ export class CommandBuilder<
 			this.emitTags,
 			this.requirements,
 			this.queryFilters,
+			this.queryAdvisory,
 			this.chainHandlerFn,
 			this.queryByIdFn,
 			this.replySchema,
@@ -953,6 +998,7 @@ export class CommandBuilder<
 			this.emitTags,
 			this.requirements,
 			this.queryFilters,
+			this.queryAdvisory,
 			this.chainHandlerFn,
 			this.queryByIdFn,
 			this.replySchema,
@@ -1017,6 +1063,7 @@ export class CommandBuilder<
 			emitTags,
 			requirements,
 			queryFilters,
+			queryAdvisory,
 			chainHandlerFn,
 			queryByIdFn,
 			replySchema,
@@ -1101,30 +1148,35 @@ export class CommandBuilder<
 						)
 					)
 				}
+				const queryAdvisories = queryAdvisory(payload)
 				const reads: ReadonlyArray<{
 					readonly slot: ReadSlot
 					readonly filter: FilterExpr<EReg>
+					readonly advisory: AdvisoryRead | undefined
 				}> = [
 					...Object.entries(queries).map(([key, filter]) => ({
 						slot: { _tag: "Query" as const, key },
 						filter,
+						advisory: queryAdvisories[key],
 					})),
 					...Object.entries(byId).map(([key, { id, tag }]) => ({
 						slot: { _tag: "ById" as const, key, id, tag },
 						filter: makeLineageEventFilter(eventRegistry, tag, {
 							ids: [id as EventIdBrand<typeof tag>],
 						}),
+						advisory: undefined,
 					})),
-					...runtimeRequirements.flatMap(({ rule }, requirement) =>
+					...runtimeRequirements.flatMap(({ rule, advisory }, requirement) =>
 						Object.entries(rule.filters).map(([key, filter]) => ({
 							slot: { _tag: "Requirement" as const, requirement, key },
 							filter,
+							advisory,
 						}))
 					),
 				]
 				// A command that pins nothing is checked against nothing: no
 				// `validatedAgainst`, and with no reads at all no capture (B4).
-				const pinsSomething = reads.some(({ filter }) => Option.isSome(pinnedPart(filter)))
+				const pinsSomething = reads.some(({ advisory }) => advisory === undefined)
 
 				yield* Effect.annotateCurrentSpan({
 					"command.filter_count": reads.length,
@@ -1139,11 +1191,18 @@ export class CommandBuilder<
 						? Option.none()
 						: Option.some(
 								yield* readContext(
-									(filters) => store.captureContext(filters),
+									(filters, options) => store.captureContext(filters, options),
 									Object.fromEntries(reads.map(({ filter }, index) => [String(index), filter])),
-									execution.contextRowBudget === undefined
-										? undefined
-										: { rowBudget: execution.contextRowBudget }
+									{
+										advisory: Object.fromEntries(
+											reads.flatMap(({ advisory }, index) =>
+												advisory === undefined ? [] : [[String(index), advisory] as const]
+											)
+										),
+										...(execution.contextRowBudget === undefined
+											? {}
+											: { rowBudget: execution.contextRowBudget }),
+									}
 								)
 							)
 
@@ -1155,7 +1214,7 @@ export class CommandBuilder<
 				}
 
 				// Each read's stream, to the slot that declared it.
-				const queryStreams: Record<string, ContextStream<EReg>> = {}
+				const queryResults: Record<string, ContextStream<EReg>> = {}
 				const requirementStreams: Array<Record<string, ContextStream<EReg>>> =
 					runtimeRequirements.map(() => ({}))
 				for (const [index, { slot }] of reads.entries()) {
@@ -1166,14 +1225,14 @@ export class CommandBuilder<
 					}) as ContextStream<EReg>
 					switch (slot._tag) {
 						case "Query":
-							queryStreams[slot.key] = stream
+							queryResults[slot.key] = stream
 							break
 						case "ById": {
 							// 2b. A `.queryById` event must be there: a miss is invalid input.
 							const node = yield* Stream.runHead(stream)
 							if (Option.isNone(node))
 								return yield* Effect.fail(queryByIdMiss(slot.key, slot.id, slot.tag))
-							queryStreams[slot.key] = Stream.succeed(node.value)
+							queryResults[slot.key] = Stream.succeed(node.value)
 							break
 						}
 						case "Requirement":
@@ -1243,7 +1302,7 @@ export class CommandBuilder<
 
 				// 4. Construct Final Handler Context
 				const handlerContext: Parameters<typeof chainHandlerFn>[0]["filterResults"] = {
-					queries: queryStreams,
+					queries: queryResults,
 					requirements: Object.fromEntries(
 						runtimeRequirements.map(({ key }, index) => [key, requirementStreams[index]!])
 					),

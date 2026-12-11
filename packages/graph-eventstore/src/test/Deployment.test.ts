@@ -53,15 +53,15 @@ describe("Deployment.manifest (L02)", () => {
 			  "model": "Company",
 			  "queries": [
 			    {
-			      "fingerprint": "bciqes5zrohbdcgessup7jpkqg7gqlysts7fquytaiecnt3ax2as7k6i",
+			      "fingerprint": "bciqdwuessfj2qpvbociayi633p3eqglcrohyy7w75kxu5bo7rlljogq",
 			      "name": "DeviceHolder",
 			    },
 			    {
-			      "fingerprint": "bciqerw6lhmiwk24h5rxnrw53iata7dmqbpwwgstu4xkc5cpkylbumdi",
+			      "fingerprint": "bciqanjnp4ubews7xqg26xlrza2m57h6igootf5yfo7hhtigz3u5l6zq",
 			      "name": "PackageTimeline",
 			    },
 			    {
-			      "fingerprint": "bciqababiht73p6ockf6qssbkcuz4aflzbe7xg6sljtftzxaunna4oxi",
+			      "fingerprint": "bciqncyfohsbgqhzwqo4ao6rjwm3vwcs2h4bg7dgysx2pzggqbh5r3ly",
 			      "name": "ScansAt",
 			    },
 			  ],

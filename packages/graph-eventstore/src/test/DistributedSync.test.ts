@@ -64,7 +64,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				const filter = makeLineageEventFilter(libraryRegistry, "BookLoaned", {
 					tracesTo: { BookAdded: [ids.book] },
 				})
-				const stream = yield* store.queryStream(filter)
+				const stream = yield* store.query(filter)
 				const results = yield* stream.pipe(Stream.runCollect)
 				expect(results.length).toBe(1)
 			})
@@ -262,7 +262,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 							MemberRegistered: [remoteResponses.ids.member],
 						},
 					})
-					const stream = yield* store.queryStream(filter)
+					const stream = yield* store.query(filter)
 					const results = yield* stream.pipe(Stream.runCollect)
 					expect(results.length).toBe(1)
 				}).pipe(Effect.provide(storeBLayer))
@@ -360,7 +360,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 							BookAdded: [storeAIds.book],
 						},
 					})
-					const stream = yield* store.queryStream(filter)
+					const stream = yield* store.query(filter)
 					const results = yield* stream.pipe(Stream.runCollect)
 					expect(results.length).toBe(1)
 				}).pipe(Effect.provide(storeALayer))
@@ -617,7 +617,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 
 	// ─── QueryCount ───────────────────────────────────────────────────
 
-	describe("queryCount", () => {
+	describe("count", () => {
 		nodeTest(
 			"should count events matching filters",
 			Effect.gen(function* () {
@@ -627,7 +627,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				const filter = makeLineageEventFilter(libraryRegistry, "BookLoaned", {
 					tracesTo: { BookAdded: [ids.book] },
 				})
-				const count = yield* store.queryCount(filter)
+				const count = yield* store.count(filter)
 				expect(count).toBe(1)
 			})
 		)
@@ -641,7 +641,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				const filter = makeLineageEventFilter(libraryRegistry, "BookReturned", {
 					tracesTo: {},
 				})
-				const count = yield* store.queryCount(filter)
+				const count = yield* store.count(filter)
 				expect(count).toBe(0)
 			})
 		)
@@ -681,7 +681,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 					}
 
 					// Central now has all 3 events
-					const seqNum = yield* sequenced.getLatestSequenceNumber
+					const seqNum = yield* sequenced.head.current
 					expect(seqNum).toBe(3)
 				}).pipe(Effect.provide(centralLayer))
 
@@ -706,7 +706,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 					}
 
 					// Edge B has 2 replicated events
-					const seqNum = yield* sequenced.getLatestSequenceNumber
+					const seqNum = yield* sequenced.head.current
 					expect(seqNum).toBe(2)
 
 					// Edge B can query the book
@@ -743,7 +743,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				// The replicated member has the seeded one's id, so INSERT OR IGNORE
 				// leaves one member.
 				const filter = makeLineageEventFilter(libraryRegistry, "MemberRegistered", { tracesTo: {} })
-				const count = yield* store.queryCount(filter)
+				const count = yield* store.count(filter)
 				// Original member + replicated attempt (same ID → still 1)
 				expect(count).toBe(1)
 			})

@@ -32,8 +32,45 @@ export interface ReadContext<
 	readonly at: Position
 
 	/**
-	 * The raw filters, preserved for the Store to perform the
-	 * "Consistency Proof" during append.
+	 * The filters read, preserved for the store's conflict check at
+	 * `append({ validatedAgainst })`: every one not advisory.
 	 */
 	readonly filters: F
+
+	/** The reads left out of the conflict check, by key, with why ({@link CaptureOptions}). */
+	readonly advisory?: Readonly<Record<string, AdvisoryRead>>
 }
+
+/** Why a read is advisory: said by the command that declares it, never interpreted. */
+export interface AdvisoryRead {
+	readonly reason: string
+}
+
+/** Options of `captureContext`. */
+export interface CaptureOptions<F> {
+	/**
+	 * Reads, by key, that are advisory: read inside the snapshot like any
+	 * other, but left out of the conflict check at append, so an event one of
+	 * them matches landing after the snapshot does not fail the append. Every
+	 * other read is pinned.
+	 *
+	 * Only for facts a command cannot hold anyway (an app's version, a
+	 * device's state): misused, it turns a requirement into a check-then-act
+	 * race. A command declares it on the read (`.query(…, { advisory })`,
+	 * `.require(…, { advisory })`), not on the filter.
+	 */
+	readonly advisory?: { readonly [K in keyof F]?: AdvisoryRead }
+}
+
+/**
+ * @internal. The filters a context pins: each read not advisory. Every
+ * store's conflict check scans for these only; a context that pins none
+ * conflicts with nothing.
+ */
+export const pinnedFilters = <Reg extends SealedEventRegistry>(context: {
+	readonly filters: Readonly<Record<string, FilterExpr<Reg>>>
+	readonly advisory?: Readonly<Record<string, AdvisoryRead>> | undefined
+}): ReadonlyArray<FilterExpr<Reg>> =>
+	Object.entries(context.filters).flatMap(([key, filter]) =>
+		context.advisory?.[key] === undefined ? [filter] : []
+	)

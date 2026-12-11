@@ -40,6 +40,7 @@ import {
 import {
 	EventStore,
 	getByIdWithTag,
+	queryOf,
 } from "./EventStore.js"
 import { sequencedPrunableLayer } from "./StoreCapabilities.js"
 import {
@@ -57,13 +58,14 @@ import type { DraftEventChain } from "./DraftEventChain.js"
 import type { EventChain, PersistedEvent } from "./EventChain.js"
 import type { CommutativityReader } from "./AppendChecks.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { ReadContext } from "./ReadContext.js"
+import { pinnedFilters } from "./ReadContext.js"
+import type { CaptureOptions, ReadContext } from "./ReadContext.js"
 import type { SequencedPrunableInstance } from "./StoreCapabilities.js"
 import type {
 	AppendResult,
 	EncodedEventNode,
 	OnUndecodable,
-	ReadOptions,
+	QueryOptions,
 	UndecodableEvent,
 } from "./EventStore.js"
 import type {
@@ -78,7 +80,6 @@ import type { EventIdBrand, LiveEventNode } from "./GraphNode.js"
 import {
 	type FilterExpr,
 	type LineageEventFilter,
-	pinnedFilters,
 	type TagsOfFilter,
 } from "./LineageEventFilter.js"
 import type { FetchEventResponse } from "./SyncPorts.js"
@@ -385,7 +386,7 @@ export const make = <Reg extends SealedEventRegistry>(
 		// Read Methods
 		// ================================================================
 
-		const getLatestSequenceNumber = Effect.tx(
+		const latestSequenceNumber = Effect.tx(
 			TxRef.get(stateRef).pipe(Effect.map((state) => Math.max(0, state.nextSequence - 1)))
 		).pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
 
@@ -446,8 +447,8 @@ export const make = <Reg extends SealedEventRegistry>(
 				),
 		}
 
-		/** `queryStream` within inclusive sequence bounds: the store's own reads. */
-		const queryStreamSeq = <
+		/** `queryDecoded` within inclusive sequence bounds: the store's own reads. */
+		const querySeq = <
 			R extends Reg,
 			T extends keyof R["events"] & string,
 			F extends FilterExpr<R, T>,
@@ -455,7 +456,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			filter: F,
 			maxSequenceNumber?: number,
 			fromSequenceNumber?: number,
-			readOptions?: ReadOptions
+			readOptions?: QueryOptions
 		): Effect.Effect<
 			Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
 			PersistedStorageError
@@ -485,21 +486,21 @@ export const make = <Reg extends SealedEventRegistry>(
 		// limitation: an implementation cannot be checked against an overloaded
 		// type, so each is cast to its member's overloads; only the bounded read
 		// fails with `PositionFromAnotherInstance`.
-		const queryStream = (<
+		const queryDecoded = (<
 			R extends Reg,
 			T extends keyof R["events"] & string,
 			F extends FilterExpr<R, T>,
 		>(
 			filter: F,
 			bounds?: QueryBounds,
-			readOptions?: ReadOptions
+			readOptions?: QueryOptions
 		) =>
 			boundsOf(bounds).pipe(
-				Effect.flatMap(({ to, from }) => queryStreamSeq<R, T, F>(filter, to, from, readOptions))
-			)) as EventStoreService["queryStream"]
+				Effect.flatMap(({ to, from }) => querySeq<R, T, F>(filter, to, from, readOptions))
+			))
 
-		/** `queryStream`'s events as stored: no payload decode, no backlink derivation. */
-		const queryEncodedStream = (<
+		/** `queryDecoded`'s events as stored: no payload decode, no backlink derivation. */
+		const queryEncoded = (<
 			R extends Reg,
 			T extends keyof R["events"] & string,
 			F extends FilterExpr<R, T>,
@@ -525,9 +526,9 @@ export const make = <Reg extends SealedEventRegistry>(
 				Effect.mapError((e) =>
 					e._tag === "PositionFromAnotherInstance" ? e : new PersistedStorageError({ cause: e })
 				)
-			)) as EventStoreService["queryEncodedStream"]
+			))
 
-		const queryCount = (<
+		const countMatching = (<
 			R extends Reg,
 			T extends keyof R["events"] & string,
 			F extends FilterExpr<R, T>,
@@ -541,9 +542,9 @@ export const make = <Reg extends SealedEventRegistry>(
 				Effect.mapError((e) =>
 					e._tag === "PositionFromAnotherInstance" ? e : new PersistedStorageError({ cause: e })
 				)
-			)) as EventStoreService["queryCount"]
+			)) as EventStoreService["count"]
 
-		const subscribeToLatestSequence: Effect.Effect<
+		const latestSequenceChanges: Effect.Effect<
 			Stream.Stream<number, PersistedStorageError>,
 			PersistedStorageError
 		> = Effect.gen(function* () {
@@ -559,7 +560,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			// consumer: a repeated "latest sequence" costs a redundant re-read,
 			// a missed one stalls until the next write.
 			const dequeue = yield* Effect.tx(TxPubSub.acquireSubscriber(pubsub))
-			const currentSequenceNumber = yield* getLatestSequenceNumber
+			const currentSequenceNumber = yield* latestSequenceNumber
 
 			const liveSequenceStream = Stream.fromEffectRepeat(TxQueue.take(dequeue)).pipe(
 				Stream.map((n) => n.sequence_number),
@@ -567,7 +568,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					(e) =>
 						new PersistedStorageError({
 							cause: e,
-							message: "error in subscribeToLatestSequence",
+							message: "error in latestSequenceChanges",
 						})
 				)
 			)
@@ -590,7 +591,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				// Attach, THEN read the cutoff. At or below the cutoff comes from the
 				// backlog, above it from the queue: no gap, no overlap.
 				const dequeue = yield* TxPubSub.subscribe(pubsub)
-				const cutoff = yield* getLatestSequenceNumber
+				const cutoff = yield* latestSequenceNumber
 				const start = sequenceStart(options?.from, String(instanceId), cutoff)
 				const until = options?.until
 				const state = yield* Effect.tx(TxRef.get(stateRef))
@@ -601,7 +602,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					start >= cutoff
 						? Stream.empty
 						: Stream.unwrap(
-								queryStreamSeq(filter, cutoff, start + 1, { onUndecodable: options?.onUndecodable })
+								querySeq(filter, cutoff, start + 1, { onUndecodable: options?.onUndecodable })
 							)
 
 				const notified = Stream.fromEffectRepeat(TxQueue.take(dequeue)).pipe(
@@ -637,15 +638,16 @@ export const make = <Reg extends SealedEventRegistry>(
 			})
 
 		const captureContext = function <const F extends Record<string, FilterExpr<Reg>>>(
-			filters: F
+			filters: F,
+			options?: CaptureOptions<F>
 		): Effect.Effect<ReadContext<Reg, F>, PersistedStorageError, never> {
 			// @ts-expect-error — streams record type cannot be inferred precisely
 			return Effect.gen(function* () {
-				const maxSeq = yield* getLatestSequenceNumber
+				const maxSeq = yield* latestSequenceNumber
 
 				const streams = yield* Effect.all(
 					Object.fromEntries(
-						Object.entries(filters).map(([key, filter]) => [key, queryStreamSeq(filter, maxSeq, 0)])
+						Object.entries(filters).map(([key, filter]) => [key, querySeq(filter, maxSeq, 0)])
 					)
 				)
 
@@ -653,6 +655,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					streams,
 					at: positionOf(maxSeq),
 					filters,
+					...(options?.advisory === undefined ? {} : { advisory: options.advisory }),
 				}
 			}).pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
 		}
@@ -854,10 +857,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			const at = positionSequence(context.at, String(instanceId))
 			if (at._tag === "Failure") return Effect.fail(at.failure)
 			const atSequence = at.success
-			const pinned: ReadonlyArray<FilterExpr<Reg>> = Option.getOrElse(
-				pinnedFilters<Reg>(context.filters),
-				() => []
-			)
+			const pinned: ReadonlyArray<FilterExpr<Reg>> = pinnedFilters<Reg>(context)
 			// Each pinned expression as a read evaluates it (the reference matcher).
 			const latest = pinned
 				.flatMap((filter) => {
@@ -1088,13 +1088,11 @@ export const make = <Reg extends SealedEventRegistry>(
 			registry: eventRegistry,
 			// Nothing is stored past the process: one layout, always.
 			layout: { version: 1, idFormat: ID_FORMAT_VERSION },
-			getLatestSequenceNumber,
+			head: { current: latestSequenceNumber, changes: Stream.unwrap(latestSequenceChanges) },
 			getById: getByIdWithTag(getById),
-			queryStream,
-			queryEncodedStream,
-			queryCount,
+			query: queryOf(queryDecoded, queryEncoded),
+			count: countMatching,
 			subscribe,
-			subscribeToLatestSequence,
 			captureContext,
 			getPendingLocalEvents,
 			getPendingChains,

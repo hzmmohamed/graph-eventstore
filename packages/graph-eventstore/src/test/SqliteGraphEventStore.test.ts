@@ -46,7 +46,7 @@ describe("SQLite store", () => {
 					backlinks: {},
 				})
 			)
-			expect(yield* store.queryCount(makeLineageEventFilter(registry, "Thing"))).toBe(1)
+			expect(yield* store.count(makeLineageEventFilter(registry, "Thing"))).toBe(1)
 		}).pipe(Effect.provide(sqliteTestLayer(registry)))
 	)
 
@@ -98,10 +98,10 @@ describe("SQLite store", () => {
 				unknown
 			>)
 			expect(result.insertedIds).toHaveLength(25)
-			expect(yield* sequenced.getLatestSequenceNumber).toBe(25)
+			expect(yield* sequenced.head.current).toBe(25)
 			const numbers = Array.from(
 				yield* store
-					.queryEncodedStream(makeLineageEventFilter(registry, "Thing"))
+					.query(makeLineageEventFilter(registry, "Thing"), { decode: false })
 					.pipe(Effect.flatMap(Stream.runCollect))
 			).map((e) => e.sequenceNumber)
 			expect(numbers).toEqual(Array.from({ length: 25 }, (_, i) => i + 1))
@@ -164,7 +164,7 @@ describe("SQLite store", () => {
 			)
 			const reader = yield* make(registry)
 			const things = yield* reader
-				.queryStream(makeLineageEventFilter(registry, "Thing"))
+				.query(makeLineageEventFilter(registry, "Thing"))
 				.pipe(Effect.flatMap(Stream.runCollect))
 			const gone = yield* reader.getById(String(ids[0])).pipe(Effect.exit)
 			const defect = Exit.isFailure(gone) ? Cause.squash(gone.cause) : undefined
@@ -192,7 +192,7 @@ describe("SQLite store", () => {
 			yield* sql`UPDATE events_schema_meta SET value = '1' WHERE key = 'layout_version'`
 			const upgraded = yield* make(registry)
 			expect(upgraded.layout.version).toBe(5)
-			expect(yield* upgraded.getLatestSequenceNumber).toBe(2)
+			expect(yield* upgraded.head.current).toBe(2)
 		}).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
 	)
 })

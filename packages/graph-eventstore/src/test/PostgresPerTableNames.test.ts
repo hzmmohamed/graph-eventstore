@@ -41,11 +41,11 @@ const appendThing = (store: Context.Service.Shape<typeof EventStore>, name: stri
 		DraftEventChain.create(layoutRegistry).add("t", { tag: "Thing", payload: { name }, backlinks: {} })
 	)
 
-/** Every number `subscribeToLatestSequence` emits, collected in the background. */
+/** Every number `head.changes` emits, collected in the background. */
 const watchSequence = (store: Context.Service.Shape<typeof Sequenced>) =>
 	Effect.gen(function* () {
 		const seen: Array<number> = []
-		const numbers = yield* store.subscribeToLatestSequence
+		const numbers = store.head.changes
 		const fiber = yield* Stream.runForEach(numbers, (n) => Effect.sync(() => void seen.push(n))).pipe(
 			Effect.forkScoped
 		)
@@ -251,7 +251,7 @@ describePg("Postgres: layout 2 migrates a layout-1 table (T06)", () => {
 						expect(yield* triggersOn(tableB)).toEqual(["trg_event_inserted"])
 
 						// The row is kept, and the per-table channel wakes A's subscribers.
-						expect(yield* a.getLatestSequenceNumber).toBe(1)
+						expect(yield* a.head.current).toBe(1)
 						const onA = yield* watchSequence(a)
 						yield* appendThing(a, "after the migration")
 						yield* Effect.sync(() => onA.seen.length > 1).pipe(

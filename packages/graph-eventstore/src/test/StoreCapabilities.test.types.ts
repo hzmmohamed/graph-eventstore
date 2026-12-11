@@ -25,7 +25,7 @@ const registry = new EventRegistry().add("Thing", {
 const prune = Effect.flatMap(Prunable, (prunable) => prunable.deleteEvents(["x"]))
 
 /** Needs `Sequenced`. */
-const head = Effect.flatMap(Sequenced, (sequenced) => sequenced.getLatestSequenceNumber)
+const head = Effect.flatMap(Sequenced, (sequenced) => sequenced.head.current)
 
 // The memory layer provides the core, `Sequenced` and `Prunable`: nothing is left to provide.
 export const onMemory: Effect.Effect<number, unknown, never> = Effect.provide(

@@ -15,14 +15,14 @@ import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { MemoryTestLayer, stressRegistry } from "./fixtures.js"
 
 import type { SealedEventRegistry } from "../EventRegistry.js"
-import type { ReadContext } from "../ReadContext.js"
+import type { CaptureOptions, ReadContext } from "../ReadContext.js"
 import type { EventIdBrand } from "../GraphNode.js"
 import type { FilterExpr, LineageEventFilter } from "../LineageEventFilter.js"
 
 type Reg = typeof stressRegistry
 type AnyFilter = LineageEventFilter<Reg>
 
-const ADVISORY = { advisory: { reason: "test" } }
+const REASON = { reason: "test" }
 const at = (iso: string) => DateTime.makeUnsafe(iso)
 
 /** What a capture asked the store: the filters it was given, and the runs of their streams. */
@@ -70,8 +70,9 @@ const countingStore = (captured: Captured) =>
 const countingCapture = (captured: Captured) =>
 	Effect.map(
 		countingStore(captured),
-		(store) => (filters: Record<string, FilterExpr<Reg>>) =>
-			store.captureContext<Reg, Record<string, FilterExpr<Reg>>>(filters)
+		(store) =>
+			(filters: Record<string, FilterExpr<Reg>>, options: CaptureOptions<Record<string, FilterExpr<Reg>>>) =>
+				store.captureContext<Reg, Record<string, FilterExpr<Reg>>>(filters, options)
 	)
 
 /** An organization with `posts` posts. */
@@ -99,8 +100,8 @@ const seedPosts = (posts: number) =>
 		return namedIds.org
 	})
 
-const posts = (org: EventIdBrand<"Organization">, options: object = {}) =>
-	makeLineageEventFilter(stressRegistry, "Post", { tracesTo: { Organization: [org] }, ...options })
+const posts = (org: EventIdBrand<"Organization">) =>
+	makeLineageEventFilter(stressRegistry, "Post", { tracesTo: { Organization: [org] } })
 
 describe("contextReadKey", () => {
 	const org = "org-1" as EventIdBrand<"Organization">
@@ -113,14 +114,13 @@ describe("contextReadKey", () => {
 		tracesTo: { Organization: [org, other] } as Record<string, ReadonlyArray<string>>,
 	}
 
-	it("ignores the ancestors' order, grouping and repeats, the predicate's key order, and advisory", () => {
+	it("ignores the ancestors' order, grouping and repeats, and the predicate's key order", () => {
 		expect(key({ ...base, tracesTo: { Organization: [other, org, org] } })).toBe(key(base))
 		expect(key({ ...base, tracesTo: { Post: [other], Organization: [org] } })).toBe(key(base))
 		expect(
 			key({
 				...base,
 				payloadPredicate: { and: [{ "==": [{ var: "text" }, "a"] }] },
-				advisory: { reason: "test" },
 			})
 		).toBe(key(base))
 		expect(key({ ...base, payloadPredicate: { b: 1, a: 2 } })).toBe(
@@ -168,19 +168,19 @@ describe("dedupeContextFilters", () => {
 		expect(readOf).toEqual({ a: "a", b: "a", c: "c" })
 	})
 
-	it("keeps the pinned filter when equal filters differ only by advisory", () => {
-		const { distinct } = dedupeContextFilters<AnyFilter>({
-			advisory: posts(org, ADVISORY),
-			pinned: posts(org),
-		})
-		expect(Object.keys(distinct)).toEqual(["advisory"])
-		expect(distinct.advisory?.advisory).toBeUndefined()
+	it("pins a read any declarer pins; reads it advisory only when every declarer does", () => {
+		const mixed = dedupeContextFilters<AnyFilter>(
+			{ advisory: posts(org), pinned: posts(org) },
+			{ advisory: REASON }
+		)
+		expect(Object.keys(mixed.distinct)).toEqual(["advisory"])
+		expect(mixed.advisory).toEqual({})
 
-		const allAdvisory = dedupeContextFilters<AnyFilter>({
-			a: posts(org, ADVISORY),
-			b: posts(org, ADVISORY),
-		})
-		expect(allAdvisory.distinct.a?.advisory).toEqual({ reason: "test" })
+		const allAdvisory = dedupeContextFilters<AnyFilter>(
+			{ a: posts(org), b: posts(org) },
+			{ a: REASON, b: REASON }
+		)
+		expect(allAdvisory.advisory).toEqual({ a: REASON })
 	})
 })
 
@@ -247,11 +247,12 @@ describe("readContext", () => {
 					{
 						a_posts: posts(org),
 						b_posts: posts(org),
-						query: posts(org, ADVISORY),
+						query: posts(org),
 						videos: makeLineageEventFilter(stressRegistry, "Video", {
 							tracesTo: { Organization: [org] },
 						}),
-					}
+					},
+					{ advisory: { query: REASON } }
 				)
 				expect(distinctReads).toBe(2)
 				expect(captured.filters).toBe(2)
@@ -297,13 +298,17 @@ describe("readContext", () => {
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const org = yield* seedPosts(1)
-				const { context } = yield* readContext(yield* countingCapture({ filters: 0, runs: 0 }), {
-					advisory: posts(org, ADVISORY),
-					other: pinned ? posts(org) : posts(org, ADVISORY),
-					unrelated: makeLineageEventFilter(stressRegistry, "Video", {
-						tracesTo: { Organization: [org] },
-					}),
-				})
+				const { context } = yield* readContext(
+					yield* countingCapture({ filters: 0, runs: 0 }),
+					{
+						advisory: posts(org),
+						other: posts(org),
+						unrelated: makeLineageEventFilter(stressRegistry, "Video", {
+							tracesTo: { Organization: [org] },
+						}),
+					},
+					{ advisory: pinned ? { advisory: REASON } : { advisory: REASON, other: REASON } }
+				)
 				// A post lands between the snapshot and the append.
 				yield* store.append(
 					DraftEventChain.create(stressRegistry).add({

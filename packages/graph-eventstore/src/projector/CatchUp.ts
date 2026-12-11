@@ -417,7 +417,8 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 					Effect.gen(function* () {
 						const unreadable = yield* Ref.make<ReadonlyArray<UndecodableEvent>>([])
 						const stream = yield* ownPositions(
-							store.queryStream(or(...filters), sequenceRange({ after, upTo }), {
+							store.query(or(...filters), {
+								...sequenceRange({ after, upTo }),
 								onUndecodable: (u) => Ref.update(unreadable, Arr.append(u)),
 							})
 						)
@@ -475,7 +476,7 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 			if (paused || from >= bound.to) return Option.none<PreRead>()
 			const store = yield* EventStoreReader
 			const sequenced = yield* Sequenced
-			const upTo = Math.min(bound.to, yield* sequenced.getLatestSequenceNumber)
+			const upTo = Math.min(bound.to, yield* sequenced.head.current)
 			if (upTo <= from) return Option.none<PreRead>()
 			const taken = cut(yield* read(from, upTo, Math.max(1, bound.maxEvents)))
 			return Option.some<PreRead>({ from, upTo, taken })
@@ -510,7 +511,7 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 			// A token is a committed sequence; one above the head (a client's) is read to the head.
 			const upTo = yield* Option.match(ready, {
 				onSome: (p) => Effect.succeed(p.upTo),
-				onNone: () => Effect.map(sequenced.getLatestSequenceNumber, (head) => Math.min(bound.to, head)),
+				onNone: () => Effect.map(sequenced.head.current, (head) => Math.min(bound.to, head)),
 			})
 			if (upTo <= state.checkpoint) return StepOutcome.UpToDate({ checkpoint: state.checkpoint })
 

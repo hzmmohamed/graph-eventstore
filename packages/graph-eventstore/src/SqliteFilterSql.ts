@@ -1,6 +1,6 @@
 /**
- * The SQLite store's one filter compiler (T23): `queryStream`,
- * `queryEncodedStream`, `queryCount` and the conflict check build their WHERE
+ * The SQLite store's one filter compiler (T23): `query`,
+ * `query` with `decode: false`, `count` and the conflict check build their WHERE
  * clause here, following the reference matcher (`FilterMatch.ts`, contract
  * rule 3):
  *

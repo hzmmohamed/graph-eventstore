@@ -19,17 +19,12 @@
 import { Array as Arr, DateTime, Effect, Option, Ref, Stream } from "effect"
 
 import { canonicalStringify } from "./EventHash.js"
-import { lineageConditions, pinnedPart } from "./FilterLeaves.js"
+import { lineageConditions } from "./FilterLeaves.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { ReadContext } from "./ReadContext.js"
+import type { AdvisoryRead, CaptureOptions, ReadContext } from "./ReadContext.js"
 import type { PersistedStorageError } from "./StoreErrors.js"
-import type {
-	AdvisoryRead,
-	FilterExpr,
-	LineageIds,
-	OccurredAtWindow,
-} from "./LineageEventFilter.js"
+import type { FilterExpr, LineageIds, OccurredAtWindow } from "./LineageEventFilter.js"
 
 /**
  * Rows one context may memoize, across all its reads, unless the caller sets
@@ -44,7 +39,6 @@ interface ReadLeaf {
 	readonly payloadPredicate: unknown
 	readonly tracesTo: Readonly<Record<string, LineageIds | undefined>>
 	readonly occurredAt?: OccurredAtWindow
-	readonly advisory?: AdvisoryRead
 	readonly ids?: ReadonlyArray<string>
 }
 
@@ -61,15 +55,9 @@ type ReadFilter =
 const tagsLabel = (filter: ReadFilter): string =>
 	filter._tag === "LineageEventFilter" ? filter.eventTag : filter.eventTags.join(" | ")
 
-/** Is any part of the expression pinned (not advisory)? */
-const isPinnedRead = (filter: ReadFilter): boolean =>
-	Option.isSome(pinnedPart(filter as FilterExpr<SealedEventRegistry>))
-
-/** An expression's structure, every leaf's advisory flag included (combinators only). */
+/** An expression's structure (combinators only). */
 const exprKey = (filter: ReadFilter): unknown =>
-	filter._tag === "LineageEventFilter"
-		? [leafKey(filter), filter.advisory === undefined]
-		: [filter._tag, filter.filters.map(exprKey)]
+	filter._tag === "LineageEventFilter" ? leafKey(filter) : [filter._tag, filter.filters.map(exprKey)]
 
 const leafKey = (filter: ReadLeaf): unknown => [
 	filter.eventTag,
@@ -107,11 +95,9 @@ const windowEnd = (end: DateTime.Utc | undefined) =>
  * - `ids`: sorted and deduplicated, `null` when absent (any id; `[]` reads
  *   nothing, so it is a different read).
  *
- * `advisory` is not part of a leaf's key: an advisory and a pinned leaf read
- * the same events and differ only in the conflict check
- * ({@link dedupeContextFilters}). An `or` / `and` is keyed by its structure
- * (parts in order), each leaf's advisory flag included, so two expressions
- * share a read only when they pin the same parts.
+ * An `or` / `and` is keyed by its structure (parts in order). Whether a read
+ * is advisory is the declaring command's, not the filter's
+ * ({@link dedupeContextFilters}).
  */
 export const contextReadKey = (filter: ReadFilter): string =>
 	canonicalStringify(filter._tag === "LineageEventFilter" ? leafKey(filter) : exprKey(filter))
@@ -122,16 +108,20 @@ export interface DedupedFilters<F> {
 	readonly distinct: Readonly<Record<string, F>>
 	/** For each declared key, the key of its read in `distinct`. */
 	readonly readOf: Readonly<Record<string, string>>
+	/** The distinct reads every declarer of which reads advisory, with the first declarer's reason. */
+	readonly advisory: Readonly<Record<string, AdvisoryRead>>
 }
 
 /**
- * Groups equal filters ({@link contextReadKey}) into one read. The read keeps
- * the first declaring key. Its filter is the first pinned one of the group,
- * or the first when all are advisory: a read any declarer pins stays in the
- * conflict check, so deduping never drops a conflict term.
+ * Groups equal filters ({@link contextReadKey}) into one read, under the
+ * first declaring key; its filter is the first pinned declarer's, or the
+ * first's when every declarer reads it advisory (`advisory`, by declared
+ * key). The read is advisory only then: a read any declarer pins stays in
+ * the conflict check, so deduping never drops a conflict term.
  */
 export const dedupeContextFilters = <F extends ReadFilter>(
-	filters: Readonly<Record<string, F>>
+	filters: Readonly<Record<string, F>>,
+	advisory: Readonly<Record<string, AdvisoryRead>> = {}
 ): DedupedFilters<F> => {
 	const groups = Object.values(
 		Arr.groupBy(Object.entries(filters), ([, filter]) => contextReadKey(filter))
@@ -141,13 +131,22 @@ export const dedupeContextFilters = <F extends ReadFilter>(
 			groups.map((group) => [
 				group[0][0],
 				Option.getOrElse(
-					Arr.findFirst(group, ([, filter]) => isPinnedRead(filter)),
+					Arr.findFirst(group, ([key]) => advisory[key] === undefined),
 					() => group[0]
 				)[1],
 			])
 		),
 		readOf: Object.fromEntries(
 			groups.flatMap((group) => group.map(([key]) => [key, group[0][0]] as const))
+		),
+		advisory: Object.fromEntries(
+			groups.flatMap((group) => {
+				const reasons = group.map(([key]) => advisory[key])
+				const [first] = reasons
+				return first !== undefined && reasons.every((reason) => reason !== undefined)
+					? [[group[0][0], first] as const]
+					: []
+			})
 		),
 	}
 }
@@ -229,6 +228,8 @@ export interface ContextReads<Reg extends SealedEventRegistry> {
 export interface ReadContextOptions {
 	/** Rows the context may memoize; {@link CONTEXT_MEMO_ROW_BUDGET} by default. */
 	readonly rowBudget?: number
+	/** The declared reads that are advisory, by key, with why (`CaptureOptions.advisory`). */
+	readonly advisory?: Readonly<Record<string, AdvisoryRead>>
 }
 
 /**
@@ -237,7 +238,8 @@ export interface ReadContextOptions {
  */
 export const readContext = <Reg extends SealedEventRegistry>(
 	capture: (
-		filters: Record<string, FilterExpr<Reg>>
+		filters: Record<string, FilterExpr<Reg>>,
+		options: CaptureOptions<Record<string, FilterExpr<Reg>>>
 	) => Effect.Effect<
 		ReadContext<Reg, Record<string, FilterExpr<Reg>>>,
 		PersistedStorageError
@@ -246,8 +248,11 @@ export const readContext = <Reg extends SealedEventRegistry>(
 	options?: ReadContextOptions
 ): Effect.Effect<ContextReads<Reg>, PersistedStorageError> =>
 	Effect.gen(function* () {
-		const { distinct, readOf } = dedupeContextFilters(filters)
-		const context = yield* capture({ ...distinct })
+		const { distinct, readOf, advisory } = dedupeContextFilters(filters, options?.advisory)
+		const context = yield* capture(
+			{ ...distinct },
+			Object.keys(advisory).length === 0 ? {} : { advisory }
+		)
 		const remaining = yield* Ref.make(options?.rowBudget ?? CONTEXT_MEMO_ROW_BUDGET)
 		const captured: Readonly<Record<string, Stream.Stream<unknown>>> = context.streams
 		const memoized = Object.fromEntries(

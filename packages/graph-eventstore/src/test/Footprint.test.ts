@@ -81,12 +81,14 @@ const loanBook = commands
 	.emits(["BookLoaned"])
 	.require("available", BookIsAvailable, (p) => ({ book: p.book }))
 	// Read, not pinned: the member's other loans do not decide this one.
-	.query((p) => ({
-		memberLoans: makeLineageEventFilter(registry, "BookLoaned", {
-			tracesTo: { MemberRegistered: [p.member as EventIdBrand<"MemberRegistered">] },
-			advisory: { reason: "shown to the librarian only" },
+	.query(
+		(p) => ({
+			memberLoans: makeLineageEventFilter(registry, "BookLoaned", {
+				tracesTo: { MemberRegistered: [p.member as EventIdBrand<"MemberRegistered">] },
+			}),
 		}),
-	}))
+		{ advisory: { reason: "shown to the librarian only" } }
+	)
 	.handler(({ payload }, chain) =>
 		chain.add("loan", {
 			tag: "BookLoaned",

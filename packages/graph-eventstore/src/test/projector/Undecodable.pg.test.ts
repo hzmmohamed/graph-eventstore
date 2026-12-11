@@ -9,7 +9,7 @@
  * projectors' schemas are the harness's scratch schemas.
  *
  * - The store reports an undecodable row per event (`UndecodableEvent`) to a
- *   reader that asks, in `queryStream` and `subscribe`, and fails with the
+ *   reader that asks, in `query` and `subscribe`, and fails with the
  *   named `StoredPayloadUndecodable` otherwise; it counts the events of tags
  *   its registry does not know.
  * - The declared runtime skips the row, records it, and continues, caught up
@@ -233,7 +233,7 @@ describePg("unreadable stored rows", () => {
 
 					// Not asked: the read fails, naming the row.
 					const failed = yield* Effect.exit(
-						Effect.flatMap(store.queryStream(or(...filters)), Stream.runCollect)
+						Effect.flatMap(store.query(or(...filters)), Stream.runCollect)
 					)
 					const defect = Exit.isFailure(failed) ? Cause.squash(failed.cause) : undefined
 					expect(Predicate.isTagged(defect, "StoredPayloadUndecodable")).toBe(true)
@@ -242,7 +242,7 @@ describePg("unreadable stored rows", () => {
 					// Asked: reported per event, left out, the read goes on.
 					const query = yield* collector
 					const read = yield* Effect.flatMap(
-						store.queryStream(or(...filters), undefined, {
+						store.query(or(...filters), {
 							onUndecodable: query.report,
 						}),
 						Stream.runCollect

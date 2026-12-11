@@ -87,7 +87,7 @@ describePg("Postgres: addBacklink migrations", () => {
 
 				// Lineage through the migrated key: already in flat_ids.
 				expect(
-					yield* store.queryCount(
+					yield* store.count(
 						makeLineageEventFilter(registry, "TripObserved", {
 							tracesTo: {
 								// Reachable directly and through the route (DR-06): any role.
@@ -186,12 +186,12 @@ describePg("Postgres: addBacklink migrations", () => {
 				originRoute: trip.immediateBacklinkIds.originRoute,
 				note: trip.immediateBacklinkIds.note,
 			})
-			/** Every trip, read by `queryStream` in a fresh store (an empty migration cache). */
+			/** Every trip, read by `query` in a fresh store (an empty migration cache). */
 			const readAll = Effect.gen(function* () {
 				const store = yield* EventStore
 				return yield* sideTableReads(
 					Effect.flatMap(
-						store.queryStream(makeLineageEventFilter(registry, "TripObserved")),
+						store.query(makeLineageEventFilter(registry, "TripObserved")),
 						Stream.runCollect
 					)
 				)
@@ -224,7 +224,7 @@ describePg("Postgres: addBacklink migrations", () => {
 					const store = yield* EventStore
 					const read = sideTableReads(
 						Effect.flatMap(
-							store.queryStream(makeLineageEventFilter(registry, "TripObserved")),
+							store.query(makeLineageEventFilter(registry, "TripObserved")),
 							Stream.runCollect
 						)
 					)

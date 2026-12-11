@@ -75,7 +75,7 @@ const describeCapabilities = (subject: ConformanceStore) =>
 			Effect.gen(function* () {
 				const store: object = yield* EventStore
 				const absent = [
-					"getLatestSequenceNumber",
+					"head",
 					"deleteEvents",
 					"recordSyncFailure",
 					"getParkedEvents",

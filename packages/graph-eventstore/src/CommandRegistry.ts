@@ -18,6 +18,7 @@ import type {
 	LiveEventNodeSingle,
 } from "./GraphNode.js"
 import type { FilterExpr, TagsOfFilter } from "./LineageEventFilter.js"
+import type { AdvisoryRead } from "./ReadContext.js"
 import type { AnyQuery } from "./QueryRegistry.js"
 import type { Effect, Option, Schema as S, Stream } from "effect"
 
@@ -132,6 +133,8 @@ export interface BoundRequirement<
 > {
 	readonly description: RequirementDescription<I, EReg, Filters, Metadata>
 	readonly map: (payload: Payload) => I
+	/** Declared advisory (`.require(…, { advisory })`): its reads are left out of the conflict check. */
+	readonly advisory?: AdvisoryRead
 }
 
 /** A bound requirement of any registry, for use in Requirements constraints. */

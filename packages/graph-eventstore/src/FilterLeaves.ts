@@ -6,7 +6,6 @@ import { Option } from "effect"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type {
-	AdvisoryRead,
 	FilterExpr,
 	LineageEventFilter,
 	LineageIds,
@@ -14,9 +13,6 @@ import type {
 
 /** Is this `tracesTo` entry a plain list of ids (path-free)? */
 export const isIdList = (entry: LineageIds): entry is ReadonlyArray<string> => Array.isArray(entry)
-
-const isPinnedLeaf = (filter: { readonly advisory?: AdvisoryRead }): boolean =>
-	filter.advisory === undefined
 
 /** One lineage condition of a leaf: an ancestor id, and the backlink path it is reached by (none: any). */
 export interface LineageCondition {
@@ -43,30 +39,6 @@ export const lineageConditions = (
 export const lineageIds = (
 	tracesTo: Readonly<Record<string, LineageIds | undefined>>
 ): ReadonlyArray<string> => lineageConditions(tracesTo).map((c) => c.id)
-
-/**
- * The part of an expression a context pins: an advisory leaf drops out of an
- * `or`; an `and` stays whole while any of its parts is pinned (dropping a part
- * of an `and` would widen it). `Option.none()` when nothing is pinned.
- */
-export const pinnedPart = <Reg extends SealedEventRegistry>(
-	expr: FilterExpr<Reg>
-): Option.Option<FilterExpr<Reg>> => {
-	switch (expr._tag) {
-		case "LineageEventFilter":
-			return isPinnedLeaf(expr) ? Option.some(expr) : Option.none()
-		case "FilterOr": {
-			const parts = expr.filters.flatMap((f) => Option.toArray(pinnedPart(f)))
-			return parts.length === 0
-				? Option.none()
-				: Option.some(parts.length === 1 ? parts[0] : { ...expr, filters: parts })
-		}
-		case "FilterAnd":
-			return expr.filters.some((f) => Option.isSome(pinnedPart(f)))
-				? Option.some(expr)
-				: Option.none()
-	}
-}
 
 /** The leaves of an expression, in order. */
 export const leavesOf = <Reg extends SealedEventRegistry>(

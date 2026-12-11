@@ -349,7 +349,7 @@ describePg("builder, catalog diff, .version", () => {
 						Effect.gen(function* () {
 							const checkpoint = yield* o.run
 							const head = yield* Effect.provide(
-								Effect.flatMap(Sequenced, (s) => s.getLatestSequenceNumber),
+								Effect.flatMap(Sequenced, (s) => s.head.current),
 								store
 							)
 							expect(checkpoint).toBe(head)

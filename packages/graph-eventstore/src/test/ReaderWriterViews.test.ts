@@ -22,9 +22,8 @@ type ReaderMembers =
 	| "subscribe"
 	| "getById"
 	| "captureContext"
-	| "queryStream"
-	| "queryEncodedStream"
-	| "queryCount"
+	| "query"
+	| "count"
 	| "getPendingLocalEvents"
 	| "getPendingChains"
 
@@ -63,8 +62,8 @@ describe("reader and writer views", () => {
 			expect(writer).toEqual(writerOf(store))
 			expect(reader.subscribe).toBe(store.subscribe)
 			expect(writer.append).toBe(store.append)
-			// Memory has no safe frontier: the optional member stays out.
-			expect("safeFrontier" in reader).toBe(false)
+			// Capability members stay out of the views.
+			expect("head" in reader).toBe(false)
 			expect(Object.keys(writer).sort()).toEqual(
 				["append", "insertReplicatedEvent", "markEventsSynced", "registry", "replicateFromRemote"]
 			)

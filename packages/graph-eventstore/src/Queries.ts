@@ -1,6 +1,6 @@
 /**
  * The one-shot reference engine (`docs/architecture/queries.md` §2–3, Q02):
- * reads a query's sources with `queryStream` up to a frontier, puts them in
+ * reads a query's sources with `query` up to a frontier, puts them in
  * `(occurredAt, id)` order and folds them in process. It is the oracle every
  * faster path (fold caches, SQL accelerators) is tested against.
  *
@@ -94,8 +94,8 @@ export function run<Q extends Query<string, never, unknown>>(
 		const frontier = options?.upTo ?? (yield* store.captureContext({})).at
 		// One store: the head is at or past every position it issued, so `after` is a check, not a wait.
 		if (options?.after !== undefined) yield* Effect.fromResult(positionAtOrBefore(options.after.position, frontier))
-		const sources = (query.sources as (p: ParamsOf<Q>) => Parameters<typeof store.queryStream>[0])(params)
-		const stream = yield* store.queryStream(sources, { upTo: frontier })
+		const sources = (query.sources as (p: ParamsOf<Q>) => Parameters<typeof store.query>[0])(params)
+		const stream = yield* store.query(sources, { upTo: frontier })
 		const events = yield* Stream.runCollect(stream)
 		return { value: runInOrder(query.fold, events) as AnswerOf<Q>, frontier }
 	}).pipe(Effect.withSpan("Queries.run", { attributes: { "query.name": query.name } }))

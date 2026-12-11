@@ -185,7 +185,7 @@ const queryScenario = async (store: StoreName, n: number) => {
 const firstRead = (seeded: Seeded) =>
 	Effect.gen(function* () {
 		const sequenced = yield* Sequenced
-		yield* sequenced.getLatestSequenceNumber
+		yield* sequenced.head.current
 		return yield* runQuery("lineage", seeded)
 	})
 
@@ -196,7 +196,7 @@ const allTags = (["BookAdded", "MemberRegistered", "BookLoaned", "BookReturned"]
 /** The memory store's snapshot: every event, encoded, in sequence order. */
 const snapshot = Effect.gen(function* () {
 	const store = yield* EventStore
-	const rows = yield* Stream.runCollect(yield* store.queryEncodedStream(Filter.or(...allTags)))
+	const rows = yield* Stream.runCollect(yield* store.query(Filter.or(...allTags), { decode: false }))
 	return [...rows]
 		.sort((a, b) => a.sequenceNumber - b.sequenceNumber)
 		.map((e) => ({

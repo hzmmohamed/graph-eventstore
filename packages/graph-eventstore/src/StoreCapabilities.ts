@@ -58,6 +58,18 @@ export interface UnregisteredTagCount {
 	readonly lastSequenceNumber: number
 }
 
+/** A store's head ({@link Sequenced}): as it is now, and as it advances. */
+export interface Head {
+	/** The head now. */
+	readonly current: Effect.Effect<number, PersistedStorageError>
+	/**
+	 * The head as it advances: its value when the stream is first pulled,
+	 * then each new value. A store that hears no appends (a host without its
+	 * background machinery) emits the value once.
+	 */
+	readonly changes: Stream.Stream<number, PersistedStorageError>
+}
+
 /**
  * The store numbers the events it holds, in the order it holds them, and
  * reports its head: the highest number at or below which nothing more will
@@ -66,27 +78,15 @@ export interface UnregisteredTagCount {
 export class Sequenced extends Context.Service<
 	Sequenced,
 	{
-		/** The highest sequence number the store holds; 0 when it holds none. */
-		readonly getLatestSequenceNumber: Effect.Effect<number, PersistedStorageError>
-
 		/**
-		 * The latest sequence number, first as it is now, then again each time
-		 * an append raises it.
+		 * The store's head: the highest sequence number at or below which no
+		 * event can still appear (0 when it holds none). A store that commits
+		 * appends in order reports the highest number it holds; one that does
+		 * not reports the highest number below which every append has
+		 * committed or failed, so a reader may advance to it without passing
+		 * over an append still in flight.
 		 */
-		readonly subscribeToLatestSequence: Effect.Effect<
-			Stream.Stream<number, PersistedStorageError>,
-			PersistedStorageError
-		>
-
-		/**
-		 * The safe frontier, when the store commits appends out of order: no
-		 * event can still appear at or below it. A store without it commits in
-		 * order, so its latest sequence number is already safe.
-		 */
-		readonly safeFrontier?: Effect.Effect<number, PersistedStorageError>
-
-		/** The safe frontier as it advances, the current value first, when the store has one. */
-		readonly safeFrontierChanges?: Stream.Stream<number>
+		readonly head: Head
 
 		/**
 		 * Events of tags this registry does not know, per tag, numbered in
@@ -103,8 +103,8 @@ export class Sequenced extends Context.Service<
 		 * The events numbered in `(after, upTo]`, ascending, at most `limit`,
 		 * decoded as `subscribe` decodes them; an event that does not decode is
 		 * its marker, in its place. Never reads past `upTo`, which the caller
-		 * keeps at or below the safe frontier. Only stores with a safe frontier
-		 * have it.
+		 * keeps at or below the head. Only stores whose head can trail the
+		 * highest number they hold have it.
 		 */
 		readonly readRange?: (
 			options: RangeReadOptions
@@ -135,10 +135,7 @@ export class Prunable extends Context.Service<
 >()("Prunable") {}
 
 const sequencedMembers = [
-	"getLatestSequenceNumber",
-	"subscribeToLatestSequence",
-	"safeFrontier",
-	"safeFrontierChanges",
+	"head",
 	"unregisteredTagsBetween",
 	"readRange",
 ] as const satisfies ReadonlyArray<keyof Sequenced["Service"]>

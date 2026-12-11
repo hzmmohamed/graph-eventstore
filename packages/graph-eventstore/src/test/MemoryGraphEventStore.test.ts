@@ -53,7 +53,7 @@ describe("In-Memory Graph Event Store", () => {
 				const filter = makeLineageEventFilter(libraryRegistry, "BookLoaned", {
 					tracesTo: { BookAdded: [ids.book] },
 				})
-				const stream = yield* store.queryStream(filter)
+				const stream = yield* store.query(filter)
 				const results = yield* stream.pipe(Stream.runCollect)
 				expect(results.length).toBe(1)
 			})
@@ -68,14 +68,14 @@ describe("In-Memory Graph Event Store", () => {
 				const store = yield* EventStore
 				const everything = or(makeLineageEventFilter(libraryRegistry, "BookAdded"), and())
 				const tags = yield* store
-					.queryStream(everything)
+					.query(everything)
 					.pipe(Effect.flatMap(Stream.runCollect))
 				expect(Array.from(tags).map((e) => e.tag).sort()).toEqual([
 					"BookAdded",
 					"BookLoaned",
 					"MemberRegistered",
 				])
-				expect(yield* store.queryCount(everything)).toBe(3)
+				expect(yield* store.count(everything)).toBe(3)
 			})
 		)
 
@@ -85,11 +85,11 @@ describe("In-Memory Graph Event Store", () => {
 				const store = yield* EventStore
 				const sequenced = yield* Sequenced
 
-				const seqBefore = yield* sequenced.getLatestSequenceNumber
+				const seqBefore = yield* sequenced.head.current
 
 				yield* seedLibrary // appends 3 events
 
-				const seqAfter = yield* sequenced.getLatestSequenceNumber
+				const seqAfter = yield* sequenced.head.current
 				expect(seqAfter - seqBefore).toBe(3)
 			})
 		)
@@ -132,7 +132,7 @@ describe("In-Memory Graph Event Store", () => {
 				const returnFilter = makeLineageEventFilter(libraryRegistry, "BookReturned", {
 					tracesTo: { BookLoaned: [ids.loan] },
 				})
-				const returnCount = yield* store.queryCount(returnFilter)
+				const returnCount = yield* store.count(returnFilter)
 				expect(returnCount).toBe(0)
 
 				// Return the book
@@ -143,7 +143,7 @@ describe("In-Memory Graph Event Store", () => {
 				})
 				yield* store.append(returnChain)
 
-				const returnCountAfter = yield* store.queryCount(returnFilter)
+				const returnCountAfter = yield* store.count(returnFilter)
 				expect(returnCountAfter).toBe(1)
 			})
 		)
@@ -173,7 +173,7 @@ describe("In-Memory Graph Event Store", () => {
 						MemberRegistered: [ids1.namedIds.member],
 					},
 				})
-				const results = yield* (yield* store.queryStream(filter)).pipe(Stream.runCollect)
+				const results = yield* (yield* store.query(filter)).pipe(Stream.runCollect)
 				expect(results.length).toBe(1)
 				expect(results[0].id).toBe(ids1.namedIds.loan)
 			})
@@ -323,7 +323,7 @@ describe("In-Memory Graph Event Store", () => {
 				expect({
 					succeeded: outcomes.filter((o) => o === "Success").length,
 					refused: outcomes.filter((o) => o === "OptimisticLockError").length,
-					stored: yield* store.queryCount(filters.members),
+					stored: yield* store.count(filters.members),
 				}).toEqual({ succeeded: 1, refused: 49, stored: 1 })
 			})
 		)
@@ -376,7 +376,7 @@ describe("In-Memory Graph Event Store: undecodable stored rows", () => {
 			Effect.gen(function* () {
 				const store = yield* seedThings
 				const read = yield* store
-					.queryStream(things)
+					.query(things)
 					.pipe(Effect.flatMap(Stream.runCollect), Effect.exit)
 				const byId = yield* store.getById(bad.id).pipe(Effect.exit)
 				const defectTag = (exit: Exit.Exit<unknown, unknown>) =>
@@ -417,7 +417,7 @@ describe("In-Memory Graph Event Store: positions across instances", () => {
 			const context = yield* first.captureContext<typeof positionRegistry, typeof filters>(filters)
 			const refused = yield* second.append(ledger, { validatedAgainst: context }).pipe(Effect.flip)
 			expect(refused._tag).toBe("PositionFromAnotherInstance")
-			expect(yield* second.getLatestSequenceNumber).toBe(0)
+			expect(yield* second.head.current).toBe(0)
 			// The instance that captured it accepts it.
 			const accepted = yield* first.append(ledger, { validatedAgainst: context })
 			expect(accepted.insertedIds).toHaveLength(1)
@@ -431,10 +431,10 @@ describe("In-Memory Graph Event Store: positions across instances", () => {
 			const { position } = yield* first.append(ledger)
 			yield* second.append(ledger)
 			const filter = makeLineageEventFilter(positionRegistry, "Ledger", { tracesTo: {} })
-			expect((yield* second.queryCount(filter, { upTo: position }).pipe(Effect.flip))._tag).toBe(
+			expect((yield* second.count(filter, { upTo: position }).pipe(Effect.flip))._tag).toBe(
 				"PositionFromAnotherInstance"
 			)
-			expect(yield* first.queryCount(filter, { upTo: position })).toBe(1)
+			expect(yield* first.count(filter, { upTo: position })).toBe(1)
 		})
 	)
 })

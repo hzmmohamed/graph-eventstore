@@ -48,6 +48,7 @@ import { EventIdSchema, hashEvent } from "./EventHash.js"
 import {
 	EventStore,
 	getByIdWithTag,
+	queryOf,
 } from "./EventStore.js"
 import { sequencedPrunableLayer } from "./StoreCapabilities.js"
 import {
@@ -68,7 +69,6 @@ import {
 import {
 	type FilterExpr,
 	type LineageEventFilter,
-	pinnedFilters,
 	type TagsOfFilter,
 } from "./LineageEventFilter.js"
 import { leavesOf, lineageIds } from "./FilterLeaves.js"
@@ -82,11 +82,12 @@ import type { CommutativityReader } from "./AppendChecks.js"
 import type { DraftEventChain } from "./DraftEventChain.js"
 import type { EventChain, PersistedEvent } from "./EventChain.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { ReadContext } from "./ReadContext.js"
+import { pinnedFilters } from "./ReadContext.js"
+import type { CaptureOptions, ReadContext } from "./ReadContext.js"
 import type { SequencedPrunableInstance } from "./StoreCapabilities.js"
 import type {
 	AppendResult,
-	ReadOptions,
+	QueryOptions,
 	UndecodableEvent,
 } from "./EventStore.js"
 import type {
@@ -669,15 +670,15 @@ export const make = <Reg extends SealedEventRegistry>(
 				// Only the pinned filters: an advisory read never conflicts, and a
 				// context that pinned none of its reads, or read nothing, has
 				// nothing to be stale about (B4).
-				const pinned = pinnedFilters(context.filters)
-				if (Option.isNone(pinned) || pinned.value.length === 0) return
+				const pinned = pinnedFilters(context)
+				if (pinned.length === 0) return
 
 				// The pinned reads as one `or`, each evaluated as a read evaluates
 				// it, windows included (B39).
 				const where = compileFilter(
 					{
 						_tag: "FilterOr",
-						filters: pinned.value,
+						filters: pinned,
 						eventTags: [],
 					} as FilterExpr<SealedEventRegistry, string>,
 					{ from: atSequence + 1 }
@@ -713,7 +714,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				}
 			})
 
-			/** The stored rows `queryStream` and `queryEncodedStream` return, in sequence order. */
+			/** The stored rows `queryDecoded` and `queryEncoded` return, in sequence order. */
 			const selectMatchingRows = Effect.fnUntraced(function* (
 				filter: FilterExpr<SealedEventRegistry, string>,
 				maxSequenceNumber?: number,
@@ -737,14 +738,14 @@ export const make = <Reg extends SealedEventRegistry>(
 					.pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
 			})
 
-			const queryStream = Effect.fn("graph_eventstore.sqlite.queryStream")(function* <
+			const queryDecoded = Effect.fn("graph_eventstore.sqlite.queryDecoded")(function* <
 				R extends Reg,
 				T extends keyof R["events"] & string,
 				F extends FilterExpr<R, T>,
 			>(
 				filter: F,
 				bounds?: QueryBounds,
-				readOptions?: ReadOptions
+				readOptions?: QueryOptions
 			) {
 				const { to: maxSequenceNumber, from: fromSequenceNumber } = yield* Effect.fromResult(
 					sequenceBounds(bounds, instanceId)
@@ -754,7 +755,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				const allEventTags = leaves.map((f) => f.eventTag)
 
 				yield* Effect.annotateCurrentSpan({
-					"eventstore.operation": "queryStream",
+					"eventstore.operation": "query",
 					"query.event_tag": allEventTags,
 					"query.has_lineage_filter": allAncestors.length > 0,
 					"query.ancestor_count": allAncestors.length,
@@ -797,8 +798,8 @@ export const make = <Reg extends SealedEventRegistry>(
 				)
 			})
 
-			/** `queryStream`'s rows as stored: the payload is never decoded, added backlinks not derived. */
-			const queryEncodedStream = Effect.fn("graph_eventstore.sqlite.queryEncodedStream")(function* <
+			/** `queryDecoded`'s rows as stored: the payload is never decoded, added backlinks not derived. */
+			const queryEncoded = Effect.fn("graph_eventstore.sqlite.queryEncoded")(function* <
 				R extends Reg,
 				T extends keyof R["events"] & string,
 				F extends FilterExpr<R, T>,
@@ -807,7 +808,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					sequenceBounds(bounds, instanceId)
 				)
 				yield* Effect.annotateCurrentSpan({
-					"eventstore.operation": "queryEncodedStream",
+					"eventstore.operation": "query",
 					"query.event_tag": leavesOf(filter as FilterExpr<SealedEventRegistry, string>).map(
 						(f) => f.eventTag
 					),
@@ -842,7 +843,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				)
 			})
 
-			const queryCount = Effect.fn("graph_eventstore.sqlite.queryCount")(function* <
+			const countMatching = Effect.fn("graph_eventstore.sqlite.countMatching")(function* <
 				R extends Reg,
 				T extends keyof R["events"] & string,
 				F extends FilterExpr<R, T>,
@@ -855,7 +856,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				const allEventTags = leaves.map((f) => f.eventTag)
 
 				yield* Effect.annotateCurrentSpan({
-					"eventstore.operation": "queryCount",
+					"eventstore.operation": "count",
 					"query.event_tag": allEventTags,
 					"query.has_lineage_filter": allAncestors.length > 0,
 					"query.ancestor_count": allAncestors.length,
@@ -949,7 +950,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			 * The last sequence number handed out, from the counter (layout 2):
 			 * it does not move back when the newest event is deleted (B11).
 			 */
-			const getLatestSequenceNumber = Effect.gen(function* () {
+			const latestSequenceNumber = Effect.gen(function* () {
 				const rows = yield* sql<{ value: string }>`
 					SELECT value FROM ${sql(schemaMetaTable)} WHERE key = ${SEQUENCE_KEY}
 				`
@@ -971,7 +972,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			 */
 			const allocateSequenceNumbers = (count: number) =>
 				Effect.gen(function* () {
-					const last = yield* getLatestSequenceNumber
+					const last = yield* latestSequenceNumber
 					yield* sql`
 						INSERT INTO ${sql(schemaMetaTable)} (key, value) VALUES (${SEQUENCE_KEY}, ${String(last + count)})
 						ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
@@ -1466,7 +1467,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						const insertedRows: Array<NotifyPayload> = []
 
 						if (encodedRows.length === 0) {
-							const current = yield* getLatestSequenceNumber
+							const current = yield* latestSequenceNumber
 							lastSequenceNumber = current as SequenceNumber
 						} else {
 							// Which of these ids does the store already hold? Same id means
@@ -1500,7 +1501,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							// is never reused (B11).
 							const first =
 								toInsert.length === 0
-									? (yield* getLatestSequenceNumber) + 1
+									? (yield* latestSequenceNumber) + 1
 									: yield* allocateSequenceNumbers(toInsert.length)
 
 							// One bound multi-row insert, chunked by bound-parameter count.
@@ -1641,9 +1642,8 @@ export const make = <Reg extends SealedEventRegistry>(
 					) as any,
 
 				// Each read fails with `PositionFromAnotherInstance` only in its position form.
-				queryStream: queryStream as Context.Service.Shape<typeof EventStore>["queryStream"],
-				queryEncodedStream: queryEncodedStream as Context.Service.Shape<typeof EventStore>["queryEncodedStream"],
-				queryCount: queryCount as Context.Service.Shape<typeof EventStore>["queryCount"],
+				query: queryOf(queryDecoded, queryEncoded),
+				count: countMatching as Context.Service.Shape<typeof EventStore>["count"],
 
 				subscribe: ((
 					filter: FilterExpr<SealedEventRegistry>,
@@ -1652,7 +1652,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					Effect.gen(function* () {
 						// Attach first, THEN read the cutoff: no gap, no overlap.
 						const notifications = yield* PubSub.subscribe(notificationPubSub)
-						const cutoff = yield* getLatestSequenceNumber
+						const cutoff = yield* latestSequenceNumber
 						const start = sequenceStart(options?.from, instanceId, cutoff)
 						const positionOf = seqPositionFor(instanceId)
 						const matcher = filterMatcher(filter)
@@ -1805,7 +1805,6 @@ export const make = <Reg extends SealedEventRegistry>(
 						// Same family as Postgres's subscribe (takes 2/3/4).
 						// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see above
 					)) as any,
-				getLatestSequenceNumber,
 
 				getById: getByIdWithTag((id: string) =>
 					Effect.gen(function* () {
@@ -1846,7 +1845,8 @@ export const make = <Reg extends SealedEventRegistry>(
 				),
 
 				captureContext<const F extends Record<string, FilterExpr<Reg>>>(
-					filters: F
+					filters: F,
+					options?: CaptureOptions<F>
 				): Effect.Effect<ReadContext<Reg, F>, PersistedStorageError, never> {
 					// @ts-expect-error -- streams record type cannot be inferred precisely
 					return Effect.gen({ self: this }, function* () {
@@ -1864,7 +1864,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							"context.filter_keys": filterKeys.join(","),
 						})
 
-						const maxSeq = yield* getLatestSequenceNumber
+						const maxSeq = yield* latestSequenceNumber
 
 						yield* Effect.logDebug("Captured sequence number", {
 							sequenceNumber: maxSeq,
@@ -1878,7 +1878,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							Object.fromEntries(
 								Object.entries(filters).map(([key, filter]) => [
 									key,
-									ownPositions(queryStream(filter, { upTo: sequencePosition(maxSeq) })),
+									ownPositions(queryDecoded(filter, { upTo: sequencePosition(maxSeq) })),
 								])
 							)
 						)
@@ -1900,6 +1900,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							streams,
 							at: seqPositionFor(instanceId)(maxSeq),
 							filters,
+							...(options?.advisory === undefined ? {} : { advisory: options.advisory }),
 						}
 					}).pipe(
 						Effect.withSpan("graph_eventstore.sqlite.captureContext", {
@@ -1922,32 +1923,37 @@ export const make = <Reg extends SealedEventRegistry>(
 					)
 				},
 
-				subscribeToLatestSequence: Effect.gen(function* () {
-					yield* Effect.logDebug("Creating SQLite subscription to latest sequence numbers")
+				head: {
+					current: latestSequenceNumber,
+					changes: Stream.unwrap(
+						Effect.gen(function* () {
+							yield* Effect.logDebug("Creating SQLite subscription to latest sequence numbers")
 
-					// Attach BEFORE reading the head, and before returning: a stream
-					// that attached at its first pull would miss every number
-					// published in between. The subscription lives in a scope of its
-					// own, closed when the stream ends.
-					const scope = yield* Scope.make()
-					const subscription = yield* PubSub.subscribe(notificationPubSub).pipe(
-						Scope.provide(scope)
-					)
-					const head = yield* getLatestSequenceNumber.pipe(
-						Effect.onError(() => Scope.close(scope, Exit.void))
-					)
-
-					return Stream.make(head).pipe(
-						Stream.concat(
-							Stream.fromSubscription(subscription).pipe(
-								Stream.map((n) => n.sequence_number),
-								// Published while the head was read: already in `head`.
-								Stream.filter((n) => n > head)
+							// Attach BEFORE reading the head, and before returning: a stream
+							// that attached at its first pull would miss every number
+							// published in between. The subscription lives in a scope of its
+							// own, closed when the stream ends.
+							const scope = yield* Scope.make()
+							const subscription = yield* PubSub.subscribe(notificationPubSub).pipe(
+								Scope.provide(scope)
 							)
-						),
-						Stream.ensuring(Scope.close(scope, Exit.void))
-					)
-				}),
+							const head = yield* latestSequenceNumber.pipe(
+								Effect.onError(() => Scope.close(scope, Exit.void))
+							)
+
+							return Stream.make(head).pipe(
+								Stream.concat(
+									Stream.fromSubscription(subscription).pipe(
+										Stream.map((n) => n.sequence_number),
+										// Published while the head was read: already in `head`.
+										Stream.filter((n) => n > head)
+									)
+								),
+								Stream.ensuring(Scope.close(scope, Exit.void))
+							)
+						})
+					),
+				},
 			}
 		})
 	)

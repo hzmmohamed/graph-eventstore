@@ -199,7 +199,7 @@ interface Held {
 const heldEvents = (registry: SealedEventRegistry) =>
 	Effect.gen(function* () {
 		const store = yield* EventStore
-		const stream = yield* store.queryStream(tagFilter(registry, Object.keys(registry.events)))
+		const stream = yield* store.query(tagFilter(registry, Object.keys(registry.events)))
 		const nodes = Array.from(yield* Stream.runCollect(stream))
 		return nodes
 			.map(
@@ -322,7 +322,7 @@ export const make = (
 					Effect.gen(function* () {
 						const store = yield* EventStore
 						const sequenced = yield* Sequenced
-						const snapshot = yield* Effect.orDie(sequenced.getLatestSequenceNumber)
+						const snapshot = yield* Effect.orDie(sequenced.head.current)
 						const { outcome } = yield* Explore.runDecision(
 							{ model: { command: definition }, input: input as Readonly<Record<string, unknown>>, snapshot },
 							time

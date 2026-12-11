@@ -40,7 +40,7 @@ The projector must advance its checkpoint past both kinds of events. The challen
 Both projector builders use an Effect `Latch` to coordinate between two streams:
 
 - **Handler stream**: The filtered subscription that delivers relevant events.
-- **Sync stream**: An unfiltered subscription (`subscribeToLatestSequence`) that advances the checkpoint past irrelevant events.
+- **Sync stream**: An unfiltered subscription (`Sequenced.head.changes`) that advances the checkpoint past irrelevant events.
 
 The latch acts as a gate:
 
@@ -85,7 +85,7 @@ This is why a `Latch` is used instead of a `Semaphore`. A semaphore provides mut
 
 ## The Sync Stream
 
-The sync stream subscribes to `subscribeToLatestSequence` — a stream of sequence numbers from **all** events appended to the store, delivered via PG NOTIFY. It:
+The sync stream subscribes to `Sequenced.head.changes` — the store's safe head as it advances, over **all** events appended to the store. It:
 
 1. **Throttles** to avoid excessive DB writes (one update per 300ms).
 2. **Waits for the latch** to be open before writing.
@@ -101,14 +101,14 @@ ON CONFLICT (projection_id) DO UPDATE SET
 
 This prevents a race where the sync stream writes a lower sequence number than the handler just committed.
 
-## `subscribeToLatestSequence`
+## `Sequenced.head.changes`
 
-This method on `EventStore` returns a `Stream<number, PersistedStorageError>` of sequence numbers. It is implemented in Postgres by listening to the existing `event_updates` PG NOTIFY channel (the same channel used by the filtered subscription) and extracting only the `sequence_number` field.
+`Sequenced.head` is `{ current, changes }`: the store's safe head (no event can still appear at or below it) now, and as a `Stream<number, PersistedStorageError>` as it advances. On Postgres with `live`, it follows the live tracker's frontier, which NOTIFY wakes and a poll backs up; without `live`, it emits the head once.
 
 Key properties:
 - **Zero additional infrastructure** — reuses the existing trigger/notification.
-- **Push-based** — no polling. Events arrive as they are inserted.
-- **Unfiltered** — every appended event produces a sequence number, regardless of tag or lineage.
+- **Push-based** — the tracker advances when notified, not only on its poll.
+- **Unfiltered** — the head covers every appended event, regardless of tag or lineage.
 
 ## Common Mistakes
 
@@ -128,7 +128,7 @@ Avoid `let` variables or mutable objects (`{ value: false }`) for cross-fiber si
 
 ### Polling instead of streaming
 
-The `subscribeToLatestSequence` method exists specifically to avoid polling `getLatestSequenceNumber` on a schedule. Polling introduces latency (up to one poll interval of lag) and unnecessary load. The stream delivers sequence numbers as they occur.
+`Sequenced.head.changes` exists specifically to avoid polling `head.current` on a schedule. Polling introduces latency (up to one poll interval of lag) and unnecessary load. The stream delivers the head as it advances.
 
 ### Using a Semaphore where a Latch is needed
 
@@ -136,4 +136,4 @@ A semaphore with 1 permit provides mutual exclusion — both the handler and syn
 
 ## getLag
 
-The `getLag` effect computes `store.getLatestSequenceNumber - checkpoint`. With the sync stream keeping the checkpoint current past irrelevant events, this number now accurately reflects real lag — events that the projector needs to process but hasn't yet.
+The `getLag` effect computes `head.current - checkpoint`. With the sync stream keeping the checkpoint current past irrelevant events, this number now accurately reflects real lag — events that the projector needs to process but hasn't yet.

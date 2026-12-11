@@ -333,11 +333,11 @@ const advanceToFrontierEverySecond = <E, R>(options: {
 }) =>
 	Effect.gen(function* () {
 		const { store, sequenced } = options
-		const frontier = yield* sequenced.safeFrontier ?? sequenced.getLatestSequenceNumber
+		const frontier = yield* sequenced.head.current
 		const checkpoint = yield* options.checkpoint
 		if (frontier <= checkpoint) return
 		const own = yield* ownPositions(
-			store.queryCount(or(...options.filters), sequenceRange({ after: checkpoint, upTo: frontier }))
+			store.count(or(...options.filters), sequenceRange({ after: checkpoint, upTo: frontier }))
 		)
 		const skipped =
 			options.ownSkipped === undefined ? 0 : yield* options.ownSkipped(checkpoint, frontier)
@@ -1290,7 +1290,7 @@ export class RelationalProjectorBuilder<
 			const checkpoint = yield* getCheckpoint
 
 			// Get the latest sequence number from the event store
-			const latestSeq = yield* sequenced.getLatestSequenceNumber
+			const latestSeq = yield* sequenced.head.current
 
 			return latestSeq - checkpoint
 		})
@@ -2004,7 +2004,7 @@ export class FreeRelationalProjectorBuilder<
 						)
 				const subscriptionBacklogSize = Option.isSome(feed)
 					? 0
-					: yield* ownPositions(store.queryCount(or(...filters), sequenceRange({ after: initialCheckpoint - 1 })))
+					: yield* ownPositions(store.count(or(...filters), sequenceRange({ after: initialCheckpoint - 1 })))
 
 				// Create SubscriptionRef to track queue size (shared between producer and commitCheckpoint)
 				const queueSizeRef = yield* SubscriptionRef.make(0)
@@ -2355,7 +2355,7 @@ export class FreeRelationalProjectorBuilder<
 			const store = yield* EventStoreReader
 			const sequenced = yield* Sequenced
 			const currentCheckpoint = yield* getCheckpoint
-			const latestSeq = yield* sequenced.getLatestSequenceNumber
+			const latestSeq = yield* sequenced.head.current
 			return latestSeq - currentCheckpoint
 		})
 

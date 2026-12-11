@@ -271,7 +271,7 @@ export const run = (
 		const head = yield* Option.match(Option.fromNullishOr(options.to), {
 			onSome: Effect.succeed,
 			onNone: () =>
-				Effect.flatMap(Sequenced, (sequenced) => sequenced.getLatestSequenceNumber).pipe(
+				Effect.flatMap(Sequenced, (sequenced) => sequenced.head.current).pipe(
 					Effect.orDie
 				),
 		})
@@ -399,7 +399,7 @@ export const runAll = (
 		const head = yield* Option.match(Option.fromNullishOr(options.to), {
 			onSome: Effect.succeed,
 			onNone: () =>
-				Effect.flatMap(Sequenced, (sequenced) => sequenced.getLatestSequenceNumber).pipe(
+				Effect.flatMap(Sequenced, (sequenced) => sequenced.head.current).pipe(
 					Effect.orDie
 				),
 		})

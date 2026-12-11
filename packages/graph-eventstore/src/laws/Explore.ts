@@ -57,7 +57,7 @@ import type { RequirementViolation } from "../CommandBuilder.js"
 import type { AnyCommandDefinition } from "../CommandRegistry.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
 import type { MatchableEvent } from "../FilterMatch.js"
-import type { ReadContext } from "../ReadContext.js"
+import type { CaptureOptions, ReadContext } from "../ReadContext.js"
 import type { Duration } from "effect"
 import type { FilterExpr } from "../LineageEventFilter.js"
 
@@ -217,12 +217,12 @@ const snapshotStore = (sequence: number, onCapture: (filters: AnyFilters) => voi
 		EventStore,
 		Effect.map(Effect.service(EventStore), (store) => ({
 			...store,
-			captureContext: ((filters: AnyFilters) => {
+			captureContext: ((filters: AnyFilters, options?: CaptureOptions<AnyFilters>) => {
 				onCapture(filters)
 				return Effect.map(
 					Effect.all(
 						Object.fromEntries(
-							Object.entries(filters).map(([key, filter]) => [key, ownPositions(store.queryStream(filter, sequenceRange({ upTo: sequence })))])
+							Object.entries(filters).map(([key, filter]) => [key, ownPositions(store.query(filter, sequenceRange({ upTo: sequence })))])
 						)
 					),
 					(streams) =>
@@ -230,6 +230,7 @@ const snapshotStore = (sequence: number, onCapture: (filters: AnyFilters) => voi
 							streams,
 							at: sequencePosition(sequence),
 							filters,
+							...(options?.advisory === undefined ? {} : { advisory: options.advisory }),
 						}) as unknown as ReadContext<SealedEventRegistry>
 				)
 			}) as typeof store.captureContext,
@@ -331,7 +332,7 @@ const eventsOf = (registry: SealedEventRegistry) =>
 		const store = yield* EventStore
 		const tags = Object.keys(registry.events)
 		const nodes = (yield* Effect.forEach(tags, (tag) =>
-			Effect.orDie(Effect.flatMap(store.queryStream(makeLineageEventFilter(registry, tag, {})), Stream.runCollect))
+			Effect.orDie(Effect.flatMap(store.query(makeLineageEventFilter(registry, tag, {})), Stream.runCollect))
 		))
 			.flat()
 			.sort((a, b) => a.sequenceNumber - b.sequenceNumber)
@@ -503,7 +504,7 @@ const searchSpace = (registry: AnyCommandRegistry, options: ExploreOptions) =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const sequenced = yield* Sequenced
-				const position = Effect.orDie(sequenced.getLatestSequenceNumber)
+				const position = Effect.orDie(sequenced.head.current)
 				if (options.setup !== undefined)
 					yield* Effect.orDie(options.setup).pipe(Effect.provideService(Clock.Clock, fixedClock(0)))
 				const positions = [yield* position]

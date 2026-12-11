@@ -421,7 +421,7 @@ export class EventFeed extends Context.Service<
 	}
 >()("graph-eventstore/EventFeed") {}
 
-/** `readRange` from `queryStream`, for stores without one (memory: tests). */
+/** `readRange` from `query`, for stores without one (memory: tests). */
 const readRangeVia =
 	(store: Context.Service.Shape<typeof EventStoreReader>) =>
 	(options: RangeReadOptions): Effect.Effect<RangeRead, PersistedStorageError> =>
@@ -432,7 +432,8 @@ const readRangeVia =
 			)
 			const undecodable = yield* Ref.make<ReadonlyArray<UndecodableEvent>>([])
 			const events = yield* store
-				.queryStream(or(...filters), sequenceRange({ after: options.after, upTo: options.upTo }), {
+				.query(or(...filters), {
+					...sequenceRange({ after: options.after, upTo: options.upTo }),
 					onUndecodable: (u) => Ref.update(undecodable, Arr.append(u)),
 				})
 				.pipe(ownPositions, Effect.flatMap(Stream.runCollect))
@@ -505,7 +506,7 @@ export const make = (
 		const store = yield* EventStoreReader
 		const sequenced = yield* Sequenced
 		const readRange = sequenced.readRange ?? readRangeVia(store)
-		const frontierNow = sequenced.safeFrontier ?? sequenced.getLatestSequenceNumber
+		const frontierNow = sequenced.head.current
 
 		const frontier0 = yield* frontierNow
 		const startAt = yield* Option.match(Option.fromNullishOr(options.startAt), {
@@ -582,17 +583,15 @@ export const make = (
 			Effect.withSpan("feed.fill", { attributes: { "feed.window_events": config.windowEvents } })
 		)
 
+		// A head that cannot hear appends emits once: the wait then lasts the
+		// poll interval.
 		const awaitFrontierAbove = (hi: number) =>
-			Option.match(Option.fromNullishOr(sequenced.safeFrontierChanges), {
-				onNone: () => Effect.sleep(config.pollInterval),
-				onSome: (changes) =>
-					changes.pipe(
-						Stream.filter((f) => f > hi),
-						Stream.runHead,
-						Effect.timeout(config.pollInterval),
-						Effect.ignore
-					),
-			})
+			Stream.concat(sequenced.head.changes, Stream.never).pipe(
+				Stream.filter((f) => f > hi),
+				Stream.runHead,
+				Effect.timeout(config.pollInterval),
+				Effect.ignore
+			)
 
 		const reader = fillStep.pipe(
 			Effect.flatMap((more) =>
@@ -614,7 +613,7 @@ export const make = (
 				const now = yield* Clock.currentTimeMillis
 				const at = yield* Ref.get(movedAt)
 				const pos = yield* SubscriptionRef.get(position)
-				const head = yield* sequenced.getLatestSequenceNumber.pipe(Effect.orElseSucceed(() => pos))
+				const head = yield* sequenced.head.current.pipe(Effect.orElseSucceed(() => pos))
 				if (now - at > stallMs && head > pos) {
 					yield* Effect.logWarning(
 						`feed: the position has not advanced for ${Math.round((now - at) / 1000)}s while the store moved on (position ${pos}, head ${head})`

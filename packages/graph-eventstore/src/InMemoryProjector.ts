@@ -46,7 +46,7 @@ export interface BuiltInMemoryProjector<A> {
 	 * Returns a SubscriptionRef that holds the latest projected state.
 	 *
 	 * - `{ mode: "subscribe" }` — uses EventStoreReader.subscribe (Postgres only)
-	 * - `{ mode: "poll", interval }` — polls getLatestSequenceNumber (works everywhere)
+	 * - `{ mode: "poll", interval }` — polls head.current (works everywhere)
 	 * - `{ mode: "changes" }` — follow newly held events (any runtime; never
 	 *   rewrites). Fold projectors fold each arrival in; opaque ones re-run.
 	 *   The only mode for the KV store.
@@ -212,7 +212,7 @@ export class InMemoryProjectorBuilder<
 		const execute = Effect.gen(function* () {
 			const store = yield* EventStoreReader
 			const from = yield* config.startFrom
-			const stream = yield* store.queryStream(or(...filters), from === undefined ? {} : { from })
+			const stream = yield* store.query(or(...filters), from === undefined ? {} : { from })
 			const events = yield* Stream.runCollect(stream).pipe(Effect.map(Arr.fromIterable))
 			return yield* Effect.reduce(events, config.initialState, foldEvent)
 		}).pipe(Effect.orDie)
@@ -243,7 +243,7 @@ export class InMemoryProjectorBuilder<
 		const execute = Effect.gen(function* () {
 			const store = yield* EventStoreReader
 			const from = yield* config.startFrom
-			const stream = yield* store.queryStream(or(...filters), from === undefined ? {} : { from })
+			const stream = yield* store.query(or(...filters), from === undefined ? {} : { from })
 			return yield* handler(
 				stream as unknown as Stream.Stream<LiveEventNode<Reg, Tags[number]>, PersistedStorageError>
 			)
@@ -404,12 +404,12 @@ const makeExecuteLive = <A, R = EventStoreReader>(
 			)
 
 		if (strategy.mode === "poll") {
-			let lastSeenSeq = yield* sequenced.getLatestSequenceNumber
+			let lastSeenSeq = yield* sequenced.head.current
 
 			yield* Effect.forever(
 				Effect.gen(function* () {
 					yield* Effect.sleep(strategy.interval)
-					const currentSeq = yield* sequenced.getLatestSequenceNumber
+					const currentSeq = yield* sequenced.head.current
 					if (currentSeq <= lastSeenSeq) return
 					yield* refold
 					lastSeenSeq = currentSeq
@@ -442,8 +442,8 @@ const makeExecuteLive = <A, R = EventStoreReader>(
 				() => refold
 			).pipe(forkSupervised)
 		} else {
-			// subscribe mode — use EventStoreReader.subscribeToLatestSequence
-			const seqStream = yield* sequenced.subscribeToLatestSequence
+			// subscribe mode — use Sequenced.head.changes
+			const seqStream = sequenced.head.changes
 			// Skip the first (current) sequence number — we already have initial state
 			const tail = seqStream.pipe(Stream.drop(1))
 
@@ -463,7 +463,7 @@ export const InMemoryProjector = {
  * Lift ANY one-shot projection Effect into a live SubscriptionRef, using the
  * same strategies as {@link InMemoryProjector}'s `executeLive`.
  *
- * For lineage-scoped projections (direct `queryStream` + `tracesTo` filters,
+ * For lineage-scoped projections (direct `query` + `tracesTo` filters,
  * e.g. a per-survey phase fold) that cannot be InMemoryProjector instances but
  * must still re-fold on every store write. Without this, such projections end
  * up refreshed only through UI-side channels (fn reactivity keys), which cover
