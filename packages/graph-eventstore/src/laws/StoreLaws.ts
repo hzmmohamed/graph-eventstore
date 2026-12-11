@@ -1,6 +1,7 @@
 /**
- * Store laws over generated histories (V03, part 1): idempotence, order and
- * missing parent.
+ * Store laws over generated histories (V03): idempotence, order and missing
+ * parent (part 1); filter algebra, SQL agreement, conformance and convergence
+ * (part 2).
  *
  * Each law takes a history plan (`History`, V01), the registry and a store
  * Layer, and runs against fresh stores built from that Layer, so the same
@@ -31,17 +32,24 @@
  * ids by `resolveChain` (the hash every store uses), closures from the plan's
  * parents.
  */
-import { Data, DateTime, Effect, Layer, Stream } from "effect"
+import { Data, DateTime, Effect, Layer, Option, Stream } from "effect"
 
+import { backlinkPathEntry } from "../AppendChecks.js"
 import { resolveChain } from "../ChainResolution.js"
 import { DraftEventChain } from "../DraftEventChain.js"
-import { tag as tagFilter } from "../Filter.js"
+import { backlinkTargets, deprecationOf } from "../EventRegistry.js"
+import { and, or, tag as tagFilter } from "../Filter.js"
+import { filterMatcher } from "../FilterMatch.js"
 import { EventStore } from "../GraphEventStoreClient.js"
+import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import * as History from "./History.js"
 import * as Orders from "./Orders.js"
 
 import type { ResolvedEvent } from "../ChainResolution.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
+import type { MatchableEvent } from "../FilterMatch.js"
+import type { FilterExpr } from "../LineageEventFilter.js"
 
 // ============================================================================
 // Inputs
@@ -55,7 +63,7 @@ export type StoreLayer<R = never> = (registry: SealedEventRegistry) => Layer.Lay
 
 /** A law broken: which law, in which order of the plan, and what differed. */
 export class StoreLawViolation extends Data.TaggedError("StoreLawViolation")<{
-	readonly law: "idempotence" | "order" | "missingParent"
+	readonly law: "idempotence" | "order" | "missingParent" | "filterAlgebra" | "filterAgreement" | "conformance" | "convergence"
 	/** The arrival order (plan indices), when the law ran one. */
 	readonly order?: ReadonlyArray<number> | undefined
 	readonly message: string
@@ -446,6 +454,421 @@ export const missingParent = <R>(
 }
 
 // ============================================================================
+// Filter expressions
+// ============================================================================
+
+/** mulberry32: a small seeded PRNG, so a failure names its seed. */
+const prng = (seed: number) => {
+	let a = seed >>> 0
+	const next = () => {
+		a = (a + 0x6d2b79f5) >>> 0
+		let t = a
+		t = Math.imul(t ^ (t >>> 15), t | 1)
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+	}
+	const int = (n: number) => Math.floor(next() * n)
+	const pick = <A>(xs: ReadonlyArray<A>): A => xs[int(xs.length)]
+	const chance = (p: number) => next() < p
+	return { int, pick, chance }
+}
+type Rng = ReturnType<typeof prng>
+
+type Expr = FilterExpr<SealedEventRegistry, string>
+
+/**
+ * The plan's events as `filterMatcher` sees them, one per id: encoded payload,
+ * ancestor closure and `backlink_paths` built as the stores build them.
+ */
+export const matchables = (registry: SealedEventRegistry, history: ResolvedHistory): ReadonlyArray<MatchableEvent> => {
+	const paths: Array<Record<string, unknown>> = []
+	const byId = new Map<string, MatchableEvent>()
+	history.plan.events.forEach((planned, i) => {
+		const event = history.events[i]
+		const own: Record<string, unknown> = {}
+		for (const [key, parent] of Object.entries(planned.parents)) {
+			own[key] = backlinkPathEntry(
+				(registry.events[planned.tag].backlinks as Record<string, unknown>)[key],
+				history.events[parent].id,
+				history.events[parent].tag,
+				paths[parent]
+			)
+		}
+		paths.push(own)
+		if (!byId.has(event.id)) {
+			byId.set(event.id, {
+				id: event.id,
+				tag: event.tag,
+				occurredAt: DateTime.toEpochMillis(event.occurredAt),
+				payload: event.encodedPayload,
+				ancestors: [...history.ancestors[i]].map((a) => history.events[a].id),
+				backlinkPaths: own,
+			})
+		}
+	})
+	return [...byId.values()]
+}
+
+/** A backlink path from a tag to an ancestor tag: the keys, in order. */
+interface Route {
+	readonly target: string
+	readonly via: ReadonlyArray<string>
+}
+
+/** Backlink paths from `tag`, up to `depth` steps; `cyclic` when some path meets a tag twice. */
+const routesFrom = (registry: SealedEventRegistry, tag: string, depth = 4) => {
+	const routes: Array<Route> = []
+	let cyclic = false
+	const walk = (current: string, via: ReadonlyArray<string>, onPath: ReadonlySet<string>) => {
+		if (via.length >= depth) return
+		for (const [key, definition] of Object.entries(registry.events[current]?.backlinks ?? {})) {
+			for (const next of backlinkTargets(definition)) {
+				const path = [...via, key]
+				routes.push({ target: next, via: path })
+				if (onPath.has(next)) cyclic = true
+				else walk(next, path, new Set([...onPath, next]))
+			}
+		}
+	}
+	walk(tag, [], new Set([tag]))
+	return { routes, cyclic }
+}
+
+/** Is `key` a payload field a predicate can name (`json-logic-effect`'s safe path segment)? */
+const SAFE_FIELD = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/**
+ * One random leaf, drawn so that it hits real data (the PR57 default): its tag
+ * mostly one the history holds; a payload comparison against a value an event
+ * of that tag holds; a window bounded by events' times; ids among the tag's
+ * events; lineage through the registry's backlink paths to an ancestor some
+ * event of the tag has (path-free when one path reaches it, else `via` or
+ * `anyRole`).
+ */
+const randomLeaf = (registry: SealedEventRegistry, rng: Rng, events: ReadonlyArray<MatchableEvent>): Expr => {
+	const declared = Object.keys(registry.events).filter((t) => Option.isNone(deprecationOf(registry, t)))
+	const held = [...new Set(events.map((e) => e.tag))]
+	const tag = held.length > 0 && rng.chance(0.85) ? rng.pick(held) : rng.pick(declared)
+	const own = events.filter((e) => e.tag === tag)
+	const byId = new Map(events.map((e) => [e.id, e]))
+	const options: Record<string, unknown> = {}
+
+	if (own.length > 0 && rng.chance(0.4)) {
+		const payload = rng.pick(own).payload
+		const fields =
+			payload !== null && typeof payload === "object" && !Array.isArray(payload)
+				? Object.entries(payload).filter(
+						([key, value]) =>
+							SAFE_FIELD.test(key) && (typeof value === "string" || typeof value === "number" || typeof value === "boolean")
+					)
+				: []
+		if (fields.length > 0) {
+			const [field, value] = rng.pick(fields)
+			const op = typeof value === "boolean" ? rng.pick(["==", "!="]) : rng.pick(["==", "!=", "<", ">=", "<="])
+			const predicate = { [op]: [{ var: field }, value] }
+			options["payload"] = rng.chance(0.2) ? { "!": predicate } : predicate
+		}
+	}
+	if (events.length > 0 && rng.chance(0.25)) {
+		const times = [rng.pick(events).occurredAt + rng.pick([-1, 0, 0, 1]), rng.pick(events).occurredAt + rng.pick([0, 0, 1])].sort(
+			(x, y) => x - y
+		)
+		options["occurredAt"] = {
+			...(rng.chance(0.8) ? { from: DateTime.makeUnsafe(times[0]) } : {}),
+			...(rng.chance(0.8) ? { to: DateTime.makeUnsafe(times[1]) } : {}),
+		}
+	}
+	if (rng.chance(0.15)) {
+		options["ids"] = own.filter(() => rng.chance(0.5)).map((e) => e.id)
+	}
+	if (rng.chance(0.5)) {
+		const { routes, cyclic } = routesFrom(registry, tag)
+		if (routes.length > 0) {
+			const route = rng.pick(routes)
+			const fromOwn = own.flatMap((e) => e.ancestors.filter((a) => byId.get(a)?.tag === route.target))
+			const pool = [...new Set(fromOwn.length > 0 ? fromOwn : events.filter((e) => e.tag === route.target).map((e) => e.id))]
+			if (pool.length > 0) {
+				const ids = rng.chance(0.2) ? [rng.pick(pool), rng.pick(pool)] : [rng.pick(pool)]
+				const single = !cyclic && routes.filter((r) => r.target === route.target).length === 1
+				options["tracesTo"] = {
+					[route.target]:
+						single && rng.chance(0.6)
+							? ids
+							: !single && rng.chance(0.4)
+								? { ids, anyRole: true }
+								: { ids, via: route.via.join(".") },
+				}
+			}
+		}
+	}
+	return makeLineageEventFilter(registry, tag, options as never) as Expr
+}
+
+const randomExpr = (registry: SealedEventRegistry, rng: Rng, events: ReadonlyArray<MatchableEvent>, depth: number): Expr => {
+	if (depth <= 0 || rng.chance(0.4)) return randomLeaf(registry, rng, events)
+	const parts = Array.from({ length: 2 + rng.int(2) }, () => randomExpr(registry, rng, events, depth - 1))
+	return (rng.chance(0.6) ? or(...parts) : and(...parts)) as Expr
+}
+
+/** An expression as plain JSON, for a violation's message. */
+export const describeExpr = (expr: Expr): unknown =>
+	expr._tag === "LineageEventFilter"
+		? {
+				tag: expr.eventTag,
+				...(expr.payloadPredicate === true ? {} : { payload: expr.payloadPredicate }),
+				...(Object.keys(expr.tracesTo ?? {}).length === 0 ? {} : { tracesTo: expr.tracesTo }),
+				...(expr.ids === undefined ? {} : { ids: expr.ids }),
+				...(expr.occurredAt === undefined
+					? {}
+					: {
+							occurredAt: {
+								from: expr.occurredAt.from && DateTime.toEpochMillis(expr.occurredAt.from),
+								to: expr.occurredAt.to && DateTime.toEpochMillis(expr.occurredAt.to),
+							},
+						}),
+			}
+		: { [expr._tag === "FilterOr" ? "or" : "and"]: expr.filters.map(describeExpr) }
+
+/** What a store answers for one expression: ids read, the count, ids a subscription delivers. Ids sorted. */
+interface Answer {
+	readonly read: ReadonlyArray<string>
+	readonly count?: number
+	readonly subscribed?: ReadonlyArray<string>
+}
+
+/** Reads `expr` (and, with `full`, counts it and subscribes to it up to the held event `until`). */
+const answer = (expr: Expr, full: boolean, until: string | undefined) =>
+	Effect.gen(function* () {
+		const store = yield* EventStore
+		const read = Array.from(yield* Stream.runCollect(yield* store.queryStream(expr)), (node) => String(node.id)).sort()
+		if (!full) return { read } satisfies Answer
+		const count = yield* store.queryCount(expr)
+		const subscribed =
+			until === undefined
+				? []
+				: Array.from(
+						yield* Effect.scoped(
+							Effect.flatMap(store.subscribe(expr, { until }), (stream) =>
+								Stream.runCollect(Stream.map(stream, ({ event }) => String(event.id)))
+							)
+						)
+					).sort()
+		return { read, count, subscribed } satisfies Answer
+	})
+
+/** Which parts of {@link filters} to check. */
+export type FilterCheck = "algebra" | "agreement" | "conformance"
+
+/** Options of {@link filters}. */
+export interface FilterLawOptions {
+	/** Expressions per history for agreement and conformance (default 4). */
+	readonly expressions?: number
+	/** Nesting depth of the generated expressions (default 2). */
+	readonly depth?: number
+	/** Seed of the expressions (default 0). */
+	readonly seed?: number
+}
+
+/** What {@link filters} covered on one history. */
+export interface FilterCoverage {
+	/** Expressions whose answers were compared. */
+	readonly expressions: number
+	/** Of those, how many selected at least one event. */
+	readonly nonEmpty: number
+	/** Algebraic identities compared (`"algebra"`). */
+	readonly identities: number
+}
+
+/** Identities of `or`/`and` over `a`, `b`, `c`: each pair of sides must read the same. */
+const identities = (a: Expr, b: Expr, c: Expr): ReadonlyArray<{ readonly name: string; readonly sides: ReadonlyArray<Expr> }> =>
+	([["or", or], ["and", and]] as const).flatMap(([name, op]) => {
+		const f = op as (...parts: ReadonlyArray<Expr>) => Expr
+		return [
+			{ name: `${name} is commutative`, sides: [f(a, b), f(b, a)] },
+			{ name: `${name} is associative`, sides: [f(a, f(b, c)), f(f(a, b), c), f(a, b, c)] },
+			{ name: `${name} is idempotent`, sides: [f(a, a), a] },
+		]
+	})
+
+/**
+ * The filter laws on one history, on a fresh store with the history appended
+ * (its chains, in plan order), over expressions generated from the registry
+ * and the history (`randomLeaf`):
+ *
+ * - `"algebra"`: for three expressions `a`, `b`, `c` and each of `or`, `and`:
+ *   `op(a, b)` reads as `op(b, a)`; `op(a, op(b, c))` as `op(op(a, b), c)`
+ *   and as `op(a, b, c)`; `op(a, a)` as `a`.
+ * - `"agreement"`: each expression's `queryStream` ids, `queryCount` and
+ *   `subscribe` ids (up to the last held event) are exactly what
+ *   `filterMatcher` selects from the plan's events — on a SQL store, its
+ *   filter compiler agrees with the reference.
+ * - `"conformance"`: the same three answers equal the memory store's, given
+ *   the same history.
+ */
+export const filters = <R>(
+	registry: SealedEventRegistry,
+	layer: StoreLayer<R>,
+	plan: History.HistoryPlan,
+	check: FilterCheck,
+	options: FilterLawOptions = {}
+): Effect.Effect<FilterCoverage, StoreLawViolation, R> => {
+	const history = resolve(registry, plan)
+	const events = matchables(registry, history)
+	const rng = prng(options.seed ?? 0)
+	const depth = options.depth ?? 2
+	const law = check === "algebra" ? "filterAlgebra" : check === "agreement" ? "filterAgreement" : "conformance"
+	const violation = (message: string) => new StoreLawViolation({ law, message })
+	const last = history.chains.at(-1)?.events.at(-1)
+	const until = last === undefined ? undefined : history.events[last].id
+
+	const exprs =
+		check === "algebra"
+			? identities(...([0, 1, 2].map(() => randomExpr(registry, rng, events, depth - 1)) as [Expr, Expr, Expr]))
+			: Array.from({ length: options.expressions ?? 4 }, () => ({ name: "", sides: [randomExpr(registry, rng, events, depth)] }))
+	const full = check !== "algebra"
+
+	const answers = (on: StoreLayer<R> | StoreLayer<never>) =>
+		onFreshStore(
+			registry,
+			on as StoreLayer<R>,
+			Effect.gen(function* () {
+				for (const { events: indices, chain } of history.chains) {
+					const result = yield* tryAppend(chain)
+					if (result._tag === "Failure") {
+						return yield* violation(`appending events ${JSON.stringify(indices)} failed: ${describeFailure(result.failure)}`)
+					}
+				}
+				return yield* Effect.forEach(exprs, ({ sides }) => Effect.forEach(sides, (expr) => answer(expr, full, until)))
+			}).pipe(Effect.catchTag("PersistedStorageError", (e) => Effect.fail(violation(describeFailure(e)))))
+		)
+
+	const same = (x: Answer, y: Answer) => canonical(x) === canonical(y)
+	const show = (x: Answer) => canonical(x)
+
+	return Effect.gen(function* () {
+		const got = yield* answers(layer)
+		let nonEmpty = 0
+		if (check === "algebra") {
+			for (const [k, { name, sides }] of exprs.entries()) {
+				const [first, ...rest] = got[k]
+				if (first.read.length > 0) nonEmpty++
+				for (const [j, other] of rest.entries()) {
+					if (!same(first, other)) {
+						return yield* violation(
+							`${name}: ${canonical(describeExpr(sides[0]))} reads ${show(first)}, but ${canonical(describeExpr(sides[j + 1]))} reads ${show(other)}`
+						)
+					}
+				}
+			}
+			return { expressions: 0, nonEmpty, identities: exprs.length }
+		}
+		const want: ReadonlyArray<Answer> =
+			check === "agreement"
+				? exprs.map(({ sides: [expr] }) => {
+						const matches = filterMatcher(expr)
+						const read = events.filter((e) => matches(e)).map((e) => e.id).sort()
+						return { read, count: read.length, subscribed: until === undefined ? [] : read }
+					})
+				: (yield* answers(((r: SealedEventRegistry) => InMemoryStoreLayer(r)) as StoreLayer<never>)).map(([a]) => a)
+		for (const [k, { sides: [expr] }] of exprs.entries()) {
+			const [mine] = got[k]
+			if (want[k].read.length > 0) nonEmpty++
+			if (!same(mine, want[k])) {
+				return yield* violation(
+					`${canonical(describeExpr(expr))}: the store answers ${show(mine)}, ${check === "agreement" ? "filterMatcher" : "the memory store"} ${show(want[k])}`
+				)
+			}
+		}
+		return { expressions: exprs.length, nonEmpty, identities: 0 }
+	})
+}
+
+// ============================================================================
+// Convergence
+// ============================================================================
+
+/** Options of {@link convergence}. */
+export interface ConvergenceOptions {
+	/** Seed of the halves and of each replica's order (default 0). */
+	readonly seed?: number
+}
+
+/**
+ * Two replicas converge (through `insertReplicatedEvent`; the sync-path
+ * variant is V11): the plan's events are split into two random halves; each
+ * replica, on a fresh store, takes the events in its own linear extension of
+ * the plan (`Orders.sample`), appending its half (one event per append) and
+ * receiving the other half with `insertReplicatedEvent`, as a peer sends it.
+ * Both replicas then hold the same events, and those are the plan's, with
+ * the plan's ids and ancestor closures.
+ */
+export const convergence = <R>(
+	registry: SealedEventRegistry,
+	layer: StoreLayer<R>,
+	plan: History.HistoryPlan,
+	options: ConvergenceOptions = {}
+): Effect.Effect<void, StoreLawViolation, R> => {
+	const seed = options.seed ?? 0
+	const history = resolve(registry, plan)
+	const want = expected(history, plan.events.keys())
+	const rng = prng(seed)
+	const sideOf = plan.events.map(() => rng.int(2))
+	const orders = Orders.sample(plan, 2, seed)
+	const arrivals = [orders[0] ?? [], orders[1] ?? orders[0] ?? []]
+
+	const replica = (side: number) => {
+		const arrival = arrivals[side]
+		const violation = (message: string) =>
+			new StoreLawViolation({ law: "convergence", order: arrival, message: `replica ${side}: ${message}` })
+		return onFreshStore(
+			registry,
+			layer,
+			Effect.gen(function* () {
+				const store = yield* EventStore
+				for (const i of arrival) {
+					const event = history.events[i]
+					if (sideOf[i] === side) {
+						const result = yield* tryAppend(chainOf(registry, history, [i]))
+						if (result._tag === "Failure") {
+							return yield* violation(`appending event ${i} (${event.tag}) failed: ${describeFailure(result.failure)}`)
+						}
+					} else {
+						const result = yield* Effect.result(
+							// Ids are branded on the wire type; these are the plan's own.
+							store.insertReplicatedEvent({
+								id: event.id as never,
+								tag: event.tag,
+								payload: event.encodedPayload,
+								occurredAt: event.occurredAt,
+								persistedAt: event.occurredAt,
+								backlinks: { ...event.backlinks } as never,
+								rev: event.rev,
+							})
+						)
+						if (result._tag === "Failure") {
+							return yield* violation(`receiving event ${i} (${event.tag}) failed: ${describeFailure(result.failure)}`)
+						}
+					}
+				}
+				const stored = yield* snapshot(registry)
+				const diff = differ(stored, want)
+				if (diff !== undefined) return yield* violation(diff)
+				return stored
+			}).pipe(Effect.catchTag("PersistedStorageError", (e) => Effect.fail(violation(describeFailure(e)))))
+		)
+	}
+
+	return Effect.gen(function* () {
+		const first = yield* replica(0)
+		const second = yield* replica(1)
+		const diff = differ(second, first)
+		if (diff !== undefined) {
+			return yield* new StoreLawViolation({ law: "convergence", message: `the replicas differ: ${diff}` })
+		}
+	})
+}
+
+// ============================================================================
 // Report
 // ============================================================================
 
@@ -462,6 +885,12 @@ export interface Tally {
 	/** Missing-parent law: non-extension orders tried, and histories with none (no backlink). */
 	nonExtensions: number
 	vacuous: number
+	/** Filter laws: expressions compared, of those selecting something, and identities compared. */
+	expressions: number
+	nonEmpty: number
+	identities: number
+	/** Convergence law: histories whose two replicas converged. */
+	converged: number
 }
 
 export const emptyTally = (): Tally => ({
@@ -473,6 +902,10 @@ export const emptyTally = (): Tally => ({
 	sampledOrders: 0,
 	nonExtensions: 0,
 	vacuous: 0,
+	expressions: 0,
+	nonEmpty: 0,
+	identities: 0,
+	converged: 0,
 })
 
 /** Adds one history's run to `tally`. */
@@ -480,7 +913,8 @@ export const record = (
 	tally: Tally,
 	plan: History.HistoryPlan,
 	coverage: Orders.Coverage | undefined,
-	nonExtensionsTried: number | undefined
+	nonExtensionsTried: number | undefined,
+	more: { readonly filters?: FilterCoverage; readonly converged?: boolean } = {}
 ): void => {
 	tally.histories++
 	tally.events += plan.events.length
@@ -495,6 +929,12 @@ export const record = (
 		tally.nonExtensions += nonExtensionsTried
 		if (nonExtensionsTried === 0) tally.vacuous++
 	}
+	if (more.filters !== undefined) {
+		tally.expressions += more.filters.expressions
+		tally.nonEmpty += more.filters.nonEmpty
+		tally.identities += more.filters.identities
+	}
+	if (more.converged === true) tally.converged++
 }
 
 /** One line per law that ran. */
@@ -507,6 +947,15 @@ export const describeTally = (name: string, tally: Tally, options: Orders.Choose
 	}
 	if (tally.nonExtensions + tally.vacuous > 0) {
 		lines.push(`  missing parent: ${tally.nonExtensions} non-extension orders; ${tally.vacuous} histories without a backlink`)
+	}
+	if (tally.expressions > 0) {
+		lines.push(`  filters: ${tally.expressions} expressions, ${tally.nonEmpty} selecting at least one event`)
+	}
+	if (tally.identities > 0) {
+		lines.push(`  filter algebra: ${tally.identities} identities, ${tally.nonEmpty} with a non-empty read`)
+	}
+	if (tally.converged > 0) {
+		lines.push(`  convergence: ${tally.converged} pairs of replicas converged`)
 	}
 	return lines.join("\n")
 }
