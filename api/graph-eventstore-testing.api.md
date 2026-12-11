@@ -10,7 +10,7 @@ Source: `src/index.ts` · 26 exports
 
 | Name | Kind | Source |
 |---|---|---|
-| `BOOK` | const | `../graph-eventstore/src/test/libraryFixture.ts` |
+| `BOOK` | const | `src/libraryRegistry.ts` |
 | `BugId` | type | `src/conformance/capabilities.ts` |
 | `Capabilities` | interface | `src/conformance/capabilities.ts` |
 | `CapabilitiesOf` | type | `src/conformance/capabilities.ts` |
@@ -22,8 +22,8 @@ Source: `src/index.ts` · 26 exports
 | `DifferentialMismatch` | class | `src/differential.ts` |
 | `DifferentialOptions` | interface | `src/differential.ts` |
 | `KnownGap` | type | `src/conformance/capabilities.ts` |
-| `LibraryRegistry` | type | `../graph-eventstore/examples/library/registry.ts` |
-| `MARY` | const | `../graph-eventstore/src/test/libraryFixture.ts` |
+| `LibraryRegistry` | type | `src/library/registry.ts` |
+| `MARY` | const | `src/libraryRegistry.ts` |
 | `Story` | namespace | `src/Story.ts` |
 | `TodoId` | type | `src/conformance/capabilities.ts` |
 | `Verify` | namespace | `src/Verify.ts` |
@@ -31,11 +31,11 @@ Source: `src/index.ts` · 26 exports
 | `describeUnionCommutativityContract` | const | `src/conformance/unionCommutativityContract.ts` |
 | `differential` | const | `src/differential.ts` |
 | `everyCapability` | const | `src/conformance/capabilities.ts` |
-| `libraryRegistry` | const | `../graph-eventstore/examples/library/registry.ts` |
+| `libraryRegistry` | const | `src/library/registry.ts` |
 | `noCapability` | const | `src/conformance/capabilities.ts` |
 | `runConformance` | const | `src/conformance/index.ts` |
 | `runDifferential` | const | `src/differential.ts` |
-| `seedLibrary` | const | `../graph-eventstore/src/test/libraryFixture.ts` |
+| `seedLibrary` | const | `src/libraryRegistry.ts` |
 
 ## `./laws`
 
