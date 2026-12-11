@@ -30,13 +30,17 @@
  * The registry is a plain value read at run time: its full type is not
  * threaded through the plan (the type cost of a registry-generic signature).
  */
-import { Option } from "effect"
+import { Arbitrary, DateTime, Effect, Option, Schema } from "effect"
 import * as fc from "fast-check"
 
+import { DraftEventChain } from "../DraftEventChain.js"
 import { backlinkTargets, deprecationOf, isOptionalBacklink } from "../EventRegistry.js"
+import { EventStore } from "../GraphEventStoreClient.js"
+import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 
 import type { CommutativityRule, PathStep } from "../CommutativityPath.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
+import type { CommutativityViolationError } from "../GraphEventStoreClient.js"
 
 // ============================================================================
 // Plan
@@ -347,4 +351,165 @@ export const arbitrary = (
 	return fc
 		.array(step, { maxLength: maxEvents, size: "max" })
 		.map((steps) => interpret(models, steps, maxRootsPerTag, sharing))
+}
+
+// ============================================================================
+// Realise
+// ============================================================================
+
+/** The name of plan event `index`'s node in its realised chain. */
+export const nodeName = (index: number): string => `e${index}`
+
+/**
+ * One realised chain: a connected part of the plan, satisfied (no input
+ * slots) because every backlink of its events points at a node of the same
+ * chain. `events` are the plan indices it holds, in plan order; event `i` is
+ * the node named {@link nodeName}`(i)`.
+ */
+export interface RealisedChain {
+	readonly events: ReadonlyArray<number>
+	readonly chain: DraftEventChain<SealedEventRegistry>
+}
+
+/** Logical time 0, as `occurredAt`; one logical tick is one second. */
+const EPOCH = Date.UTC(2026, 0, 1)
+
+/** Plan indices grouped into connected parts (backlinks as undirected edges), each in plan order. */
+const parts = (plan: HistoryPlan): ReadonlyArray<ReadonlyArray<number>> => {
+	const root = plan.events.map((_, i) => i)
+	const find = (i: number): number => {
+		while (root[i] !== i) i = root[i] = root[root[i]]
+		return i
+	}
+	plan.events.forEach((event, i) => {
+		for (const parent of Object.values(event.parents)) root[find(parent)] = find(i)
+	})
+	const groups = new Map<number, Array<number>>()
+	plan.events.forEach((_, i) => {
+		const at = find(i)
+		const group = groups.get(at)
+		if (group === undefined) groups.set(at, [i])
+		else group.push(i)
+	})
+	return [...groups.values()]
+}
+
+/** The payload of `tag` drawn by `seed` from `Arbitrary.schema` of its current shape, encoded. */
+const payloadDrawer = (registry: HistoryRegistry) => {
+	const cache = new Map<string, (seed: number) => unknown>()
+	return (tag: string, seed: number): unknown => {
+		let draw = cache.get(tag)
+		if (draw === undefined) {
+			const definition = registry.events[tag]
+			const schema = (definition.currentPayload ?? definition.payload) as Schema.Top
+			const arbitrary = Arbitrary.schema(schema)
+			const encode = Schema.encodeUnknownSync(schema as Schema.Codec<unknown, unknown>)
+			draw = (s) => encode(Effect.runSync(Arbitrary.sampleEffect(arbitrary, { count: 1, seed: s }))[0])
+			cache.set(tag, draw)
+		}
+		return draw(seed)
+	}
+}
+
+/**
+ * The plan as satisfied `DraftEventChain`s, one per connected part of the plan,
+ * in the order of each part's first event. Payloads are drawn from
+ * `Arbitrary.schema` of each tag's current payload by the event's seed;
+ * `occurredAt` is the logical time in seconds after 2026-01-01. Deterministic:
+ * the same plan realises to the same chains.
+ */
+export const realise = (registry: HistoryRegistry, plan: HistoryPlan): ReadonlyArray<RealisedChain> => {
+	const draw = payloadDrawer(registry)
+	return parts(plan).map((events) => {
+		let chain: DraftEventChain<SealedEventRegistry> = DraftEventChain.create(registry as SealedEventRegistry)
+		for (const i of events) {
+			const event = plan.events[i]
+			const add = chain.add as unknown as (
+				name: string,
+				fn: (ctx: { readonly refs: Readonly<Record<string, unknown>> }) => object
+			) => DraftEventChain<SealedEventRegistry>
+			chain = add.call(chain, nodeName(i), (ctx) => ({
+				tag: event.tag,
+				payload: draw(event.tag, event.payloadSeed),
+				backlinks: Object.fromEntries(
+					Object.entries(event.parents).map(([key, parent]) => [key, ctx.refs[nodeName(parent)]])
+				),
+				occurredAt: DateTime.makeUnsafe(EPOCH + event.time * 1000),
+			}))
+		}
+		return { events, chain }
+	})
+}
+
+/**
+ * Appends realised chains in order and returns each plan event's id, by plan
+ * index. Fails as the store's `append` fails.
+ */
+export const append = (chains: ReadonlyArray<RealisedChain>) =>
+	Effect.gen(function* () {
+		const store = yield* EventStore
+		const ids: Array<string> = []
+		for (const { events, chain } of chains) {
+			const { namedIds } = yield* store.append(chain)
+			const byName = namedIds as Readonly<Record<string, string>>
+			for (const i of events) ids[i] = byName[nodeName(i)]
+		}
+		return ids as ReadonlyArray<string>
+	})
+
+// ============================================================================
+// Rejection fallback
+// ============================================================================
+
+/** How many plans the memory store was asked to take, and how many it refused. */
+export interface DiscardStats {
+	readonly attempts: number
+	readonly discards: number
+	/** `discards / attempts` (0 before any attempt). */
+	readonly rate: number
+}
+
+/** The outcome of appending a realised plan to a fresh memory store. */
+export type Acceptance =
+	| { readonly _tag: "Accepted"; readonly ids: ReadonlyArray<string> }
+	| { readonly _tag: "Refused"; readonly error: CommutativityViolationError }
+
+/**
+ * Realises `plan` and appends it to a fresh memory store. A commutativity
+ * refusal is `Refused` (the rejection fallback); any other failure is a bug in
+ * the generator or the store and throws.
+ */
+export const tryAppend = (registry: HistoryRegistry, plan: HistoryPlan): Acceptance =>
+	Effect.runSync(
+		append(realise(registry, plan)).pipe(
+			Effect.map((ids): Acceptance => ({ _tag: "Accepted", ids })),
+			Effect.catchTag("CommutativityViolationError", (error) =>
+				Effect.succeed<Acceptance>({ _tag: "Refused", error })
+			),
+			Effect.provide(InMemoryStoreLayer(registry as SealedEventRegistry))
+		) as Effect.Effect<Acceptance>
+	)
+
+/**
+ * Plans of {@link arbitrary} that the memory store takes: the rejection
+ * fallback for any commutativity rule construction misses. `stats()` reports
+ * the discard rate so far. Shrinking goes through the same filter, so a shrunk
+ * plan is one the store takes too.
+ */
+export const accepted = (
+	registry: HistoryRegistry,
+	options: ArbitraryOptions = {}
+): { readonly arbitrary: fc.Arbitrary<HistoryPlan>; readonly stats: () => DiscardStats } => {
+	let attempts = 0
+	let discards = 0
+	const plans = arbitrary(registry, options).filter((plan) => {
+		attempts++
+		const outcome = tryAppend(registry, plan)
+		if (outcome._tag === "Refused") discards++
+		return outcome._tag === "Accepted"
+	})
+	return {
+		arbitrary: plans,
+		stats: () => ({ attempts, discards, rate: attempts === 0 ? 0 : discards / attempts }),
+	}
 }

@@ -1,18 +1,23 @@
 /**
- * Plan properties of `History.arbitrary` (V01, first half), on the library
+ * Plan properties of `History.arbitrary` (V01, first half) and realisation
+ * through the memory store (V01, second half), on the library
  * fixture, `unionCommutativityContract.ts`'s registry and a registry with a
  * deprecated tag. The checker below reads the registry on its own, so it does
  * not share the generator's mistakes.
  */
 import { describe, expect, it } from "@effect/vitest"
+import { Effect, Option } from "effect"
 import * as fc from "fast-check"
 
 import { backlinkTargets, isOptionalBacklink } from "../EventRegistry.js"
+import { EventStore } from "../GraphEventStoreClient.js"
+import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { libraryRegistry } from "../test/conformance/libraryRegistry.js"
 import { registry as unionRegistry } from "../test/conformance/unionCommutativityContract.js"
 import * as History from "./History.js"
 
 import type { CommutativityRule, PathStep } from "../CommutativityPath.js"
+import type { SealedEventRegistry } from "../EventRegistry.js"
 
 /** Runs per property and fixture. */
 const RUNS = 500
@@ -173,5 +178,147 @@ describe("History.arbitrary", () => {
 	it("is deterministic for a seed", () => {
 		const draw = () => fc.sample(History.arbitrary(unionRegistry, OPTIONS), { numRuns: 20, seed: 1 })
 		expect(draw()).toEqual(draw())
+	})
+})
+
+// ============================================================================
+// Realise (V01, second half)
+// ============================================================================
+
+/** Runs per realisation property and fixture: each run appends to a fresh memory store. */
+const REALISE_RUNS = 200
+
+/** A stored backlink's id: required keys hold the id, optional ones an `Option` of it. */
+const idOf = (raw: unknown): string | undefined =>
+	Option.isOption(raw) ? Option.getOrUndefined(raw as Option.Option<string>) : (raw as string | undefined)
+
+interface StoredView {
+	readonly tag: string
+	readonly immediateBacklinkIds: Readonly<Record<string, unknown>>
+}
+
+const getStored = (id: string) =>
+	Effect.flatMap(EventStore, (store) => store.getById(id)) as Effect.Effect<
+		StoredView,
+		unknown,
+		EventStore
+	>
+
+/** The id `path` reaches from the stored event `id`, or `undefined`, reading the store. */
+const resolveStored = (id: string, path: ReadonlyArray<PathStep>) =>
+	Effect.gen(function* () {
+		let at: string = id
+		for (const step of path) {
+			const node: StoredView = yield* getStored(at)
+			const next = idOf(node.immediateBacklinkIds[typeof step === "string" ? step : step.key])
+			if (next === undefined) return undefined
+			if (typeof step !== "string" && (yield* getStored(next)).tag !== step.narrow) return undefined
+			at = next
+		}
+		return at
+	})
+
+/**
+ * Appends the realised plan to a fresh memory store and checks path agreement:
+ * every stored event has the plan's tag and exactly the plan's backlinks (by
+ * id), and every rule path resolves in the store to the event it resolves to
+ * in the plan.
+ */
+const appendAndAgree = (registry: History.HistoryRegistry, plan: History.HistoryPlan) =>
+	Effect.runSync(
+		Effect.gen(function* () {
+			const ids = yield* History.append(History.realise(registry, plan))
+			expect(ids).toHaveLength(plan.events.length)
+			for (const [i, event] of plan.events.entries()) {
+				const node = yield* getStored(ids[i])
+				expect(node.tag).toBe(event.tag)
+				const stored = Object.fromEntries(
+					Object.entries(node.immediateBacklinkIds).flatMap(([key, raw]) => {
+						const id = idOf(raw)
+						return id === undefined ? [] : [[key, id]]
+					})
+				)
+				const planned = Object.fromEntries(
+					Object.entries(event.parents).map(([key, parent]) => [key, ids[parent]])
+				)
+				expect(stored, `#${i} ${event.tag}`).toEqual(planned)
+				for (const rule of registry.events[event.tag].commutes ?? []) {
+					if ("convergesTo" in rule) continue
+					for (const path of [rule.pathA, rule.pathB]) {
+						const inPlan = resolve(plan, event, path)
+						expect(yield* resolveStored(ids[i], path), `#${i} ${JSON.stringify(path)}`).toBe(
+							inPlan === undefined ? undefined : ids[inPlan]
+						)
+					}
+				}
+			}
+		}).pipe(Effect.provide(InMemoryStoreLayer(registry as SealedEventRegistry)))
+	)
+
+const realiseFixtures = fixtures.slice(0, 2)
+
+describe("History.realise", () => {
+	for (const [name, registry] of realiseFixtures) {
+		describe(name, () => {
+			it(`every realised plan appends and its paths agree with the plan (${REALISE_RUNS} runs)`, () =>
+				fc.assert(
+					fc.property(History.arbitrary(registry, OPTIONS), (plan) => {
+						appendAndAgree(registry, plan)
+					}),
+					{ numRuns: REALISE_RUNS }
+				))
+
+			it("the discard rate through the memory store is under 20%", () => {
+				const { arbitrary, stats } = History.accepted(registry, OPTIONS)
+				fc.assert(fc.property(arbitrary, () => true), { numRuns: REALISE_RUNS, seed: 43 })
+				const { attempts, discards, rate } = stats()
+				console.log(`${name}: discarded ${discards} of ${attempts} plans (${(rate * 100).toFixed(1)}%)`)
+				expect(attempts).toBeGreaterThanOrEqual(REALISE_RUNS)
+				expect(rate).toBeLessThan(0.2)
+			})
+
+			it("a shrunk plan is still valid and still appends", () => {
+				const seen: Array<History.HistoryPlan> = []
+				const { arbitrary } = History.accepted(registry, OPTIONS)
+				// Fails on any plan of 4 events or more, so fast-check shrinks every failure.
+				const details = fc.check(
+					fc.property(arbitrary, (plan) => {
+						seen.push(plan)
+						return plan.events.length < 4
+					}),
+					{ numRuns: REALISE_RUNS, seed: 43 }
+				)
+				expect(details.failed).toBe(true)
+				expect(details.numShrinks).toBeGreaterThan(0)
+				expect(details.counterexample?.[0].events).toHaveLength(4)
+				for (const plan of seen) {
+					expect(problems(registry, plan)).toEqual([])
+					appendAndAgree(registry, plan)
+				}
+			})
+
+			it("is deterministic: the same plan realises to the same payloads", () => {
+				const [plan] = fc.sample(History.arbitrary(registry, OPTIONS), { numRuns: 1, seed: 7 })
+				const payloads = () =>
+					History.realise(registry, plan).flatMap(({ chain }) => chain.nodes.map((node) => node.payload))
+				expect(payloads()).toEqual(payloads())
+			})
+		})
+	}
+
+	it("refuses through the memory store what construction missed (the fallback)", () => {
+		// A Reassigned whose direction is not its scheduling's: well-typed, but the rule breaks.
+		const plan: History.HistoryPlan = {
+			events: [
+				{ tag: "Org", parents: {}, payloadSeed: 0, time: 0 },
+				{ tag: "RouteDocumented", parents: { org: 0 }, payloadSeed: 1, time: 0 },
+				{ tag: "RouteDocumented", parents: { org: 0 }, payloadSeed: 2, time: 0 },
+				{ tag: "Scheduled", parents: { route: 1, direction: 1, previousDirection: 1 }, payloadSeed: 3, time: 1 },
+				{ tag: "Reassigned", parents: { scheduling: 3, direction: 2 }, payloadSeed: 4, time: 2 },
+			],
+		}
+		const outcome = History.tryAppend(unionRegistry, plan)
+		expect(outcome._tag).toBe("Refused")
+		expect(History.tryAppend(unionRegistry, { events: plan.events.slice(0, 4) })._tag).toBe("Accepted")
 	})
 })
