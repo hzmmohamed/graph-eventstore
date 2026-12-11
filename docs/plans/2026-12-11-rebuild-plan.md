@@ -327,6 +327,7 @@ flowchart LR
 - **Milestone** 0.1 · **size** M · **depends on** — (OA-5: `plan/integration` merged to `main`) · **detail** this plan, "0.1 PR sequence"
 - **Review round 2:** New (R2C-01, R2C-02, R2C-07, R2C-08, R2C-09, R2C-24). A GitHub Actions workflow on Node 22 and 24: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test`, plus a job with a Postgres 16 and 17 service that sets `GES_PG_URL` (advisory until T02 lands, then required). Fix `pnpm lint` (both `.oxlintrc.json` extend a missing `../oxlint-config/base.json`: inline the rules). Pin the toolchain: `engines` and `.nvmrc` (Node 22), one `packageManager` pnpm version that exists and matches CI's corepack. `compose.yaml` with Postgres 16 and 17 for threads. `.changeset/` initialised. `scripts/plan-graph.ts` (parse this plan's index tables, expand ranges, check dangling ids, cycles, milestone order and table order) run in CI. A pull-request template asking for the plan upkeep line. Branch protection is owner action OA-1.
 - **Done when (0.1):** CI is green on `main` with every job above; the plan-graph check fails on a dangling id in a scratch edit.
+- **Done in PR01:** `.github/workflows/ci.yml` (jobs `check` on Node 22 and 24, `postgres` on 16 and 17, `plan-graph`), root `.oxlintrc.json`, `engines` and `.nvmrc`, `compose.yaml`, `.changeset/`, `scripts/plan-graph.ts` (`pnpm plan-graph`), `.github/pull_request_template.md`. Until T02, the `check` job leaves out the six files that need Postgres (`src/test/Postgres*.test.ts`, `ProjectorSetup.test.ts`) and the `postgres` job is advisory.
 
 #### KV00. The key-value store leaves the build until 0.2 rebuilds it
 
@@ -354,6 +355,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** S · **depends on** RD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Also (Alchemy amendment):** The self-contained `pnpm test` is also what `GraphTest.stack` runs under `Test.make({ dev: true })`: keep the Postgres start-up behind one Layer the Alchemy test can replace
+- **From PR01:** drop the `--exclude` flags of the `check` job's test step and the `continue-on-error` of the `postgres` job in `.github/workflows/ci.yml`, and point the `postgres` service's database at `ges` (as in `compose.yaml`).
 
 #### T03. One conformance suite driven by capabilities, pinning today's behaviour
 
