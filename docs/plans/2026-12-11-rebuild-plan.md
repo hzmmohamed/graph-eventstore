@@ -875,6 +875,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** M · **depends on** V08, U02 · **detail** [`architecture/release.md`](../architecture/release.md) §5
 - **Review round 2:** `alchemy` and `@alchemy.run/domain` are dev dependencies (DR-16).
+- **Done in PR95:** `docs-site/side-by-side.md` ("The same domain in both", in the nav and on the home page) shows the library-loans fixture written with `@alchemy.run/domain` 2.0.0-beta.88 (`examples/side-by-side/alchemy/`: `Book` and `Member` aggregates, `LoanBook` as a `Decision` over both, a transition, a model invariant, a `sometimes` rule, an `Api`) and with this library (`examples/side-by-side/graph-eventstore/`: the registry, `OpenLoans` and `LoanStatus`, requirements, commands, the fixture's three rules, `Model.make`, `Api.make`), region by region from the files themselves, with a table of how each models it and what each verifies. `examples/side-by-side/` is a private workspace package (`examples/*` added to `pnpm-workspace.yaml`), so `pnpm typecheck` and `pnpm test` cover it. Alchemy's side runs as `Story` tests in memory (5 tests); its `Verify.model` call is type-checked only, because `z3-solver` is stripped by a pnpm override (`@alchemy.run/domain>z3-solver: -`; DR-64, V10), and the page says so and describes Alchemy's report from its documentation. This library's `Verify.model` runs, its report is a snapshot, and the test checks that the page quotes it verbatim. DOC02 is done.
 
 #### L07. `Graph.StoreSchema` and `Graph.gate`
 

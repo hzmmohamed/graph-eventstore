@@ -9,8 +9,8 @@ events it depends on (its backlinks), so the store is a DAG rather than a set of
 check requirements against the events they read; queries fold the events their filters select. The library is
 built with [Effect](https://effect.website) and ships memory, SQLite and Postgres stores.
 
-> This site is a skeleton (DOC01). The getting-started guide, the "why entity-less" page, the side-by-side
-> comparison and the guides land with their own todos; see `docs/architecture/release.md` §5 in the repository.
+> This site is a skeleton (DOC01). The getting-started guide, the "why entity-less" page and the guides land
+> with their own todos; see `docs/architecture/release.md` §5 in the repository.
 
 ## A domain in a few lines
 
@@ -40,6 +40,8 @@ export const registry = new EventRegistry()
 
 ## Where to go
 
+- [The same domain in both](/side-by-side): the library's loans written with Alchemy's domain package and with
+  this library, side by side, and what each one verifies.
 - [Reference](/reference/): every package's public surface, the error catalogue and the specifications,
   generated from the repository on each build.
 - [Contributing to the docs](/contributing): how pages are written and how their examples are checked.

@@ -19,6 +19,7 @@ export default defineConfig({
 	themeConfig: {
 		nav: [
 			{ text: "Home", link: "/" },
+			{ text: "The same domain in both", link: "/side-by-side" },
 			{ text: "Reference", link: "/reference/" },
 			{ text: "Contributing to the docs", link: "/contributing" },
 		],
