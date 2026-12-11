@@ -364,6 +364,7 @@ flowchart LR
 - **Milestone** 0.1 · **size** L · **depends on** T01, T02, KV00 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Review round 1:** Capped (C-19): pin today's behaviour and record new divergences in the analysis table; do not fix them here. Capability names per T28 (`sequenced`, `prunable`, `syncQueue`, `syncInbox`, `syncStatus`; no `frontier`, and no `contexts`, which contract rule 2 makes core on every store).
 - **Review round 2:** Lands as two PRs: the harness, capabilities and library fixture with the nine contract files moved and today's behaviour pinned; then the new cases pinned with bug ids. The fixture registry is `examples/library-loans.ts`'s.
+- **Second half done in PR24:** `appendContract.ts` (B1 stores nothing, B3, B4, B39, idempotence, one id literal on every store), `multiFilterContract.ts` (B2, B38), `readContract.ts` (read order, B10, B20), `deliveryContract.ts` (B8 via `subscribeToLatestSequence`, B9 through each store's standalone reader and writer layers, `runConformance`'s new `views` argument). Two bugs split so each case marks only the stores that fail it: **B38** is B2's lineage pooling (all stores; T22, T23) and **B39** is B4's ignored window in conflict checks (SQLite, memory; T21, T23); B2 and B4 keep the predicate and empty-context halves. Known bugs today: memory B1 B3 B9 B20 B38 B39; SQLite B1 B2 B4 B8 B9 B10 B20 B38 B39; Postgres B1 B2 B4 B38.
 
 #### T04. Type-cost benchmark for the registry, at realistic size and with the rebuild's type features
 
