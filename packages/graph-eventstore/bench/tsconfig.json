@@ -1,0 +1,12 @@
+{
+	"extends": "../tsconfig.json",
+	"include": ["runtime/**/*.ts"],
+	"compilerOptions": {
+		"noEmit": true,
+		"rootDir": ".",
+		"allowImportingTsExtensions": true,
+		"erasableSyntaxOnly": true,
+		"incremental": false,
+		"plugins": []
+	}
+}
