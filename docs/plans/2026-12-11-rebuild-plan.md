@@ -565,11 +565,13 @@ flowchart LR
 #### R01. The domain map
 
 - **Milestone** 0.1 · **size** S · **depends on** T11 · **detail** [`architecture/composable-registries.md`](../architecture/composable-registries.md)
+- **Done in PR26:** `src/DomainMap.ts` (`DomainMap.domainMap(registry, { commands?, unassigned? })`: per domain its tags, imports and surface; cross-domain links and edges with counts; cyclic components (Tarjan) each with `breakBy`, the edges to cut by the heuristic "drop the edge with the fewest links until acyclic"; per command the domains of its emits; unlabelled tags in `"(none)"`), with `toMermaid`, `toDot` and `toMarkdown` (inline-snapshot tested). A test greps that no library file under `src/` other than `EventRegistry.ts` and `DomainMap.ts` reads `.domain` (tests may read it). The package README has the paragraph and the library example's diagram, checked against `toMermaid`.
 
 #### R02. The domain lint and its baseline
 
 - **Milestone** 0.1 · **size** S · **depends on** R01 · **detail** [`architecture/composable-registries.md`](../architecture/composable-registries.md)
 - **Also (Alchemy amendment):** The domain lint runs in `Graph.gate` as well as in CI
+- **Done in PR26:** `src/DomainLint.ts`: `checkDomainMap(map, baseline, rules?)` (a plain function, for `Graph.gate` later) finds `NewLink`, `StaleBaselineEntry`, `NewCycle` (a cyclic set the baselined links alone do not form) and, from rules as data (`{ deny: [from, to] }` with `"*"`, `{ surface }`, `{ everyEventLinks }`), `RuleBroken` and `MissingLink`; each prints the event, the key and the baseline line `From -> To: Tag.key -> Target`. `baselineOf(map)`, `parseBaseline`, and `expectDomainMap(registry, { baselinePath, rules? })` for tests, which rewrites the file when `GES_UPDATE_DOMAIN_BASELINE` is set. "Domain X may not link to domain Y" is `{ deny: ["X", "Y"] }`.
 
 #### R03. Guide: one file per domain on today's API
 
