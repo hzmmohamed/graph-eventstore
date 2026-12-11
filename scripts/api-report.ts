@@ -16,6 +16,10 @@
  * The error catalogue lists every exported class whose name ends in `Error` or that extends a
  * `…TaggedError…` constructor (`Schema.TaggedError`, `Schema.TaggedErrorClass`, `Data.TaggedError`).
  *
+ * Two rules hold in both modes (T43): no declaration is exported from two entry points of a package, and
+ * no entry point exports a declaration from a module `UNPUBLISHED` names (DR-15: those stay in the
+ * source tree, compiled and tested, but outside every published entry point).
+ *
  * `api/budget.json` caps each package's count of distinct exported declarations (across all its
  * entry points). Budgets start at today's counts; todos that remove exports lower them. Write mode
  * adds a budget for a new package but never raises one: going over it is a deliberate edit.
@@ -34,7 +38,17 @@ const check = process.argv.includes("--check");
 type Entry = { subpath: string; source: string };
 type Decl = { name: string; kind: string; source: string };
 type ErrorDecl = { name: string; extends: string; source: string; entries: string[] };
-type Report = { pkg: string; file: string; text: string; count: number };
+type Report = { pkg: string; file: string; text: string; count: number; violations: string[] };
+
+/**
+ * Per package, the source modules no entry point may export from (paths relative to the package).
+ * graph-eventstore: sync and its ports, the replicator, the push scheduler, leases, the relational and
+ * in-memory projectors and what only they use (DR-15, T43).
+ */
+const UNPUBLISHED: Record<string, RegExp> = {
+	"graph-eventstore":
+		/^src\/(Sync[^/]*|Replicator|ReplicationStream|StreamState|PushScheduler|ProjectorLease|LeaseSession|ProjectorSetup|ProjectorTrace|RelationalProjector|InMemoryProjector|TransientError|EventChain|DisplayAlias|projector\/.*)\.ts$/,
+};
 
 const posix = (p: string) => p.split(sep).join("/");
 
@@ -162,6 +176,9 @@ const reportPackage = (pkgDir: string): Report | undefined => {
 	const all = new Map<string, Decl>();
 	const errors = new Map<string, ErrorDecl>();
 	const sections: string[] = [];
+	const exportedFrom = new Map<string, string[]>();
+	const violations: string[] = [];
+	const unpublished = UNPUBLISHED[name];
 
 	for (const entry of entries) {
 		const sf = program.getSourceFile(entry.source);
@@ -176,6 +193,11 @@ const reportPackage = (pkgDir: string): Report | undefined => {
 			const decl: Decl = { name: exported.name, kind: kinds.join(" + ") || "unknown", source: files.join(", ") };
 			decls.push(decl);
 			all.set(`${decl.name}\u0000${decl.source}`, decl);
+			const where = exportedFrom.get(`${decl.name}\u0000${decl.source}`) ?? [];
+			where.push(entry.subpath);
+			exportedFrom.set(`${decl.name}\u0000${decl.source}`, where);
+			if (unpublished && files.some((f) => unpublished.test(f)))
+				violations.push(`${name}: \`${entry.subpath}\` exports ${decl.name} from ${decl.source}, which no entry point may export (DR-15)`);
 
 			for (const d of declarations) {
 				if (!ts.isClassDeclaration(d)) continue;
@@ -206,6 +228,12 @@ const reportPackage = (pkgDir: string): Report | undefined => {
 		);
 	}
 
+	for (const [key, where] of exportedFrom)
+		if (where.length > 1) {
+			const [n, source] = key.split("\u0000");
+			violations.push(`${name}: ${n} (${source}) is exported from ${where.length} entry points: ${where.join(", ")}`);
+		}
+
 	const errorRows = [...errors.values()]
 		.sort((a, b) => cmp(a.name, b.name) || cmp(a.source, b.source))
 		.map((e) => `| \`${md(e.name)}\` | ${e.extends ? `\`${md(e.extends)}\`` : "—"} | \`${e.source}\` | ${e.entries.map((s) => `\`${s}\``).join(", ")} |`);
@@ -229,7 +257,7 @@ const reportPackage = (pkgDir: string): Report | undefined => {
 	].join("\n");
 
 	const file = `${name.replace(/^@/, "").replace(/\//g, "-")}.api.md`;
-	return { pkg: name, file, text, count: all.size };
+	return { pkg: name, file, text, count: all.size, violations };
 };
 
 const reports = workspacePackages()
@@ -276,6 +304,8 @@ if (check) {
 	for (const f of stale) problems.push(`api/${f} belongs to no workspace package; delete it`);
 	console.log(`api-report: wrote ${reports.map((r) => `api/${r.file} (${r.count})`).join(", ")}`);
 }
+
+for (const r of reports) problems.push(...r.violations);
 
 for (const r of reports)
 	if (budgets[r.pkg] !== undefined && r.count > budgets[r.pkg]!)

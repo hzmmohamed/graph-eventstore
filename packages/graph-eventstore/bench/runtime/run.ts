@@ -17,10 +17,10 @@ import { writeFileSync } from "node:fs"
 import { cpus, platform, release, totalmem } from "node:os"
 import { parseArgs } from "node:util"
 
-import { Effect, Stream } from "effect"
+import { Context, Effect, Stream } from "effect"
 import type { Layer } from "effect"
 
-import { EventStore, Filter, Sequenced, SyncInbox, makeLineageEventFilter } from "graph-eventstore"
+import { EventStore, Filter, Sequenced, makeLineageEventFilter } from "graph-eventstore"
 import pg from "pg"
 
 import { measureBundles } from "./bundle.ts"
@@ -47,6 +47,16 @@ const runs = Number(args.runs)
 
 for (const s of stores) if (!storeNames.includes(s)) throw new Error(`unknown store ${s}`)
 if (stores.includes("postgres") && pgUrl === undefined) throw new Error("--stores postgres needs GES_PG_URL")
+
+/**
+ * The memory store's inbound sync port, found by its key: the sync ports are in
+ * no published entry (DR-15, T43), but the memory store still provides them,
+ * and start-up loads a snapshot through `insertReplicatedEvent`.
+ */
+class SyncInbox extends Context.Service<
+	SyncInbox,
+	{ readonly insertReplicatedEvent: (event: unknown) => Effect.Effect<void, unknown> }
+>()("SyncInbox") {}
 
 const metrics: Record<string, number> = {}
 const record = (key: string, value: number) => {
@@ -227,8 +237,7 @@ const startupScenario = async (store: StoreName, n: number) => {
 					place,
 					Effect.gen(function* () {
 						const inbox = yield* SyncInbox
-						// `any`: ids are branded on the wire schema
-						for (const e of events) yield* inbox.insertReplicatedEvent(e as any)
+						for (const e of events) yield* inbox.insertReplicatedEvent(e)
 						yield* firstRead(seeded)
 					})
 				)
