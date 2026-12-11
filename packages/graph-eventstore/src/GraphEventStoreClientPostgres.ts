@@ -1,7 +1,7 @@
 import { PgClient } from "@effect/sql-pg"
 import type { LocalTagStats } from "./SyncPorts.js"
-import { selectPendingChains } from "./PendingChains.js"
-import type { PendingChainsOptions } from "./PendingChains.js"
+import { buildPendingChains, isPending } from "./PendingChains.js"
+import type { PendingChainsOptions, PendingMeta } from "./PendingChains.js"
 import type { LocalOnlyOptions } from "./LocalOnly.js"
 import { resolveLocalOnlyTags } from "./LocalOnly.js"
 import { refusalOf } from "./EventDeletion.js"
@@ -1784,6 +1784,16 @@ export const make = <Reg extends SealedEventRegistry>(
 				)
 
 			/**
+			 * A row of the sync-status sidecar's join: authored here (replicated
+			 * events never enter the sidecar) and not yet acknowledged.
+			 */
+			const sidecarMeta = (row: Readonly<Record<string, unknown>>): PendingMeta => ({
+				isReplicated: false,
+				isSynced: false,
+				tag: String(row.tag),
+			})
+
+			/**
 			 * Get all local events not yet synced to remotes.
 			 */
 			const getPendingLocalEvents = (): Effect.Effect<
@@ -1800,7 +1810,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						ORDER BY e.sequence_number ASC
 					`.pipe(Effect.mapError((e) => new PersistedStorageError({ message: describeSqlError(e), cause: e })))
 
-					const sendable = rows.filter((row) => !localOnly.has(String(row.tag)))
+					const sendable = rows.filter((row) => isPending(sidecarMeta(row), localOnly))
 					return yield* Effect.forEach(sendable, (row) =>
 						migrator.apply(
 							toLiveEventNode<Reg>(eventRegistry, Schema.decodeUnknownSync(EntrySql)(row))
@@ -1834,24 +1844,16 @@ export const make = <Reg extends SealedEventRegistry>(
 			/**
 			 * Discover ready-to-sync chains using DAG forward traversal from roots.
 			 */
-			// Budget and window applied after the fact: these stores build every
-			// chain anyway, and none of them runs on a UI thread.
+			// Budget and window applied after the fact (`buildPendingChains`):
+			// this store builds every chain anyway, and does not run on a UI thread.
 			const getPendingChains = (
-				deviceId: string,
-				scope?: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>,
-				options?: PendingChainsOptions
-			): Effect.Effect<ReadonlyArray<EventChain>, PersistedStorageError> =>
-				allPendingChains(deviceId, scope).pipe(
-					Effect.map((chains) => selectPendingChains(chains, options))
-				)
-
-			const allPendingChains = (
 				deviceId: string,
 				// Scoped selection is a push-prioritisation feature and lands with
 				// the intentional-sync work. Dying is deliberate: silently ignoring
 				// a scope would send the WRONG events first while looking like it
 				// worked.
-				scope?: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>
+				scope?: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>,
+				options?: PendingChainsOptions
 			): Effect.Effect<ReadonlyArray<EventChain>, PersistedStorageError> =>
 				scope !== undefined && scope.length > 0
 					? Effect.die(new Error("getPendingChains(scope) is implemented only by the KV store"))
@@ -1865,108 +1867,23 @@ export const make = <Reg extends SealedEventRegistry>(
 						ORDER BY e.sequence_number ASC
 					`.pipe(Effect.mapError((e) => new PersistedStorageError({ message: describeSqlError(e), cause: e })))
 
-							const sendable = rows.filter((row) => !localOnly.has(String(row.tag)))
-							if (sendable.length === 0) return []
-
-							const unsyncedIds = new Set<string>()
-							const eventsById = new Map<string, PersistedEvent>()
-							const childrenOf = new Map<string, string[]>()
-
-							for (const row of sendable) {
-								// EntrySql already decodes id/backlinks/flat_ids as branded EventIds.
-								const entry = Schema.decodeUnknownSync(EntrySql)(row)
-								const id = entry.id
-								unsyncedIds.add(id)
-
-								eventsById.set(id, {
-									id: entry.id,
-									tag: entry.tag,
-									payload: entry.payload,
-									backlinks: entry.backlinks,
-									occurredAt: entry.occurred_at,
-								})
-							}
-
-							// Build parent→child adjacency and find roots
-							for (const [id, event] of eventsById) {
-								for (const parentId of Object.values(event.backlinks)) {
-									if (unsyncedIds.has(parentId)) {
-										const children = childrenOf.get(parentId) ?? []
-										children.push(id)
-										childrenOf.set(parentId, children)
-									}
-								}
-							}
-
-							const roots: string[] = []
-							for (const [id, event] of eventsById) {
-								const allParentsSynced = Object.values(event.backlinks).every(
-									(parentId) => !unsyncedIds.has(parentId)
-								)
-								if (allParentsSynced) roots.push(id)
-							}
-
-							// BFS forward from each root to discover connected components
-							const visited = new Set<string>()
-							const chains: EventChain[] = []
-							const now = yield* DateTime.now
-
-							for (const rootId of roots) {
-								if (visited.has(rootId)) continue
-
-								const componentIds: string[] = []
-								const queue = [rootId]
-								while (queue.length > 0) {
-									const current = queue.shift()
-									if (current === undefined) break
-									if (visited.has(current)) continue
-									visited.add(current)
-									componentIds.push(current)
-									for (const childId of childrenOf.get(current) ?? []) {
-										if (!visited.has(childId)) queue.push(childId)
-									}
-								}
-
-								// Topological sort via Kahn's algorithm
-								const inDegree = new Map<string, number>()
-								const componentSet = new Set(componentIds)
-								for (const id of componentIds) inDegree.set(id, 0)
-								for (const id of componentIds) {
-									for (const childId of childrenOf.get(id) ?? []) {
-										if (componentSet.has(childId)) {
-											inDegree.set(childId, (inDegree.get(childId) ?? 0) + 1)
+							// Rows are in queue order; the shared builder groups them.
+							return yield* buildPendingChains(
+								rows
+									.filter((row) => isPending(sidecarMeta(row), localOnly))
+									.map((row): PersistedEvent => {
+										// EntrySql already decodes id/backlinks/flat_ids as branded EventIds.
+										const entry = Schema.decodeUnknownSync(EntrySql)(row)
+										return {
+											id: entry.id,
+											tag: entry.tag,
+											payload: entry.payload,
+											backlinks: entry.backlinks,
+											occurredAt: entry.occurred_at,
 										}
-									}
-								}
-
-								const sorted: PersistedEvent[] = []
-								const topoQueue = componentIds.filter((id) => inDegree.get(id) === 0)
-								while (topoQueue.length > 0) {
-									const id = topoQueue.shift()
-									if (id === undefined) break
-									const event = eventsById.get(id)
-									if (event === undefined) continue
-									sorted.push(event)
-									for (const childId of childrenOf.get(id) ?? []) {
-										if (!componentSet.has(childId)) continue
-										const deg = (inDegree.get(childId) ?? 1) - 1
-										inDegree.set(childId, deg)
-										if (deg === 0) topoQueue.push(childId)
-									}
-								}
-
-								if (sorted.length > 0) {
-									const [chainId] = yield* generateIds(1)
-									chains.push({
-										chainId,
-										events: sorted,
-										createdAt: now,
-										deviceId,
-									} as EventChain)
-								}
-							}
-
-							return chains
+									}),
+								{ ...options, deviceId }
+							)
 						}).pipe(
 							Effect.withSpan("postgres_eventstore.get_pending_chains", {
 								attributes: { "db.table": table },
@@ -2329,7 +2246,11 @@ export const make = <Reg extends SealedEventRegistry>(
 						rows.map((row) => ({
 							id: row.id,
 							tag: row.tag,
-							pending: row.unsynced && !localOnly.has(row.tag),
+							// Replicated events never enter the sidecar.
+							pending: isPending(
+								{ isReplicated: false, isSynced: !row.unsynced, tag: row.tag },
+								localOnly
+							),
 						})),
 						new Set(held.map((row) => row.ancestor))
 					)
