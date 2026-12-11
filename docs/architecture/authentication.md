@@ -1205,6 +1205,11 @@ Format and conventions as in `docs/plans/2026-12-10-rebuild-todos.md` ("For ever
 
 ## 10. Open questions
 
+> **Decided 2026-12-11** (questions 2, 3, 6 and 7): see
+> [`../decisions/2026-12-identity-and-access.md`](../decisions/2026-12-identity-and-access.md). In particular, sync never
+> re-authorizes stored events: authorization is at command time, and offline acts needing approval are recorded as
+> request events. Step 6 of the example (section 8) is superseded on that point.
+
 1. **Names.** `Authentication`, `Principals`, `CredentialStore`, `Identity`; "principal" for the root event,
    "actor" for the request's value. Is "account" the right word for the default principal, or "subject"
    (Yielded's term)?
