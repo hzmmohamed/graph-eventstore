@@ -62,7 +62,8 @@
 		"lint:fix": "oxlint --fix .",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"typecheck": "tsgo --noEmit --checkers 2 --declaration false --declarationMap false"
+		"typecheck": "tsgo --noEmit --checkers 2 --declaration false --declarationMap false && tsgo -p bench/tsconfig.json",
+		"bench": "node bench/runtime/run.ts"
 	},
 	"sideEffects": false,
 	"main": "./dist/index.js",

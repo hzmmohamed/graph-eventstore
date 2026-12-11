@@ -16,7 +16,8 @@
 		"import-cycles": "node scripts/import-cycles.ts",
 		"api-report": "node scripts/api-report.ts",
 		"api-report:check": "node scripts/api-report.ts --check",
-		"bench:types": "node packages/graph-eventstore/bench/types/run.mjs"
+		"bench:types": "node packages/graph-eventstore/bench/types/run.mjs",
+		"bench:runtime": "pnpm --filter graph-eventstore bench"
 	},
 	"devDependencies": {
 		"@changesets/cli": "^3.1.0",
