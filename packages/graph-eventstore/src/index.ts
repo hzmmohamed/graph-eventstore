@@ -76,7 +76,15 @@ export * from "./LineageEventFilter.js"
 export * from "./FilterMatch.js"
 export * as Filter from "./Filter.js"
 export * from "./DisplayAlias.js"
-export { CursorToken, type Delivered, type SubscribeFrom, type SubscribeOptions } from "./Cursor.js"
+export {
+	Position,
+	PositionFromAnotherInstance,
+	type Delivered,
+	type QueryBounds,
+	type SubscribeFrom,
+	type SubscribeOptions,
+} from "./Position.js"
+export type { ReadContext } from "./ReadContext.js"
 
 export * from "./DraftEventChain.js"
 export * from "./GraphEventStoreClient.js"

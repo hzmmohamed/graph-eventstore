@@ -11,4 +11,4 @@ export type { PostgresStoreOptions, PostgresStoreSchema } from "./GraphEventStor
 
 export { describeSqlError } from "./PostgresUtils.js"
 
-export { sequenceCursor } from "./Cursor.js"
+export { sequencePosition } from "./Position.js"

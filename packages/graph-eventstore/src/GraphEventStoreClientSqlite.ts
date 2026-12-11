@@ -27,7 +27,8 @@ import {
 import * as Arr from "effect/Array"
 import * as Schema from "effect/Schema"
 
-import { seqCursorFor, sequenceStart } from "./Cursor.js"
+import { numericBoundsOnly, seqPositionFor, sequenceStart } from "./Position.js"
+import type { QueryBounds } from "./Position.js"
 import { hashDdl } from "./DdlHash.js"
 import {
 	ensureMetaTable,
@@ -77,12 +78,12 @@ import type { SqlWithParams } from "./SqliteFilterSql.js"
 import { checkReplicated, replicateFromRemote as replicateShared } from "./Replication.js"
 import type { ReplicatedEventRefused, ReplicatedParent } from "./Replication.js"
 
-import type { SubscribeOptions } from "./Cursor.js"
+import type { SubscribeOptions } from "./Position.js"
 import type { CommutativityReader } from "./AppendChecks.js"
 import type { DraftEventChain } from "./DraftEventChain.js"
 import type { EventChain, PersistedEvent } from "./EventChain.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { FineGrainedContext } from "./FineGrainedContext.js"
+import type { ReadContext } from "./ReadContext.js"
 import type {
 	AppendResult,
 	GraphStoreError,
@@ -641,7 +642,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			const checkConflicts = Effect.fn("graph_eventstore.sqlite.check_conflicts")(function* <
 				F extends Record<string, FilterExpr<Reg>>,
 			>(
-				context: FineGrainedContext<Reg, F>,
+				context: ReadContext<Reg, F>,
 				/**
 				 * Content-addressed ids of the chain being appended, excluded from
 				 * the scan. If an earlier attempt of this same append already landed
@@ -734,10 +735,11 @@ export const make = <Reg extends SealedEventRegistry>(
 				F extends FilterExpr<R, T>,
 			>(
 				filter: F,
-				maxSequenceNumber?: number,
+				bounds?: number | QueryBounds,
 				fromSequenceNumber?: number,
 				readOptions?: ReadOptions
 			) {
+				const maxSequenceNumber = yield* numericBoundsOnly(bounds, "T27c")
 				const leaves = leavesOf(filter as FilterExpr<SealedEventRegistry, string>)
 				const allAncestors = leaves.flatMap((f) => lineageIds(f.tracesTo as never))
 				const allEventTags = leaves.map((f) => f.eventTag)
@@ -791,7 +793,8 @@ export const make = <Reg extends SealedEventRegistry>(
 				R extends Reg,
 				T extends keyof R["events"] & string,
 				F extends FilterExpr<R, T>,
-			>(filter: F, maxSequenceNumber?: number, fromSequenceNumber?: number) {
+			>(filter: F, bounds?: number | QueryBounds, fromSequenceNumber?: number) {
+				const maxSequenceNumber = yield* numericBoundsOnly(bounds, "T27c")
 				yield* Effect.annotateCurrentSpan({
 					"eventstore.operation": "queryEncodedStream",
 					"query.event_tag": leavesOf(filter as FilterExpr<SealedEventRegistry, string>).map(
@@ -832,7 +835,8 @@ export const make = <Reg extends SealedEventRegistry>(
 				R extends Reg,
 				T extends keyof R["events"] & string,
 				F extends FilterExpr<R, T>,
-			>(filter: F, maxSequenceNumber?: number, fromSequenceNumber?: number) {
+			>(filter: F, bounds?: number | QueryBounds, fromSequenceNumber?: number) {
+				const maxSequenceNumber = yield* numericBoundsOnly(bounds, "T27c")
 				const leaves = leavesOf(filter as FilterExpr<SealedEventRegistry, string>)
 				const allAncestors = leaves.flatMap((f) => lineageIds(f.tracesTo as never))
 				const allEventTags = leaves.map((f) => f.eventTag)
@@ -1354,7 +1358,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				>(
 					chain: DraftEventChain<Reg, Defined, Required>,
 					options?: {
-						readonly validatedAgainst?: FineGrainedContext<Reg>
+						readonly validatedAgainst?: ReadContext<Reg>
 						readonly seed?: Uint8Array
 					}
 				): keyof Required extends never
@@ -1600,6 +1604,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							insertedIds: insertedIds as unknown as ReadonlyArray<
 								EventIdBrand<keyof Reg["events"] & string>
 							>,
+							position: seqPositionFor(instanceId)(lastSequenceNumber),
 							lastSequenceNumber,
 						}
 						return { result, insertedRows }
@@ -1652,7 +1657,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						const notifications = yield* PubSub.subscribe(notificationPubSub)
 						const cutoff = yield* getLatestSequenceNumber
 						const start = sequenceStart(options?.from, instanceId, cutoff)
-						const cursorOf = seqCursorFor(instanceId)
+						const positionOf = seqPositionFor(instanceId)
 						const matcher = filterMatcher(filter)
 						const tags = [...new Set(leavesOf(filter).map((f) => f.eventTag))]
 						const tagSet = new Set<string>(tags)
@@ -1775,7 +1780,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							),
 							Stream.map((event) => ({
 								event,
-								cursor: cursorOf(event.sequenceNumber),
+								position: positionOf(event.sequenceNumber),
 							})),
 							// Unregister subscription when the stream ends
 							Stream.ensuring(
@@ -1845,7 +1850,7 @@ export const make = <Reg extends SealedEventRegistry>(
 
 				captureContext<const F extends Record<string, FilterExpr<Reg>>>(
 					filters: F
-				): Effect.Effect<FineGrainedContext<Reg, F>, PersistedStorageError, never> {
+				): Effect.Effect<ReadContext<Reg, F>, PersistedStorageError, never> {
 					// @ts-expect-error -- streams record type cannot be inferred precisely
 					return Effect.gen({ self: this }, function* () {
 						const startTime = yield* DateTime.now
@@ -1896,6 +1901,7 @@ export const make = <Reg extends SealedEventRegistry>(
 
 						return {
 							streams,
+							at: seqPositionFor(instanceId)(maxSeq),
 							atSequence: maxSeq,
 							filters,
 						}

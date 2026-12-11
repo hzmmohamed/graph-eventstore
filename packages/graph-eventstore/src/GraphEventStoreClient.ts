@@ -1,12 +1,12 @@
 import { Context, Data, Effect, Layer, Schema } from "effect"
 
-import type { Delivered, SubscribeOptions } from "./Cursor.js"
+import type { Delivered, Position, PositionFromAnotherInstance, QueryBounds, SubscribeOptions } from "./Position.js"
 import type { ChainExecutionError, DraftEventChain } from "./DraftEventChain.js"
 import type { EventChain } from "./EventChain.js"
 import type { PayloadNotCanonical } from "./EventHash.js"
 import type { PendingChainsOptions } from "./PendingChains.js"
 import type { SealedEventRegistry, WritePayloadEncoded } from "./EventRegistry.js"
-import type { FineGrainedContext } from "./FineGrainedContext.js"
+import type { ReadContext } from "./ReadContext.js"
 import type { StoreLayout } from "./Migrations.js"
 import type { EventIdBrand, LiveEventNode, LiveEventNodeSingle } from "./GraphNode.js"
 import type {
@@ -75,9 +75,17 @@ export type AppendResult<
 	 */
 	readonly insertedIds: ReadonlyArray<EventIdBrand<keyof Reg["events"] & string>>
 	/**
-	 * The highest sequence number across *all* events in the chain — newly
+	 * The store position after the chain: past *all* of its events — newly
 	 * inserted and pre-existing alike. Reading it as "the store is at least
 	 * this far along for this chain" holds regardless of how much converged.
+	 * As a read's `from`, it reads what came after the chain.
+	 */
+	readonly position: Position
+	/**
+	 * `position`'s numeric view: the highest sequence number across the chain.
+	 *
+	 * @deprecated Kept until T27c (PR72), while callers move to `position`
+	 * (T27a's callers, PR67). Read `position`.
 	 */
 	readonly lastSequenceNumber: SequenceNumber
 }
@@ -588,7 +596,7 @@ export class EventStore extends Context.Service<
 		>(
 			chain: DraftEventChain<Reg, Defined, Required>,
 			options?: {
-				readonly validatedAgainst?: FineGrainedContext<Reg>
+				readonly validatedAgainst?: ReadContext<Reg>
 				/**
 				 * The command run's 32-byte seed (`docs/spec/event-id.md` §4.1): an
 				 * occurrence tag's `$nonce` is derived from it, so a retry with the same
@@ -599,7 +607,10 @@ export class EventStore extends Context.Service<
 		) => keyof Required extends never
 			? Effect.Effect<
 					AppendResult<Reg, Defined>,
-					OptimisticLockError | GraphStoreError | ChainExecutionError
+					| OptimisticLockError
+					| PositionFromAnotherInstance
+					| GraphStoreError
+					| ChainExecutionError
 				>
 			: never
 
@@ -641,15 +652,15 @@ export class EventStore extends Context.Service<
 		/**
 		 * Captures a point-in-time snapshot of the event stream for optimistic concurrency control.
 		 *
-		 * **Purpose**: Creates a FineGrainedContext representing the state of filtered event streams
-		 * at the current moment (latest sequence number). This context is used with `append()` to
+		 * **Purpose**: Creates a ReadContext representing the state of filtered event streams
+		 * at the current moment (a store position, `at`). This context is used with `append()` to
 		 * detect concurrent modifications between context capture and event append operations.
 		 *
 		 * **How it works**:
-		 * 1. Captures the current latest sequence number as a "consistency fence"
-		 * 2. For each named filter in the record, creates a separate queryStream up to that sequence
-		 * 3. Returns a FineGrainedContext with:
-		 *    - `atSequence`: The sequence number at capture time
+		 * 1. Captures the store's current position as a "consistency fence"
+		 * 2. For each named filter in the record, creates a separate queryStream up to that position
+		 * 3. Returns a ReadContext with:
+		 *    - `at`: The store position at capture time, issued by this store
 		 *    - `streams`: A record of named streams, one per filter
 		 *    - `filters`: The original filters for validation
 		 *
@@ -670,7 +681,10 @@ export class EventStore extends Context.Service<
 		 * ```
 		 *
 		 * **Implementation notes**:
-		 * - Uses `maxSequenceNumber` on queryStream to pin to the captured sequence
+		 * - Reads each stream with `upTo: at`, so it holds the snapshot
+		 * - `append` fails when an event a pinned filter matches landed after `at`,
+		 *   and refuses a context another store instance captured
+		 *   (`PositionFromAnotherInstance`)
 		 * - Optimized using Postgres JSONB operators (@>) for lineage filtering
 		 * - Each stream in the context is independent and can be consumed separately
 		 * - A filter marked `advisory` is read like any other but left out of the
@@ -682,13 +696,13 @@ export class EventStore extends Context.Service<
 			F extends Record<string, FilterExpr<Reg>>,
 		>(
 			filters: F
-		) => Effect.Effect<FineGrainedContext<Reg, F>, PersistedStorageError, never>
+		) => Effect.Effect<ReadContext<Reg, F>, PersistedStorageError, never>
 
 		/**
 		 * Queries the event store and returns a stream of events matching the provided filters.
 		 *
 		 * **Purpose**: Efficiently retrieve filtered events from storage as a stream, with optional
-		 * sequence number bounds for time-range queries or point-in-time snapshots.
+		 * position bounds for time-range queries or point-in-time snapshots.
 		 *
 		 * **How it works**:
 		 * 1. Applies the filter expression (each leaf: event tag, payload predicate, lineage, window, ids)
@@ -700,17 +714,20 @@ export class EventStore extends Context.Service<
 		 * - **Event tag**: Only events matching `filter.eventTag`
 		 * - **Payload predicates**: JsonLogic rules on event payload (converted to SQL WHERE)
 		 * - **Lineage (tracesTo)**: Only events that trace back to specified ancestors (JSONB @> operator)
-		 * - **Sequence bounds**: Optional min/max sequence number constraints
+		 * - **Bounds**: Optional positions (`from`, exclusive; `upTo`, inclusive)
 		 *
 		 * **Use cases**:
 		 * - Building read models by replaying historical events
-		 * - Point-in-time queries (set `maxSequenceNumber`)
-		 * - Range queries (set both `fromSequenceNumber` and `maxSequenceNumber`)
+		 * - Point-in-time queries (set `upTo`, e.g. a context's `at`)
+		 * - Range queries (set both `from` and `upTo`)
 		 * - Full history replay (no bounds)
 		 *
 		 * @param filter - A filter expression (a leaf, or `Filter.or` / `Filter.and` of expressions)
-		 * @param maxSequenceNumber - Optional upper bound (inclusive) - limits query to events ≤ this sequence
-		 * @param fromSequenceNumber - Optional lower bound (inclusive) - limits query to events ≥ this sequence
+		 * @param bounds - The read's bounds as positions ({@link QueryBounds}: after
+		 *   `from`, up to and including `upTo`), or, until T27c (PR72), the old
+		 *   positional `maxSequenceNumber`: an upper bound (inclusive)
+		 * @param fromSequenceNumber - Only with the numeric form: a lower bound
+		 *   (inclusive). Deprecated with it (T27c)
 		 *
 		 * @example
 		 * ```typescript
@@ -721,11 +738,11 @@ export class EventStore extends Context.Service<
 		 * const tripStream = yield* store.queryStream(tripFilter)
 		 * const trips = yield* tripStream.pipe(Stream.runCollect)
 		 *
-		 * // Point-in-time query: all trips up to sequence 1000
-		 * const historicalTrips = yield* store.queryStream(tripFilter, 1000)
+		 * // Point-in-time query: all trips in a captured snapshot
+		 * const historicalTrips = yield* store.queryStream(tripFilter, { upTo: context.at })
 		 *
-		 * // Range query: trips between sequence 100 and 500
-		 * const rangeTrips = yield* store.queryStream(tripFilter, 500, 100)
+		 * // Range query: trips after one append, up to a snapshot
+		 * const rangeTrips = yield* store.queryStream(tripFilter, { from: appended.position, upTo: context.at })
 		 * ```
 		 *
 		 * **Performance notes**:
@@ -733,18 +750,30 @@ export class EventStore extends Context.Service<
 		 * - Payload predicates use JSONB operators for efficient filtering
 		 * - Stream processing allows handling large result sets without loading all into memory
 		 */
-		readonly queryStream: <
-			F extends FilterExpr<SealedEventRegistry, string>,
-			Reg extends SealedEventRegistry = RegistryOfFilter<F>,
-		>(
-			filter: F,
-			maxSequenceNumber?: number,
-			fromSequenceNumber?: number,
-			readOptions?: ReadOptions
-		) => Effect.Effect<
-			Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
-			PersistedStorageError
-		>
+		readonly queryStream: {
+			/**
+			 * @deprecated The positional sequence numbers stay until T27c (PR72);
+			 * pass {@link QueryBounds} instead.
+			 */
+			<F extends FilterExpr<SealedEventRegistry, string>, Reg extends SealedEventRegistry = RegistryOfFilter<F>>(
+				filter: F,
+				maxSequenceNumber?: number,
+				fromSequenceNumber?: number,
+				readOptions?: ReadOptions
+			): Effect.Effect<
+				Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
+				PersistedStorageError
+			>
+			<F extends FilterExpr<SealedEventRegistry, string>, Reg extends SealedEventRegistry = RegistryOfFilter<F>>(
+				filter: F,
+				bounds: QueryBounds,
+				fromSequenceNumber?: undefined,
+				readOptions?: ReadOptions
+			): Effect.Effect<
+				Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
+				PersistedStorageError | PositionFromAnotherInstance
+			>
+		}
 
 		/**
 		 * `queryStream` without the payload decode: the same filters (tag,
@@ -754,17 +783,27 @@ export class EventStore extends Context.Service<
 		 * payload whose decode is expensive — a published questionnaire version
 		 * decodes by compiling its XLSForm — so the caller decodes only those.
 		 */
-		readonly queryEncodedStream: <
-			F extends FilterExpr<SealedEventRegistry, string>,
-			Reg extends SealedEventRegistry = RegistryOfFilter<F>,
-		>(
-			filter: F,
-			maxSequenceNumber?: number,
-			fromSequenceNumber?: number
-		) => Effect.Effect<
-			Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
-			PersistedStorageError
-		>
+		readonly queryEncodedStream: {
+			/**
+			 * @deprecated The positional sequence numbers stay until T27c (PR72);
+			 * pass {@link QueryBounds} instead.
+			 */
+			<F extends FilterExpr<SealedEventRegistry, string>>(
+				filter: F,
+				maxSequenceNumber?: number,
+				fromSequenceNumber?: number
+			): Effect.Effect<
+				Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
+				PersistedStorageError
+			>
+			<F extends FilterExpr<SealedEventRegistry, string>>(
+				filter: F,
+				bounds: QueryBounds
+			): Effect.Effect<
+				Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
+				PersistedStorageError | PositionFromAnotherInstance
+			>
+		}
 
 		/**
 		 * Efficiently counts events matching the provided filters without materializing a stream.
@@ -795,8 +834,11 @@ export class EventStore extends Context.Service<
 		 * - Validation: "Ensure exactly N events exist before proceeding"
 		 *
 		 * @param filter - A filter expression, as for `queryStream`
-		 * @param maxSequenceNumber - Optional upper bound (inclusive)
-		 * @param fromSequenceNumber - Optional lower bound (inclusive)
+		 * @param bounds - The read's bounds as positions ({@link QueryBounds}: after
+		 *   `from`, up to and including `upTo`), or, until T27c (PR72), the old
+		 *   positional `maxSequenceNumber`: an upper bound (inclusive)
+		 * @param fromSequenceNumber - Only with the numeric form: a lower bound
+		 *   (inclusive). Deprecated with it (T27c)
 		 *
 		 * @example
 		 * ```typescript
@@ -807,8 +849,8 @@ export class EventStore extends Context.Service<
 		 * const tripCount = yield* store.queryCount(tripFilter)
 		 * console.log(`Found ${tripCount} trips`)
 		 *
-		 * // Count trips created in a specific sequence range (e.g., today's batch)
-		 * const todayCount = yield* store.queryCount(tripFilter, endSeq, startSeq)
+		 * // Count trips appended after a position (e.g., since a saved one)
+		 * const newCount = yield* store.queryCount(tripFilter, { from: saved })
 		 *
 		 * // Check existence (more efficient than queryStream when you only need boolean)
 		 * const hasTrips = (yield* store.queryCount(tripFilter)) > 0
@@ -819,15 +861,21 @@ export class EventStore extends Context.Service<
 		 * - No payload deserialization overhead
 		 * - Minimal network transfer (single integer)
 		 */
-		readonly queryCount: <
-			Reg extends SealedEventRegistry,
-			T extends keyof Reg["events"] & string,
-			F extends FilterExpr<Reg, T>,
-		>(
-			filter: F,
-			maxSequenceNumber?: number,
-			fromSequenceNumber?: number
-		) => Effect.Effect<number, PersistedStorageError>
+		readonly queryCount: {
+			/**
+			 * @deprecated The positional sequence numbers stay until T27c (PR72);
+			 * pass {@link QueryBounds} instead.
+			 */
+			<Reg extends SealedEventRegistry, T extends keyof Reg["events"] & string, F extends FilterExpr<Reg, T>>(
+				filter: F,
+				maxSequenceNumber?: number,
+				fromSequenceNumber?: number
+			): Effect.Effect<number, PersistedStorageError>
+			<Reg extends SealedEventRegistry, T extends keyof Reg["events"] & string, F extends FilterExpr<Reg, T>>(
+				filter: F,
+				bounds: QueryBounds
+			): Effect.Effect<number, PersistedStorageError | PositionFromAnotherInstance>
+		}
 
 		/**
 		 * Returns a stream of the latest sequence numbers as events are appended, starting with the current latest sequence number as the first item in the stream.

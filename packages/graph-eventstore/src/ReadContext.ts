@@ -1,14 +1,16 @@
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { LiveEventNode } from "./GraphNode.js"
 import type { FilterExpr, TagsOfFilter } from "./LineageEventFilter.js"
+import type { Position } from "./Position.js"
 import type { Stream } from "effect"
 
 /**
- * FineGrainedContext - A highly-typed, multi-stream snapshot of the graph.
- * F represents the specific record of filters defined in the command or requirement.
+ * ReadContext - A highly-typed, multi-stream snapshot of the graph at one
+ * store position (`at`). F represents the specific record of filters defined
+ * in the command or requirement.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- type erasure required for generic filter boundary and conditional type matching */
-export interface FineGrainedContext<
+export interface ReadContext<
 	Reg extends SealedEventRegistry,
 	F extends Record<string, FilterExpr<Reg, any>> = Record<string, any>,
 > {
@@ -22,7 +24,18 @@ export interface FineGrainedContext<
 	/* eslint-enable @typescript-eslint/no-explicit-any */
 
 	/**
-	 * The global sequence number at capture time.
+	 * The store position the snapshot was read at, issued by the store.
+	 * `append({ validatedAgainst })` fails when an event a pinned filter
+	 * matches landed after it; a store refuses a context another instance
+	 * captured (`PositionFromAnotherInstance`).
+	 */
+	readonly at: Position
+
+	/**
+	 * The store's sequence number at capture time: `at`'s numeric view.
+	 *
+	 * @deprecated Kept until T27c (PR72): the Postgres and SQLite conflict
+	 * checks read it until T27b/T27c move them onto `at`. Read `at`.
 	 */
 	readonly atSequence: number
 

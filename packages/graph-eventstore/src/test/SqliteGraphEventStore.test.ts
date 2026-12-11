@@ -197,6 +197,7 @@ runConformance(
 	"SQLite store",
 	sqliteTestLayer,
 	sqliteCapabilities,
-	[],
+	// Positions on SQLite: T27c (PR72).
+	["T27c"],
 	sqliteViews
 )

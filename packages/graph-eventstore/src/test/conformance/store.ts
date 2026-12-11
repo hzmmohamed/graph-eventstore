@@ -53,3 +53,11 @@ export const itEffectUnless = (store: ConformanceStore, bug: KnownGap) =>
 /** {@link itEffectUnless} on the live clock, for cases that wait on a subscription. */
 export const itLiveUnless = (store: ConformanceStore, bug: KnownGap) =>
 	store.knownBugs.includes(bug) ? it.live.fails : it.live
+
+/**
+ * {@link itEffectUnless} for a case one of several parts unblocks, store by
+ * store (positions: `T27b` on Postgres, `T27c` on SQLite). Name them all in
+ * the case's title.
+ */
+export const itEffectUnlessAny = (store: ConformanceStore, gaps: ReadonlyArray<KnownGap>) =>
+	gaps.some((gap) => store.knownBugs.includes(gap)) ? it.effect.fails : it.effect

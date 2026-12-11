@@ -48,9 +48,10 @@ export type BugId = `B${number}`
  * A todo (or the part of one) a store waits on before it can answer a case
  * written to the rule, under the parts rule ("For every todo" in the plan):
  * the case is `it.fails` on that store until the part lands. `T23` is the SQL
- * filter compiler (PR40 Postgres, PR41 SQLite).
+ * filter compiler (PR40 Postgres, PR41 SQLite); `T27b` and `T27c` are
+ * positions on Postgres (PR69) and SQLite (PR72).
  */
-export type TodoId = `T${number}`
+export type TodoId = `T${number}` | `T${number}${"a" | "b" | "c" | "d"}`
 
 /** What marks a case `it.fails` on a store: a known bug, or a part not yet landed. */
 export type KnownGap = BugId | TodoId

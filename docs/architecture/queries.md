@@ -152,6 +152,16 @@ rule 2), which T28 moves. Where this section's §4 does not settle a shape, the 
 | `PositionFromAnotherInstance` (new error) | — | refused comparison of a position from another store instance | T27a |
 | `FetchByFilter` request `cursor` (`SyncRpc.ts`, read in `SyncServer.ts`) | `string` parsed with `parseInt` as a sequence number | the same `string` on the wire, holding an encoded `Position`; an unreadable or foreign one is refused | T27a |
 
+Decided by T27a's PR (PR65): the encoding is `Position.ts`'s versioned `seq` envelope (`PositionEnvelope`,
+`encodePosition`, `decodePosition`; `sequenceStart` keeps its name); `sequenceCursor` is `sequencePosition`, which
+builds a position without an instance id that a sequence store reads as its own (the `Sequenced` view);
+`Delivered`'s field is `position`; reads take a `QueryBounds` `{ from?, upTo? }` (`from` exclusive, `upTo`
+inclusive) in the slot of `maxSequenceNumber`, as an overload whose only extra error is
+`PositionFromAnotherInstance`; and `subscribe` from another instance's position replays from the beginning, as
+today's cursor contract does (delivery is at least once, and a replay compares nothing). `ReadContext.atSequence`
+and `AppendResult.lastSequenceNumber` stay, deprecated, beside `at` and `position` until T27c. `CommandDefinition.execute`
+and the `FetchByFilter` cursor are the callers' half (PR67).
+
 Callers T27a moves without an exported signature of their own changing: `CommandBuilder.ts` (`atSequence` in the
 span attribute, `lastSequenceNumber` from the append), `InMemoryProjector.ts` (`queryStream(filters, undefined,
 startSeq)`), `SyncServer.ts` (`queryCount` and `queryStream` with `fromSeq`), `RelationalProjector.ts`

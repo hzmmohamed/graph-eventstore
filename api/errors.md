@@ -10,7 +10,7 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 - **MCP**: `tool-error` is a tool result with `isError: true` carrying the error's tagged JSON; `internal-error` is a JSON-RPC internal error.
 - **Sync verdict**: what a submitted chain gets when this error refuses it (`—`: sync never returns it).
 
-49 tags.
+50 tags.
 
 ## definition
 
@@ -43,6 +43,7 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 | `BacklinkMigrationError` | defect | no | yes | 500 | internal-error | — | A backlink migration failed on a stored event (surfaces as the cause of a `PersistedStorageError`). | `src/GraphEventStoreClient.ts` (`.`) |
 | `EventNotFoundError` | expected | no | yes | 404 | tool-error | — | No event with the requested id (or the target is masked). | `src/GraphEventStoreClient.ts` (`.`) |
 | `EventTagMismatchError` | expected | no | yes | 404 | tool-error | — | The event with the requested id has a different tag than the caller expected. | `src/GraphEventStoreClient.ts` (`.`) |
+| `PositionFromAnotherInstance` | expected | no | yes | 409 | tool-error | — | A read or a context's append named a position another store instance issued (or one no store issued); positions compare only within the instance that issued them, and a restore from backup is another instance. | `src/Position.ts` (`.`) |
 | `PredicateEvaluationError` | defect | no | yes | 500 | internal-error | — | A payload predicate threw while it was evaluated: a failure of the read, never "no match". | `src/FilterMatch.ts` (`.`) |
 | `StoredPayloadUndecodable` | defect | no | yes | 500 | internal-error | — | A stored payload no longer decodes with its tag's schema (an in-place edit where a revision was needed). | `src/GraphEventStoreClient.ts` (`.`) |
 

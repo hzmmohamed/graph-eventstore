@@ -20,10 +20,10 @@ import {
 } from "effect"
 import type { Scope } from "effect"
 
-import { seqCursorFor, sequenceStart } from "./Cursor.js"
+import { positionSequence, seqPositionFor, sequenceBounds, sequenceStart } from "./Position.js"
 import { filterMatcher } from "./FilterMatch.js"
 
-import type { SubscribeOptions } from "./Cursor.js"
+import type { PositionFromAnotherInstance, QueryBounds, SubscribeOptions } from "./Position.js"
 
 import { ChainExecutionError } from "./DraftEventChain.js"
 import { makeBacklinkMigrator } from "./BacklinkMigration.js"
@@ -58,7 +58,7 @@ import type { DraftEventChain } from "./DraftEventChain.js"
 import type { EventChain, PersistedEvent } from "./EventChain.js"
 import type { CommutativityReader } from "./AppendChecks.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { FineGrainedContext } from "./FineGrainedContext.js"
+import type { ReadContext } from "./ReadContext.js"
 import type {
 	AppendResult,
 	EncodedEventNode,
@@ -345,6 +345,8 @@ const matchesNode = (
 // Store Factory
 // ============================================================================
 
+type EventStoreService = Context.Service.Shape<typeof EventStore>
+
 export const make = <Reg extends SealedEventRegistry>(
 	eventRegistry: Reg,
 	options?: LocalOnlyOptions
@@ -363,8 +365,19 @@ export const make = <Reg extends SealedEventRegistry>(
 		// from the fiber's Clock and Random — no `crypto` global needed (Hermes).
 		const generateIds = makeUuid7s
 
-		/** An ephemeral store, so a fresh identity per instance: tokens from a previous instance replay. */
+		/**
+		 * An ephemeral store, so a fresh identity per instance: positions from a
+		 * previous instance are refused by reads and contexts, and replay in a
+		 * subscription.
+		 */
 		const [instanceId] = yield* generateIds(1)
+		const positionOf = seqPositionFor(String(instanceId))
+
+		/** A read's bounds as inclusive sequence numbers, either form (see `sequenceBounds`). */
+		const boundsOf = (
+			bounds: number | QueryBounds | undefined,
+			fromSequenceNumber: number | undefined
+		) => Effect.fromResult(sequenceBounds(bounds, fromSequenceNumber, String(instanceId)))
 
 		// ================================================================
 		// Read Methods
@@ -431,7 +444,8 @@ export const make = <Reg extends SealedEventRegistry>(
 				),
 		}
 
-		const queryStream = <
+		/** `queryStream` within inclusive sequence bounds: the store's own reads. */
+		const queryStreamSeq = <
 			R extends Reg,
 			T extends keyof R["events"] & string,
 			F extends FilterExpr<R, T>,
@@ -465,21 +479,39 @@ export const make = <Reg extends SealedEventRegistry>(
 				Effect.mapError((e) => new PersistedStorageError({ cause: e }))
 			)
 
-		/** `queryStream`'s events as stored: no payload decode, no backlink derivation. */
-		const queryEncodedStream = <
+		// One implementation of the position form and the positional numbers
+		// (kept until T27c). TS limitation: an implementation cannot be checked
+		// against an overloaded type, so each is cast to its member's overloads;
+		// only the position form fails with `PositionFromAnotherInstance`.
+		const queryStream = (<
 			R extends Reg,
 			T extends keyof R["events"] & string,
 			F extends FilterExpr<R, T>,
 		>(
 			filter: F,
-			maxSequenceNumber?: number,
+			bounds?: number | QueryBounds,
+			fromSequenceNumber?: number,
+			readOptions?: ReadOptions
+		) =>
+			boundsOf(bounds, fromSequenceNumber).pipe(
+				Effect.flatMap(({ to, from }) => queryStreamSeq<R, T, F>(filter, to, from, readOptions))
+			)) as EventStoreService["queryStream"]
+
+		/** `queryStream`'s events as stored: no payload decode, no backlink derivation. */
+		const queryEncodedStream = (<
+			R extends Reg,
+			T extends keyof R["events"] & string,
+			F extends FilterExpr<R, T>,
+		>(
+			filter: F,
+			bounds?: number | QueryBounds,
 			fromSequenceNumber?: number
 		): Effect.Effect<
 			Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
-			PersistedStorageError
+			PersistedStorageError | PositionFromAnotherInstance
 		> =>
-			Effect.tx(TxRef.get(stateRef)).pipe(
-				Effect.flatMap((state) => matching(state, filter, maxSequenceNumber, fromSequenceNumber)),
+			Effect.all([Effect.tx(TxRef.get(stateRef)), boundsOf(bounds, fromSequenceNumber)]).pipe(
+				Effect.flatMap(([state, { to, from }]) => matching(state, filter, to, from)),
 				Effect.map((filtered) =>
 					Stream.fromIterable(filtered).pipe(
 						Stream.map((node) =>
@@ -490,23 +522,27 @@ export const make = <Reg extends SealedEventRegistry>(
 						)
 					)
 				),
-				Effect.mapError((e) => new PersistedStorageError({ cause: e }))
-			)
+				Effect.mapError((e) =>
+					e._tag === "PositionFromAnotherInstance" ? e : new PersistedStorageError({ cause: e })
+				)
+			)) as EventStoreService["queryEncodedStream"]
 
-		const queryCount = <
+		const queryCount = (<
 			R extends Reg,
 			T extends keyof R["events"] & string,
 			F extends FilterExpr<R, T>,
 		>(
 			filter: F,
-			maxSequenceNumber?: number,
+			bounds?: number | QueryBounds,
 			fromSequenceNumber?: number
-		): Effect.Effect<number, PersistedStorageError> =>
-			Effect.tx(TxRef.get(stateRef)).pipe(
-				Effect.flatMap((state) => matching(state, filter, maxSequenceNumber, fromSequenceNumber)),
+		): Effect.Effect<number, PersistedStorageError | PositionFromAnotherInstance> =>
+			Effect.all([Effect.tx(TxRef.get(stateRef)), boundsOf(bounds, fromSequenceNumber)]).pipe(
+				Effect.flatMap(([state, { to, from }]) => matching(state, filter, to, from)),
 				Effect.map((filtered) => filtered.length),
-				Effect.mapError((e) => new PersistedStorageError({ cause: e }))
-			)
+				Effect.mapError((e) =>
+					e._tag === "PositionFromAnotherInstance" ? e : new PersistedStorageError({ cause: e })
+				)
+			)) as EventStoreService["queryCount"]
 
 		const subscribeToLatestSequence: Effect.Effect<
 			Stream.Stream<number, PersistedStorageError>,
@@ -557,7 +593,6 @@ export const make = <Reg extends SealedEventRegistry>(
 				const dequeue = yield* TxPubSub.subscribe(pubsub)
 				const cutoff = yield* getLatestSequenceNumber
 				const start = sequenceStart(options?.from, String(instanceId), cutoff)
-				const cursorOf = seqCursorFor(String(instanceId))
 				const until = options?.until
 				const state = yield* Effect.tx(TxRef.get(stateRef))
 				const untilHeld = until !== undefined && HashMap.has(state.byId, until)
@@ -567,7 +602,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					start >= cutoff
 						? Stream.empty
 						: Stream.unwrap(
-								queryStream(filter, cutoff, start + 1, { onUndecodable: options?.onUndecodable })
+								queryStreamSeq(filter, cutoff, start + 1, { onUndecodable: options?.onUndecodable })
 							)
 
 				const notified = Stream.fromEffectRepeat(TxQueue.take(dequeue)).pipe(
@@ -597,26 +632,27 @@ export const make = <Reg extends SealedEventRegistry>(
 				return Stream.concat(backlog, live).pipe(
 					Stream.map((event) => ({
 						event,
-						cursor: cursorOf(event.sequenceNumber),
+						position: positionOf(event.sequenceNumber),
 					}))
 				)
 			})
 
 		const captureContext = function <const F extends Record<string, FilterExpr<Reg>>>(
 			filters: F
-		): Effect.Effect<FineGrainedContext<Reg, F>, PersistedStorageError, never> {
+		): Effect.Effect<ReadContext<Reg, F>, PersistedStorageError, never> {
 			// @ts-expect-error — streams record type cannot be inferred precisely
 			return Effect.gen(function* () {
 				const maxSeq = yield* getLatestSequenceNumber
 
 				const streams = yield* Effect.all(
 					Object.fromEntries(
-						Object.entries(filters).map(([key, filter]) => [key, queryStream(filter, maxSeq, 0)])
+						Object.entries(filters).map(([key, filter]) => [key, queryStreamSeq(filter, maxSeq, 0)])
 					)
 				)
 
 				return {
 					streams,
+					at: positionOf(maxSeq),
 					atSequence: maxSeq,
 					filters,
 				}
@@ -808,21 +844,25 @@ export const make = <Reg extends SealedEventRegistry>(
 
 		/**
 		 * Fails when an event one of the context's pinned filters would have
-		 * read (window included) landed after its snapshot. Advisory filters
-		 * never conflict, and a context that pins nothing conflicts with nothing.
+		 * read (window included) landed after its snapshot (`at`). Advisory
+		 * filters never conflict, and a context that pins nothing conflicts with
+		 * nothing. A context another instance captured is refused, never compared.
 		 */
 		const checkConflicts = <F extends Record<string, FilterExpr<Reg>>>(
-			context: FineGrainedContext<Reg, F>,
+			context: ReadContext<Reg, F>,
 			state: StoreState,
 			/**
 			 * Content-addressed ids of the chain being appended. They are excluded
 			 * from the conflict scan: if a previous attempt of this very append
-			 * already landed them, they sit above `atSequence` and would otherwise
+			 * already landed them, they sit above `at` and would otherwise
 			 * make an identical retry fail against its own prior work. Concurrent
 			 * writes by *other* actors have different ids and still conflict.
 			 */
 			chainIds: ReadonlySet<string>
-		): Effect.Effect<void, OptimisticLockError> => {
+		): Effect.Effect<void, OptimisticLockError | PositionFromAnotherInstance> => {
+			const at = positionSequence(context.at, String(instanceId))
+			if (at._tag === "Failure") return Effect.fail(at.failure)
+			const atSequence = at.success
 			const pinned: ReadonlyArray<FilterExpr<Reg>> = Option.getOrElse(
 				pinnedFilters<Reg>(context.filters),
 				() => []
@@ -833,7 +873,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					const matches = filterMatcher(filter)
 					return candidates(state, filter).filter(
 						(node) =>
-							node.sequenceNumber > context.atSequence &&
+							node.sequenceNumber > atSequence &&
 							!chainIds.has(node.id) &&
 							matches(matchable(node))
 					)
@@ -843,7 +883,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			return latest > 0
 				? Effect.fail(
 						new OptimisticLockError({
-							expectedSequence: context.atSequence,
+							expectedSequence: atSequence,
 							actualSequence: latest,
 						})
 					)
@@ -857,18 +897,21 @@ export const make = <Reg extends SealedEventRegistry>(
 		>(
 			chain: DraftEventChain<R, Defined, Required>,
 			options?: {
-				readonly validatedAgainst?: FineGrainedContext<R>
+				readonly validatedAgainst?: ReadContext<R>
 				readonly seed?: Uint8Array
 			}
 		): keyof Required extends never
 			? Effect.Effect<
 					AppendResult<R, Defined>,
-					OptimisticLockError | GraphStoreError | ChainExecutionError
+					| OptimisticLockError
+					| PositionFromAnotherInstance
+					| GraphStoreError
+					| ChainExecutionError
 				>
 			: never =>
 			Effect.gen(function* () {
 				const now = yield* DateTime.now
-				const context = options?.validatedAgainst as FineGrainedContext<Reg> | undefined
+				const context = options?.validatedAgainst as ReadContext<Reg> | undefined
 				const conflicts = (state: StoreState, ids: ReadonlyArray<string>) =>
 					context === undefined ? Effect.void : checkConflicts(context, state, new Set(ids))
 				const { events, namedIds } = yield* planAppend(eventRegistry, chain, {
@@ -994,6 +1037,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					insertedIds: insertedIds as unknown as ReadonlyArray<
 						EventIdBrand<keyof R["events"] & string>
 					>,
+					position: positionOf(lastSeq),
 					lastSequenceNumber: lastSeq as SequenceNumber,
 				}
 				// TS limitation, re-confirmed after take 4's EventRegistry/
