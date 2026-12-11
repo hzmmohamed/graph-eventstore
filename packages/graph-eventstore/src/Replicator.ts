@@ -38,12 +38,12 @@ import {
 import { EventIdSchema } from "./EventHash.js"
 import { EventStore } from "./GraphEventStoreClient.js"
 import { deriveSeedKey, isUnfiltered } from "./ReplicationStream.js"
-import { Fetcher } from "./SyncClient.js"
+import { Fetcher } from "./SyncPorts.js"
 import { StreamStateStore } from "./StreamState.js"
 import { SyncServer } from "./SyncServer.js"
 
 import type { ReplicationStreamDescriptor, StreamKey, StreamSeed } from "./ReplicationStream.js"
-import type { FetchEventResponse } from "./SyncProtocol.js"
+import type { FetchEventResponse } from "./SyncPorts.js"
 
 // ============================================================================
 // Errors

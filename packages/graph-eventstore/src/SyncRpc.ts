@@ -5,13 +5,15 @@ import { EventChainSchema } from "./EventChain.js"
 import { EventIdSchema } from "./EventHash.js"
 import { PersistedStorageError } from "./GraphEventStoreClient.js"
 import {
-	AuthorizationError,
 	AuthzMetadataSchema,
 	BatchTooLargeError,
-	EventNotFoundInRemoteError,
-	FetchEventResponseSchema,
 	SubmitBatchResponseSchema,
 } from "./SyncProtocol.js"
+import {
+	AuthorizationError,
+	EventNotFoundInRemoteError,
+	FetchEventResponseSchema,
+} from "./SyncPorts.js"
 import { SyncAuthMiddleware } from "./SyncRpcMiddleware.js"
 
 /**

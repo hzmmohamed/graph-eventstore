@@ -1,5 +1,5 @@
 import * as SqlClient from "effect/sql/SqlClient"
-import type { LocalTagStats } from "./GraphEventStoreClient.js"
+import type { LocalTagStats } from "./SyncPorts.js"
 import { selectPendingChains } from "./PendingChains.js"
 import type { PendingChainsOptions } from "./PendingChains.js"
 import type { LocalOnlyOptions } from "./LocalOnly.js"
@@ -52,7 +52,7 @@ import {
 	pinnedFilters,
 	type TagsFromFilters,
 } from "./LineageEventFilter.js"
-import { Fetcher } from "./SyncClient.js"
+import { Fetcher } from "./SyncPorts.js"
 
 import type { SubscribeOptions } from "./Cursor.js"
 import type { CommutativityReader } from "./Commutativity.js"
@@ -63,11 +63,11 @@ import type { FineGrainedContext } from "./FineGrainedContext.js"
 import type {
 	AppendResult,
 	GraphStoreError,
-	ReplicationResult,
 	SequenceNumber,
 } from "./GraphEventStoreClient.js"
+import type { ReplicationResult } from "./SyncPorts.js"
 import type { EventIdBrand, LiveEventNode } from "./GraphNode.js"
-import type { FetchEventResponse } from "./SyncProtocol.js"
+import type { FetchEventResponse } from "./SyncPorts.js"
 import type * as SqlError from "effect/sql/SqlError"
 import type { Context } from "effect"
 

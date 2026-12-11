@@ -8,8 +8,15 @@ import type { SealedEventRegistry, WritePayloadEncoded } from "./EventRegistry.j
 import type { FineGrainedContext } from "./FineGrainedContext.js"
 import type { EventIdBrand, LiveEventNode, LiveEventNodeSingle } from "./GraphNode.js"
 import type { LineageEventFilter, TagsFromFilters } from "./LineageEventFilter.js"
-import type { Fetcher } from "./SyncClient.js"
-import type { FetchEventResponse } from "./SyncProtocol.js"
+import type {
+	Fetcher,
+	FetchEventResponse,
+	LocalTagStats,
+	ParkedEvent,
+	ReplicationResult,
+	ScopeProgressRequest,
+	ScopeProgressResult,
+} from "./SyncPorts.js"
 import type { DateTime, Scope, Stream } from "effect"
 
 // Define a schema for the branded type
@@ -159,83 +166,6 @@ export class EventDeletionRefused extends Schema.TaggedError<EventDeletionRefuse
 			.map((r) => `${r.id} (${r.reason})`)
 			.join(", ")}`
 	}
-}
-
-/**
- * An event this device has stopped trying to send, and why.
- *
- * Parking **propagates but does not spread**. If `P` is parked and `C` is an
- * unsynced descendant, submitting `C` earns a `MissingParentError` forever, so
- * discovery must skip it — but `C` is not parked: it is not at fault, it has
- * its own attempt count of zero, and it unblocks the instant `P` resolves.
- * Recording the block on `C` would make an unrelated server hiccup look like a
- * hundred broken events.
- */
-export interface ParkedEvent {
-	readonly id: string
-	readonly tag: string
-	readonly occurredAt: number
-	readonly attempts: number
-	readonly lastError: string
-	readonly parkedAt: number
-}
-
-/**
- * One selector in a progress request: a lineage scope, optionally narrowed to a
- * span.
- *
- * Time is here rather than in the scope for the reason the scope grammar
- * requires: a scope must be closed under ancestors, and `occurredAt > T` is
- * not. A selector is the pairing, and it is what a *unit of work* is made of —
- * a survey's observations reach by lineage, its GPS trail only by when it
- * happened.
- */
-export interface ScopeSelector {
-	readonly scope: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>
-	/** Epoch millis, inclusive. Omit for no lower bound. */
-	readonly from?: number
-	/** Epoch millis, inclusive. Omit for no upper bound. */
-	readonly to?: number
-}
-
-/** A named group of selectors — one row on a sync surface. */
-export interface ScopeProgressRequest {
-	readonly key: string
-	readonly selectors: ReadonlyArray<ScopeSelector>
-}
-
-export interface ScopeProgress {
-	/** Locally authored events in this bucket, sent or not. */
-	readonly total: number
-	readonly sent: number
-	readonly pending: number
-	/** Pending events parked, or held behind a parked ancestor. */
-	readonly blocked: number
-	/**
-	 * `occurredAt` of the oldest pending event, or `null` when nothing pends.
-	 *
-	 * What the deadline floor is measured against, so a row can say *when* work
-	 * will leave rather than only that it eventually will. Same axis the
-	 * scheduler's `olderThan` uses, so the two cannot disagree about which
-	 * events have crossed the line.
-	 */
-	readonly oldestPendingAt: number | null
-}
-
-export interface ScopeProgressResult {
-	readonly buckets: ReadonlyMap<string, ScopeProgress>
-	/**
-	 * Everything locally authored that matched **no** request.
-	 *
-	 * Exact set subtraction, computed in the same pass — never a `NOT` filter,
-	 * which the scope grammar makes inexpressible by construction (Heyting, not
-	 * Boolean) and should stay that way.
-	 *
-	 * Its meaning is only as good as the request list: pass every unit and this
-	 * is the true residual; pass a filtered subset and it silently absorbs the
-	 * units you left out. Callers that render it must enumerate exhaustively.
-	 */
-	readonly unmatched: ScopeProgress
 }
 
 /**
@@ -501,14 +431,6 @@ export class BacklinkMigrationError extends Schema.TaggedError<BacklinkMigration
 		return `Backlink "${this.key}" of ${this.tag} ${this.eventId} could not be migrated: ${this.detail}`
 	}
 }
-
-/**
- * Result of replicateFromRemote — indicates whether the event was fetched
- * from the remote store or already existed locally.
- */
-export type ReplicationResult =
-	| { readonly _tag: "Fetched"; readonly event: FetchEventResponse }
-	| { readonly _tag: "AlreadyExists"; readonly event: FetchEventResponse }
 
 /**
  * AnyEmittableEvent - Represents an event that can be sent to the Event Store.
@@ -1062,27 +984,6 @@ export class EventStore extends Context.Service<
 		) => Effect.Effect<ReadonlyArray<EventChain>, PersistedStorageError>
 	}
 >()("EventStore") {}
-
-/**
- * One event tag's share of a store, by sync state. The five counts partition
- * the tag's events: every event is exactly one of them.
- */
-export interface LocalTagStats {
-	readonly tag: string
-	/** Authored here and acknowledged by the hub. */
-	readonly uploaded: number
-	/** Authored here, not yet acknowledged, and sendable. */
-	readonly pending: number
-	/**
-	 * Authored here and not sendable: parked after repeated rejection, or
-	 * waiting behind a parked ancestor.
-	 */
-	readonly blocked: number
-	/** Arrived from another store — never this device's to upload. */
-	readonly received: number
-	/** Authored here and kept here: a local-only tag, never sent (`LocalOnlyOptions`). */
-	readonly localOnly: number
-}
 
 /**
  * Read-only subset of the EventStore.
