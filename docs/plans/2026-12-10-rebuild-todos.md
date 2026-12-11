@@ -767,6 +767,7 @@ T37 → T38; T39 and T40 independent.
 ### T39. Projector runtime: one of each, options instead of environment names
 
 - **Goal:** remove the duplicated mechanisms in the runtime half; fix `B33`, `B34`.
+- **Deployment boundary (L01, DR-09):** [`../decisions/2026-12-deployment-boundary.md`](../decisions/2026-12-deployment-boundary.md): the option-as-value rule and the three Layers per port (values, `Config`, resources).
 - **Read first:** module-map `09`; analysis 3.15.
 - **Files:** `projector/Feed.ts` (`readRangeVia` near 419), `projector/CatchUp.ts` (`read` near 414; bounds near
   472 and 506), `projector/Runtime.ts` (`backlog` near 773, `idleStep` near 807, `runLeased` near 845-855,
@@ -855,6 +856,7 @@ T37 → T38; T39 and T40 independent.
 ### T44. Workspace packages: stores and sync
 
 - **Goal:** `graph-eventstore-postgres`, `-sqlite`, `-kv`, `-sync` exist as packages.
+- **Deployment boundary (L01, DR-09):** [`../decisions/2026-12-deployment-boundary.md`](../decisions/2026-12-deployment-boundary.md): `graph-eventstore-alchemy` joins the workspace with no package depending on it, and no other package imports Alchemy.
 - **Files:** `packages/graph-eventstore-postgres/` (from `src/store-postgres/`), `-sqlite/`, `-kv/`, `-sync/`
   (`protocol/`: `SyncProtocol`, `WireChain` from `EventChain.ts` with `ChainId` and its seven unused helpers
   deleted, the wire id helpers from `EventHash.ts`, `SyncRpc`, the middleware with the caller type as a parameter
@@ -896,6 +898,7 @@ T37 → T38; T39 and T40 independent.
 ### T47. Publishable packages
 
 - **Goal:** `npm publish --dry-run` succeeds for every public package.
+- **Deployment boundary (L01, DR-09):** [`../decisions/2026-12-deployment-boundary.md`](../decisions/2026-12-deployment-boundary.md): no core package names an Alchemy package, as a dependency or a peer.
 - **Files:** every `package.json` (remove `private`; real `repository`, `homepage`, `bugs` in place of `OWNER`;
   `prepack` builds; `files`; `exports` with correct `types` for both formats; peer and optional peer
   dependencies), `tsconfig.json` (drop `emitDecoratorMetadata`, `experimentalDecorators`), a script that
