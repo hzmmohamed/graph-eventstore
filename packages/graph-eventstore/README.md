@@ -197,6 +197,28 @@ const history = Filter.tag(registry, ["BookLoaned", "BookReturned"], {
 - **A predicate that throws fails the read**; it is never taken as "no match".
 - `filterMatcher(expr)` is the reference semantics every store follows.
 
+## Domains
+
+Each tag may carry a `domain` label (`.add("BookLoaned", { domain: "Lending", ... })`);
+it is documentation, never read at run time. `DomainMap.domainMap(registry, { commands })`
+derives each domain's tags, the foreign tags it links (imports) and its tags linked from
+outside (surface), the edges between domains with the backlinks behind them, any cycles
+(with the links to move to break each) and the domains each command emits into; it
+renders as Mermaid (`toMermaid`), Graphviz (`toDot`) or Markdown (`toMarkdown`).
+`DomainLint.checkDomainMap(map, baseline, rules)` compares the map with a checked-in
+baseline file (`DomainLint.baselineOf(map)`), so a new cross-domain link, a stale entry
+or a new cycle fails with the exact line to add or remove, and optional rules such as
+`{ deny: ["Lending", "Catalog"] }` hold regardless; `DomainLint.expectDomainMap(registry,
+{ baselinePath })` does it from a test and rewrites the file when
+`GES_UPDATE_DOMAIN_BASELINE=1`. The library example's map, as `toMermaid` renders it:
+
+```mermaid
+flowchart LR
+  d0["Catalog"]
+  d1["Lending"]
+  d1 -->|2| d0
+```
+
 ## The three stores
 
 One `GraphEventStoreClient` interface (`EventStore` service), three
