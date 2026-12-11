@@ -16,18 +16,12 @@ import { EventIdSchema } from "./EventHash.js"
 
 import type { Effect } from "effect"
 
-import type { PayloadNotCanonical } from "./EventHash.js"
 import type { EventChain } from "./EventChain.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { LineageEventFilter } from "./LineageEventFilter.js"
 import type { PendingChainsOptions } from "./PendingChains.js"
-import type {
-	ContentAddressMismatch,
-	InvalidBacklinkTag,
-	MissingCausalParent,
-	PersistedStorageError,
-	UnregisteredEventTag,
-} from "./StoreErrors.js"
+import type { ReplicatedEventRefused } from "./Replication.js"
+import type { PersistedStorageError } from "./StoreErrors.js"
 
 // ============================================================================
 // Sync errors
@@ -382,14 +376,6 @@ export interface LocalTagStats {
  */
 export type SyncOutcome = { readonly _tag: "Synced" }
 
-/** Why a store refuses an event received from a remote. */
-export type ReplicatedEventRefused =
-	| PayloadNotCanonical
-	| ContentAddressMismatch
-	| UnregisteredEventTag
-	| MissingCausalParent
-	| InvalidBacklinkTag
-
 /**
  * The outbound queue: the events authored here that are still to be sent, as
  * chains, and the record of what became of those sent. A store's layer
@@ -466,23 +452,3 @@ export class SyncStatus extends Context.Service<
 		readonly syncProgress: () => Effect.Effect<ReadonlyArray<LocalTagStats>, PersistedStorageError>
 	}
 >()("SyncStatus") {}
-
-/** Every sync port, as one object: what a store that implements all three builds. */
-export type SyncPortsInstance = SyncQueue["Service"] & SyncInbox["Service"] & SyncStatus["Service"]
-
-/** The {@link SyncQueue} service of a store instance: its members, the same functions. */
-export const syncQueueOf = (store: SyncQueue["Service"]): SyncQueue["Service"] => ({
-	getPendingChains: store.getPendingChains,
-	recordSyncOutcome: store.recordSyncOutcome,
-})
-
-/** The {@link SyncInbox} service of a store instance. */
-export const syncInboxOf = (store: SyncInbox["Service"]): SyncInbox["Service"] => ({
-	replicateFromRemote: store.replicateFromRemote,
-	insertReplicatedEvent: store.insertReplicatedEvent,
-})
-
-/** The {@link SyncStatus} service of a store instance. */
-export const syncStatusOf = (store: SyncStatus["Service"]): SyncStatus["Service"] => ({
-	syncProgress: store.syncProgress,
-})

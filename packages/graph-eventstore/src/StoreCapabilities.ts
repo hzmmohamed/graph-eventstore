@@ -12,14 +12,13 @@ import { Context, Effect, Layer } from "effect"
 
 import { EventStore, EventStoreReader, EventStoreWriter, coreOf, pickMembers, readerOf, writerOf } from "./EventStore.js"
 
-import { SyncInbox, SyncQueue, SyncStatus, syncInboxOf, syncQueueOf, syncStatusOf } from "./SyncPorts.js"
+import { SyncInbox, SyncQueue, SyncStatus } from "./SyncPorts.js"
 
 import type { Brand, Scope, Stream } from "effect"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { UndecodableEvent } from "./EventStore.js"
 import type { LiveEventNode } from "./GraphNode.js"
 import type { EventDeletionRefused, PersistedStorageError } from "./StoreErrors.js"
-import type { SyncPortsInstance } from "./SyncPorts.js"
 
 /** A store's number for an event's place in its order (a `Sequenced` store's). */
 export type SequenceNumber = number & Brand.Brand<"SequenceNumber">
@@ -150,6 +149,26 @@ export const sequencedOf = (store: Sequenced["Service"]): Sequenced["Service"] =
 /** The {@link Prunable} service of a store instance. */
 export const prunableOf = (store: Prunable["Service"]): Prunable["Service"] => ({
 	deleteEvents: store.deleteEvents,
+})
+
+/** Every sync port, as one object: what a store that implements all three builds. */
+export type SyncPortsInstance = SyncQueue["Service"] & SyncInbox["Service"] & SyncStatus["Service"]
+
+/** The {@link SyncQueue} service of a store instance: its members, the same functions. */
+export const syncQueueOf = (store: SyncQueue["Service"]): SyncQueue["Service"] => ({
+	getPendingChains: store.getPendingChains,
+	recordSyncOutcome: store.recordSyncOutcome,
+})
+
+/** The {@link SyncInbox} service of a store instance. */
+export const syncInboxOf = (store: SyncInbox["Service"]): SyncInbox["Service"] => ({
+	replicateFromRemote: store.replicateFromRemote,
+	insertReplicatedEvent: store.insertReplicatedEvent,
+})
+
+/** The {@link SyncStatus} service of a store instance. */
+export const syncStatusOf = (store: SyncStatus["Service"]): SyncStatus["Service"] => ({
+	syncProgress: store.syncProgress,
 })
 
 /** What a store that is sequenced and prunable builds: one object with every member. */

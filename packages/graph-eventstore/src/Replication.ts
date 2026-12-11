@@ -32,10 +32,15 @@ import {
 import { Fetcher } from "./SyncPorts.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { FetchEventResponse, ReplicatedEventRefused, ReplicationResult } from "./SyncPorts.js"
+import type { FetchEventResponse, ReplicationResult } from "./SyncPorts.js"
 
-/** Why a store refuses a replicated event (defined beside the port that refuses it). */
-export type { ReplicatedEventRefused } from "./SyncPorts.js"
+/** Why a store refuses a replicated event. */
+export type ReplicatedEventRefused =
+	| PayloadNotCanonical
+	| ContentAddressMismatch
+	| UnregisteredEventTag
+	| MissingCausalParent
+	| InvalidBacklinkTag
 
 /** What {@link checkReplicated} reads of a stored parent. */
 export interface ReplicatedParent {
