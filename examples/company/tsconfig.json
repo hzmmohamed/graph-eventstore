@@ -1,0 +1,16 @@
+{
+	"include": ["alchemy.run.ts", "src/**/*.ts", "test/**/*.ts", "vitest.config.ts"],
+	"compilerOptions": {
+		"types": ["node", "@cloudflare/workers-types"],
+		"strict": true,
+		"noEmit": true,
+		"skipLibCheck": true,
+		"target": "ESNext",
+		"module": "Preserve",
+		"moduleResolution": "Bundler",
+		"allowImportingTsExtensions": true,
+		"isolatedModules": true,
+		"moduleDetection": "force",
+		"lib": ["ESNext"]
+	}
+}
