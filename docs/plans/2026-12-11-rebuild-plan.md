@@ -614,6 +614,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** M · **depends on** T49 · **detail** [`architecture/release.md`](../architecture/release.md) §5
 - **Review round 2:** The "Deploying" page is DOC03's (one owner, R2C-26).
+- **Done in PR22:** `docs-site/` is a VitePress 1.6.4 site (§5 names no tool; static, no server). `scripts/docs-site.ts reference` generates `docs-site/reference/` (git-ignored) from `api/*.api.md` (one page per package), `api/errors.md` and `docs/spec/*.md`, links outside the page rewritten to GitHub; `scripts/docs-site.ts examples` extracts every `ts example` block to `packages/graph-eventstore/examples/docs/` (git-ignored) and runs `tsgo -p examples.tsconfig.json`; examples import the package by name and check against `dist`. `pnpm docs:build`, `pnpm docs:examples`, `pnpm docs:dev`; CI's `docs` job runs the examples and the build (no deploy). Pages: home and "Contributing to the docs"; the rest of §5 stays with DOC02–DOC04.
 
 #### L01. Decision note: ports and a manifest, never Alchemy in the core
 

@@ -4,3 +4,8 @@ build
 .tsbuildinfo
 *.log
 .turbo
+# docs site (DOC01): generated reference pages, VitePress output, extracted examples
+docs-site/reference/
+docs-site/.vitepress/dist/
+docs-site/.vitepress/cache/
+packages/graph-eventstore/examples/docs/

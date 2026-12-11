@@ -80,6 +80,24 @@ jobs:
       - run: pnpm build
       - run: pnpm test
 
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      # The examples import the library by its package name, so they check against dist.
+      - run: pnpm build
+      # Every `ts example` block of docs-site/ extracted and type-checked with examples.tsconfig.json (DOC01).
+      - run: pnpm docs:examples
+      # Reference pages generated from api/*.api.md, api/errors.md and docs/spec/, then the static site. No deploy.
+      - run: pnpm docs:build
+
   plan-graph:
     runs-on: ubuntu-latest
     steps:
