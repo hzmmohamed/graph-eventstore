@@ -1,0 +1,5 @@
+---
+"graph-eventstore-testing": minor
+---
+
+Shrinking, `Story` and the Mermaid counterexample (V08, second half). `graph-eventstore-testing/laws` gains `Shrink`: `Shrink.counterexample` makes a rule's one-store counterexample smaller by dropping a command with every later command that names its events, reducing staleness toward sequential and payloads toward the first base input, keeping each candidate on which the same rule still fails the same way. The `.` entry gains `Story`: given a chain (or a setup), when a command, then the events it appends, a refusal or a conflict, strict about unasserted outcomes, with the model's always and stable rules checked after the last step (`StoryFailed`); `Story.fromCounterexample` prints a history as a story to paste into a test and draws its DAG as a Mermaid flowchart (`Story.mermaid`). `Verify.model` shrinks every broken rule's counterexample in *Checked* and *Sampled*, prints its story under the rule's line, and returns them in `counterexamples`.
