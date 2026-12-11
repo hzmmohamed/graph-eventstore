@@ -340,6 +340,7 @@ flowchart LR
 - **Review round 1:** Writing it was done in review round 1; what remains is acceptance and listing every signature T27 changes.
 - **Review round 2:** An owner acceptance (a gate, not an agent thread), though an agent writes its PR: the list of every signature T27 changes is written in that PR (R2C-21).
 - **Accepted 2026-12-11 (DR-07).** What remains, the list of signatures T27 changes and the accepted status on `queries.md`, is PR02.
+- **Done in PR02:** `queries.md` carries the accepted status and §4.1 lists every signature T27 changes.
 
 #### PD01. Owner accepts the personal-data design
 
@@ -347,6 +348,7 @@ flowchart LR
 - **Review round 1:** Written in review round 1.
 - **Review round 2:** An owner acceptance (gate). The design as amended in round 2 (erasure ledger, separate key-store database, writers encrypt to the hub, opaque `Personal<A>`).
 - **Accepted 2026-12-11 (DR-08).** PR02 records the status on `personal-data.md`.
+- **Done in PR02:** `personal-data.md` carries the accepted status.
 
 #### T02. Make `pnpm test` self-contained (`GES_PG_URL`)
 
@@ -573,6 +575,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** S · **depends on** DR-09 · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
 - **Accepted 2026-12-11 (DR-09);** PR02 writes the note.
+- **Done in PR02:** [`../decisions/2026-12-deployment-boundary.md`](../decisions/2026-12-deployment-boundary.md).
 
 #### ID01. The event id format v1 as a normative spec with test vectors
 
@@ -709,6 +712,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** S · **depends on** L01, T44a · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
 - **Review round 2:** `alchemy` as a dev dependency is decided (DR-16). Entries in 0.1: `.`, `./Cloudflare` (the Worker's Postgres Layer and `serve`), `./Testing`; `./Aws` and `./Objects` arrive with their 0.3 todos (R2C-20).
+- **Boundary:** [`../decisions/2026-12-deployment-boundary.md`](../decisions/2026-12-deployment-boundary.md) (L01): the lint and the one importing file follow its §1 and §4.
 
 #### T47. Publishable packages
 

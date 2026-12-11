@@ -175,7 +175,7 @@ Status is one of `not started`, `in progress`, `PR open`, `merged`. Each thread 
 | PR | Status | PR link | Thread |
 |---|---|---|---|
 | PR01 | not started | | |
-| PR02 | not started | | |
+| PR02 | merged | [#14](https://github.com/hzmmohamed/graph-eventstore/pull/14) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR03 | not started | | |
 | PR04 | not started | | |
 | PR05 | not started | | |
