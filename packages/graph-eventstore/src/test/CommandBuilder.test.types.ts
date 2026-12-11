@@ -8,6 +8,7 @@ import { Effect, Schema as S } from "effect"
 import * as Actor from "../Actor.js"
 
 import { CommandRegistry } from "../CommandRegistry.js"
+import * as Requirement from "../Requirement.js"
 import { EventStoreReader } from "../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { stressRegistry } from "./fixtures.js"
@@ -149,8 +150,7 @@ registry
 	)
 
 // A requirement cannot read the Actor: its validate runs with no services.
-registry
-	.definePrecondition({
+Requirement.make(registry, {
 		name: "ReadsActor",
 		description: "",
 		errorTypeName: "ReadsActorError",
@@ -171,8 +171,7 @@ const handled = registry
 	.withInput(S.Struct({ org: S.String }))
 	.emits(["Organization"])
 	.handler((_input, chain) => chain.add("org", { tag: "Organization", payload: {}, backlinks: {} }))
-const anyRule = registry
-	.definePrecondition({ name: "Any", description: "", errorTypeName: "AnyError", defaultMessage: "" })
+const anyRule = Requirement.make(registry, { name: "Any", description: "", errorTypeName: "AnyError", defaultMessage: "" })
 	.input(S.Struct({}))
 	.validate(() => Effect.succeed(true))
 // @ts-expect-error -- require after handler
@@ -209,8 +208,7 @@ void withQuery.queryById("org", (p) => p.org, "Organization").query((p) => ({ or
 void withQuery.query((p) => ({ posts: postsOf(p.org) }))
 
 // T34 (B-14): a requirement's `resolve` reads only events by id and their backlinks.
-registry
-	.definePrecondition({ name: "Facts", description: "", errorTypeName: "FactsError", defaultMessage: "" })
+Requirement.make(registry, { name: "Facts", description: "", errorTypeName: "FactsError", defaultMessage: "" })
 	.input(S.Struct({ project: S.String }))
 	.resolvedFilters(
 		({ project }, facts) =>
@@ -230,8 +228,7 @@ registry
 	)
 	.validate(() => Effect.succeed(true))
 
-registry
-	.definePrecondition({ name: "Reader", description: "", errorTypeName: "ReaderError", defaultMessage: "" })
+Requirement.make(registry, { name: "Reader", description: "", errorTypeName: "ReaderError", defaultMessage: "" })
 	.input(S.Struct({}))
 	.resolvedFilters(
 		() =>

@@ -23,17 +23,17 @@ import { Sequenced } from "./Sequenced.js"
 import { EventStore, EventStoreReader, makeGetByIdAndTag } from "./GraphEventStoreClient.js"
 
 import type {
-	AnyBoundPrecondition,
-	BoundPrecondition,
+	AnyBoundRequirement,
+	BoundRequirement,
 	CombinedContext,
 	FactReader,
 	MaterializedContext,
-	PreconditionDescription,
-	PreconditionMetadata,
+	RequirementDescription,
+	RequirementMetadata,
 	RequirementErrors,
 } from "./CommandRegistry.js"
 import type { ChainExecutionError } from "./DraftEventChain.js"
-import type { PreconditionOutcome } from "./DomainPrecondition.js"
+import type * as Requirement from "./Requirement.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type {
 	CommutativityViolationError,
@@ -54,14 +54,14 @@ import type { FilterExpr, LineageEventFilter } from "./LineageEventFilter.js"
  * for business or input reasons. These are returned as Either.Left in the
  * success channel so OTEL spans stay UNSET (not ERROR).
  *
- * - PreconditionViolationError: business rules rejected the command (every
+ * - RequirementFailed: business rules rejected the command (every
  *   failed one, in declaration order)
  * - OptimisticLockError: concurrent modification, client should refresh and retry (HTTP 409)
  * - Schema.SchemaError: invalid input from the client (HTTP 400), a `.queryById`
  *   id that names no event of its tag among them
  */
 export type CommandDomainError =
-	| PreconditionViolationError
+	| RequirementFailed
 	| OptimisticLockError
 	| Schema.SchemaError
 
@@ -102,32 +102,30 @@ export type CommandHandlerDefect =
 	| UndeclaredEventEmitted
 
 /** One failed requirement: which, the error it refused with, and why. */
-export const PreconditionViolation = S.Struct({
-	preconditionName: S.NonEmptyString,
+export const RequirementViolation = S.Struct({
+	requirementName: S.NonEmptyString,
 	errorTypeName: S.NonEmptyString,
 	message: S.String.pipe(S.optional),
 	/** The entity the rule ran into, when the rule names one. */
 	subjectId: S.String.pipe(S.optional),
 })
-export type PreconditionViolation = S.Schema.Type<typeof PreconditionViolation>
+export type RequirementViolation = S.Schema.Type<typeof RequirementViolation>
 
 /**
  * The command's requirements refused it. Every requirement is evaluated, so
  * `violations` holds each one that failed, in declaration order; the fields
  * beside it are the first's.
  */
-export class PreconditionViolationError extends S.TaggedError<PreconditionViolationError>()(
-	"PreconditionViolationError",
+export class RequirementFailed extends S.TaggedError<RequirementFailed>()(
+	"RequirementFailed",
 	{
-		preconditionName: S.NonEmptyString,
+		requirementName: S.NonEmptyString,
 		errorTypeName: S.NonEmptyString,
-		description: S.String.pipe(S.optional),
 		message: S.String.pipe(S.optional),
-		context: S.Unknown.pipe(S.optional),
 		/** The entity the rule ran into, when the rule names one. */
 		subjectId: S.String.pipe(S.optional),
 		/** Every failed requirement, in declaration order (at least one). */
-		violations: S.Array(PreconditionViolation),
+		violations: S.Array(RequirementViolation),
 	}
 ) {}
 
@@ -167,7 +165,7 @@ export interface CommandSuccess<
 	readonly reply: Reply
 }
 
-export interface PreconditionErrorInfo<ErrorTypeName extends string = string> {
+export interface RequirementErrorInfo<ErrorTypeName extends string = string> {
 	readonly errorTypeName: ErrorTypeName
 	readonly defaultMessage: string
 }
@@ -189,7 +187,7 @@ export interface CommandDefinition<
 	/** The schema declared with `.reply(schema)`, if any. */
 	readonly replySchema: S.Top | undefined
 	/** The errors the command's requirements refuse with (`ErrorsOf`), in declaration order. */
-	readonly preconditionErrors: ReadonlyArray<PreconditionErrorInfo<Errors>>
+	readonly requirementErrors: ReadonlyArray<RequirementErrorInfo<Errors>>
 	/** The orchestrated execution logic.
 	 *
 	 * Returns Result.succeed(CommandSuccess) on success, Result.fail(CommandDomainError)
@@ -238,7 +236,7 @@ const positiveInteger = (command: string, option: string, value: number, min: nu
 }
 
 /** A requirement with its input computed and its filters resolved. */
-interface ResolvedPrecondition<EReg extends SealedEventRegistry> {
+interface ResolvedRequirement<EReg extends SealedEventRegistry> {
 	readonly key: string
 	readonly input: unknown
 	readonly rule: {
@@ -246,19 +244,19 @@ interface ResolvedPrecondition<EReg extends SealedEventRegistry> {
 		readonly validate: (
 			input: unknown,
 			ctx: MaterializedContext<EReg, Record<string, FilterExpr<EReg>>>
-		) => Effect.Effect<PreconditionOutcome>
+		) => Effect.Effect<Requirement.Outcome>
 	}
-	readonly metadata: PreconditionMetadata
+	readonly metadata: RequirementMetadata
 }
 
-/** Resolves precondition inputs and rules, in declaration order. */
-const resolvePreconditions = <EReg extends SealedEventRegistry>(
-	requirements: Record<string, AnyBoundPrecondition>,
+/** Resolves requirement inputs and rules, in declaration order. */
+const resolveRequirements = <EReg extends SealedEventRegistry>(
+	requirements: Record<string, AnyBoundRequirement>,
 	payload: unknown,
 	facts: FactReader<EReg>,
 	concurrency: number
-): Effect.Effect<Array<ResolvedPrecondition<EReg>>> =>
-	// Concurrently: a precondition whose filters resolve facts first
+): Effect.Effect<Array<ResolvedRequirement<EReg>>> =>
+	// Concurrently: a requirement whose filters resolve facts first
 	// (`.resolvedFilters`) shares a batching resolver's read with its siblings.
 	Effect.forEach(
 		Object.entries(requirements),
@@ -371,7 +369,7 @@ export type ChainHandler<
 	EReg extends SealedEventRegistry,
 	Input,
 	Emits extends keyof EReg["events"] & string,
-	Requirements extends Record<string, AnyBoundPrecondition>,
+	Requirements extends Record<string, AnyBoundRequirement>,
 	Queries extends Record<string, FilterExpr<EReg>>,
 	C extends SatisfiedChain<EReg> = SatisfiedChain<EReg>,
 	Reply = undefined,
@@ -384,7 +382,7 @@ export type ChainHandlerEffect<
 	EReg extends SealedEventRegistry,
 	Input,
 	Emits extends keyof EReg["events"] & string,
-	Requirements extends Record<string, AnyBoundPrecondition>,
+	Requirements extends Record<string, AnyBoundRequirement>,
 	Queries extends Record<string, FilterExpr<EReg>>,
 	C extends SatisfiedChain<EReg> = SatisfiedChain<EReg>,
 	Reply = undefined,
@@ -397,12 +395,12 @@ export type ChainHandlerEffect<
 export interface HandlerInput<
 	EReg extends SealedEventRegistry,
 	Input,
-	Requirements extends Record<string, AnyBoundPrecondition>,
+	Requirements extends Record<string, AnyBoundRequirement>,
 	Queries extends Record<string, FilterExpr<EReg>>,
 > {
 	payload: Input
 	filterResults: {
-		readonly preconditions: CombinedContext<Requirements>
+		readonly requirements: CombinedContext<Requirements>
 		readonly queries: MaterializedContext<EReg, Queries>
 	}
 }
@@ -439,7 +437,7 @@ export type HandlerOutput<C, Emits extends string, Reply> = [Reply] extends [und
 
 /** The handler as the builder stores it: types erased, output normalized. */
 type ErasedHandler<EReg extends SealedEventRegistry, Services> = (
-	input: HandlerInput<EReg, unknown, Record<string, AnyBoundPrecondition>, {}>,
+	input: HandlerInput<EReg, unknown, Record<string, AnyBoundRequirement>, {}>,
 	chain: DraftEventChain<EReg, {}, {}>
 ) => Effect.Effect<{ readonly chain: SatisfiedChain<EReg>; readonly reply: unknown }, never, Services>
 
@@ -464,7 +462,7 @@ export class CommandBuilder<
 	Emits extends keyof EReg["events"] & string,
 	/** The services declared with `.uses(Tag)`, by their identifiers. */
 	Services = never,
-	Requirements extends Record<string, AnyBoundPrecondition> = {},
+	Requirements extends Record<string, AnyBoundRequirement> = {},
 	Queries extends Record<string, FilterExpr<EReg>> = {},
 	HandlerState extends HasHandler | NoHandler = NoHandler,
 	Reply = NoReply,
@@ -560,7 +558,7 @@ export class CommandBuilder<
 	 * when it is still unset — exactly the chain order this builder's own
 	 * tests and every caller use (`require`/`query`/`queryById`/`uses`,
 	 * then `handler`/`handlerEffect`, then `build`). This turns that into a
-	 * checked precondition instead of an unchecked cast.
+	 * checked requirement instead of an unchecked cast.
 	 */
 	private assertNoHandlerYet(method: string): void {
 		if (this.chainHandlerFn !== undefined)
@@ -578,7 +576,7 @@ export class CommandBuilder<
 		I,
 		PReg extends SealedEventRegistry,
 		F extends Record<string, FilterExpr<PReg>>,
-		M extends PreconditionMetadata,
+		M extends RequirementMetadata,
 	>(
 		this: CommandBuilder<
 			EReg,
@@ -593,7 +591,7 @@ export class CommandBuilder<
 			Name
 		>,
 		key: K,
-		precondition: PreconditionDescription<I, PReg, F, M>,
+		requirement: RequirementDescription<I, PReg, F, M>,
 		map: (payload: S.Schema.Type<Input>) => I
 	): CommandBuilder<
 		EReg,
@@ -601,7 +599,7 @@ export class CommandBuilder<
 		Emits,
 		Services,
 		Requirements & {
-			[P in K]: BoundPrecondition<S.Schema.Type<Input>, I, PReg, F, M>
+			[P in K]: BoundRequirement<S.Schema.Type<Input>, I, PReg, F, M>
 		},
 		Queries,
 		HandlerState,
@@ -610,8 +608,8 @@ export class CommandBuilder<
 		Name
 	> {
 		this.assertNoHandlerYet("require")
-		const bound: BoundPrecondition<S.Schema.Type<Input>, I, PReg, F, M> = {
-			description: precondition,
+		const bound: BoundRequirement<S.Schema.Type<Input>, I, PReg, F, M> = {
+			description: requirement,
 			map,
 		}
 		return new CommandBuilder(
@@ -622,7 +620,7 @@ export class CommandBuilder<
 			this.emitTags,
 			// The computed key `[key]` widens to `{ [x: string]: … }`; it is `K`.
 			{ ...this.requirements, [key]: bound } as Requirements & {
-				[P in K]: BoundPrecondition<S.Schema.Type<Input>, I, PReg, F, M>
+				[P in K]: BoundRequirement<S.Schema.Type<Input>, I, PReg, F, M>
 			},
 			this.queryFilters,
 			undefined,
@@ -693,8 +691,8 @@ export class CommandBuilder<
 	 * field that names none. A key a `.query()` already declared does not
 	 * compile (and dies at run time, since `.query()` keys are computed).
 	 *
-	 * `.queryById` results are NOT available to `.require()` preconditions
-	 * (precondition mappers are payload-only). A requirement reads an event by
+	 * `.queryById` results are NOT available to `.require()` requirements
+	 * (requirement mappers are payload-only). A requirement reads an event by
 	 * id in its `resolve` step (`.resolvedFilters`).
 	 */
 	queryById<K extends string, T extends keyof EReg["events"] & string>(
@@ -1030,8 +1028,8 @@ export class CommandBuilder<
 
 		// Erased here; the metadata's `errorTypeName`s are the literals
 		// `RequirementErrors<Requirements>` reads.
-		const preconditionErrors = Object.values(requirements).flatMap(
-			(bound): ReadonlyArray<PreconditionErrorInfo> => [
+		const requirementErrors = Object.values(requirements).flatMap(
+			(bound): ReadonlyArray<RequirementErrorInfo> => [
 				{
 					errorTypeName: bound.description.metadata.errorTypeName,
 					defaultMessage: bound.description.metadata.defaultMessage,
@@ -1046,8 +1044,8 @@ export class CommandBuilder<
 			inputSchema,
 			emits: emitTags,
 			replySchema,
-			preconditionErrors: preconditionErrors as ReadonlyArray<
-				PreconditionErrorInfo<RequirementErrors<Requirements>>
+			requirementErrors: requirementErrors as ReadonlyArray<
+				RequirementErrorInfo<RequirementErrors<Requirements>>
 			>,
 			execute: Effect.fn(`command.${name}.execute`)(
 				function* (_payload: unknown) {
@@ -1082,22 +1080,22 @@ export class CommandBuilder<
 
 					// 1. Resolve the requirements' inputs and filters (without the
 					// Actor). A `resolve` step reads only immutable facts (B-14).
-					const runtimePreconditions = yield* resolvePreconditions(
+					const runtimeRequirements = yield* resolveRequirements(
 						requirements,
 						payload,
 						makeFactReader(eventRegistry, store),
 						requirementConcurrency
 					).pipe(withoutActor)
 
-					const preconditionNames = runtimePreconditions.map((i) => i.key)
+					const requirementNames = runtimeRequirements.map((i) => i.key)
 					yield* Effect.annotateCurrentSpan({
-						"command.precondition_count": runtimePreconditions.length,
-						"command.preconditions": preconditionNames.join(","),
+						"command.requirement_count": runtimeRequirements.length,
+						"command.requirements": requirementNames.join(","),
 					})
 
-					yield* Effect.logTrace("Resolved runtime preconditions", {
-						preconditionCount: runtimePreconditions.length,
-						preconditions: preconditionNames,
+					yield* Effect.logTrace("Resolved runtime requirements", {
+						requirementCount: runtimeRequirements.length,
+						requirements: requirementNames,
 					})
 
 					// Every read of the context, by where its stream goes: the
@@ -1127,7 +1125,7 @@ export class CommandBuilder<
 								ids: [id as EventIdBrand<typeof tag>],
 							}),
 						})),
-						...runtimePreconditions.flatMap(({ rule }, requirement) =>
+						...runtimeRequirements.flatMap(({ rule }, requirement) =>
 							Object.entries(rule.filters).map(([key, filter]) => ({
 								slot: { _tag: "Requirement" as const, requirement, key },
 								filter,
@@ -1169,7 +1167,7 @@ export class CommandBuilder<
 					// Each read's stream, to the slot that declared it.
 					const queryStreams: Record<string, ContextStream<EReg>> = {}
 					const requirementStreams: Array<Record<string, ContextStream<EReg>>> =
-						runtimePreconditions.map(() => ({}))
+						runtimeRequirements.map(() => ({}))
 					for (const [index, { slot }] of reads.entries()) {
 						// The context's rows are the nodes its filters matched.
 						const stream = Option.match(captured, {
@@ -1195,24 +1193,24 @@ export class CommandBuilder<
 
 					// 3. Validate every requirement (without the Actor), with bounded
 					// concurrency; the violations keep declaration order.
-					yield* Effect.logTrace("Validating preconditions", {
-						preconditionCount: runtimePreconditions.length,
+					yield* Effect.logTrace("Validating requirements", {
+						requirementCount: runtimeRequirements.length,
 					})
 
 					const outcomes = yield* Effect.forEach(
-						runtimePreconditions,
+						runtimeRequirements,
 						({ key, input, rule, metadata }, index) =>
 							Effect.gen(function* () {
 								const outcome = yield* rule.validate(input, requirementStreams[index]!)
 								if (outcome === true) {
-									yield* Effect.logTrace("Precondition validated", { precondition: key })
-									return Option.none<PreconditionViolation>()
+									yield* Effect.logTrace("Requirement validated", { requirement: key })
+									return Option.none<RequirementViolation>()
 								}
-								yield* Effect.logTrace("Precondition validation failed", {
-									precondition: key,
+								yield* Effect.logTrace("Requirement validation failed", {
+									requirement: key,
 								})
 								const named = outcome === false ? undefined : outcome
-								// The refusal names one of the errors the precondition declares.
+								// The refusal names one of the errors the requirement declares.
 								const refusal = yield* Option.match(Option.fromNullishOr(named?.errorTypeName), {
 									onNone: () => Effect.succeed(metadata),
 									onSome: (errorTypeName) =>
@@ -1225,15 +1223,15 @@ export class CommandBuilder<
 												onNone: () =>
 													Effect.die(
 														new Error(
-															`Precondition "${key}" refused with ${errorTypeName}, which it does not declare.`
+															`Requirement "${key}" refused with ${errorTypeName}, which it does not declare.`
 														)
 													),
 												onSome: Effect.succeed,
 											}
 										),
 								})
-								return Option.some<PreconditionViolation>({
-									preconditionName: key,
+								return Option.some<RequirementViolation>({
+									requirementName: key,
 									errorTypeName: refusal.errorTypeName,
 									message: named?.message ?? refusal.defaultMessage,
 									...(named?.subjectId === undefined ? {} : { subjectId: named.subjectId }),
@@ -1245,19 +1243,19 @@ export class CommandBuilder<
 					const violations = Arr.getSomes(outcomes)
 					if (Arr.isReadonlyArrayNonEmpty(violations)) {
 						return yield* Effect.fail(
-							new PreconditionViolationError({ ...violations[0], violations })
+							new RequirementFailed({ ...violations[0], violations })
 						)
 					}
 
 					yield* Effect.annotateCurrentSpan({
-						"command.preconditions_validated": true,
+						"command.requirements_validated": true,
 					})
 
 					// 4. Construct Final Handler Context
 					const handlerContext: Parameters<typeof chainHandlerFn>[0]["filterResults"] = {
 						queries: queryStreams,
-						preconditions: Object.fromEntries(
-							runtimePreconditions.map(({ key }, index) => [key, requirementStreams[index]!])
+						requirements: Object.fromEntries(
+							runtimeRequirements.map(({ key }, index) => [key, requirementStreams[index]!])
 						),
 					}
 
@@ -1341,13 +1339,13 @@ export class CommandBuilder<
 										while: (e) => Predicate.isTagged(e, "OptimisticLockError"),
 									}),
 						// 1. Domain errors → Either.left (span stays UNSET)
-						Effect.catchTag("PreconditionViolationError", (e) =>
+						Effect.catchTag("RequirementFailed", (e) =>
 							Effect.gen(function* () {
 								yield* Effect.annotateCurrentSpan({
 									"command.success": false,
-									"command.outcome": "precondition_rejected",
-									"command.precondition_error": e.errorTypeName,
-									"command.precondition_message": e.message ?? "",
+									"command.outcome": "requirement_failed",
+									"command.requirement_error": e.errorTypeName,
+									"command.requirement_message": e.message ?? "",
 								})
 								return Result.fail(e as CommandDomainError)
 							})

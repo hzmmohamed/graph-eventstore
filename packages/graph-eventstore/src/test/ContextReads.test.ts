@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Exit, Option, Record as Rec, Ref, Schema as S, Stream } from "effect"
 
 import { CommandRegistry } from "../CommandRegistry.js"
+import * as Requirement from "../Requirement.js"
 import {
 	contextReadKey,
 	dedupeContextFilters,
@@ -339,13 +340,12 @@ describe("readContext", () => {
 	})
 })
 
-// The builder: a `.query()` and two preconditions declaring the same filter
+// The builder: a `.query()` and two requirements declaring the same filter
 // read it once, and the handler and both validations see the same rows.
 const cmdRegistry = new CommandRegistry(stressRegistry)
 
 const PostsCounted = (label: string, seen: Array<string>) =>
-	cmdRegistry
-		.definePrecondition({
+	Requirement.make(cmdRegistry, {
 			name: `Posts counted ${label}`,
 			description: "Reads the organization's posts twice.",
 			errorTypeName: "NoPostsError",
@@ -363,7 +363,7 @@ const PostsCounted = (label: string, seen: Array<string>) =>
 		)
 
 describe("CommandBuilder context reads", () => {
-	it.layer(MemoryTestLayer())("dedupe across preconditions and queries", (it) => {
+	it.layer(MemoryTestLayer())("dedupe across requirements and queries", (it) => {
 		it.effect("reads an equal filter once for the whole command", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore

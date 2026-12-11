@@ -6,6 +6,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { Effect, Result, Schema as S, Stream } from "effect"
 
 import { CommandRegistry } from "../CommandRegistry.js"
+import * as Requirement from "../Requirement.js"
 import { EventRegistry } from "../EventRegistry.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
@@ -65,8 +66,7 @@ describe("A requirement of another registry (R04)", () => {
 	const company = new EventRegistry({ ...assets.events, ...shipping.events })
 
 	const assetCommands = new CommandRegistry(assets)
-	const DeviceStillHeld = assetCommands
-		.definePrecondition({
+	const DeviceStillHeld = Requirement.make(assetCommands, {
 			name: "Device still held",
 			description: "The issue has no return.",
 			errorTypeName: "DeviceReturned",
@@ -144,7 +144,7 @@ describe("A requirement of another registry (R04)", () => {
 				const refused = yield* scan.execute({ deviceIssue, at: "door" })
 				if (Result.isSuccess(refused)) return expect.fail("scan accepted after the return")
 				expect(refused.failure).toMatchObject({
-					_tag: "PreconditionViolationError",
+					_tag: "RequirementFailed",
 					errorTypeName: "DeviceReturned",
 				})
 			})

@@ -2,7 +2,7 @@
 
 # Event Sourcing for True Agility
 
-> **Current status (2026-10-11):** A distillation of Ralf Westphal's articles (see the footnotes). The principles — no aggregates, per-command consistency, events referencing events, slices over one stream — are what RouteLab is built on. **All examples (courses, bowling, notes, orders) are illustrative pseudocode, not RouteLab events or APIs.** Where RouteLab's implementation (`packages/graph-eventstore/src`, events in `packages/events/src/events.ts`, commands in `packages/commands/src/commands.ts`) differs from the essay's suggestions, short "In RouteLab" notes below say so. The main differences: event ids are **content-addressed** (SHA-256 of tag, payload, occurredAt and backlinks — never a UUID, never in the payload), so two devices recording the same fact converge on one id; backlinks are a typed, top-level field declared per event in the `EventRegistry` (single tag, union of tags, or `opt(...)`; multi-valued `many(...)` is planned), and authors declare only direct parents — the store derives the transitive closure; CCC is the `CommandRegistry` precondition API; there is no Apache AGE. Next steps: [`../roadmap.md`](../roadmap.md) (W1 replication and `many()` backlinks: [`../../plans/2026-10-11-one-replication-api-implementation.md`](../../plans/2026-10-11-one-replication-api-implementation.md); authorization: [`../authorization.md`](../authorization.md)). The event-store mechanics as they were first prototyped are in [`DAG-ARCHITECTURE.md`](./DAG-ARCHITECTURE.md) (historical).
+> **Current status (2026-10-11):** A distillation of Ralf Westphal's articles (see the footnotes). The principles — no aggregates, per-command consistency, events referencing events, slices over one stream — are what RouteLab is built on. **All examples (courses, bowling, notes, orders) are illustrative pseudocode, not RouteLab events or APIs.** Where RouteLab's implementation (`packages/graph-eventstore/src`, events in `packages/events/src/events.ts`, commands in `packages/commands/src/commands.ts`) differs from the essay's suggestions, short "In RouteLab" notes below say so. The main differences: event ids are **content-addressed** (SHA-256 of tag, payload, occurredAt and backlinks — never a UUID, never in the payload), so two devices recording the same fact converge on one id; backlinks are a typed, top-level field declared per event in the `EventRegistry` (single tag, union of tags, or `opt(...)`; multi-valued `many(...)` is planned), and authors declare only direct parents — the store derives the transitive closure; CCC is the `CommandRegistry` requirement API; there is no Apache AGE. Next steps: [`../roadmap.md`](../roadmap.md) (W1 replication and `many()` backlinks: [`../../plans/2026-10-11-one-replication-api-implementation.md`](../../plans/2026-10-11-one-replication-api-implementation.md); authorization: [`../authorization.md`](../authorization.md)). The event-store mechanics as they were first prototyped are in [`DAG-ARCHITECTURE.md`](./DAG-ARCHITECTURE.md) (historical).
 
 ## Core Problem
 
@@ -167,7 +167,7 @@ Ensure prerequisites still hold:
 
 This is **generalized optimistic locking** for event stores[^8]. Instead of checking a single stream version, verify that the filtered event set hasn't changed.
 
-> **In RouteLab:** a command's filters come from its preconditions, each built with `cmdRegistry.definePrecondition(meta).input(S).filters((input) => ({ key: makeLineageEventFilter(...) })).validate(...)` and attached with `.require(key, precondition, (payload) => input)`. The store's `captureContext(filters)` pins the context to a sequence number, and `append(chain, { validatedAgainst: context })` fails with `OptimisticLockError` if a matching event arrived since. Existence and lifecycle are not checked here: they are enforced by the backlinks themselves (a parent must exist to be linked).
+> **In RouteLab:** a command's filters come from its requirements, each built with `Requirement.make(cmdRegistry, meta).input(S).filters((input) => ({ key: makeLineageEventFilter(...) })).validate(...)` and attached with `.require(key, requirement, (payload) => input)`. The store's `captureContext(filters)` pins the context to a sequence number, and `append(chain, { validatedAgainst: context })` fails with `OptimisticLockError` if a matching event arrived since. Existence and lifecycle are not checked here: they are enforced by the backlinks themselves (a parent must exist to be linked).
 
 ### Example: Enroll Student in Course
 
@@ -267,7 +267,7 @@ Arbitrary number of product IDs—no aggregate design needed.
 
 ### Key Insights
 
-1. **Fine-grained consistency**: No need to reason about aggregate boundaries. Each command specifies exactly which events matter for its invariants through its query filter.
+1. **Fine-grained consistency**: No need to reason about aggregate boundaries. Each command specifies exactly which events matter for its requirements through its query filter.
 
 2. **Dynamic boundaries**: The consistency boundary (context) is determined at runtime by the query, not designed upfront as fixed aggregate streams.
 
@@ -1806,7 +1806,7 @@ The event stream becomes the universal substrate—a simple, append-only log of 
 Ralf Westphal's articles, which the footnotes below cite by title:
 
 - [True Agility Requires Event Sourcing](https://ralfwestphal.substack.com/p/true-agility-requires-event-sourcing): why aggregates and a single model block incremental development, and why events don't.
-- [Command Context Consistency](https://ralfwestphal.substack.com/p/command-context-consistency): each command defines the slice of history it must be consistent with, instead of an aggregate boundary. This is the model behind the command registry and its preconditions.
+- [Command Context Consistency](https://ralfwestphal.substack.com/p/command-context-consistency): each command defines the slice of history it must be consistent with, instead of an aggregate boundary. This is the model behind the command registry and its requirements.
 - [Slice me nice](https://ralfwestphal.substack.com/p/slice-me-nice): features as command and query slices that share only the event stream.
 - [Scoping Events](https://ralfwestphal.substack.com/p/scoping-events): hierarchical chains of events instead of domain models. Events reference the events that scope them, which became this library's backlinks and its event DAG.
 

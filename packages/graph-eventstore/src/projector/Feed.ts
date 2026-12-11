@@ -7,7 +7,7 @@
  * not. No events go through a PubSub: the only fan-out is the position's
  * `SubscriptionRef.changes`, a stream of numbers that wakes the cursors.
  *
- * The window's invariant (property-tested in Feed.test.ts): every stored row
+ * The window's property (property-tested in Feed.test.ts): every stored row
  * with `lo < seq ≤ hi` of a tag this build knows is in `entries` (decoded, or
  * as an `UndecodableEvent` marker), ascending by sequence; `hi` never moves
  * backwards and never passes the safe frontier. A consumer decides between
@@ -95,7 +95,7 @@ const sumBytes = (entries: ReadonlyArray<Entry>) => Arr.reduce(entries, 0, (n, e
  * Drops from `lo` upwards until both caps hold. A single entry larger than the
  * byte cap stays (the cap is on the sum); `events = 0` empties the window.
  * `lo` becomes the last dropped entry's sequence: nothing between it and the
- * first kept entry was stored, so the invariant holds.
+ * first kept entry was stored, so the property holds.
  */
 export const trim = (w: WindowState, caps: WindowCaps): WindowState => {
 	const n = w.entries.length

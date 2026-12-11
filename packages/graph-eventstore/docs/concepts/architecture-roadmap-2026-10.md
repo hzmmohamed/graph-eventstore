@@ -49,7 +49,7 @@
 | The dashboard and GraphQL | Move read-your-writes screens to Effect RPC progressively, keep PostGraphile for analytics; or plan a full exit | After the query-registry pilot |
 | Unused `moduleMutation` remote strategies | Keep on the new API or delete | During replication Phase A |
 | When yielded-auth replaces better-auth | After Effect 4; needs composable registries | After Effect 4 lands |
-| Category validity on write (project membership, retirement, post ⊆ scheme) | Command preconditions; cheap once categories are backlinks | Follow-up after replication Phase C |
+| Category validity on write (project membership, retirement, post ⊆ scheme) | Command requirements; cheap once categories are backlinks | Follow-up after replication Phase C |
 | Cloudflare as a real target | Stays exploration until a profile spike proves sync, commands and scoped queries on Durable Objects. Research says Cloudflare fits the edge only today: Hyperdrive has no LISTEN/NOTIFY or advisory locks, and Alchemy v2 requires Effect 4 | After the query registry and effect-qb tables |
 | Shard unit: project cone or network-model cone | Projects backlink their network model, so a project's cone does not contain its network; 13 read models need the network-model cone, 11 only the project cone. Options: shard by network model; or shard by project with its network model copied in as an ancestor | Before the W7 spike |
 | How project-scoped readers find pings | Add a survey backlink to pings captured during a survey (recommended by the audit), or join by time window over survey intervals | With the location-shard design (W8) |

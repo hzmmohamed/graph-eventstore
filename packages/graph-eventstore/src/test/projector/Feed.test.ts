@@ -1,5 +1,5 @@
 /**
- * The shared feed's window (shared feed plan §4.2–4.4, T2): the invariant
+ * The shared feed's window (shared feed plan §4.2–4.4, T2): its property
  * under random fills, trims and restarts, `take` on each branch, and the feed
  * over the memory store. The Postgres behaviour (late join under concurrent
  * appends, slow lanes, lease loss) is in Feed.pg.test.ts.
@@ -94,7 +94,7 @@ const apply = (
 	return Feed.fill(w, Arr.map(page, entryOf), complete, caps)
 }
 
-const checkInvariant = (
+const checkWindow = (
 	rows: ReadonlyArray<Row>,
 	caps: Feed.WindowCaps,
 	before: WindowState,
@@ -124,7 +124,7 @@ describe("feed window", () => {
 			fc.property(rowsArb, capsArb, fc.array(opArb, { maxLength: 40 }), (rows, caps, ops) => {
 				Arr.reduce(ops, Feed.emptyWindow(0), (w, op) => {
 					const next = apply(rows, caps, w, op)
-					checkInvariant(rows, caps, w, next)
+					checkWindow(rows, caps, w, next)
 					return next
 				})
 			}),

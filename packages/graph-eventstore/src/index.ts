@@ -1,6 +1,6 @@
 export * as Actor from "./Actor.js"
 export * from "./CommandRegistry.js"
-export { PreconditionViolated, type PreconditionOutcome } from "./DomainPrecondition.js"
+export * as Requirement from "./Requirement.js"
 export {
 	type CommandDefinition,
 	type CommandDomainError,
@@ -9,9 +9,9 @@ export {
 	type CommandLimits,
 	type CommandSuccess,
 	DEFAULT_REQUIREMENT_CONCURRENCY,
-	type PreconditionErrorInfo,
-	PreconditionViolation,
-	PreconditionViolationError,
+	type RequirementErrorInfo,
+	RequirementViolation,
+	RequirementFailed,
 	UndeclaredEventEmitted,
 } from "./CommandBuilder.js"
 export { Sequenced } from "./Sequenced.js"

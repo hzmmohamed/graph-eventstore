@@ -8,6 +8,7 @@
 import { Effect, Schema as S, Stream } from "effect"
 
 import { CommandRegistry } from "../CommandRegistry.js"
+import * as Requirement from "../Requirement.js"
 import { EventRegistry } from "../EventRegistry.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { stressRegistry } from "./fixtures.js"
@@ -30,8 +31,7 @@ type Equals<A, B> =
 
 const library = new CommandRegistry(stressRegistry)
 
-const NotOnLoan = library
-	.definePrecondition({
+const NotOnLoan = Requirement.make(library, {
 		name: "Not on loan",
 		description: "The copy is on the shelf.",
 		errorTypeName: "BookOnLoan",
@@ -137,8 +137,7 @@ void shared
 makeLineageEventFilter(shipping, "DeviceReturned", {})
 
 // A rule Assets owns and offers to others: typed by Assets' own registry.
-const DeviceStillHeld = new CommandRegistry(assets)
-	.definePrecondition({
+const DeviceStillHeld = Requirement.make(new CommandRegistry(assets), {
 		name: "Device still held",
 		description: "The issue has no return.",
 		errorTypeName: "DeviceReturned",
@@ -163,7 +162,7 @@ const scan = shippingCommands
 	.handler(({ payload, filterResults }, chain) => {
 		// The requirement's context is typed by Assets' registry, not Shipping's.
 		const returns: Stream.Stream<BasicLiveEventNode<typeof assets, "DeviceReturned">> =
-			filterResults.preconditions.held.returns
+			filterResults.requirements.held.returns
 		void returns
 		return chain.add("scan", {
 			tag: "PackageScanned",

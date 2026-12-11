@@ -2476,7 +2476,7 @@ export const make = <Reg extends SealedEventRegistry>(
 
 						// Serialise appends. Held until this transaction commits, so:
 						// (1) the conflict check below sees every earlier commit, which is
-						//     what makes invariants hold under concurrency (READ COMMITTED
+						//     what makes requirements hold under concurrency (READ COMMITTED
 						//     alone lets two commands both pass, then both commit), and
 						// (2) commits land in sequence_number order, so a checkpoint "up
 						//     to N" can never overtake an N-1 still in flight.

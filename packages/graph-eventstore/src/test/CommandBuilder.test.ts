@@ -5,10 +5,10 @@ import * as Actor from "../Actor.js"
 import { CommandRegistry } from "../CommandRegistry.js"
 import {
 	DEFAULT_REQUIREMENT_CONCURRENCY,
-	PreconditionViolationError,
+	RequirementFailed,
 	UndeclaredEventEmitted,
 } from "../CommandBuilder.js"
-import { PreconditionViolated } from "../DomainPrecondition.js"
+import * as Requirement from "../Requirement.js"
 import { DraftEventChain } from "../DraftEventChain.js"
 import {
 	CommutativityViolationError,
@@ -24,7 +24,6 @@ import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { Sequenced } from "../Sequenced.js"
 import { MemoryTestLayer, stressRegistry } from "./fixtures.js"
 
-import type { PreconditionOutcome } from "../DomainPrecondition.js"
 import type { EventIdBrand } from "../GraphNode.js"
 
 // Use the stressRegistry from fixtures which has proper versioned events
@@ -56,8 +55,7 @@ describe("CommandBuilder - services and the Actor (T33)", () => {
 		it.effect("the handler reads the Actor with yield*; a requirement does not see it", () =>
 			Effect.gen(function* () {
 				const seenByRequirement: Array<boolean> = []
-				const noActorRule = cmdRegistry
-					.definePrecondition({
+				const noActorRule = Requirement.make(cmdRegistry, {
 						name: "Actor-free",
 						description: "Records whether the Actor is in its context.",
 						errorTypeName: "ActorSeenError",
@@ -261,15 +259,14 @@ describe("CommandBuilder - execution (T34)", () => {
 	/** A requirement whose outcome is `outcome`, after `yields` turns of the scheduler. */
 	const rule = (
 		name: string,
-		outcome: PreconditionOutcome,
+		outcome: Requirement.Outcome,
 		options?: {
 			readonly yields?: number
 			readonly seen?: Array<string>
 			readonly alsoRefusesWith?: ReadonlyArray<{ errorTypeName: string; defaultMessage: string }>
 		}
 	) =>
-		registry
-			.definePrecondition({
+		Requirement.make(registry, {
 				name,
 				description: `Returns ${String(outcome)}.`,
 				errorTypeName: `${name}Error`,
@@ -331,13 +328,13 @@ describe("CommandBuilder - execution (T34)", () => {
 					.build()
 
 				const error = failureOf(yield* cmd.execute({}))
-				expect(error).toBeInstanceOf(PreconditionViolationError)
+				expect(error).toBeInstanceOf(RequirementFailed)
 				expect(error).toMatchObject({
-					preconditionName: "closed",
+					requirementName: "closed",
 					errorTypeName: "ClosedError",
 					message: "Closed refused.",
 					violations: [
-						{ preconditionName: "closed", errorTypeName: "ClosedError", message: "Closed refused." },
+						{ requirementName: "closed", errorTypeName: "ClosedError", message: "Closed refused." },
 					],
 				})
 				expect(yield* store.getLatestSequenceNumber).toBe(before)
@@ -355,7 +352,7 @@ describe("CommandBuilder - execution (T34)", () => {
 					.require("passes", rule("Passes", true, { seen }), () => ({}))
 					.require(
 						"fast",
-						rule("Fast", new PreconditionViolated({ subjectId: "s-1" }), { seen }),
+						rule("Fast", new Requirement.Refused({ subjectId: "s-1" }), { seen }),
 						() => ({})
 					)
 					.handler(openOrg)
@@ -364,11 +361,11 @@ describe("CommandBuilder - execution (T34)", () => {
 				const error = failureOf(yield* cmd.execute({}))
 				// The slow one finished last; it is still reported first.
 				expect(seen).toEqual(["Passes", "Fast", "Slow"])
-				expect(error).toMatchObject({ preconditionName: "slow", errorTypeName: "SlowError" })
-				expect((error as PreconditionViolationError).violations).toEqual([
-					{ preconditionName: "slow", errorTypeName: "SlowError", message: "Slow refused." },
+				expect(error).toMatchObject({ requirementName: "slow", errorTypeName: "SlowError" })
+				expect((error as RequirementFailed).violations).toEqual([
+					{ requirementName: "slow", errorTypeName: "SlowError", message: "Slow refused." },
 					{
-						preconditionName: "fast",
+						requirementName: "fast",
 						errorTypeName: "FastError",
 						message: "Fast refused.",
 						subjectId: "s-1",
@@ -380,7 +377,7 @@ describe("CommandBuilder - execution (T34)", () => {
 		it.effect("a refusal names one of alsoRefusesWith; an undeclared one is a defect", () =>
 			Effect.gen(function* () {
 				const alsoRefusesWith = [{ errorTypeName: "Overbooked", defaultMessage: "Too many." }]
-				const command = (outcome: PreconditionOutcome) =>
+				const command = (outcome: Requirement.Outcome) =>
 					registry
 						.defineCommand("AlsoRefuses", {})
 						.withInput(S.Struct({}))
@@ -390,20 +387,20 @@ describe("CommandBuilder - execution (T34)", () => {
 						.build()
 
 				const named = failureOf(
-					yield* command(new PreconditionViolated({ errorTypeName: "Overbooked" })).execute({})
+					yield* command(new Requirement.Refused({ errorTypeName: "Overbooked" })).execute({})
 				)
 				expect(named).toMatchObject({
-					preconditionName: "capacity",
+					requirementName: "capacity",
 					errorTypeName: "Overbooked",
 					message: "Too many.",
 				})
-				expect(command(false).preconditionErrors).toEqual([
+				expect(command(false).requirementErrors).toEqual([
 					{ errorTypeName: "CapacityError", defaultMessage: "Capacity refused." },
 					...alsoRefusesWith,
 				])
 
 				const exit = yield* Effect.exit(
-					command(new PreconditionViolated({ errorTypeName: "Undeclared" })).execute({})
+					command(new Requirement.Refused({ errorTypeName: "Undeclared" })).execute({})
 				)
 				expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true)
 				expect(String(Cause.squash((exit as Exit.Failure<unknown, unknown>).cause))).toContain(
@@ -418,8 +415,7 @@ describe("CommandBuilder - execution (T34)", () => {
 					Effect.gen(function* () {
 						let running = 0
 						let max = 0
-						const counted = registry
-							.definePrecondition({
+						const counted = Requirement.make(registry, {
 								name: "Counted",
 								description: "Counts the requirements in flight.",
 								errorTypeName: "CountedError",
@@ -703,8 +699,7 @@ describe("CommandBuilder - execution (T34)", () => {
 						.add("post", { tag: "Post", payload: { title: "p" }, backlinks: { org } })
 				)
 				const resolvedOrgs: Array<string> = []
-				const OrgHasPosts = registry
-					.definePrecondition({
+				const OrgHasPosts = Requirement.make(registry, {
 						name: "OrgHasPosts",
 						description: "The project's organization has a post.",
 						errorTypeName: "NoPostsError",
