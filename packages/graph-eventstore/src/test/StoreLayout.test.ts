@@ -4,12 +4,14 @@ import { join } from "node:path"
 
 import { afterAll, describe, expect, it } from "@effect/vitest"
 import { SqliteClient } from "@effect/sql-sqlite-node"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Stream } from "effect"
 import { SqlClient } from "effect/sql"
 
+import { DraftEventChain } from "../DraftEventChain.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { SqliteStoreLayerWith } from "../GraphEventStoreClientSqlite.js"
+import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { describeLayoutContract, layoutRegistry } from "./layoutContract.js"
 
 const table = "layout_events"
@@ -63,6 +65,67 @@ describeLayoutContract("SQLite store", {
 					: Effect.map(schemaVersion, (version) => version !== mark)
 			),
 	},
+})
+
+// The instance id lives in the layout record (`<table>_schema_meta`); a
+// restore that changes it (`docs/architecture/operations.md` §1) makes every
+// position issued before foreign to the restored store (T27c).
+describe("SQLite store: instance id", () => {
+	const instanceTable = "instance_events"
+	const store = () =>
+		SqliteStoreLayerWith(layoutRegistry, { tableName: instanceTable }).pipe(Layer.provideMerge(db()))
+	const things = makeLineageEventFilter(layoutRegistry, "Thing", {})
+	const append = (name: string) =>
+		Effect.gen(function* () {
+			const store = yield* EventStore
+			return yield* store.append(
+				DraftEventChain.create(layoutRegistry).add({ tag: "Thing", payload: { name }, backlinks: {} })
+			)
+		})
+
+	it.effect("a restore that changes the instance id refuses the positions issued before it", () =>
+		Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient
+			yield* sql.unsafe(`DROP TABLE IF EXISTS ${instanceTable}`)
+			yield* sql.unsafe(`DROP TABLE IF EXISTS ${instanceTable}_schema_meta`)
+			const before = yield* Effect.gen(function* () {
+				const store = yield* EventStore
+				const appended = yield* append("before")
+				const filters = { things }
+				const context = yield* store.captureContext<typeof layoutRegistry, typeof filters>(filters)
+				return { appended, context }
+			}).pipe(Effect.provide(store()))
+
+			yield* sql.unsafe(
+				`UPDATE ${instanceTable}_schema_meta SET value = lower(hex(randomblob(16))) WHERE key = 'instance_id'`
+			)
+
+			yield* Effect.gen(function* () {
+				const store = yield* EventStore
+				const read = yield* store.queryStream(things, { upTo: before.appended.position }).pipe(Effect.flip)
+				expect(read._tag).toBe("PositionFromAnotherInstance")
+				yield* append("after")
+				const stale = yield* store
+					.append(
+						DraftEventChain.create(layoutRegistry).add({
+							tag: "Thing",
+							payload: { name: "against the old context" },
+							backlinks: {},
+						}),
+						{ validatedAgainst: before.context }
+					)
+					.pipe(Effect.flip)
+				expect(stale._tag).toBe("PositionFromAnotherInstance")
+				// A fresh position reads as before.
+				const filters = { things }
+				const now = yield* store.captureContext<typeof layoutRegistry, typeof filters>(filters)
+				const names = Array.from(
+					yield* Stream.runCollect(yield* store.queryStream(things, { upTo: now.at }))
+				).map((e) => e.payload.name)
+				expect(names).toEqual(["before", "after"])
+			}).pipe(Effect.provide(store()))
+		}).pipe(Effect.provide(db()))
+	)
 })
 
 describe("memory store: layout (MG01)", () => {

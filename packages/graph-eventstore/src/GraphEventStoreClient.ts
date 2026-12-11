@@ -81,13 +81,6 @@ export type AppendResult<
 	 * As a read's `from`, it reads what came after the chain.
 	 */
 	readonly position: Position
-	/**
-	 * `position`'s numeric view: the highest sequence number across the chain.
-	 *
-	 * @deprecated Kept until T27c (PR72), while callers move to `position`
-	 * (T27a's callers, PR67). Read `position`.
-	 */
-	readonly lastSequenceNumber: SequenceNumber
 }
 
 export type DraftRegistryEventUnionWithNow<
@@ -724,10 +717,7 @@ export class EventStore extends Context.Service<
 		 *
 		 * @param filter - A filter expression (a leaf, or `Filter.or` / `Filter.and` of expressions)
 		 * @param bounds - The read's bounds as positions ({@link QueryBounds}: after
-		 *   `from`, up to and including `upTo`), or, until T27c (PR72), the old
-		 *   positional `maxSequenceNumber`: an upper bound (inclusive)
-		 * @param fromSequenceNumber - Only with the numeric form: a lower bound
-		 *   (inclusive). Deprecated with it (T27c)
+		 *   `from`, up to and including `upTo`)
 		 *
 		 * @example
 		 * ```typescript
@@ -751,14 +741,10 @@ export class EventStore extends Context.Service<
 		 * - Stream processing allows handling large result sets without loading all into memory
 		 */
 		readonly queryStream: {
-			/**
-			 * @deprecated The positional sequence numbers stay until T27c (PR72);
-			 * pass {@link QueryBounds} instead.
-			 */
+			/** Unbounded: every matching event. */
 			<F extends FilterExpr<SealedEventRegistry, string>, Reg extends SealedEventRegistry = RegistryOfFilter<F>>(
 				filter: F,
-				maxSequenceNumber?: number,
-				fromSequenceNumber?: number,
+				bounds?: undefined,
 				readOptions?: ReadOptions
 			): Effect.Effect<
 				Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
@@ -767,7 +753,6 @@ export class EventStore extends Context.Service<
 			<F extends FilterExpr<SealedEventRegistry, string>, Reg extends SealedEventRegistry = RegistryOfFilter<F>>(
 				filter: F,
 				bounds: QueryBounds,
-				fromSequenceNumber?: undefined,
 				readOptions?: ReadOptions
 			): Effect.Effect<
 				Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
@@ -784,14 +769,9 @@ export class EventStore extends Context.Service<
 		 * decodes by compiling its XLSForm — so the caller decodes only those.
 		 */
 		readonly queryEncodedStream: {
-			/**
-			 * @deprecated The positional sequence numbers stay until T27c (PR72);
-			 * pass {@link QueryBounds} instead.
-			 */
+			/** Unbounded: every matching event. */
 			<F extends FilterExpr<SealedEventRegistry, string>>(
-				filter: F,
-				maxSequenceNumber?: number,
-				fromSequenceNumber?: number
+				filter: F
 			): Effect.Effect<
 				Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
 				PersistedStorageError
@@ -835,10 +815,7 @@ export class EventStore extends Context.Service<
 		 *
 		 * @param filter - A filter expression, as for `queryStream`
 		 * @param bounds - The read's bounds as positions ({@link QueryBounds}: after
-		 *   `from`, up to and including `upTo`), or, until T27c (PR72), the old
-		 *   positional `maxSequenceNumber`: an upper bound (inclusive)
-		 * @param fromSequenceNumber - Only with the numeric form: a lower bound
-		 *   (inclusive). Deprecated with it (T27c)
+		 *   `from`, up to and including `upTo`)
 		 *
 		 * @example
 		 * ```typescript
@@ -862,14 +839,9 @@ export class EventStore extends Context.Service<
 		 * - Minimal network transfer (single integer)
 		 */
 		readonly queryCount: {
-			/**
-			 * @deprecated The positional sequence numbers stay until T27c (PR72);
-			 * pass {@link QueryBounds} instead.
-			 */
+			/** Unbounded: every matching event. */
 			<Reg extends SealedEventRegistry, T extends keyof Reg["events"] & string, F extends FilterExpr<Reg, T>>(
-				filter: F,
-				maxSequenceNumber?: number,
-				fromSequenceNumber?: number
+				filter: F
 			): Effect.Effect<number, PersistedStorageError>
 			<Reg extends SealedEventRegistry, T extends keyof Reg["events"] & string, F extends FilterExpr<Reg, T>>(
 				filter: F,

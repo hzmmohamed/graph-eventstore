@@ -114,7 +114,7 @@ const describeStoredRows = (subject: ConformanceStore) =>
 					yield* store.insertReplicatedEvent(good)
 					const reports: Array<UndecodableEvent> = []
 					const events = yield* store
-						.queryStream(makeLineageEventFilter(revisedRegistry, "Thing"), undefined, undefined, {
+						.queryStream(makeLineageEventFilter(revisedRegistry, "Thing"), undefined, {
 							onUndecodable: (e) => Effect.sync(() => void reports.push(e)),
 						})
 						.pipe(Effect.flatMap(Stream.runCollect))
@@ -161,7 +161,7 @@ const describeStoredRows = (subject: ConformanceStore) =>
 					yield* store.insertReplicatedEvent(good)
 					const reports: Array<UndecodableEvent> = []
 					const events = yield* store
-						.queryStream(makeLineageEventFilter(revisedRegistry, "Thing"), undefined, undefined, {
+						.queryStream(makeLineageEventFilter(revisedRegistry, "Thing"), undefined, {
 							onUndecodable: (e) => Effect.sync(() => void reports.push(e)),
 						})
 						.pipe(Effect.flatMap(Stream.runCollect))

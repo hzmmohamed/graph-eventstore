@@ -32,14 +32,6 @@ export interface ReadContext<
 	readonly at: Position
 
 	/**
-	 * The store's sequence number at capture time: `at`'s numeric view.
-	 *
-	 * @deprecated Kept until T27c (PR72): the SQLite conflict check reads it
-	 * until T27c moves it onto `at` (memory and Postgres read `at`). Read `at`.
-	 */
-	readonly atSequence: number
-
-	/**
 	 * The raw filters, preserved for the Store to perform the
 	 * "Consistency Proof" during append.
 	 */

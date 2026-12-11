@@ -1,4 +1,4 @@
-import { describe, expect } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Effect, Option, Schema as S, Stream } from "effect"
 
 import { DraftEventChain } from "../../DraftEventChain.js"
@@ -6,7 +6,6 @@ import { EventRegistry } from "../../EventRegistry.js"
 import { EventStore } from "../../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import { decodePosition, encodePosition } from "../../Position.js"
-import { itEffectUnlessAny } from "./store.js"
 
 import type { PersistedStorageError } from "../../GraphEventStoreClient.js"
 import type { EventIdBrand } from "../../GraphNode.js"
@@ -20,8 +19,8 @@ import type { ConformanceStore } from "./store.js"
  * validatedAgainst })` conflicts by `at`; and a position another store
  * instance issued is refused (`PositionFromAnotherInstance`), never compared.
  * Every store reads position bounds (the callers read by positions since
- * PR67); Postgres checks conflicts by `at` and refuses another instance's
- * context since T27b (PR69), SQLite from T27c (PR72).
+ * PR67); Postgres and SQLite check conflicts by `at` and refuse another
+ * instance's context since T27b (PR69) and T27c (PR72).
  */
 export const positionRegistry = new EventRegistry()
 	.add("Ledger", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
@@ -33,8 +32,6 @@ export const positionRegistry = new EventRegistry()
 
 type Reg = typeof positionRegistry
 
-const POSITIONS = ["T27c"] as const
-
 /** The same position as `position`, as if another store instance had issued it. */
 const fromAnotherInstance = (position: Position): Position =>
 	Option.match(decodePosition(position), {
@@ -44,8 +41,6 @@ const fromAnotherInstance = (position: Position): Position =>
 
 export const describePositionContract = (subject: ConformanceStore) =>
 	describe(`${subject.name}: positions`, () => {
-		const it = itEffectUnlessAny(subject, POSITIONS)
-		const itReads = itEffectUnlessAny(subject, [])
 
 		const ledger = Effect.gen(function* () {
 			const store = yield* EventStore
@@ -81,7 +76,7 @@ export const describePositionContract = (subject: ConformanceStore) =>
 				Effect.map((all) => Array.from(all).map((e) => (e.payload as { amount: number }).amount))
 			)
 
-		itReads("a context's `at` and an append's `position` bound reads", () =>
+		it.effect("a context's `at` and an append's `position` bound reads", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const ledgerId = yield* ledger
@@ -107,15 +102,15 @@ export const describePositionContract = (subject: ConformanceStore) =>
 			}).pipe(Effect.provide(subject.layer(positionRegistry)))
 		)
 
-		it(`the conflict check reads \`at\`, not the numeric view (${POSITIONS.join(", ")})`, () =>
+		it.effect("the conflict check reads `at`", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const ledgerId = yield* ledger
 				const filters = { entries: entries(ledgerId) }
 				const context = yield* store.captureContext<Reg, typeof filters>(filters)
 				yield* entry(ledgerId, 1)
-				// The deprecated numeric view says nothing landed since; `at` says it did.
-				const stale: typeof context = { ...context, atSequence: Number.MAX_SAFE_INTEGER }
+				// An entry the pinned read matches landed after `at`.
+				const stale = context
 				const result = yield* store
 					.append(
 						DraftEventChain.create(positionRegistry).add({
@@ -130,7 +125,7 @@ export const describePositionContract = (subject: ConformanceStore) =>
 			}).pipe(Effect.provide(subject.layer(positionRegistry)))
 		)
 
-		it(`a context from another store instance is refused and stores nothing (${POSITIONS.join(", ")})`, () =>
+		it.effect("a context from another store instance is refused and stores nothing", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const ledgerId = yield* ledger
@@ -154,7 +149,7 @@ export const describePositionContract = (subject: ConformanceStore) =>
 			}).pipe(Effect.provide(subject.layer(positionRegistry)))
 		)
 
-		itReads("a read bounded by another instance's position is refused", () =>
+		it.effect("a read bounded by another instance's position is refused", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const ledgerId = yield* ledger
