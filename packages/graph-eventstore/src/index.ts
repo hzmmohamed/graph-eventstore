@@ -64,17 +64,10 @@ export {
 	EventIdSchema,
 	EventIdString,
 	CanonicalRefusal,
-	OccurrenceNonceSchema,
 	PayloadNotCanonical,
-	PersonalCommitmentSchema,
-	RESERVED_PAYLOAD_MEMBERS,
 	canonicalStringify,
-	checkCanonical,
-	derivePersonalSalt,
 	hashCanonical,
 	hashEvent,
-	normalizePayload,
-	personalCommitment,
 	type EventId,
 } from "./EventHash.js"
 export * from "./LineageEventFilter.js"

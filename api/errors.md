@@ -10,7 +10,7 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 - **MCP**: `tool-error` is a tool result with `isError: true` carrying the error's tagged JSON; `internal-error` is a JSON-RPC internal error.
 - **Sync verdict**: what a submitted chain gets when this error refuses it (`—`: sync never returns it).
 
-48 tags.
+49 tags.
 
 ## definition
 
@@ -32,6 +32,7 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 | `InvalidBacklinkTag` | expected | no | yes | 400 | tool-error | refused | A backlink names an event of a tag the registry does not declare for that key. | `src/GraphEventStoreClient.ts` (`.`) |
 | `MissingCausalParent` | expected | no | yes | 409 | tool-error | refused | A backlink names an event that is neither stored nor earlier in the same chain (rule 1); from `append` it names the event's `tag` and the `backlink` key. | `src/GraphEventStoreClient.ts` (`.`) |
 | `OptimisticLockError` | expected | yes | no | 409 | tool-error | — | The events read by a context changed before the append (internal; a command surfaces a conflict that outlived its retries as `ConflictRetryExhausted`). | `src/GraphEventStoreClient.ts` (`.`) |
+| `PayloadNotCanonical` | expected | no | yes | 400 | tool-error | refused | A payload has no canonical form (U+0000, a lone surrogate, a non-finite number), or a replicated event breaks the canonical-form rules (`docs/spec/event-id.md` §3, §6). | `src/EventHash.ts` (`.`) |
 | `PersistedStorageError` | expected | yes | yes | 503 | tool-error | — | The underlying storage failed (connection, SQL, or a stored row that cannot be read). | `src/GraphEventStoreClient.ts` (`.`) |
 | `UnregisteredEventTag` | expected | no | yes | 400 | tool-error | refused | A replicated event's tag is not declared by this store's registry (`insertReplicatedEvent`, `replicateFromRemote`). | `src/GraphEventStoreClient.ts` (`.`) |
 
