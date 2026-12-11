@@ -45,6 +45,9 @@ whether it ships in the first cut).
       Filter.tag("TaskClosed").where(payload.reason == "duplicate"),
     )
 
+Shorthand (owner, 2026-12-11): a leaf may list several tags, `Filter.tag("A", "B")`, meaning any of
+them with the same narrowing; it is exactly `Filter.or(Filter.tag("A")…, Filter.tag("B")…)`.
+
 Each leaf is evaluated on its own: lineage is never pooled across leaves.
 Within one leaf, several ids under one `tracesTo` key keep meaning "all of
 them". Reads and conflict checks evaluate the same expression, so a command's

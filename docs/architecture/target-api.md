@@ -142,7 +142,9 @@ the measured 2–3× faster checks come from (composable-registries §5).
 ## 2. Filters: explicit combinators
 
 A filter is an expression, never an implicit list. Each leaf is evaluated on its own; reads, counts,
-subscriptions and conflict checks all evaluate the same expression (contract rule 3).
+subscriptions and conflict checks all evaluate the same expression (contract rule 3). Several tags passed to one
+`Filter.tag(...)` mean any of them (owner, 2026-12-11), so the common case needs no `Filter.or`; the narrowing
+methods (`tracesTo`, `window`, `where`) then apply to every listed tag.
 
 ```ts
 import { Filter } from "graph-eventstore"
@@ -150,10 +152,14 @@ import { Filter } from "graph-eventstore"
 const returnsOf = (issue: Id<"DeviceIssued">) =>
   Filter.tag("DeviceReturned").tracesTo(issue)
 
+// Several tags in one leaf: any of them, all narrowed the same way.
 const activityOnPackage = (pkg: Id<"PackageRegistered">) =>
+  Filter.tag("PackageScanned", "CaseOpened", "CaseResolved").tracesTo(pkg)
+
+// Filter.or is for leaves that differ in more than their tag.
+const activityWorthReviewing = (pkg: Id<"PackageRegistered">) =>
   Filter.or(
-    Filter.tag("PackageScanned").tracesTo(pkg),
-    Filter.tag("CaseOpened").tracesTo(pkg),
+    Filter.tag("PackageScanned", "CaseOpened").tracesTo(pkg),
     Filter.tag("CaseResolved").tracesTo(pkg).where((p) => p.outcome !== "DUPLICATE"),
   )
 ```
@@ -198,7 +204,7 @@ export const CourierTrack = Query.make("CourierTrack", {
 // A projector is a query kept warm; a SQL table is an accelerator, conformance-tested against the fold.
 export const OpenCasesByRegion = Query.make("OpenCasesByRegion", {
   params: S.Struct({ region: S.String }),
-  sources: () => Filter.or(Filter.tag("CaseOpened"), Filter.tag("CaseResolved")),
+  sources: () => Filter.tag("CaseOpened", "CaseResolved"),
   fold: OpenCases.fold,
   materialize: Materialize.alwaysWarm(),
 }).pipe(Query.accelerate(Postgres.table("open_cases_by_region", OpenCases.intents)))
