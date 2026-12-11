@@ -34,3 +34,4 @@ Exported classes whose name ends in `Error` or that extend a `TaggedError` const
 | Name | Extends | Source | Entry points |
 |---|---|---|---|
 | `JsonLogicError` | `Error` | `src/errors.ts` | `.` |
+
