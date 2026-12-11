@@ -15,7 +15,8 @@
 		"plan-graph": "node scripts/plan-graph.ts",
 		"import-cycles": "node scripts/import-cycles.ts",
 		"api-report": "node scripts/api-report.ts",
-		"api-report:check": "node scripts/api-report.ts --check"
+		"api-report:check": "node scripts/api-report.ts --check",
+		"bench:types": "node packages/graph-eventstore/bench/types/run.mjs"
 	},
 	"devDependencies": {
 		"@changesets/cli": "^3.1.0",
