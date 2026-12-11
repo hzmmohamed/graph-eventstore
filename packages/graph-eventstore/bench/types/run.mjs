@@ -4,6 +4,7 @@
 //
 //   node bench/types/run.mjs            # everything (about 20 minutes on 20 cores)
 //   node bench/types/run.mjs --quick    # one run per case, 100 and 300 events only (a smoke test)
+//   node bench/types/run.mjs --render   # rewrite RESULTS.md's tables from results.json
 import { execFileSync } from "node:child_process"
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { cpus, totalmem } from "node:os"
@@ -53,7 +54,11 @@ const fixture = (style, form, N, D, features = []) => {
 	return { name, dir, info, f, last: info.lastDomain }
 }
 
-const results = { machine: `${cpus()[0].model}, ${cpus().length} cores, ${Math.round(totalmem() / 2 ** 30)} GB`, tsgo: execFileSync(TSGO, ["--version"], { encoding: "utf8" }).trim(), runs: RUNS, styles: [], features: [], emit: [], extras: [], probes: [] }
+const RENDER = process.argv.includes("--render")
+let results
+if (RENDER) results = JSON.parse(readFileSync(join(HERE, "results.json"), "utf8"))
+else {
+results = { machine: `${cpus()[0].model}, ${cpus().length} cores, ${Math.round(totalmem() / 2 ** 30)} GB`, tsgo: execFileSync(TSGO, ["--version"], { encoding: "utf8" }).trim(), runs: RUNS, styles: [], features: [], emit: [], extras: [], probes: [] }
 rmSync(OUT, { recursive: true, force: true })
 mkdirSync(OUT, { recursive: true })
 const t0 = Date.now()
@@ -146,17 +151,20 @@ rmSync(DTS, { recursive: true, force: true })
 writeFileSync(join(HERE, "results.json"), JSON.stringify(results, null, "\t") + "\n")
 log("wrote results.json")
 
+}
 // ---- RESULTS.md tables ---------------------------------------------------------------------------------
 const s = (x) => (Number.isFinite(x) ? x.toFixed(2) : "—")
 const k = (x) => (Number.isFinite(x) ? Math.round(x / 1000).toLocaleString("en-US") + "k" : "—")
 const ratio = (a, b) => (b > 0 ? (a / b).toFixed(2) + "×" : "—")
 const md = []
-md.push(`Machine: ${results.machine}. \`tsgo\` ${results.tsgo}. Median of ${RUNS} single-threaded run${RUNS > 1 ? "s" : ""}. Floor (a file importing only the library and \`effect\`): ${s(results.floor.check)} s check, ${k(results.floor.inst)} instantiations, ${results.floor.mem} MB.`, "")
+const RUNS_ = results.runs
+const flag = (m) => (m.ok ? "" : ` (**${m.errors.map((e) => e.match(/error (TS\d+)/)?.[1]).join(", ")}**)`)
+md.push(`Machine: ${results.machine}. \`tsgo\` ${results.tsgo}. Median of ${RUNS_} single-threaded run${RUNS_ > 1 ? "s" : ""}. Floor (a file importing only the library and \`effect\`): ${s(results.floor.check)} s check, ${k(results.floor.inst)} instantiations, ${results.floor.mem} MB.`, "")
 md.push("### Probes", "", "| Style | Form | Expected errors raised, nothing else |", "|---|---|---|")
 for (const p of results.probes) md.push(`| ${p.style} | ${p.form} | ${p.ok ? "yes" : "**no**: " + p.errors.slice(0, 2).join("; ").replace(/\|/g, "\\|")} |`)
 md.push("", "### Styles and forms", "", "Check time in seconds; instantiations in thousands; memory in MB. *Whole* is every command file plus one filter on the merged registry; *domain* is the last domain's command file and what it imports; *events* is the registry alone (for modules, with the merge).", "")
 md.push("| Style | Form | Events | Whole (s) | Whole inst. | Whole MB | Domain (s) | Domain inst. | Domain MB | Events (s) | Events inst. |", "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
-for (const r of results.styles) md.push(`| ${r.style} | ${r.form} | ${r.N} | ${s(r.whole.check)} | ${k(r.whole.inst)} | ${r.whole.mem} | ${s(r.domain.check)} | ${k(r.domain.inst)} | ${r.domain.mem} | ${s(r.events.check)} | ${k(r.events.inst)} |`)
+for (const r of results.styles) md.push(`| ${r.style} | ${r.form} | ${r.N} | ${s(r.whole.check)}${flag(r.whole)} | ${k(r.whole.inst)} | ${r.whole.mem} | ${s(r.domain.check)}${flag(r.domain)} | ${k(r.domain.inst)} | ${r.domain.mem} | ${s(r.events.check)}${flag(r.events)} | ${k(r.events.inst)} |`)
 md.push("", "The merge step alone (modules): events with the merge against every module without it.", "", "| Style | Events | Modules only (s) | With merge (s) | Merge (s) | Merge inst. |", "|---|---:|---:|---:|---:|---:|")
 for (const r of results.styles.filter((x) => x.form === "modules")) md.push(`| ${r.style} | ${r.N} | ${s(r.modulesOnly.check)} | ${s(r.events.check)} | ${s(r.events.check - r.modulesOnly.check)} | ${k(r.events.inst - r.modulesOnly.inst)} |`)
 md.push("", "### Features and API shapes (300 events, last domain)", "", "One use per command of the last domain, in a file typed like its commands. *Cost* is what the command file adds over its events (check time and instantiations); the budget is under 2× the baseline per command file: the command file with the feature costs under twice the command file without it (ratio below 2.00×, judged on instantiations, which do not vary between runs).", "")
@@ -176,4 +184,4 @@ const doc = readFileSync(RES, "utf8")
 const [head, rest] = doc.split("<!-- results:begin -->")
 const tail = rest.split("<!-- results:end -->")[1]
 writeFileSync(RES, `${head}<!-- results:begin -->\n${md.join("\n")}\n<!-- results:end -->${tail}`)
-log("wrote RESULTS.md")
+console.log("wrote RESULTS.md")
