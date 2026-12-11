@@ -96,7 +96,7 @@ import {
 	type TagsOfFilter,
 } from "./LineageEventFilter.js"
 import { leavesOf, lineageIds } from "./FilterLeaves.js"
-import { makePostgresFilterCompiler, TAG_LINEAGE, tagLineageCondition } from "./PostgresFilterSql.js"
+import { makePostgresFilterCompiler, TAG_LINEAGE } from "./PostgresFilterSql.js"
 
 import type { SubscribeOptions } from "./Cursor.js"
 import type { DraftEventChain } from "./DraftEventChain.js"
