@@ -5,7 +5,7 @@
  * the pending set as it was (no legacy-column re-queue).
  */
 import { describe, expect, it } from "@effect/vitest"
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Option } from "effect"
 import { SqlClient } from "effect/sql"
 
 import { DraftEventChain } from "../DraftEventChain.js"
@@ -13,6 +13,7 @@ import { EventStore } from "../EventStore.js"
 import { PostgresStoreLayer, postgresStoreSchema } from "../EventStorePostgres.js"
 import { layoutRegistry } from "./layoutContract.js"
 import { describePg, TestSqlLayer } from "./postgresFixtures.js"
+import { SyncQueue, SyncStatus } from "../SyncPorts.js"
 
 import type { PostgresStoreOptions } from "../EventStorePostgres.js"
 
@@ -23,11 +24,17 @@ const dropStore = (table: string) =>
 		)
 	)
 
-/** Builds a store on `table` in the current scope. */
+/** Builds a store on `table` in the current scope: its core, and the sync ports its layer provides. */
 const openStore = (table: string, options: Omit<PostgresStoreOptions, "tableName"> = {}) =>
 	Layer.build(PostgresStoreLayer(layoutRegistry, { tableName: table, ...options })).pipe(
-		Effect.map((context) => Context.get(context, EventStore))
+		Effect.map((context) => ({
+			...Context.get(context, EventStore),
+			queue: Context.getOption(context, SyncQueue),
+			status: Context.getOption(context, SyncStatus),
+		}))
 	)
+
+type OpenStore = Effect.Success<ReturnType<typeof openStore>>
 
 /** Appends `count` distinct events, `perChain` to a chain. */
 const appendThings = (
@@ -55,8 +62,13 @@ const tableExists = (name: string) =>
 		)
 	)
 
-const pendingIds = (store: Context.Service.Shape<typeof EventStore>) =>
-	Effect.map(store.getPendingLocalEvents(), (events) => events.map((e) => e.id as string).sort())
+/** The store's queue: its layer provides one only with `trackPending`. */
+const queueOf = (store: OpenStore) => Option.getOrThrow(store.queue)
+
+const pendingIds = (store: OpenStore) =>
+	Effect.map(queueOf(store).getPendingChains("device"), (chains) =>
+		chains.flatMap((chain) => chain.events.map((e) => e.id as string)).sort()
+	)
 
 describe("postgresStoreSchema: the sync side table (T07)", () => {
 	it("lists no sync table by default, and lists it with trackPending", () => {
@@ -78,7 +90,7 @@ describe("postgresStoreSchema: the sync side table (T07)", () => {
 describePg("Postgres sync side table is opt-in (T07)", () => {
 	it.layer(TestSqlLayer)((it) => {
 		it.effect(
-			"with the default options, 1,000 appends leave no sync table and nothing pending",
+			"with the default options, 1,000 appends leave no sync table and no queue, and every event counts as received",
 			() =>
 				Effect.gen(function* () {
 					const table = "t07_default_events"
@@ -87,10 +99,8 @@ describePg("Postgres sync side table is opt-in (T07)", () => {
 					yield* appendThings(store, "default", 1_000)
 
 					expect(yield* tableExists(`${table}_sync_status`)).toBe(false)
-					expect(yield* store.getPendingLocalEvents()).toEqual([])
-					expect(yield* store.getPendingChains("device")).toEqual([])
-					yield* store.markEventsSynced(["anything"])
-					const stats = yield* store.localStats()
+					expect(Option.isNone(store.queue)).toBe(true)
+					const stats = yield* Option.getOrThrow(store.status).syncProgress()
 					expect(stats).toEqual([
 						{ tag: "Thing", uploaded: 0, pending: 0, blocked: 0, received: 1_000, localOnly: 0 },
 					])
@@ -110,7 +120,7 @@ describePg("Postgres sync side table is opt-in (T07)", () => {
 						expect(yield* tableExists(`${table}_sync_status`)).toBe(true)
 						const all = yield* pendingIds(store)
 						expect(all).toHaveLength(4)
-						yield* store.markEventsSynced(all.slice(0, 2))
+						yield* queueOf(store).recordSyncOutcome(all.slice(0, 2), { _tag: "Synced" })
 						return yield* pendingIds(store)
 					})
 				)

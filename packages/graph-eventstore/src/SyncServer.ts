@@ -43,6 +43,7 @@ import {
 	MissingParentError,
 	PendingDependencyError,
 	type SyncError,
+	SyncInbox,
 	SyncPersistenceError,
 } from "./SyncPorts.js"
 
@@ -315,6 +316,7 @@ type ServedNode = Pick<
  */
 export const make = Effect.gen(function* () {
 	const eventStore = yield* EventStore
+	const inbox = yield* SyncInbox
 	const sequenced = yield* Sequenced
 
 	// Track processed chains for idempotency (chainId -> processedAt)
@@ -384,7 +386,7 @@ export const make = Effect.gen(function* () {
 
 				// Insert each event using insertReplicatedEvent (idempotent via ON CONFLICT DO NOTHING)
 				for (const event of events) {
-					yield* eventStore
+					yield* inbox
 						.insertReplicatedEvent({
 							id: event.id,
 							tag: event.tag,
@@ -937,7 +939,7 @@ export const make = Effect.gen(function* () {
 /**
  * Layer that provides the SyncServer service.
  */
-export const SyncServerLive: Layer.Layer<SyncServer, never, EventStore | Sequenced> = Layer.effect(
+export const SyncServerLive: Layer.Layer<SyncServer, never, EventStore | Sequenced | SyncInbox> = Layer.effect(
 	SyncServer,
 	make
 )

@@ -8,6 +8,7 @@ import { EventStore } from "../EventStore.js"
 import { PostgresStoreLayer } from "../EventStorePostgres.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { describePg, TestSqlLayer } from "./postgresFixtures.js"
+import { SyncInbox } from "../SyncPorts.js"
 import {
 	base,
 	network,
@@ -154,8 +155,8 @@ describePg("Postgres: addBacklink migrations", () => {
 			)
 			// An older build stored them: nothing materialised.
 			yield* Effect.gen(function* () {
-				const store = yield* EventStore
-				yield* Effect.forEach([network, route, ...trips], (e) => store.insertReplicatedEvent(e), {
+				const inbox = yield* SyncInbox
+				yield* Effect.forEach([network, route, ...trips], (e) => inbox.insertReplicatedEvent(e), {
 					discard: true,
 				})
 			}).pipe(Effect.provide(storeLayer(base.seal())))

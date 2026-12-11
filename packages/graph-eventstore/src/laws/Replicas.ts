@@ -53,6 +53,8 @@ import * as Rules from "./Rules.js"
 import type { Scope } from "effect"
 import type { AnyRule, Kind, Merge } from "../Rule.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
+import { SyncInbox } from "../SyncPorts.js"
+
 import type { FetchEventResponse } from "../SyncPorts.js"
 
 // ============================================================================
@@ -266,8 +268,8 @@ const shuffle = <A>(items: ReadonlyArray<A>, next: (bound: number) => number): R
 /** `insertReplicatedEvent`'s verdict on one delivery: taken, or refused for a missing parent. */
 const insert = (wire: FetchEventResponse) =>
 	Effect.gen(function* () {
-		const store = yield* EventStore
-		return yield* store.insertReplicatedEvent(wire).pipe(
+		const inbox = yield* SyncInbox
+		return yield* inbox.insertReplicatedEvent(wire).pipe(
 			Effect.as(true),
 			Effect.catchTag("MissingCausalParent", () => Effect.succeed(false)),
 			Effect.orDie
@@ -299,7 +301,7 @@ export const make = (
 				throw new RangeError(`Replicas: no replica ${replica} of ${k}`)
 			}
 		}
-		const on = <A, E>(replica: number, effect: Effect.Effect<A, E, EventStore | Sequenced>): Effect.Effect<A, E> =>
+		const on = <A, E>(replica: number, effect: Effect.Effect<A, E, EventStore | Sequenced | SyncInbox>): Effect.Effect<A, E> =>
 			Effect.suspend(() => {
 				check(replica)
 				return Effect.provide(effect, stores[replica]!)

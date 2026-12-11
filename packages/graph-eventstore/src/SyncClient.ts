@@ -31,7 +31,6 @@ import {
 	SubscriptionRef,
 } from "effect"
 
-import { EventStore } from "./EventStore.js"
 import { PushScheduler } from "./PushScheduler.js"
 import {
 	BatchTooLargeError,
@@ -40,7 +39,7 @@ import {
 	splitByBytes,
 	SyncProtocol,
 } from "./SyncProtocol.js"
-import { ChainTooLargeError, SyncPersistenceError } from "./SyncPorts.js"
+import { ChainTooLargeError, SyncPersistenceError, SyncQueue } from "./SyncPorts.js"
 import type { ChainAck, SubmitChainRequest } from "./SyncProtocol.js"
 import type { SyncError } from "./SyncPorts.js"
 
@@ -364,9 +363,9 @@ export type PushBudget = Pick<WorkerConfig, "batchSize" | "maxEventsPerBatch">
  */
 export const pushOnce = (
 	budget: PushBudget
-): Effect.Effect<PushCycle, never, EventStore | Sender | PushScheduler> =>
+): Effect.Effect<PushCycle, never, SyncQueue | Sender | PushScheduler> =>
 	Effect.gen(function* () {
-		const store = yield* EventStore
+		const queue = yield* SyncQueue
 		const sender = yield* Sender
 		const scheduler = yield* PushScheduler
 
@@ -432,11 +431,11 @@ export const pushOnce = (
 		)
 
 		if (ackedEventIds.length > 0) {
-			yield* store
-				.markEventsSynced(ackedEventIds)
+			yield* queue
+				.recordSyncOutcome(ackedEventIds, { _tag: "Synced" })
 				.pipe(
 					Effect.catch((err) =>
-						Effect.logWarning(`[SyncWorker] markEventsSynced failed: ${String(err)}`)
+						Effect.logWarning(`[SyncWorker] recordSyncOutcome failed: ${String(err)}`)
 					)
 				)
 		}
@@ -476,7 +475,7 @@ export interface DrainResult {
  */
 export const drainPending = (
 	options: PushBudget & { readonly deadline: number }
-): Effect.Effect<DrainResult, never, EventStore | Sender | PushScheduler> =>
+): Effect.Effect<DrainResult, never, SyncQueue | Sender | PushScheduler> =>
 	Effect.gen(function* () {
 		let state: { cycles: number; acked: number; stoppedBy: DrainStop | null } = {
 			cycles: 0,
@@ -522,7 +521,7 @@ export const drainPending = (
  */
 export const SyncWorkerLive = (
 	initialConfig: WorkerConfig = defaultWorkerConfig
-): Layer.Layer<SyncWorker, never, EventStore | Sender | PushScheduler> =>
+): Layer.Layer<SyncWorker, never, SyncQueue | Sender | PushScheduler> =>
 	Layer.effect(
 		SyncWorker,
 		Effect.gen(function* () {

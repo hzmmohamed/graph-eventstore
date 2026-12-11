@@ -12,6 +12,8 @@ import { Context, Effect, Layer } from "effect"
 
 import { EventStore, EventStoreReader, EventStoreWriter, coreOf, pickMembers, readerOf, writerOf } from "./EventStore.js"
 
+import { SyncInbox, SyncQueue, SyncStatus } from "./SyncPorts.js"
+
 import type { Brand, Scope, Stream } from "effect"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { UndecodableEvent } from "./EventStore.js"
@@ -149,8 +151,31 @@ export const prunableOf = (store: Prunable["Service"]): Prunable["Service"] => (
 	deleteEvents: store.deleteEvents,
 })
 
+/** Every sync port, as one object: what a store that implements all three builds. */
+export type SyncPortsInstance = SyncQueue["Service"] & SyncInbox["Service"] & SyncStatus["Service"]
+
+/** The {@link SyncQueue} service of a store instance: its members, the same functions. */
+export const syncQueueOf = (store: SyncQueue["Service"]): SyncQueue["Service"] => ({
+	getPendingChains: store.getPendingChains,
+	recordSyncOutcome: store.recordSyncOutcome,
+})
+
+/** The {@link SyncInbox} service of a store instance. */
+export const syncInboxOf = (store: SyncInbox["Service"]): SyncInbox["Service"] => ({
+	replicateFromRemote: store.replicateFromRemote,
+	insertReplicatedEvent: store.insertReplicatedEvent,
+})
+
+/** The {@link SyncStatus} service of a store instance. */
+export const syncStatusOf = (store: SyncStatus["Service"]): SyncStatus["Service"] => ({
+	syncProgress: store.syncProgress,
+})
+
 /** What a store that is sequenced and prunable builds: one object with every member. */
 export type SequencedPrunableInstance = EventStore["Service"] & Sequenced["Service"] & Prunable["Service"]
+
+/** What a store that is sequenced and prunable and implements the sync ports builds. */
+export type StoreInstance = SequencedPrunableInstance & SyncPortsInstance
 
 /** The services the layer of a sequenced, prunable store provides. */
 export type SequencedPrunableServices =
@@ -160,21 +185,40 @@ export type SequencedPrunableServices =
 	| Sequenced
 	| Prunable
 
+/** The services the layer of a sequenced, prunable store with every sync port provides. */
+export type SyncedStoreServices = SequencedPrunableServices | SyncQueue | SyncInbox | SyncStatus
+
+/** Which sync ports a store's layer provides. */
+export interface SyncPortsProvided {
+	readonly queue: boolean
+	readonly inbox: boolean
+	readonly status: boolean
+}
+
 /**
  * The layer of a store that is sequenced and prunable: the core, its reader
- * and writer views, {@link Sequenced} and {@link Prunable}, all from the one
- * instance `make` builds.
+ * and writer views, {@link Sequenced}, {@link Prunable} and the sync ports
+ * `ports` names, all from the one instance `make` builds. `S` is the services
+ * the caller's type promises; it names no port `ports` leaves out.
  */
-export const sequencedPrunableLayer = <E, R>(
-	make: Effect.Effect<SequencedPrunableInstance, E, R>
-): Layer.Layer<SequencedPrunableServices, E, Exclude<R, Scope.Scope>> =>
+export const storeLayer = <S extends SyncedStoreServices, E, R>(
+	make: Effect.Effect<StoreInstance, E, R>,
+	ports: SyncPortsProvided
+): Layer.Layer<S, E, Exclude<R, Scope.Scope>> =>
 	Layer.effectContext(
-		Effect.map(make, (instance) =>
-			Context.make(EventStore, coreOf(instance)).pipe(
+		Effect.map(make, (instance) => {
+			let context: Context.Context<SyncedStoreServices> = Context.make(EventStore, coreOf(instance)).pipe(
 				Context.add(EventStoreReader, readerOf(instance)),
 				Context.add(EventStoreWriter, writerOf(instance)),
 				Context.add(Sequenced, sequencedOf(instance)),
 				Context.add(Prunable, prunableOf(instance))
-			)
-		)
+			) as Context.Context<SyncedStoreServices>
+			if (ports.queue) context = Context.add(context, SyncQueue, syncQueueOf(instance))
+			if (ports.inbox) context = Context.add(context, SyncInbox, syncInboxOf(instance))
+			if (ports.status) context = Context.add(context, SyncStatus, syncStatusOf(instance))
+			return context as Context.Context<S>
+		})
 	)
+
+/** Every sync port. */
+export const allSyncPorts: SyncPortsProvided = { queue: true, inbox: true, status: true }

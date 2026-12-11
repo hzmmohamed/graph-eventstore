@@ -11,6 +11,7 @@ import { PersonalCommitmentSchema, OccurrenceNonceSchema, hashEvent, toWireEvent
 import { EventRegistry } from "../EventRegistry.js"
 import { EventStore } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
+import { SyncInbox } from "../SyncPorts.js"
 
 describe("reserved payload members", () => {
 	it("a tag's own payload schema may not declare $nonce or $personal", () => {
@@ -39,10 +40,11 @@ describe("strict payload decoding", () => {
 	it.effect("a stored payload with a member its schema does not declare does not decode", () =>
 		Effect.gen(function* () {
 			const store = yield* EventStore
+			const inbox = yield* SyncInbox
 			const at = DateTime.makeUnsafe("2026-01-01T00:00:00Z")
 			const payload = { name: "x", unknown: 1 }
 			const id = toWireEventId(hashEvent({ tag: "Named", payload, occurredAt: at, backlinks: {} }))
-			yield* store.insertReplicatedEvent({ id, tag: "Named", payload, backlinks: {}, occurredAt: at, persistedAt: at })
+			yield* inbox.insertReplicatedEvent({ id, tag: "Named", payload, backlinks: {}, occurredAt: at, persistedAt: at })
 			const read = yield* Effect.exit(store.getById(id as never))
 			expect(Exit.isFailure(read)).toBe(true)
 		}).pipe(

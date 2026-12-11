@@ -13,6 +13,7 @@ import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { PushSchedulerLive } from "../PushScheduler.js"
 import { Sender, pushOnce } from "../SyncClient.js"
 import { ChainValidationError } from "../SyncPorts.js"
+import { pendingEvents } from "./pendingEvents.js"
 
 const registry = new EventRegistry().add("Noted", {
 	domain: "Notes",
@@ -44,7 +45,7 @@ describe("pushOnce", () => {
 			const cycle = yield* pushOnce({ batchSize: 10, maxEventsPerBatch: 100 })
 
 			expect(cycle).toMatchObject({ _tag: "Sent", acked: 0, rejectedChains: 1 })
-			expect(yield* store.getPendingLocalEvents()).toHaveLength(1)
+			expect(yield* pendingEvents).toHaveLength(1)
 		}).pipe(
 			Effect.provide(
 				Layer.mergeAll(PushSchedulerLive("device-1"), rejectingSender).pipe(

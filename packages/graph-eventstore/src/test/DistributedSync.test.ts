@@ -11,6 +11,8 @@ import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { SyncServer, SyncServerLive } from "../SyncServer.js"
 import { SyncProtocol } from "../SyncProtocol.js"
 import { BOOK, libraryRegistry, MARY, seedLibrary } from "./conformance/libraryRegistry.js"
+import { SyncInbox, SyncQueue } from "../SyncPorts.js"
+import { pendingEvents } from "./pendingEvents.js"
 
 import type { FetchEventResponse } from "../SyncPorts.js"
 
@@ -40,7 +42,7 @@ const makeNodeLayer = (_node: string = "events") => {
  * every other test. Content-addressed IDs converge across identical seeds, so a
  * shared store would silently dedup — each test gets its own store instead.
  */
-const nodeTest = (name: string, self: Effect.Effect<void, unknown, EventStore | SyncServer>) =>
+const nodeTest = (name: string, self: Effect.Effect<void, unknown, EventStore | SyncServer | SyncQueue | SyncInbox>) =>
 	it.effect(name, () => self.pipe(Effect.provide(makeNodeLayer())))
 
 // ============================================================================
@@ -73,11 +75,10 @@ describe("Distributed Sync — In-Memory Stores", () => {
 		nodeTest(
 			"should track pending local events",
 			Effect.gen(function* () {
-				const store = yield* EventStore
-				const pendingBefore = yield* store.getPendingLocalEvents()
+				const pendingBefore = yield* pendingEvents
 				yield* seedLibrary
 
-				const pendingAfter = yield* store.getPendingLocalEvents()
+				const pendingAfter = yield* pendingEvents
 				// seedLibrary adds 3 events, all should be pending
 				expect(pendingAfter.length - pendingBefore.length).toBe(3)
 			})
@@ -86,13 +87,13 @@ describe("Distributed Sync — In-Memory Stores", () => {
 		nodeTest(
 			"should mark events as synced",
 			Effect.gen(function* () {
-				const store = yield* EventStore
-				const pendingBefore = yield* store.getPendingLocalEvents()
+				const queue = yield* SyncQueue
+				const pendingBefore = yield* pendingEvents
 				const ids = yield* seedLibrary
 
-				yield* store.markEventsSynced([ids.member, ids.book])
+				yield* queue.recordSyncOutcome([ids.member, ids.book], { _tag: "Synced" })
 
-				const pendingAfter = yield* store.getPendingLocalEvents()
+				const pendingAfter = yield* pendingEvents
 				// 3 new events minus 2 synced = net +1 pending
 				expect(pendingAfter.length - pendingBefore.length).toBe(1)
 			})
@@ -182,10 +183,11 @@ describe("Distributed Sync — In-Memory Stores", () => {
 
 				yield* Effect.gen(function* () {
 					const store = yield* EventStore
+					const inbox = yield* SyncInbox
 
 					// Insert replicated events in dependency order
 					for (const resp of idsAndResponses.responses) {
-						yield* store.insertReplicatedEvent(resp)
+						yield* inbox.insertReplicatedEvent(resp)
 					}
 
 					// Verify: store B can now retrieve these events
@@ -195,7 +197,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 					expect(bookNode.payload).toEqual(BOOK)
 
 					// Verify: replicated events are NOT in pending
-					const pending = yield* store.getPendingLocalEvents()
+					const pending = yield* pendingEvents
 					expect(pending.length).toBe(0)
 				}).pipe(Effect.provide(storeBLayer))
 			})
@@ -233,10 +235,11 @@ describe("Distributed Sync — In-Memory Stores", () => {
 
 				yield* Effect.gen(function* () {
 					const store = yield* EventStore
+					const inbox = yield* SyncInbox
 
 					// Replicate parent events from store A
 					for (const resp of remoteResponses.responses) {
-						yield* store.insertReplicatedEvent(resp)
+						yield* inbox.insertReplicatedEvent(resp)
 					}
 
 					// Return the book locally, referencing the replicated loan
@@ -252,7 +255,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 					expect(result.namedIds.returned).toBeDefined()
 
 					// The return should be in pending (local, unsynced)
-					const pending = yield* store.getPendingLocalEvents()
+					const pending = yield* pendingEvents
 					expect(pending.length).toBe(1)
 					expect(pending[0].tag).toBe("BookReturned")
 
@@ -309,9 +312,9 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				}).pipe(Effect.provide(storeALayer))
 
 				yield* Effect.gen(function* () {
-					const store = yield* EventStore
+					const inbox = yield* SyncInbox
 					for (const resp of storeAResponses) {
-						yield* store.insertReplicatedEvent(resp)
+						yield* inbox.insertReplicatedEvent(resp)
 					}
 				}).pipe(Effect.provide(storeBLayer))
 
@@ -347,7 +350,8 @@ describe("Distributed Sync — In-Memory Stores", () => {
 
 				yield* Effect.gen(function* () {
 					const store = yield* EventStore
-					yield* store.insertReplicatedEvent(storeBLoanResp)
+					const inbox = yield* SyncInbox
+					yield* inbox.insertReplicatedEvent(storeBLoanResp)
 
 					// Store A should now see the loan from store B
 					const loanNode = yield* store.getById(storeBLoanId)
@@ -674,10 +678,10 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				}).pipe(Effect.provide(edgeALayer))
 
 				yield* Effect.gen(function* () {
-					const store = yield* EventStore
+					const inbox = yield* SyncInbox
 					const sequenced = yield* Sequenced
 					for (const resp of edgeAResponses) {
-						yield* store.insertReplicatedEvent(resp)
+						yield* inbox.insertReplicatedEvent(resp)
 					}
 
 					// Central now has all 3 events
@@ -699,10 +703,11 @@ describe("Distributed Sync — In-Memory Stores", () => {
 
 				yield* Effect.gen(function* () {
 					const store = yield* EventStore
+					const inbox = yield* SyncInbox
 					const sequenced = yield* Sequenced
 
 					for (const resp of centralResponses) {
-						yield* store.insertReplicatedEvent(resp)
+						yield* inbox.insertReplicatedEvent(resp)
 					}
 
 					// Edge B has 2 replicated events
@@ -715,7 +720,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 					expect(bookNode.payload).toEqual(BOOK)
 
 					// Edge B has no pending local events
-					const pending = yield* store.getPendingLocalEvents()
+					const pending = yield* pendingEvents
 					expect(pending.length).toBe(0)
 				}).pipe(Effect.provide(edgeBLayer))
 			}).pipe(Effect.scoped)
@@ -729,6 +734,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 			"should not duplicate events when replicated twice",
 			Effect.gen(function* () {
 				const store = yield* EventStore
+				const inbox = yield* SyncInbox
 				const syncServer = yield* SyncServer
 
 				const ids = yield* seedLibrary
@@ -737,8 +743,8 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				})
 
 				// Simulate replicating to self (INSERT OR IGNORE)
-				yield* store.insertReplicatedEvent(response)
-				yield* store.insertReplicatedEvent(response)
+				yield* inbox.insertReplicatedEvent(response)
+				yield* inbox.insertReplicatedEvent(response)
 
 				// The replicated member has the seeded one's id, so INSERT OR IGNORE
 				// leaves one member.

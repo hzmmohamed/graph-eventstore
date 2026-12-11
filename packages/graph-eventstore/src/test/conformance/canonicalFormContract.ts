@@ -14,9 +14,11 @@ import { EventRegistry } from "../../EventRegistry.js"
 import { EventStore, EventStoreReader } from "../../EventStore.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import { Fetcher } from "../../SyncPorts.js"
+import { SyncInbox } from "../../SyncPorts.js"
 
 import type { FetchEventResponse } from "../../SyncPorts.js"
 import type { ConformanceStore } from "./store.js"
+import type { Capability } from "./capabilities.js"
 
 const registry = new EventRegistry()
 	.add("Named", { identity: { key: ["name"] }, payload: S.Struct({ name: S.String }), backlinks: {} })
@@ -44,7 +46,7 @@ const sent = (payload: unknown, extra: Partial<FetchEventResponse> = {}): FetchE
 
 export const describeCanonicalFormContract = (subject: ConformanceStore) =>
 	describe(`${subject.name}: canonical form v1`, () => {
-		const run = <A, E>(self: Effect.Effect<A, E, EventStore | EventStoreReader>) =>
+		const run = <A, E>(self: Effect.Effect<A, E, EventStore | EventStoreReader | Capability>) =>
 			self.pipe(Effect.provideServiceEffect(EventStoreReader, EventStore), Effect.provide(subject.layer(registry)))
 
 		const count = (tag: "Named" | "Revised") =>
@@ -115,9 +117,9 @@ export const describeCanonicalFormContract = (subject: ConformanceStore) =>
 			it.effect("refuses an NFD string with PayloadNotCanonical although its id matches, and stores nothing", () =>
 				run(
 					Effect.gen(function* () {
-						const store = yield* EventStore
+						const inbox = yield* SyncInbox
 						const event = sent({ name: NFD })
-						const error = yield* store.insertReplicatedEvent(event).pipe(Effect.flip)
+						const error = yield* inbox.insertReplicatedEvent(event).pipe(Effect.flip)
 						expect(error).toMatchObject({ _tag: "PayloadNotCanonical", reason: "not NFC", path: "/payload/name" })
 						expect(yield* count("Named")).toBe(0)
 					})
@@ -127,7 +129,7 @@ export const describeCanonicalFormContract = (subject: ConformanceStore) =>
 			it.effect("refuses U+0000, a lone surrogate and a rev that is not a revision, before hashing", () =>
 				run(
 					Effect.gen(function* () {
-						const store = yield* EventStore
+						const inbox = yield* SyncInbox
 						const intact = sent({ name: "x" })
 						const cases: ReadonlyArray<readonly [FetchEventResponse, string, string]> = [
 							[{ ...intact, payload: { name: "a\u0000b" } }, "U+0000", "/payload/name"],
@@ -135,7 +137,7 @@ export const describeCanonicalFormContract = (subject: ConformanceStore) =>
 							[{ ...intact, rev: -1 }, "rev not a revision", "/rev"],
 						]
 						for (const [event, reason, path] of cases) {
-							const error = yield* store.insertReplicatedEvent(event).pipe(Effect.flip)
+							const error = yield* inbox.insertReplicatedEvent(event).pipe(Effect.flip)
 							expect(error).toMatchObject({ _tag: "PayloadNotCanonical", reason, path })
 						}
 						expect(yield* count("Named")).toBe(0)
@@ -147,8 +149,9 @@ export const describeCanonicalFormContract = (subject: ConformanceStore) =>
 				run(
 					Effect.gen(function* () {
 						const store = yield* EventStore
+						const inbox = yield* SyncInbox
 						const event = sent({ name: "x" }, { rev: 3 })
-						yield* store.insertReplicatedEvent(event)
+						yield* inbox.insertReplicatedEvent(event)
 						// Read back as stored: rev 3 is newer than this registry
 						// knows, so a decoding read reports it (NEWER_REVISION).
 						const [node] = yield* store
@@ -162,9 +165,9 @@ export const describeCanonicalFormContract = (subject: ConformanceStore) =>
 			it.effect("replicateFromRemote refuses a remote's non-canonical event", () =>
 				run(
 					Effect.gen(function* () {
-						const store = yield* EventStore
+						const inbox = yield* SyncInbox
 						const event = sent({ name: NFD })
-						const error = yield* store.replicateFromRemote(event.id).pipe(
+						const error = yield* inbox.replicateFromRemote(event.id).pipe(
 							Effect.provideService(Fetcher, Fetcher.of({ fetchEvent: () => Effect.succeed(event) })),
 							Effect.flip
 						)

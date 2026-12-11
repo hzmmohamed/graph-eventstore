@@ -1,5 +1,5 @@
 import { PgClient } from "@effect/sql-pg"
-import type { LocalTagStats } from "./SyncPorts.js"
+import type { LocalTagStats, SyncInbox, SyncStatus } from "./SyncPorts.js"
 import { buildPendingChains, isPending } from "./PendingChains.js"
 import type { PendingChainsOptions, PendingMeta } from "./PendingChains.js"
 import type { LocalOnlyOptions } from "./LocalOnly.js"
@@ -79,8 +79,8 @@ import {
 	readerOf,
 	writerOf,
 } from "./EventStore.js"
-import { Sequenced, sequencedOf, sequencedPrunableLayer } from "./StoreCapabilities.js"
-import type { SequencedPrunableInstance } from "./StoreCapabilities.js"
+import { Sequenced, allSyncPorts, sequencedOf, storeLayer } from "./StoreCapabilities.js"
+import type { SequencedPrunableServices, StoreInstance, SyncedStoreServices } from "./StoreCapabilities.js"
 import {
 	EventNotFoundError,
 	EventStoreSchemaPendingError,
@@ -552,11 +552,11 @@ export interface PostgresStoreOptions extends LocalOnlyOptions {
 	 * Keep the outbound sync queue: a `<table>_sync_status` side table with one
 	 * row per locally appended event not yet marked synced, written in the
 	 * append's transaction (T07, B7). Only a store that pushes its own appends
-	 * somewhere needs it. `false` (the default): no side table, no row per
-	 * append, and the pending members (`getPendingLocalEvents`,
-	 * `getPendingChains`) report nothing pending, `markEventsSynced` does
-	 * nothing, and `localStats` counts every event as received. A side table
-	 * left by an earlier build is neither read nor dropped.
+	 * somewhere needs it, and only with it does the store's layer provide
+	 * `SyncQueue`. `false` (the default): no side table, no row per append, no
+	 * `SyncQueue`, and `SyncStatus.syncProgress` counts every event as
+	 * received. A side table left by an earlier build is neither read nor
+	 * dropped.
 	 */
 	readonly trackPending?: boolean
 }
@@ -565,7 +565,7 @@ export const make = <Reg extends SealedEventRegistry>(
 	eventRegistry: Reg,
 	options?: PostgresStoreOptions
 ): Effect.Effect<
-	SequencedPrunableInstance,
+	StoreInstance,
 	SqlError.SqlError | EventStoreSchemaPendingError | StoreLayoutTooNew,
 	// The scope of the layer that builds the store: its background loops live in it.
 	PgClient.PgClient | Scope.Scope
@@ -1152,10 +1152,10 @@ export const make = <Reg extends SealedEventRegistry>(
 				// sidecar iff the event is locally originated AND not yet synced to
 				// remotes (the old `is_replicated = FALSE AND is_synced = FALSE`).
 				// Rows are inserted in the same transaction as the event insert and
-				// DELETEd by markEventsSynced — the events table is never UPDATEd.
+				// DELETEd by recordSyncOutcome — the events table is never UPDATEd.
 				// This is lossless for the public interface: `is_replicated` /
 				// `is_synced` were only ever read through the conjunction above
-				// (getPendingLocalEvents / getPendingChains), never independently.
+				// (getPendingChains), never independently.
 				// ON DELETE CASCADE keeps dev/test truncation of the events table
 				// working; production events are append-only and never deleted.
 				// Only with `trackPending` (T07): a store that pushes nothing keeps
@@ -1190,7 +1190,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				)
 				// No legacy-column step (T07): stores from before the sidecar kept
 				// `is_replicated` / `is_synced` columns, and every boot re-queued
-				// from them, undoing `markEventsSynced` (B7). Each such store has
+				// from them, undoing `recordSyncOutcome` (B7). Each such store has
 				// booted through builds that copied them into the sidecar, and no
 				// compatibility with them is kept (DR-15); the columns stay, unread.
 			})
@@ -1822,31 +1822,6 @@ export const make = <Reg extends SealedEventRegistry>(
 			})
 
 			/**
-			 * Get all local events not yet synced to remotes.
-			 */
-			const getPendingLocalEvents = (): Effect.Effect<
-				ReadonlyArray<LiveEventNode<Reg>>,
-				PersistedStorageError
-			> =>
-				Effect.gen(function* () {
-					// No queue kept: nothing is pending (T07).
-					if (!trackPending) return []
-					const rows = yield* sql`
-						SELECT e.id, e.tag, e.payload, e.backlinks, e.flat_ids, e.occurred_at, e.persisted_at, e.synced_at, e.rev, e.sequence_number
-						FROM ${sql(table)} e
-						JOIN ${sql(syncStatusTable)} s ON s.event_id = e.id
-						ORDER BY e.sequence_number ASC
-					`.pipe(Effect.mapError((e) => new PersistedStorageError({ message: describeSqlError(e), cause: e })))
-
-					const sendable = rows.filter((row) => isPending(sidecarMeta(row), localOnly))
-					return yield* Effect.forEach(sendable, (row) =>
-						migrator.apply(
-							toLiveEventNode<Reg>(eventRegistry, Schema.decodeUnknownSync(EntrySql)(row))
-						)
-					)
-				}).pipe(Effect.withSpan("postgres_eventstore.get_pending_local_events"))
-
-			/**
 			 * Mark events as synced to remotes.
 			 * Deletes the pending rows from the sync-status sidecar — the
 			 * events table itself is append-only and is never UPDATEd.
@@ -2327,15 +2302,14 @@ export const make = <Reg extends SealedEventRegistry>(
 				layout: { version: knownLayout, idFormat: ID_FORMAT_VERSION },
 				replicateFromRemote,
 				insertReplicatedEvent,
-				getPendingLocalEvents,
-				markEventsSynced,
+				recordSyncOutcome: (eventIds) => markEventsSynced(eventIds),
 				deleteEvents,
 				// The sidecar records only what is still pending (see its design
 				// note above), so a settled event's provenance is gone: this store
 				// cannot tell uploaded from received and reports it as received —
 				// on the hub, that is what nearly all of it is. No parking either.
 				// Without `trackPending` nothing is pending: every event counts as received.
-				localStats: () =>
+				syncProgress: () =>
 					(trackPending
 						? sql`
 						SELECT e.tag,
@@ -3187,14 +3161,32 @@ export const make = <Reg extends SealedEventRegistry>(
 export const liveNodesCreatedTotal = Metric.counter(
 	"graph_eventstore_live_node_instances_created_total"
 )
+/** Why the Postgres store's layer fails to build. */
+type PostgresStoreLayerError = SqlError.SqlError | EventStoreSchemaPendingError | StoreLayoutTooNew
+
 /**
  * The Postgres store's layer: `EventStore`, its reader and writer views,
- * `Sequenced` and `Prunable`, all from one instance.
+ * `Sequenced`, `Prunable`, `SyncInbox` and `SyncStatus`, all from one
+ * instance; with `trackPending: true`, also `SyncQueue`.
  */
-export const PostgresStoreLayer = (
+export function PostgresStoreLayer(
+	registry: SealedEventRegistry,
+	options: PostgresStoreOptions & { readonly trackPending: true }
+): Layer.Layer<SyncedStoreServices, PostgresStoreLayerError, PgClient.PgClient>
+export function PostgresStoreLayer(
 	registry: SealedEventRegistry,
 	options?: PostgresStoreOptions
-) => sequencedPrunableLayer(make(registry, options))
+): Layer.Layer<SequencedPrunableServices | SyncInbox | SyncStatus, PostgresStoreLayerError, PgClient.PgClient>
+export function PostgresStoreLayer(
+	registry: SealedEventRegistry,
+	options?: PostgresStoreOptions
+): Layer.Layer<SyncedStoreServices, PostgresStoreLayerError, PgClient.PgClient> {
+	const trackPending = options?.trackPending ?? false
+	return storeLayer<SyncedStoreServices, PostgresStoreLayerError, PgClient.PgClient | Scope.Scope>(
+		make(registry, options),
+		trackPending ? allSyncPorts : { queue: false, inbox: true, status: true }
+	)
+}
 
 /**
  * Standalone read-side layer: `EventStoreReader` and `Sequenced` over an event

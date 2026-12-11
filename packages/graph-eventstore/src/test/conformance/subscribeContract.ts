@@ -8,6 +8,7 @@ import { EventRegistry } from "../../EventRegistry.js"
 import { or } from "../../Filter.js"
 import { EventStore } from "../../EventStore.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
+import { SyncQueue } from "../../SyncPorts.js"
 
 import type { Scope } from "effect"
 import type { Position } from "../../Position.js"
@@ -119,10 +120,11 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 			run(
 				Effect.gen(function* () {
 					const store = yield* EventStore
+					const queue = yield* SyncQueue
 					const login = yield* appendLogin(T0)
 					const stream = yield* store.subscribe(fixes, { from: "now" })
 					const first = yield* appendFix(login, 1, T0 + 1_000)
-					yield* store.markEventsSynced([first])
+					yield* queue.recordSyncOutcome([first], { _tag: "Synced" })
 					yield* appendFix(login, 2, T0 + 2_000) // sentinel
 					expect(ns(yield* takeN(stream, 2))).toEqual([1, 2])
 				})
@@ -172,13 +174,14 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 				run(
 					Effect.gen(function* () {
 						const store = yield* EventStore
+						const queue = yield* SyncQueue
 						const prunable = yield* Prunable
 						const login = yield* appendLogin(T0)
 						yield* appendFix(login, 1, T0 + 1_000)
 						const head = yield* appendFix(login, 2, T0 + 2_000)
 						const first = yield* takeN(yield* store.subscribe(fixes), 2)
 						const saved: Position = first[1]!.position
-						yield* store.markEventsSynced([head])
+						yield* queue.recordSyncOutcome([head], { _tag: "Synced" })
 						expect(yield* prunable.deleteEvents([head])).toBe(1)
 						yield* appendFix(login, 3, T0 + 3_000)
 						const resumed = yield* takeN(yield* store.subscribe(fixes, { from: saved }), 1)

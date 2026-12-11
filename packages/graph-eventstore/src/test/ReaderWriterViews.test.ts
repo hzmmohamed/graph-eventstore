@@ -24,15 +24,10 @@ type ReaderMembers =
 	| "captureContext"
 	| "query"
 	| "count"
-	| "getPendingLocalEvents"
-	| "getPendingChains"
 
 type WriterMembers =
 	| "registry"
 	| "append"
-	| "replicateFromRemote"
-	| "insertReplicatedEvent"
-	| "markEventsSynced"
 
 const registry = new EventRegistry().add("Ping", {
 	domain: "Test",
@@ -43,10 +38,6 @@ const registry = new EventRegistry().add("Ping", {
 describe("reader and writer views", () => {
 	it("EventStoreReader's members equal the pick of EventStore's", () => {
 		expectTypeOf<EventStoreReader["Service"]>().toEqualTypeOf<Pick<Store, ReaderMembers>>()
-		// One signature for getPendingChains, options included.
-		expectTypeOf<EventStoreReader["Service"]["getPendingChains"]>().toEqualTypeOf<
-			Store["getPendingChains"]
-		>()
 	})
 
 	it("EventStoreWriter's members equal the pick of EventStore's", () => {
@@ -62,11 +53,10 @@ describe("reader and writer views", () => {
 			expect(writer).toEqual(writerOf(store))
 			expect(reader.subscribe).toBe(store.subscribe)
 			expect(writer.append).toBe(store.append)
-			// Capability members stay out of the views.
+			// Capability and sync-port members stay out of the views.
 			expect("head" in reader).toBe(false)
-			expect(Object.keys(writer).sort()).toEqual(
-				["append", "insertReplicatedEvent", "markEventsSynced", "registry", "replicateFromRemote"]
-			)
+			expect("getPendingChains" in reader).toBe(false)
+			expect(Object.keys(writer).sort()).toEqual(["append", "registry"])
 		}).pipe(Effect.provide(InMemoryStoreLayer(registry)))
 	)
 })

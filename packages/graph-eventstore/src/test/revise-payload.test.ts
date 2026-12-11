@@ -20,6 +20,7 @@ import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { decodeStoredPayload } from "../LiveEventNodeBuilder.js"
 import { SyncServer, SyncServerLive } from "../SyncServer.js"
 import { pgEnabled, pgSkipReason, TestSqlLayer } from "./postgresFixtures.js"
+import { SyncInbox } from "../SyncPorts.js"
 
 import type { SealedEventRegistry } from "../EventRegistry.js"
 
@@ -105,7 +106,7 @@ describe("revisePayload", () => {
 const stores: ReadonlyArray<{
 	readonly name: string
 	readonly skip: boolean
-	readonly layer: (registry: SealedEventRegistry) => Layer.Layer<EventStore | Sequenced, unknown>
+	readonly layer: (registry: SealedEventRegistry) => Layer.Layer<EventStore | Sequenced | SyncInbox, unknown>
 }> = [
 	{ name: "in-memory store", skip: false, layer: (r) => InMemoryStoreLayer(r) },
 	{
@@ -143,7 +144,8 @@ const old = {
 const oldId = toWireEventId(hashEvent(old))
 const insertOld = Effect.gen(function* () {
 	const store = yield* EventStore
-	yield* store.insertReplicatedEvent({ ...old, id: oldId, persistedAt: old.occurredAt })
+	const inbox = yield* SyncInbox
+	yield* inbox.insertReplicatedEvent({ ...old, id: oldId, persistedAt: old.occurredAt })
 	return store
 })
 

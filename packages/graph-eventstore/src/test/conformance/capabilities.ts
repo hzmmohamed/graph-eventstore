@@ -3,49 +3,55 @@
  * names per T28). Contexts are core on every store (contract rule 2), so they
  * are not a capability; neither is a frontier.
  *
- * `sequenced` and `prunable` come from the store's layer type
- * ({@link CapabilitiesOf}): a store cannot declare a capability its layer does
- * not provide, nor leave out one it does. The sync flags stay declared until
- * the sync ports take those members off the core (T28, part 3).
+ * Every flag comes from the store's layer type ({@link CapabilitiesOf}): a
+ * store cannot declare a capability or sync port its layer does not provide,
+ * nor leave out one it does.
  *
  * A case that needs a capability is skipped, visibly, on a store that does not
  * have it.
  */
 import type { Prunable, Sequenced } from "../../StoreCapabilities.js"
+import type { SyncInbox, SyncQueue, SyncStatus } from "../../SyncPorts.js"
 
-/** The capability services a store layer may provide. */
-export type Capability = Sequenced | Prunable
+/** The capability and sync-port services a store layer may provide. */
+export type Capability = Sequenced | Prunable | SyncQueue | SyncInbox | SyncStatus
 
 export interface Capabilities {
 	/** {@link Sequenced}: sequence numbers and the head. */
 	readonly sequenced: boolean
 	/** {@link Prunable}: `deleteEvents`. */
 	readonly prunable: boolean
-	/** The outbound queue: `getPendingLocalEvents`, `getPendingChains`, `markEventsSynced`. */
+	/** {@link SyncQueue}: `getPendingChains`, `recordSyncOutcome`. */
 	readonly syncQueue: boolean
-	/** The inbound side: `insertReplicatedEvent`. */
+	/** {@link SyncInbox}: `replicateFromRemote`, `insertReplicatedEvent`. */
 	readonly syncInbox: boolean
+	/** {@link SyncStatus}: `syncProgress`. */
+	readonly syncStatus: boolean
 }
 
-/** The capabilities of a store whose layer provides `Caps`: `sequenced` and `prunable` are fixed by the type. */
+/** The capabilities of a store whose layer provides `Caps`: every flag is fixed by the type. */
 export type CapabilitiesOf<Caps> = Capabilities & {
 	readonly sequenced: [Sequenced] extends [Caps] ? true : false
 	readonly prunable: [Prunable] extends [Caps] ? true : false
+	readonly syncQueue: [SyncQueue] extends [Caps] ? true : false
+	readonly syncInbox: [SyncInbox] extends [Caps] ? true : false
+	readonly syncStatus: [SyncStatus] extends [Caps] ? true : false
 }
 
-/** The memory store. */
-export const memoryCapabilities: CapabilitiesOf<Sequenced | Prunable> = {
+/** The memory store: every capability and sync port. */
+export const memoryCapabilities: CapabilitiesOf<Capability> = {
 	sequenced: true,
 	prunable: true,
 	syncQueue: true,
 	syncInbox: true,
+	syncStatus: true,
 }
 
 /** The SQLite store: as memory. */
-export const sqliteCapabilities: CapabilitiesOf<Sequenced | Prunable> = memoryCapabilities
+export const sqliteCapabilities: CapabilitiesOf<Capability> = memoryCapabilities
 
-/** The Postgres store: as memory. */
-export const postgresCapabilities: CapabilitiesOf<Sequenced | Prunable> = memoryCapabilities
+/** The Postgres store with `trackPending: true` (as the suite builds it): as memory. */
+export const postgresCapabilities: CapabilitiesOf<Capability> = memoryCapabilities
 
 /**
  * A divergence from the contract, by its id in `docs/architecture/module-analysis.md` §2.

@@ -6,6 +6,7 @@ import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
 import { EventStore } from "../../EventStore.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
+import { SyncQueue, SyncStatus } from "../../SyncPorts.js"
 
 import type { EventIdBrand } from "../../GraphNode.js"
 import type { ConformanceStore } from "./store.js"
@@ -95,9 +96,11 @@ export const describeDeleteContract = (subject: ConformanceStore) =>
 		it.effect.skipIf(unable)("deletes synced and local-only leaves; the rest reads as before", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
+				const queue = yield* SyncQueue
+				const status = yield* SyncStatus
 				const prunable = yield* Prunable
 				const { network, item, fix1, fix2, draft } = yield* seed
-				yield* store.markEventsSynced([network, item, fix1, fix2])
+				yield* queue.recordSyncOutcome([network, item, fix1, fix2], { _tag: "Synced" })
 				const itemBefore = yield* store.getById(item)
 
 				expect(yield* prunable.deleteEvents([fix1, draft])).toBe(2)
@@ -113,7 +116,7 @@ export const describeDeleteContract = (subject: ConformanceStore) =>
 				const itemAfter = yield* store.getById(item)
 				expect(itemAfter.id).toBe(itemBefore.id)
 				expect(itemAfter.ancestorClosure).toEqual(itemBefore.ancestorClosure)
-				const stats = yield* store.localStats()
+				const stats = yield* status.syncProgress()
 				expect(stats.find((s) => s.tag === "Draft")?.localOnly ?? 0).toBe(0)
 				expect(
 					(stats.find((s) => s.tag === "Fix")?.uploaded ?? 0) +
@@ -129,9 +132,10 @@ export const describeDeleteContract = (subject: ConformanceStore) =>
 		it.effect.skipIf(unable)("getById after delete fails with EventNotFoundError (B11)", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
+				const queue = yield* SyncQueue
 				const prunable = yield* Prunable
 				const { network, item, fix1, fix2 } = yield* seed
-				yield* store.markEventsSynced([network, item, fix1, fix2])
+				yield* queue.recordSyncOutcome([network, item, fix1, fix2], { _tag: "Synced" })
 				expect(String((yield* store.getById(fix1)).id)).toBe(String(fix1)) // now cached
 				expect(yield* prunable.deleteEvents([fix1])).toBe(1)
 				expect(
@@ -155,10 +159,10 @@ export const describeDeleteContract = (subject: ConformanceStore) =>
 
 		it.effect.skipIf(unable)("refuses an event with a stored descendant, unless the descendant goes too", () =>
 			Effect.gen(function* () {
-				const store = yield* EventStore
+				const queue = yield* SyncQueue
 				const prunable = yield* Prunable
 				const { network, item, fix1, fix2, draft } = yield* seed
-				yield* store.markEventsSynced([network, item, fix1, fix2])
+				yield* queue.recordSyncOutcome([network, item, fix1, fix2], { _tag: "Synced" })
 
 				expect(yield* refusalOf([item])).toEqual([`${item}:HAS_DESCENDANTS`])
 				// Transitive: the network's item and fixes (and the item's draft) stay.

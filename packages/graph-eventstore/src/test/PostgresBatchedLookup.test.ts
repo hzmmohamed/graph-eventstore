@@ -11,6 +11,7 @@ import type { EventIdBrand } from "../GraphNode.js"
 import { prefetchParents } from "../projector/CatchUp.js"
 import { stressRegistry } from "./fixtures.js"
 import { describePg, TestSqlLayer } from "./postgresFixtures.js"
+import { SyncInbox } from "../SyncPorts.js"
 
 const TABLE = "batched_lookup_events"
 
@@ -241,7 +242,7 @@ describePg("Postgres getById: transactions and the batched lookup", () => {
 			expect(failureText(yield* Effect.exit(events.getById(org.id)))).toContain(
 				"EventNotFoundError"
 			)
-			yield* events.insertReplicatedEvent(org)
+			yield* (yield* SyncInbox).insertReplicatedEvent(org)
 			expect((yield* events.getById(org.id)).id).toBe(org.id)
 		}).pipe(Effect.provide(store))
 	)
@@ -276,7 +277,7 @@ describePg("Postgres getById: transactions and the batched lookup", () => {
 					})
 				)
 				yield* Effect.gen(function* () {
-					yield* (yield* EventStore).insertReplicatedEvent(org)
+					yield* (yield* SyncInbox).insertReplicatedEvent(org)
 				}).pipe(Effect.provide(store))
 				for (let run = 0; run < 2; run++) {
 					const { inside, outside, ids } = yield* execution

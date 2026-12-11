@@ -11,6 +11,7 @@ import { EventStoreReader } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import type { BuiltRelationalProjector } from "../RelationalProjector.js"
+import type { SequencedPrunableServices } from "../StoreCapabilities.js"
 import { quoteIdent } from "./Emit.js"
 import * as Runtime from "./Runtime.js"
 import type { BuiltRuntimeProjector, RuntimeSpec } from "./Runtime.js"
@@ -162,7 +163,8 @@ export const diffSchemas = (
 // Running a projector
 // ============================================================================
 
-export type StoreContext = Layer.Success<ReturnType<typeof InMemoryStoreLayer>>
+/** The services a projector reads from a store: the core, its views, `Sequenced` and `Prunable` (no sync port). */
+export type StoreContext = SequencedPrunableServices
 
 export interface Harness {
 	readonly schema: string

@@ -49,6 +49,7 @@ import { backlinkTargets, deprecationOf } from "../EventRegistry.js"
 import { and, or, tag as tagFilter } from "../Filter.js"
 import { filterMatcher } from "../FilterMatch.js"
 import { EventStore } from "../EventStore.js"
+import { SyncInbox } from "../SyncPorts.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import * as History from "./History.js"
@@ -66,9 +67,10 @@ import type { Position, SubscribeFrom } from "../Position.js"
 
 /**
  * A store under the laws: a Layer that builds an empty store of `registry`
- * every time it is built. `R` is what it needs from outside (a SQL client).
+ * every time it is built, with its `SyncInbox` (the laws that receive
+ * events use it). `R` is what it needs from outside (a SQL client).
  */
-export type StoreLayer<R = never> = (registry: SealedEventRegistry) => Layer.Layer<EventStore, unknown, R>
+export type StoreLayer<R = never> = (registry: SealedEventRegistry) => Layer.Layer<EventStore | SyncInbox, unknown, R>
 
 /** A law broken: which law, in which order of the plan, and what differed. */
 export class StoreLawViolation extends Data.TaggedError("StoreLawViolation")<{
@@ -211,7 +213,7 @@ const tryAppend = (chain: DraftEventChain<SealedEventRegistry>) =>
 const onFreshStore = <A, E, R>(
 	registry: SealedEventRegistry,
 	layer: StoreLayer<R>,
-	body: Effect.Effect<A, E, EventStore>
+	body: Effect.Effect<A, E, EventStore | SyncInbox>
 ): Effect.Effect<A, E, R> =>
 	// A store that cannot be built is a broken test setup, not a broken law.
 	body.pipe(Effect.provide(Layer.orDie(layer(registry))))
@@ -833,7 +835,7 @@ export const convergence = <R>(
 			registry,
 			layer,
 			Effect.gen(function* () {
-				const store = yield* EventStore
+				const inbox = yield* SyncInbox
 				for (const i of arrival) {
 					const event = history.events[i]
 					if (sideOf[i] === side) {
@@ -844,7 +846,7 @@ export const convergence = <R>(
 					} else {
 						const result = yield* Effect.result(
 							// Ids are branded on the wire type; these are the plan's own.
-							store.insertReplicatedEvent({
+							inbox.insertReplicatedEvent({
 								id: event.id as never,
 								tag: event.tag,
 								payload: event.encodedPayload,
@@ -1141,10 +1143,11 @@ export const evolution = <R>(
 		layer,
 		Effect.gen(function* () {
 			const store = yield* EventStore
+			const inbox = yield* SyncInbox
 			for (const [i, event] of history.events.entries()) {
 				const result = yield* Effect.result(
 					// Ids are branded on the wire type; these are the plan's own.
-					store.insertReplicatedEvent({
+					inbox.insertReplicatedEvent({
 						id: event.id as never,
 						tag: event.tag,
 						payload: event.encodedPayload,
