@@ -50,7 +50,8 @@ const postgresTestLayer =
 	(registry, localOnly = {}) => {
 		// Bound before returning: a contextually typed return narrows the tap's
 		// context to EventStore, and SqlClient then looks unprovided.
-		const layer = PostgresStoreLayer(registry, { tableName, ...localOnly }).pipe(
+		// The conformance suite tests the outbound queue: keep it (T07).
+		const layer = PostgresStoreLayer(registry, { tableName, trackPending: true, ...localOnly }).pipe(
 			Layer.provideMerge(sqlLayer),
 			Layer.tap((context) =>
 				Effect.gen(function* () {
@@ -71,8 +72,8 @@ const postgresTestLayer =
 const postgresViews =
 	(tableName: string): ConformanceViewsFactory =>
 	(registry) => {
-		const layer = PostgresWriterLayer(registry, { tableName }).pipe(
-			Layer.provideMerge(PostgresReaderLayer(registry, { tableName })),
+		const layer = PostgresWriterLayer(registry, { tableName, trackPending: true }).pipe(
+			Layer.provideMerge(PostgresReaderLayer(registry, { tableName, trackPending: true })),
 			Layer.provideMerge(TestSqlLayer),
 			Layer.tap((context) =>
 				Effect.gen(function* () {
@@ -779,7 +780,7 @@ describePg("Postgres smaller defects (T08)", () => {
 			Effect.gen(function* () {
 				const table = "t08_cause_events"
 				const sql = yield* SqlClient.SqlClient
-				const store = yield* freshStore(table)
+				const store = yield* freshStore(table, { trackPending: true })
 				yield* store.append(orgChain())
 
 				yield* sql.unsafe(`ALTER TABLE "${table}_sync_status" RENAME TO "${table}_sync_status_gone"`)

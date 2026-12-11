@@ -27,7 +27,6 @@ const storeLayer = (options: {
 		Layer.tap((context) =>
 			Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient
-				yield* sql`DELETE FROM ${sql(`${table}_sync_status`)}`
 				yield* sql`DELETE FROM ${sql(table)}`
 			}).pipe(Effect.provide(context), Effect.orDie)
 		)

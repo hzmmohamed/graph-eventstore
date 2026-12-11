@@ -27,7 +27,7 @@ import { describePg, TestSqlLayer } from "./postgresFixtures.js"
 const TABLE = "append_round_trip_events"
 
 /** A Postgres store on its own table, emptied every time the layer builds. */
-const store = PostgresStoreLayer(stressRegistry, { tableName: TABLE }).pipe(
+const store = PostgresStoreLayer(stressRegistry, { tableName: TABLE, trackPending: true }).pipe(
 	Layer.provideMerge(TestSqlLayer),
 	Layer.tap((context) =>
 		Effect.gen(function* () {

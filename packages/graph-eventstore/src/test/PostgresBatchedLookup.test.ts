@@ -19,7 +19,6 @@ const store = PostgresStoreLayer(stressRegistry, { tableName: TABLE }).pipe(
 	Layer.tap((context) =>
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient
-			yield* sql`DELETE FROM ${sql(`${TABLE}_sync_status`)}`
 			yield* sql`DELETE FROM ${sql(TABLE)}`
 		}).pipe(Effect.provide(context), Effect.orDie)
 	)

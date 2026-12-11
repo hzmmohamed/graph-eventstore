@@ -402,6 +402,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** M · **depends on** MG01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Also (Alchemy amendment):** The opt-in sync side table is a field of the manifest (`store.syncTable`), so the schema resource creates it only when asked
+- **Done in PR31:** `PostgresStoreOptions.trackPending` (default `false`): without it no `<table>_sync_status` table, no row per append, the pending members return nothing, `markEventsSynced` is a no-op and `localStats` counts every event received; with it, the side table as before (created at init outside the numbered steps, like the backlink-migration table, since it does not change the events table). `postgresStoreSchema(options)` takes `trackPending` and returns `syncTable` (the manifest's `store.syncTable`); the side table is in `objects` only then. The legacy `is_replicated`/`is_synced` backfill is deleted rather than made a numbered step: those columns predate the sidecar, every store that had them booted through builds that copied them, and DR-15 keeps no compatibility; it was what re-queued settled events on each boot. A side table left by an earlier build is neither read nor dropped. Tests: `src/test/PostgresSyncTable.test.ts`; the conformance layers set `trackPending: true`.
 
 #### T08. Postgres: smaller defects, and the event-cache resolver as `SqlResolver`
 
