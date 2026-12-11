@@ -30,10 +30,11 @@ const Item = S.Struct({ name: S.String, n: S.Number })
  * an account through its shift (two ways) and as its owner, a union with teams.
  */
 const registry = new EventRegistry()
-	.add("Account", { domain: "Test", payload: Item, backlinks: {} })
-	.add("Team", { domain: "Test", payload: Item, backlinks: {} })
-	.add("Shift", { domain: "Test", payload: Item, backlinks: { courier: "Account", actor: "Account" } })
+	.add("Account", { identity: { key: ["name"] }, domain: "Test", payload: Item, backlinks: {} })
+	.add("Team", { identity: { key: ["name"] }, domain: "Test", payload: Item, backlinks: {} })
+	.add("Shift", { actorBacklinks: ["actor"], domain: "Test", payload: Item, backlinks: { courier: "Account", actor: "Account" } })
 	.add("Task", {
+		identity: { key: ["shift"] },
 		domain: "Test",
 		payload: Item,
 		backlinks: { shift: "Shift", owner: ["Account", "Team"] },

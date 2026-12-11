@@ -1336,6 +1336,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					chain: DraftEventChain<Reg, Defined, Required>,
 					options?: {
 						readonly validatedAgainst?: FineGrainedContext<Reg>
+						readonly seed?: Uint8Array
 					}
 				): keyof Required extends never
 					? Effect.Effect<
@@ -1363,6 +1364,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						const now = yield* DateTime.now
 						const { events, namedIds } = yield* planAppend(eventRegistry, chain, {
 							now,
+							seed: options?.seed,
 							// The chain's own ids are exempt — see checkConflicts.
 							checkConflicts: (ids) =>
 								options?.validatedAgainst

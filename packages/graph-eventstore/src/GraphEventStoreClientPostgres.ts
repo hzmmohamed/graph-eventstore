@@ -2416,6 +2416,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					chain: DraftEventChain<Reg, Defined, Required>,
 					options?: {
 						readonly validatedAgainst?: FineGrainedContext<Reg>
+						readonly seed?: Uint8Array
 					}
 				): keyof Required extends never
 					? Effect.Effect<
@@ -2465,6 +2466,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						let parentsRead: ReadonlyArray<readonly [string, ParentMeta]> = []
 						const { events, namedIds } = yield* planAppend(eventRegistry, chain, {
 							now,
+							seed: options?.seed,
 							checkConflicts: (ids) =>
 								Effect.gen(function* () {
 									if (!options?.validatedAgainst) return

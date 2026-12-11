@@ -333,6 +333,7 @@ describePg("PostgresGraphEventStore concurrency", () => {
 const casedRegistry = new EventRegistry()
 	.add("Code", {
 		domain: "Test",
+		identity: { key: ["code"] },
 		payload: S.Struct({
 			code: S.String.pipe(
 				S.decodeTo(

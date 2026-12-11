@@ -355,8 +355,8 @@ describe("deprecate", () => {
 
 const twoTags = () =>
 	new EventRegistry()
-		.add("A", { payload: S.Struct({}), backlinks: {} })
-		.add("B", { payload: S.Struct({}), backlinks: { a: "A" } })
+		.add("A", { payload: S.Struct({}), backlinks: {}, identity: "occurrence" })
+		.add("B", { payload: S.Struct({}), backlinks: { a: "A" }, identity: { key: ["a"] } })
 
 const noMigrate = () => Effect.succeed(Option.none())
 

@@ -147,7 +147,7 @@ describe("retryConflicts", () => {
 // ============================================================================
 
 const registry = new EventRegistry()
-	.add("Thing", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
+	.add("Thing", { identity: { key: ["name"] }, domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
 	.seal()
 
 /** A store and a SQL client with no projector tables: every unit's row reads as absent. */

@@ -19,8 +19,8 @@ import type { FetchEventResponse } from "../../SyncPorts.js"
 import type { ConformanceStore } from "./store.js"
 
 const registry = new EventRegistry()
-	.add("Named", { payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("Revised", { payload: S.Struct({ name: S.String }), backlinks: {} })
+	.add("Named", { identity: { key: ["name"] }, payload: S.Struct({ name: S.String }), backlinks: {} })
+	.add("Revised", { identity: { key: ["name"] }, payload: S.Struct({ name: S.String }), backlinks: {} })
 	.revisePayload("Revised", {
 		payload: S.Struct({ name: S.String, city: S.String }),
 		upcast: (old) => ({ ...old, city: "" }),

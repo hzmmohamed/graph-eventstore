@@ -21,11 +21,12 @@ import type { ConformanceStore } from "./store.js"
 const Named = S.Struct({ name: S.optional(S.String) })
 
 export const registry = new EventRegistry()
-	.add("Org", { payload: Named, backlinks: {} })
-	.add("Assignment", { payload: Named, backlinks: { org: "Org" } })
-	.add("Scheduled", { payload: Named, backlinks: { org: "Org" } })
-	.add("Refused", { payload: Named, backlinks: { assignment: "Assignment" } })
+	.add("Org", { identity: { key: ["name"] }, payload: Named, backlinks: {} })
+	.add("Assignment", { identity: { key: ["org"] }, payload: Named, backlinks: { org: "Org" } })
+	.add("Scheduled", { identity: { key: ["org"] }, payload: Named, backlinks: { org: "Org" } })
+	.add("Refused", { identity: { key: ["assignment"] }, payload: Named, backlinks: { assignment: "Assignment" } })
 	.add("UnionRefused", {
+		identity: { key: ["assignment"] },
 		payload: Named,
 		backlinks: { assignment: ["Assignment", "Scheduled"] },
 	})

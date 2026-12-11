@@ -6,7 +6,7 @@
 >
 > | Prototype concept (this doc) | Today (`graph-eventstore`) |
 > | --- | --- |
-> | `makeEventDefinition(name, version, payload, backlinks, meta)` + `makeRegistry({...})` | `new EventRegistry().add("Tag", { domain?, description, payload: S.Struct(...), backlinks, commutes? }) … .seal()` (`EventRegistry.ts`). Tags carry no version suffix (`RouteDocumented`, not `RouteDocumented_v1`). |
+> | `makeEventDefinition(name, version, payload, backlinks, meta)` + `makeRegistry({...})` | `new EventRegistry().add("Tag", { domain?, description, payload: S.Struct(...), backlinks, commutes?, identity?, actorBacklinks? }) … .seal()` (`EventRegistry.ts`). Tags carry no version suffix (`RouteDocumented`, not `RouteDocumented_v1`). |
 > | `Link.to("X")` (required single) | Plain tag string: `networkModelCreation: "NetworkModelCreated"`. Keys name the parent's creating act (`…Creation`, `…Addition`, `actorAccountCreation`). |
 > | `Link.optionalTo("X")` | Backlinks callback with `opt`: `backlinks: (opt) => ({ formVersion: opt("VehicleFormVersionPublished") })`. |
 > | (none) | Union backlink — an array of tags: `agencyDesignation: ["AgencyDocumented", "IndependentDriversDesignated"]`; read with `.narrow("Tag")` or an exhaustive `.match({...})` on the ghost node (`GraphNode.ts`). |

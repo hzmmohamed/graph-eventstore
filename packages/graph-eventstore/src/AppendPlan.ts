@@ -61,6 +61,8 @@ export interface AppendPlan {
 export interface AppendPlanOptions<EC, EP, EM, ER> {
 	/** `occurredAt` of a node that gives none. */
 	readonly now: DateTime.Utc
+	/** The command run's seed (`docs/spec/event-id.md` §4.1), for occurrence nonces; drawn per append when absent. */
+	readonly seed?: Uint8Array | undefined
 	/** The store's conflict check, run once the ids are known and before the parents are read. */
 	readonly checkConflicts?: ((ids: ReadonlyArray<string>) => Effect.Effect<void, EC>) | undefined
 	/** Reads the stored events among `ids` (never empty); an id it does not return is not stored. */
@@ -170,7 +172,7 @@ export const planAppend = <EC, EP, EM, ER extends { readonly _tag: string }>(
 			registry,
 			chain.nodes.map((n) => n.tag)
 		)
-		const { events, namedIds } = yield* resolveChain(registry, chain, options.now)
+		const { events, namedIds } = yield* resolveChain(registry, chain, options.now, options.seed)
 		const ids = events.map((e) => e.id)
 
 		if (options.checkConflicts !== undefined) yield* options.checkConflicts(ids)

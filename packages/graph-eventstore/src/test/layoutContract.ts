@@ -19,7 +19,7 @@ import type { Layer } from "effect"
  */
 
 export const layoutRegistry = new EventRegistry()
-	.add("Thing", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
+	.add("Thing", { identity: { key: ["name"] }, domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
 	.seal()
 
 export interface LayoutContractOptions {

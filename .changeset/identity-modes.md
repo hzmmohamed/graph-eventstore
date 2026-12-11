@@ -1,0 +1,5 @@
+---
+"graph-eventstore": minor
+---
+
+Each tag declares how its id is formed (ID03, `docs/spec/event-id.md` §5, DR-05): `.add`'s new `identity` option is `"content"` (the default), `"content-per-run"`, `"occurrence"` or `{ key: [...] }` (exported as the `IdentityMode` type). An `occurrence` tag's payload gains a `$nonce` derived from the command run's seed and the event's index in its chain (§4.1), so equal content recorded twice is two events while a retry with the same seed keeps its ids; a command run draws one seed and keeps it across `retryOnConflict`, and `append` takes it as `{ seed }` (drawn per append when absent). A key and `content-per-run` hash as `content`. `.add`'s new `actorBacklinks` option names the backlinks that carry the act's actor. `seal()` now refuses (throws, listing every refusal) a tag with no actor backlink whose mode is not `occurrence` or a key, and a tag with a personal field whose mode is plain `content`; `.add` refuses a key naming an unknown or personal field and an actor backlink the tag does not declare. Breaking: a registry with such tags no longer seals until each declares its mode.
