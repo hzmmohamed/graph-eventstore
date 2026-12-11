@@ -9,7 +9,7 @@
  *   executes its query again; a fold per direction ran the same whole-tag read
  *   once per direction. Here each distinct read runs at most once per context
  *   and every later consumer replays its rows. Every run is bounded by the
- *   context's `atSequence`, so the replay is what a re-run would return.
+ *   context's `at`, so the replay is what a re-run would return.
  * - **Bound.** The memo holds at most {@link CONTEXT_MEMO_ROW_BUDGET} rows per
  *   context, shared by its reads. A read that would pass it is not memoized:
  *   it gives its rows back to the budget, logs a warning naming its tag, and

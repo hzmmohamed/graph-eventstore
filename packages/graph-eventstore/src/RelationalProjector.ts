@@ -22,7 +22,7 @@ import { WideEvent, withWideEvent } from "effect-wide-event"
 
 import { or } from "./Filter.js"
 import { EventStoreReader, UndecodableEvent } from "./GraphEventStoreClient.js"
-import { sequencePosition } from "./Position.js"
+import { ownPositions, sequencePosition, sequenceRange } from "./Position.js"
 import { makeLineageEventFilter } from "./LineageEventFilter.js"
 import { ProjectorLeaseLostError, runWhileLeased } from "./ProjectorLease.js"
 import { projectorSetupHash, runGatedSetup } from "./ProjectorSetup.js"
@@ -334,7 +334,9 @@ const advanceToFrontierEverySecond = <E, R>(options: {
 		const frontier = yield* store.safeFrontier ?? store.getLatestSequenceNumber
 		const checkpoint = yield* options.checkpoint
 		if (frontier <= checkpoint) return
-		const own = yield* store.queryCount(or(...options.filters), frontier, checkpoint + 1)
+		const own = yield* ownPositions(
+			store.queryCount(or(...options.filters), sequenceRange({ after: checkpoint, upTo: frontier }))
+		)
 		const skipped =
 			options.ownSkipped === undefined ? 0 : yield* options.ownSkipped(checkpoint, frontier)
 		if (own - skipped > 0) return
@@ -1996,7 +1998,7 @@ export class FreeRelationalProjectorBuilder<
 						)
 				const subscriptionBacklogSize = Option.isSome(feed)
 					? 0
-					: yield* store.queryCount(or(...filters), undefined, initialCheckpoint)
+					: yield* ownPositions(store.queryCount(or(...filters), sequenceRange({ after: initialCheckpoint - 1 })))
 
 				// Create SubscriptionRef to track queue size (shared between producer and commitCheckpoint)
 				const queueSizeRef = yield* SubscriptionRef.make(0)

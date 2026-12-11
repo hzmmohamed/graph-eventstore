@@ -38,7 +38,7 @@ const scenario = (client: Client) =>
 		const titles = yield* client.Titles({})
 		return {
 			added: { ids: added.ids.length, inserted: added.insertedIds.length, reply: added.reply },
-			loaned: { ids: loaned.ids.length, sequence: loaned.position.sequence, reply: loaned.reply },
+			loaned: { ids: loaned.ids.length, position: typeof loaned.position, reply: loaned.reply },
 			refused: {
 				tag: refused._tag,
 				status: httpStatusOf(refused),
@@ -85,7 +85,7 @@ describe("Api clients (U01)", () => {
 			expect(http).toEqual(local)
 			expect(http).toEqual({
 				added: { ids: 2, inserted: 2, reply: undefined },
-				loaned: { ids: 1, sequence: local.loaned.sequence, reply: undefined },
+				loaned: { ids: 1, position: "string", reply: undefined },
 				refused: {
 					tag: "RequirementFailed",
 					status: 409,

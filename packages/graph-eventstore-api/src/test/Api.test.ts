@@ -31,7 +31,7 @@ const scenario = (client: Client) =>
 		const titles = yield* client.Titles({})
 		return {
 			added: { ids: added.ids.length, inserted: added.insertedIds.length },
-			loaned: { ids: loaned.ids.length, sequence: loaned.position.sequence },
+			loaned: { ids: loaned.ids.length, position: typeof loaned.position },
 			refused,
 			invalid,
 			loans: loans.value,
@@ -42,6 +42,7 @@ const scenario = (client: Client) =>
 const expectScenario = (result: Effect.Success<ReturnType<typeof scenario>>) => {
 	expect(result.added).toEqual({ ids: 2, inserted: 2 })
 	expect(result.loaned.ids).toBe(1)
+	expect(result.loaned.position).toBe("string")
 	expect(result.refused).toMatchObject({
 		_tag: "RequirementFailed",
 		errorTypeName: "BookAlreadyLoaned",

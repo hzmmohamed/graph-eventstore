@@ -19,7 +19,6 @@ import { readContext } from "./ContextReads.js"
 import { pinnedPart } from "./FilterLeaves.js"
 import { makeLineageEventFilter } from "./LineageEventFilter.js"
 import { DraftEventChain } from "./DraftEventChain.js"
-import { Sequenced } from "./Sequenced.js"
 import { drawCommandSeed } from "./EventHash.js"
 import { identityOf } from "./EventRegistry.js"
 import { EventStore, EventStoreReader, makeGetByIdAndTag } from "./GraphEventStoreClient.js"
@@ -50,6 +49,7 @@ import type {
 } from "./GraphEventStoreClient.js"
 import type { BasicLiveEventNode, EventIdBrand } from "./GraphNode.js"
 import type { FilterExpr, LineageEventFilter } from "./LineageEventFilter.js"
+import type { Position } from "./Position.js"
 
 /**
  * Domain outcomes — the system worked correctly, the command was rejected
@@ -151,8 +151,9 @@ export class UndeclaredEventEmitted extends S.TaggedError<UndeclaredEventEmitted
  * What a command returns when it succeeds: the ids of the chain it appended
  * (all of them, by name, and the ones this run wrote) and the commit token.
  *
- * `position` is the store's position after the append, as a `Sequenced` value
- * until opaque positions land (T27a). `reply` is the value the handler
+ * `ids` and `position` together are the commit token (`docs/architecture/queries.md`
+ * §4): `position` is the store's position after the append, issued by the
+ * store and opaque to callers. `reply` is the value the handler
  * produced for a command declared with `.reply(schema)`; `undefined` otherwise.
  */
 export interface CommandSuccess<
@@ -163,7 +164,7 @@ export interface CommandSuccess<
 	readonly ids: AppendResult<EReg, Named>["ids"]
 	readonly namedIds: AppendResult<EReg, Named>["namedIds"]
 	readonly insertedIds: AppendResult<EReg, Named>["insertedIds"]
-	readonly position: Sequenced
+	readonly position: Position
 	readonly reply: Reply
 }
 
@@ -1152,7 +1153,7 @@ export class CommandBuilder<
 
 				if (Option.isSome(captured)) {
 					yield* Effect.annotateCurrentSpan({
-						"command.context_sequence": captured.value.context.atSequence,
+						"command.context_at": captured.value.context.at,
 						"command.distinct_reads": captured.value.distinctReads,
 					})
 				}
@@ -1321,7 +1322,7 @@ export class CommandBuilder<
 					ids: appended.ids,
 					namedIds: appended.namedIds as AppendResult<EReg, Named>["namedIds"],
 					insertedIds: appended.insertedIds,
-					position: Sequenced.of(appended.lastSequenceNumber),
+					position: appended.position,
 					reply: reply as Reply,
 				}
 				return Result.succeed(success)

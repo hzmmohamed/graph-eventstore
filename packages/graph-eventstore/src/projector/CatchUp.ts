@@ -52,6 +52,7 @@ import type { SealedEventRegistry } from "../EventRegistry.js"
 import { or } from "../Filter.js"
 import { EventStoreReader, UndecodableEvent } from "../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
+import { ownPositions, sequenceRange } from "../Position.js"
 import { readSetupRecord } from "../ProjectorSetup.js"
 import type { SetupRecord } from "../ProjectorSetup.js"
 import { retryConflicts } from "../TransientError.js"
@@ -414,9 +415,11 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 				onNone: () =>
 					Effect.gen(function* () {
 						const unreadable = yield* Ref.make<ReadonlyArray<UndecodableEvent>>([])
-						const stream = yield* store.queryStream(or(...filters), upTo, after + 1, {
-							onUndecodable: (u) => Ref.update(unreadable, Arr.append(u)),
-						})
+						const stream = yield* ownPositions(
+							store.queryStream(or(...filters), sequenceRange({ after, upTo }), undefined, {
+								onUndecodable: (u) => Ref.update(unreadable, Arr.append(u)),
+							})
+						)
 						const events: ReadonlyArray<AnyEvent> = yield* Stream.runCollect(
 							Stream.take(stream, limit)
 						)

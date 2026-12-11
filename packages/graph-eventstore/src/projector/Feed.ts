@@ -50,6 +50,7 @@ import type {
 	UndecodableEvent,
 } from "../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
+import { ownPositions, sequenceRange } from "../Position.js"
 import { toRecord } from "./Freshness.js"
 import type { Freshness, Priority, Tier } from "./Freshness.js"
 import type { AnyEvent } from "./Lookup.js"
@@ -427,10 +428,10 @@ const readRangeVia =
 			)
 			const undecodable = yield* Ref.make<ReadonlyArray<UndecodableEvent>>([])
 			const events = yield* store
-				.queryStream(or(...filters), options.upTo, options.after + 1, {
+				.queryStream(or(...filters), sequenceRange({ after: options.after, upTo: options.upTo }), undefined, {
 					onUndecodable: (u) => Ref.update(undecodable, Arr.append(u)),
 				})
-				.pipe(Effect.flatMap(Stream.runCollect))
+				.pipe(ownPositions, Effect.flatMap(Stream.runCollect))
 			const all = Arr.sort(
 				[
 					...Arr.map(

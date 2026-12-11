@@ -7,6 +7,7 @@ import type { PersistedStorageError } from "./GraphEventStoreClient.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { LiveEventNode } from "./GraphNode.js"
 import { makeLineageEventFilter } from "./LineageEventFilter.js"
+import type { Position } from "./Position.js"
 
 // ─── Live strategy ──────────────────────────────────────────────────────────
 
@@ -87,7 +88,8 @@ interface BuilderConfig<
 > {
 	readonly registry: Reg
 	readonly eventTags: Tags
-	readonly startFrom: Effect.Effect<number, never, EventStoreReader>
+	/** Fold the events after this position (exclusive); undefined: from the beginning. */
+	readonly startFrom: Effect.Effect<Position | undefined, never, EventStoreReader>
 	readonly initialState: () => A
 	readonly handlers: HandlersMap<Reg, Tags, A>
 	/** Ancestors every event must trace to, by tag. Empty = the whole store. */
@@ -129,7 +131,7 @@ export class InMemoryProjectorBuilder<
 		return new InMemoryProjectorBuilder({
 			registry,
 			eventTags: [],
-			startFrom: Effect.succeed(0),
+			startFrom: Effect.succeed(undefined),
 			initialState: () => undefined as never,
 			handlers: {},
 			tracesTo: {},
@@ -146,8 +148,9 @@ export class InMemoryProjectorBuilder<
 		})
 	}
 
+	/** Fold only the events after a position the store issued (exclusive). */
 	startFrom(
-		effect: Effect.Effect<number, never, EventStoreReader>
+		effect: Effect.Effect<Position | undefined, never, EventStoreReader>
 	): InMemoryProjectorBuilder<Reg, Tags, A, HasTags, HasState> {
 		return new InMemoryProjectorBuilder({ ...this.config, startFrom: effect })
 	}
@@ -207,8 +210,8 @@ export class InMemoryProjectorBuilder<
 
 		const execute = Effect.gen(function* () {
 			const store = yield* EventStoreReader
-			const startSeq = yield* config.startFrom
-			const stream = yield* store.queryStream(or(...filters), undefined, startSeq)
+			const from = yield* config.startFrom
+			const stream = yield* store.queryStream(or(...filters), from === undefined ? {} : { from })
 			const events = yield* Stream.runCollect(stream).pipe(Effect.map(Arr.fromIterable))
 			return yield* Effect.reduce(events, config.initialState, foldEvent)
 		}).pipe(Effect.orDie)
@@ -238,8 +241,8 @@ export class InMemoryProjectorBuilder<
 
 		const execute = Effect.gen(function* () {
 			const store = yield* EventStoreReader
-			const startSeq = yield* config.startFrom
-			const stream = yield* store.queryStream(or(...filters), undefined, startSeq)
+			const from = yield* config.startFrom
+			const stream = yield* store.queryStream(or(...filters), from === undefined ? {} : { from })
 			return yield* handler(
 				stream as unknown as Stream.Stream<LiveEventNode<Reg, Tags[number]>, PersistedStorageError>
 			)
@@ -327,7 +330,7 @@ const foldLive = <A>(
 
 const makeExecuteLive = <A, R = EventStoreReader>(
 	execute: Effect.Effect<A, never, R>,
-	_startFrom: Effect.Effect<number, never, EventStoreReader>,
+	_startFrom: Effect.Effect<Position | undefined, never, EventStoreReader>,
 	filters: ReturnType<typeof makeLineageEventFilter>[],
 	strategy: LiveStrategy
 ): Effect.Effect<
@@ -468,4 +471,4 @@ export const InMemoryProjector = {
 export const executeLiveProjection = <A, R = EventStoreReader>(
 	execute: Effect.Effect<A, never, R>,
 	strategy: LiveStrategy
-) => makeExecuteLive(execute, Effect.succeed(0), [], strategy)
+) => makeExecuteLive(execute, Effect.succeed(undefined), [], strategy)

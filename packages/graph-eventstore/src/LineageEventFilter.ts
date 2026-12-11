@@ -101,7 +101,7 @@ export interface LineageEventFilter<
 	readonly occurredAt?: OccurredAtWindow
 	/**
 	 * Read, not pinned (chained lineage filters §3e1). Present: the filter is
-	 * read inside the context's snapshot (`<= atSequence`) like any other, but
+	 * read inside the context's snapshot (at or before `at`) like any other, but
 	 * left out of the conflict check at append, so an event it would match
 	 * landing after the snapshot does not fail the command. Absent (the
 	 * default): pinned, today's rule.

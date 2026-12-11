@@ -1,11 +1,14 @@
 import { RpcTest } from "effect/rpc"
 import { describe, expect, it } from "@effect/vitest"
-import { DateTime, Effect, Result, Layer, Schema as S } from "effect"
+import { DateTime, Effect, Option, Result, Layer, Schema as S } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventChainSchema } from "../EventChain.js"
 import { hashEvent, toWireEventId } from "../EventHash.js"
+import { EventStore } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { decodePosition } from "../Position.js"
+import type { Position } from "../Position.js"
 import { EventSyncRpcs } from "../SyncRpc.js"
 import { AuthorizationError } from "../SyncPorts.js"
 import { CurrentUser, CurrentUserTag, SyncAuthMiddleware } from "../SyncRpcMiddleware.js"
@@ -303,6 +306,37 @@ const memberChain = (name: string, now: DateTime.Utc) =>
 			},
 		],
 	})
+
+describe("SyncServer.fetchByFilter: the cursor is a store position (T27a)", () => {
+	it.layer(makeRpcTestLayer())("paging", (it) => {
+		it.effect("pages by an encoded position, and refuses a cursor that is not one", () =>
+			Effect.gen(function* () {
+				const store = yield* EventStore
+				yield* store.append(
+					DraftEventChain.create(libraryRegistry)
+						.add("a", { tag: "MemberRegistered", payload: { name: "A" }, backlinks: {} })
+						.add("b", { tag: "MemberRegistered", payload: { name: "B" }, backlinks: {} })
+				)
+				const server = yield* SyncServer
+				const filters = [{ eventTag: "MemberRegistered", payloadPredicate: true, tracesTo: {} }]
+
+				const first = yield* server.fetchByFilter({ filters, limit: 1 })
+				expect(first.events).toHaveLength(1)
+				expect(first.nextCursor).toBeDefined()
+				expect(Option.isSome(decodePosition(first.nextCursor as Position))).toBe(true)
+
+				const second = yield* server.fetchByFilter({ filters, limit: 1, cursor: first.nextCursor })
+				expect(second.events).toHaveLength(1)
+				expect(second.events[0]?.id).not.toBe(first.events[0]?.id)
+				expect(second.totalCount).toBe(1)
+
+				// A bare sequence number (the old cursor) is not a position.
+				const old = yield* server.fetchByFilter({ filters, limit: 1, cursor: "2" }).pipe(Effect.flip)
+				expect(old._tag).toBe("PersistedStorageError")
+			})
+		)
+	})
+})
 
 describe("EventSyncRpcs — with a SyncGatekeeper", () => {
 	it.layer(makeGatedRpcTestLayer())("authorization", (it) => {

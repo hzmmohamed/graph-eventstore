@@ -6,7 +6,7 @@
  *
  * @module
  */
-import { Context, DateTime, Effect, Result, Layer, Ref, Stream } from "effect"
+import { Context, DateTime, Effect, Option, Result, Layer, Ref, Stream } from "effect"
 
 import { EventChain, type EventChain as EventChainType } from "./EventChain.js"
 import {
@@ -23,6 +23,8 @@ import { EventStore, InvalidBacklinkTag, PersistedStorageError } from "./GraphEv
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { EventIdBrand, LiveEventNodeSingle } from "./GraphNode.js"
 import type { LineageEventFilter } from "./LineageEventFilter.js"
+import { decodePosition, sequencePosition } from "./Position.js"
+import type { Position, QueryBounds } from "./Position.js"
 import type {
 	ChainAck,
 	FetchEventRequest,
@@ -765,13 +767,19 @@ export const make = Effect.gen(function* () {
 		PersistedStorageError
 	> =>
 		Effect.gen(function* () {
-			// 1. Parse cursor
-			const fromSeq = request.cursor ? parseInt(request.cursor, 10) : 0
-			if (request.cursor && isNaN(fromSeq)) {
+			// 1. Parse cursor: an encoded store position (the one `nextCursor`
+			// returned). One that does not decode is refused here; one another
+			// store instance issued is refused by the read.
+			const from =
+				request.cursor === undefined || request.cursor === ""
+					? undefined
+					: Option.map(decodePosition(request.cursor as Position), () => request.cursor as Position)
+			if (from !== undefined && Option.isNone(from)) {
 				return yield* new PersistedStorageError({
-					message: `Invalid cursor: "${request.cursor}" is not a valid sequence number`,
+					message: `Invalid cursor: "${request.cursor}" is not a store position`,
 				})
 			}
+			const bounds: QueryBounds = from === undefined ? {} : { from: from.value }
 
 			// 2. Validate filters
 			if (request.filters.length === 0) {
@@ -806,7 +814,7 @@ export const make = Effect.gen(function* () {
 
 			// 3. Count matching events
 			const totalCount = yield* eventStore
-				.queryCount(or(...(filters as unknown as AnyLineageFilters)), undefined, fromSeq || undefined)
+				.queryCount(or(...(filters as unknown as AnyLineageFilters)), bounds)
 				.pipe(
 					Effect.catch(
 						(e) =>
@@ -819,7 +827,7 @@ export const make = Effect.gen(function* () {
 
 			// 4. Stream matching events up to limit
 			const stream = yield* eventStore
-				.queryStream(or(...(filters as unknown as AnyLineageFilters)), undefined, fromSeq || undefined)
+				.queryStream(or(...(filters as unknown as AnyLineageFilters)), bounds)
 				.pipe(
 					Effect.catch(
 						(e) =>
@@ -881,7 +889,7 @@ export const make = Effect.gen(function* () {
 
 			const lastSeq = matched.length > 0 ? matched[matched.length - 1]?.sequenceNumber : undefined
 			const nextCursor =
-				matched.length >= request.limit && lastSeq ? String(lastSeq + 1) : undefined
+				matched.length >= request.limit && lastSeq ? sequencePosition(lastSeq) : undefined
 
 			yield* Effect.logInfo(
 				`[SyncServer] fetchByFilter: returning ${events.length}/${totalCount} events, nextCursor=${nextCursor ?? "none"}`

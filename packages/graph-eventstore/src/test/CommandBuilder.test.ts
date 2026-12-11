@@ -21,7 +21,6 @@ import {
 	PersistedStorageError,
 } from "../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
-import { Sequenced } from "../Sequenced.js"
 import { MemoryTestLayer, stressRegistry } from "./fixtures.js"
 
 import type { EventIdBrand } from "../GraphNode.js"
@@ -157,8 +156,9 @@ describe("CommandBuilder - what execute returns (T32)", () => {
 				const { ids, namedIds, insertedIds, position, reply } = first.success
 				expect(ids).toEqual([namedIds.org, namedIds.project])
 				expect(insertedIds).toEqual(ids)
-				expect(position).toBeInstanceOf(Sequenced)
-				expect(position.sequence).toBe(yield* store.getLatestSequenceNumber)
+				// The commit token's position: where the append left the store, so a
+				// read bounded by it sees the chain and nothing after.
+				expect(position).toBe((yield* store.captureContext({})).at)
 				expect(reply).toBeUndefined()
 				expect(yield* store.getById(namedIds.project)).toMatchObject({ tag: "Project" })
 

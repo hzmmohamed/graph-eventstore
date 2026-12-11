@@ -162,6 +162,12 @@ today's cursor contract does (delivery is at least once, and a replay compares n
 and `AppendResult.lastSequenceNumber` stay, deprecated, beside `at` and `position` until T27c. `CommandDefinition.execute`
 and the `FetchByFilter` cursor are the callers' half (PR67).
 
+Decided by the callers' half (PR67): `CommandSuccess.position` is the append's `Position`, and with `ids` it is the
+commit token; `Answer.frontier` is the head as a position (an empty context's `at`). The `FetchByFilter` cursor is
+`sequencePosition` of the page's last event; one that does not decode is refused. Code that keeps integer checkpoints
+on a `Sequenced` store (the relational projectors, the sync hub) reads by `sequenceRange({ after, upTo })`, so the
+Postgres and SQLite stores read position bounds from PR67; their conflict check moves onto `at` in T27b and T27c.
+
 Callers T27a moves without an exported signature of their own changing: `CommandBuilder.ts` (`atSequence` in the
 span attribute, `lastSequenceNumber` from the append), `InMemoryProjector.ts` (`queryStream(filters, undefined,
 startSeq)`), `SyncServer.ts` (`queryCount` and `queryStream` with `fromSeq`), `RelationalProjector.ts`

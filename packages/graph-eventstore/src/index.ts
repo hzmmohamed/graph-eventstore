@@ -14,7 +14,6 @@ export {
 	RequirementFailed,
 	UndeclaredEventEmitted,
 } from "./CommandBuilder.js"
-export { Sequenced } from "./Sequenced.js"
 export { type Fold, type FoldKit } from "./Fold.js"
 export { queryKit, type AnswerOf, type Query, type QueryKit } from "./Query.js"
 export * as Model from "./Model.js"

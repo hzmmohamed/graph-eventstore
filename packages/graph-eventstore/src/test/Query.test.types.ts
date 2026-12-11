@@ -11,6 +11,7 @@ import { libraryRegistry } from "./conformance/libraryRegistry.js"
 
 import type { EventStoreReader, PersistedStorageError } from "../GraphEventStoreClient.js"
 import type { EventIdBrand } from "../GraphNode.js"
+import type { Position, PositionFromAnotherInstance } from "../Position.js"
 import type { Answer } from "../Queries.js"
 import type { AnswerOf, ParamsOf } from "../Query.js"
 
@@ -89,10 +90,17 @@ void answer
 void p
 
 declare const book: EventIdBrand<"BookAdded">
-const run: Effect.Effect<Answer<number>, PersistedStorageError, EventStoreReader> = Queries.run(
+const run: Effect.Effect<
+	Answer<number>,
+	PersistedStorageError | PositionFromAnotherInstance,
+	EventStoreReader
+> = Queries.run(
 	OpenCount,
 	{ book }
 )
+// The frontier is a store position (T27a).
+const frontier: Position = null as unknown as Answer<number>["frontier"]
+void frontier
 void run
 
 // @ts-expect-error -- the parameter is a book id, not a loan id

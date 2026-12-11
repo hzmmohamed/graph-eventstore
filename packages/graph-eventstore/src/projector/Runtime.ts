@@ -24,7 +24,7 @@ import type * as SqlError from "effect/sql/SqlError"
 import type { Context, Scope } from "effect"
 import { WideEvent, withWideEvent } from "effect-wide-event"
 
-import { sequencePosition } from "../Position.js"
+import { ownPositions, sequencePosition, sequenceRange } from "../Position.js"
 import { or } from "../Filter.js"
 import { EventStoreReader, UndecodableEvent } from "../GraphEventStoreClient.js"
 import type { PersistedStorageError } from "../GraphEventStoreClient.js"
@@ -776,10 +776,10 @@ export const make = <const Id extends string = string>(
 			const store = yield* EventStoreReader
 			const unreadable = yield* Ref.make<ReadonlyArray<UndecodableEvent>>([])
 			const events = yield* store
-				.queryStream(or(...filters), to, from + 1, {
+				.queryStream(or(...filters), sequenceRange({ after: from, upTo: to }), undefined, {
 					onUndecodable: (undecodable) => Ref.update(unreadable, Arr.append(undecodable)),
 				})
-				.pipe(Effect.flatMap(Stream.runCollect))
+				.pipe(ownPositions, Effect.flatMap(Stream.runCollect))
 			return Arr.sort(
 				[...Arr.map(events, (e): LaneItem => e), ...(yield* Ref.get(unreadable))],
 				bySequence
@@ -811,7 +811,7 @@ export const make = <const Id extends string = string>(
 			const frontier = yield* store.safeFrontier ?? store.getLatestSequenceNumber
 			const checkpoint = yield* tenure.checkpoint
 			if (frontier <= checkpoint) return
-			const pending = yield* store.queryCount(or(...filters), frontier, checkpoint + 1)
+			const pending = yield* ownPositions(store.queryCount(or(...filters), sequenceRange({ after: checkpoint, upTo: frontier })))
 			if (pending > 0) return
 			yield* Undecodable.warnUnregistered(store, projectorName, checkpoint, frontier)
 			yield* tenure.advanceTo(frontier)
