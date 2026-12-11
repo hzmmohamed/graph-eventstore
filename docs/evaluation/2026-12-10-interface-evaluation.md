@@ -2,6 +2,10 @@
 
 **Date:** 2026-12-10. **Status:** evaluation for the owner. No code was changed.
 
+> **Superseded on Alchemy:** this compares with Alchemy's domain package at beta.84. Since then beta.85 added generated
+> HTTP, MCP and CLI surfaces and beta.88 added Verify (proved, explored and sampled rules). See
+> [`2026-12-10-alchemy-domain-comparison.md`](./2026-12-10-alchemy-domain-comparison.md) for the current comparison.
+
 **Read for this:** the package source at commit `af5be21` (`packages/graph-eventstore/src`, about 38,000 lines outside
 tests), its tests and example, the design record now in `packages/graph-eventstore/docs/` (115 documents, indexed in
 its `README.md`), and Alchemy's `@alchemy.run/domain` 2.0.0-beta.84 as vendored in the RouteLab monorepo (commit

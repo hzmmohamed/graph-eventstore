@@ -46,6 +46,14 @@ block below.
 After wave 5 the evaluation's stage 2 (the query registry) can start; its three prerequisites are T22 (one filter
 rule), T27 (positions) and T36 (a closed intent algebra).
 
+The Alchemy comparison adds three more (details at the end of this file):
+
+| Wave | Purpose | Todos | Parallel? |
+|---|---|---|---|
+| 6+ | The Alchemy host and deploy experience | C17–C20 | C20 with C01; C17–C19 after C01 |
+| 7 | Verified rules over the DAG: generators, laws, explorer, `Verify.model` | V01–V10 | V01–V04 before the query registry; V10 is a boxed spike |
+| 8 | Generated surfaces: `Api`, RPC client, HTTP/OpenAPI, MCP, CLI | S01–S03 | After T35 |
+
 ---
 
 ## Wave 0: decisions and a safety net
@@ -1214,6 +1222,264 @@ needs the owner's agreement (network).
   a Worker with the router, the example's commands and one live query; the same as an Alchemy resource.
 - **Depends on:** C07, C08.
 - **Done when:** the README's three commands deploy it and a browser page shows a live list of open loans.
+- **Size:** M. **Risk:** low.
+
+---
+
+## From the Alchemy comparison (2026-12-10): waves 7 and 8, wave 6 additions
+
+Source: `docs/evaluation/2026-12-10-alchemy-domain-comparison.md` (section 5; the reasoning is in sections 3 and 4). V01–V04 need no query registry; S01–S03 come after T35.
+
+## Wave 7: rules
+
+V01–V04 depend only on waves 0–2 and can run alongside waves 3–5. V05–V09 follow wave 4. In the dependency
+picture: `T03 → V01 → V02 → V03`, `T36 → V04`, `V02 → V04`, `T21 → V05`, `T35 → V05`, `V05 → V06 → V07 → V08 →
+V09`, `V06 → V10`.
+
+### V01. History generator from the registry
+
+- **Goal:** random well-formed histories from any registry, shrinkable, as the input to every law.
+- **Read first:** this document, 3.3 (G1); module-map `01`; `effect-features.md` (the `Arbitrary.schema` row).
+- **Files:** new `laws/History.ts`, `laws/History.test.ts`. Reads `EventRegistry.ts` (`backlinkTargets:127`,
+  `isOptionalBacklink:117`, `isUnionBacklink:136`, `CommutativityRule:334`, `deprecationOf:1333`).
+- **In scope:** `History.arbitrary(registry, { maxEvents, maxRootsPerTag, sharing })` producing a *plan* (tags,
+  parent picks as indices, payload seeds, logical times) and `History.realise(plan)` producing a satisfied
+  `DraftEventChain` list; payloads from `Arbitrary.schema`; optional and union backlinks; structural
+  commutativity rules satisfied by choosing the meeting ancestor first, with rejection through the memory store
+  as the fallback and a reported discard rate; deprecated tags never generated.
+- **Out of scope:** commands (V05); old registry revisions (V03).
+- **Depends on:** T03 (the neutral library fixture), T11 (the registry refuses bad definitions).
+- **Done when:** every realised history appends to the memory store without error for the library fixture and
+  for `unionCommutativityContract.ts`'s registry; the discard rate is under 20% on both; a shrunk plan is still
+  valid (property test).
+- **Size:** L. **Risk:** medium (commutativity constraints; the type cost of a registry-generic signature).
+
+### V02. Linear extensions: enumerate, sample, reduce to one swap
+
+- **Goal:** "every legal arrival order" as a library function.
+- **Files:** new `laws/Orders.ts`, `laws/Orders.test.ts`.
+- **In scope:** `Orders.all(history)` (backtracking, lazy, with a count cap); `Orders.sample(history, n, seed)`;
+  the three adversarial orders of 3.3; `Orders.batchings(order)`; `Orders.singleSwap(orderA, orderB, differs)`
+  returning the adjacent pair of causally unrelated events at which `differs` flips; `Orders.downSets(history)`
+  (downward-closed subsets, capped).
+- **Out of scope:** uniform sampling.
+- **Depends on:** V01.
+- **Done when:** on DAGs of up to 7 events `all` returns exactly the linear extensions (checked against a naive
+  permutation filter); `singleSwap` is exercised by a deliberately order-dependent fold.
+- **Size:** M. **Risk:** low.
+
+### V03. Store laws: convergence, conformance, contract, evolution
+
+- **Goal:** rules R6 and R7 over generated histories, on all four stores.
+- **Read first:** `docs/decisions/2026-12-contract-rules.md`; module-map `11`; analysis 3.17.
+- **Files:** new `laws/StoreLaws.ts`; the four store test files call it; reads `FilterMatch.ts`,
+  `EventHash.ts`, `test/registryEvolutionFixtures.ts`.
+- **In scope:** *idempotence* (appending a history twice changes nothing); *order* (every linear extension
+  yields the same event set, ids and ancestor closures); *missing parent* (any non-extension order fails with
+  `MissingCausalParent` and stores nothing); *convergence* (two stores given two halves and then each other's
+  half, in any legal order, are equal, through `insertReplicatedEvent` and through the sync path); *conformance*
+  (reads, counts and subscriptions for generated filter expressions equal the memory store's); *filter algebra*
+  (`or`/`and` commutative, associative, idempotent; each SQL compiler agrees with `filterMatcher`); *positions*
+  (a subscription resumed from any position has no gap and no repeat); *evolution* (a history written under
+  registry revision n reads under n+1 with every payload decoding and every migrated backlink inside the
+  event's ancestor closure).
+- **Out of scope:** fixing what it finds (mark with the bug id, as T03 does).
+- **Depends on:** V02, T03; the filter laws on T22; the position law on T27. Land in parts as those land.
+- **Done when:** each law runs at 200 histories per store in `pnpm test`; every known divergence it reproduces
+  carries its bug id; removing a marker fails.
+- **Size:** L. **Risk:** medium (it will find more divergences).
+
+### V04. Order-independence as a user-facing law
+
+- **Goal:** `Verify.orderIndependent(fold)` for `InMemoryProjector` folds and declared projectors, with the
+  one-swap report; and the by-construction class stated in types.
+- **Files:** new `laws/OrderIndependence.ts`; reads `InMemoryProjector.ts`, `projector/Intent.ts`,
+  `projector/Combine.ts`, `projector/ModelTable.ts` (after T36), `projector/Lookup.ts`.
+- **In scope:** run a fold over sampled and (to 8 events) all linear extensions and batchings of generated
+  histories; compare answers; on a difference, `Orders.singleSwap` and print the two events and the row;
+  footprint-based reduction (3.4, item 2) so independent swaps are skipped; a classification function
+  `orderClass(projector)` returning `"by-construction"` (handlers return only `Upsert`, `Delta`, stamped
+  `Delete`, read no lookup) or `"searched"` (anything using `Restate`, `Raw`, `Undo`, a lookup, or a reducer).
+- **Out of scope:** the query registry's folds (they get the same function when they exist).
+- **Depends on:** V02, T36 (without stamped deletes the law fails on `B12` by design; ship with that case marked).
+- **Done when:** a deliberately order-dependent fold is caught and reduced to one swap; the fixture's folds pass;
+  the reduction's saving is printed (orders run versus orders possible).
+- **Size:** M. **Risk:** low.
+
+### V05. Command explorer with stale snapshots
+
+- **Goal:** every sequence of up to `depth` commands, each decided against a snapshot up to `staleness` back, on
+  the memory store; the reachable histories for rules R1–R3.
+- **Read first:** this document 3.3 (G2), 3.4; module-map `02`.
+- **Files:** new `laws/Explore.ts`; reads `CommandBuilder.ts` (execution pipeline), `ContextReads.ts`,
+  `FineGrainedContext.ts`, `GraphEventStoreClientMemory.ts`, `FilterMatch.ts`.
+- **In scope:** command plans (3.3); event-id inputs drawn from the store by tag; command-fixed logical time;
+  staleness by capturing the context at an earlier position and appending with `validatedAgainst`; outcomes
+  `Accepted`, `Refused` (with all violations), `Conflict`; visited states keyed by the hash of the sorted ids;
+  independence of two commands via `filterMatcher` to skip redundant orders; `budget`, `truncated`, and an
+  *outcomes* table (each command's events and each declared refusal with the shortest sequence that reaches it,
+  as `Explore.report` prints) so an unreachable refusal is visible; seeded walks.
+- **Out of scope:** replicas (V07); rules (V06).
+- **Depends on:** T21 (`B3`: the memory store's lock check must be inside the write, or every stale-snapshot run
+  is meaningless), T32 (a command returns its ids), T34 (all violations), T35 (typed registry to enumerate).
+- **Done when:** on the library fixture, two `LoanBook` commands for one book against the same snapshot yield
+  one `Accepted` and one `Conflict`; removing the pinned filter from the precondition yields two `Accepted`.
+- **Size:** L. **Risk:** medium.
+
+### V06. Rules: invariant, stable, sometimes; the static checks
+
+- **Goal:** the declarations of 3.7 and their checking over V05's histories; the static cone of influence and
+  the unpinned-filter lint.
+- **Files:** new `Rule.ts` in the core package (declarations are pure data), `laws/Rules.ts`,
+  `laws/Footprint.ts`.
+- **In scope:** `Rule.invariant`, `Rule.stable`, `Rule.sometimes` over a fold (`InMemoryProjector` now, a query
+  later) with `forEach: <tag>`; checking R1 at every reachable history, R2 across `Orders.downSets` pairs, R3 by
+  first hit; `Footprint.of(rule)` and `Footprint.of(command)` (source tags, emitted tags, pinned-filter tags)
+  from the registries; skip commands that cannot affect a rule; lint "command C can break rule R and pins no
+  filter over R's sources"; the home-rule check (every tag has exactly one home path) once C01 lands.
+- **Out of scope:** merge (V07); reporting (V08).
+- **Depends on:** V05. The query form depends on the query registry.
+- **Done when:** the fixture's three rules are checked; the lint fires on the fixture with the pin removed,
+  before any history is generated.
+- **Size:** L. **Risk:** medium (the footprint is tag-level and therefore conservative; say so in the report).
+
+### V07. Replicas and rules under merge
+
+- **Goal:** R4 and the replica half of R6: classify each rule as *holds under merge* or *needs coordination*.
+- **Files:** new `laws/Replicas.ts`; reads `SyncServer.ts` (`insertReplicatedEvent` path near 363),
+  `Replicator.ts`, `PendingChains.ts`.
+- **In scope:** `k` memory stores; commands placed on replicas; sync steps moving downward-closed sets; one
+  partition by default; children-before-parents delivery asserted to park and later apply; after quiescence all
+  replicas equal (R6) and each rule re-checked (R4); `merge: "required" | "coordinated"` on a rule and
+  `offline: true | false` on a command, with the test failing only on a contradiction (a `required` rule
+  broken, or a `coordinated` rule breakable by commands that are all `offline: true`); the two-branch
+  counterexample.
+- **Out of scope:** clock skew; more than one partition by default; the real transport.
+- **Depends on:** V06, T12 (hub result order and duplicates, or the sync path cannot be trusted), T19.
+- **Done when:** on the fixture, `OneOpenLoanPerBook` is reported as needing coordination with the counterexample
+  of 3.5, and `AReturnedLoanStaysReturned` as holding under merge.
+- **Size:** L. **Risk:** medium.
+
+### V08. `Verify.model`: one call, the report, shrinking, stories
+
+- **Goal:** the single test of 3.7 and the report of 3.5.
+- **Files:** new `Verify.ts`, `laws/Report.ts`, `laws/Shrink.ts`, `Story.ts` in the testing package.
+- **In scope:** `Verify.model(model, options)` composing V03–V07; the report sections *By construction*,
+  *Checked*, *Under merge*, *Reached*, *Sampled*, *Left out*, *Assumed*, *Not done*; a pass means the whole
+  check was done, with `allow: { truncated }`; shrinking by descendant-closed removal and the order of 3.5; a
+  minimal `Story` (given a chain, when a command, then events or a refusal, strict about unasserted events) and
+  every counterexample rendered as one; a Mermaid rendering of the counterexample DAG.
+- **Out of scope:** clocks, stubs and the rest of Alchemy's `Story`.
+- **Depends on:** V07.
+- **Done when:** the fixture's run prints the report of 3.5; a counterexample's story, pasted into a test, fails
+  the same way.
+- **Size:** L. **Risk:** low.
+
+### V09. Rule lock and `require`
+
+- **Goal:** a rule cannot be deleted, weakened or silently downgraded.
+- **Files:** `laws/Lock.ts`.
+- **In scope:** a lock file per model holding each rule's name, kind, footprint, `merge` class and source text;
+  failure on a missing rule, a narrower footprint, a changed class or changed text; `UPDATE_VERIFY_LOCK=1`
+  outside `CI` only; `require: { byConstruction: [...], underMerge: [...] }`.
+- **Out of scope:** semantic comparison of predicates (Alchemy uses the solver for it).
+- **Depends on:** V08.
+- **Done when:** weakening a fixture rule fails the test with the rule named.
+- **Size:** S. **Risk:** low.
+
+### V10. Spike: can Alchemy's prover read a fold?
+
+- **Goal:** find out, in a time box, whether `Verify.aggregate` can prove a rule of this library unbounded.
+- **Files:** `docs/evaluation/` note only; a throwaway example outside the workspace packages.
+- **In scope:** write the library fixture's `OpenLoans` fold and `LoanBook`/`ReturnBook` by hand as a
+  `Domain.Aggregate` (state = fold state, `evolve` = handlers, `decide` = precondition and handler), with
+  `OneOpenLoanPerBook` as an invariant; run `Verify.aggregate`; record what was proved, what the prover refused
+  to read, and whether such a facade could be generated from a query definition.
+- **Out of scope:** any dependency on Alchemy in the library.
+- **Depends on:** V06 (for the rule to compare with). Needs the owner's agreement to install
+  `@alchemy.run/domain` and `z3-solver` (network).
+- **Done when:** the note says yes, no, or under which restrictions, with the report output.
+- **Size:** S (two days, boxed). **Risk:** high that the answer is no; low cost.
+
+## Wave 6 additions: the Alchemy host and the deploy experience
+
+### C17. Scope object on `alchemy/Workers/ObjectHost`
+
+- **Goal:** one scope-object implementation that runs on Cloudflare, Rivet, Effect Cluster and memory.
+- **Read first:** this document 4.2 (I1); `alchemy/src/Workers/ObjectHost.ts` at the pinned tag; module-map `03`.
+- **Files:** new `packages/graph-eventstore-alchemy/`: `ObjectStorageKv.ts` (an adapter from `ObjectStorage` to
+  `ListenableKeyValueStore`), `Scopes.ts` (`layerScopes()` calling `ObjectHost.declare`), tests on Alchemy's
+  in-memory host.
+- **In scope:** methods `execute`, `read`, `append`, `pull`, `push`, and `fetch` for live reads over
+  `ObjectState.sockets`; `exclusive` around the commit; per-scope layout version in storage.
+- **Out of scope:** SQL storage (C02–C10); cross-scope commands.
+- **Depends on:** C01, T27 (contexts on the key-value store), T31 (atomic chains), T28. Needs the owner's
+  agreement to add `alchemy` as a dev dependency.
+- **Done when:** the conformance suite passes against a scope object on the in-memory host; the memory index at
+  start is measured for a 10,000-event scope and recorded.
+- **Size:** L. **Risk:** medium (Alchemy's contract is a fortnightly beta; the key-value store's start-up index).
+
+### C18. `GraphCloudflare.layerScopes()` and `providers()`
+
+- **Goal:** the SQLite scope store of C06–C08 declared through `@alchemy.run/cloudflare`, with no `wrangler` file.
+- **Files:** `packages/graph-eventstore-alchemy/Cloudflare.ts`; `examples/cloudflare/alchemy.run.ts`.
+- **In scope:** the Durable Object class declared in code; `providers()` that stamps the layout version, refuses
+  a newer one, and on a new or changed projection replays the affected scopes before the deploy finishes, with
+  progress.
+- **Out of scope:** Rivet and Cluster (C17 covers them).
+- **Depends on:** C07, C08, C10. **Replaces** the "same as an Alchemy resource" half of C16.
+- **Done when:** `alchemy deploy` deploys the example from four files; adding a projection and deploying again
+  fills it from history.
+- **Size:** L. **Risk:** medium.
+
+### C19. Function and Postgres constructs, extracted from RouteLab's stack
+
+- **Goal:** a second one-command target: a stateless function, a Postgres store with `live: false`, the drain
+  behind a queue.
+- **Files:** `packages/graph-eventstore-alchemy/Aws.ts` (or `Function.ts`); `examples/aws/`. Source of the
+  pattern: RouteLab `infra/stack` (not copied wholesale; RouteLab names removed).
+- **Depends on:** T15 (the drain reports what happened), T39, C13 for the Cloudflare variant.
+- **Done when:** the example deploys to an AWS account and to the local emulator with one command.
+- **Size:** M. **Risk:** low.
+
+### C20. Add to C01: the cross-scope protocol and the home-rule law
+
+- **Goal:** C01's note takes a position on cross-scope commands and states the checks.
+- **Files:** `docs/decisions/2026-12-scopes.md` (C01's file).
+- **Content to add:** first cut: pinned filters in one scope, others advisory, parent scope as writer; second
+  cut: prepare (hold appends matching the pinned filters), one committing write at the home scope, idempotent
+  tell, recovery by re-running, no timeouts, with Alchemy's measured costs as the expectation; the home-rule
+  check of V06; the mapping table of 4.1.
+- **Depends on:** C01. **Size:** S. **Risk:** low; needs the owner.
+
+## Wave 8: surfaces (after T35; queries join when the query registry exists)
+
+### S01. `Api`: a typed, exposed subset, and an RPC group with a typed client
+
+- **Goal:** one declaration that names which commands (and later queries) a client may reach, and serves them.
+- **Files:** new `packages/graph-eventstore-api/`: `Api.ts`, `Rpc.ts`.
+- **In scope:** `Api(name, { commands, expose })`, nothing exposed by default; an Effect `RpcGroup` (a procedure
+  per command, with its declared refusals as typed errors); `clientHttp`, `clientInProcess`; request context
+  through middleware (T33).
+- **Depends on:** T32–T35.
+- **Done when:** the example's web page calls `LoanBook` through the generated client with typed refusals.
+- **Size:** L. **Risk:** medium (type cost; measure with T04's benchmark).
+
+### S02. HTTP with OpenAPI, and MCP tools
+
+- **Goal:** the same Api for scripts and agents.
+- **Files:** `packages/graph-eventstore-api/Http.ts`, `Ai.ts`.
+- **In scope:** `toHttpApi(api)` on Effect `HttpApi`; `toToolkit(api)` and `toMcp(api)` on `effect/ai`; a
+  `description` annotation feeding all three; a refusal as a tagged JSON result. State the same limits Alchemy
+  states (no per-caller tool listing, no approval prompt).
+- **Depends on:** S01.
+- **Done when:** an MCP client lists and calls `LoanBook`; `/openapi.json` validates.
+- **Size:** M. **Risk:** low.
+
+### S03. Live reads and the CLI
+
+- **Goal:** `watch` over a WebSocket or Server-Sent Events; a command-line tool from the Api.
+- **Depends on:** S01; the query registry for `watch`; C08 for sockets on Cloudflare.
 - **Size:** M. **Risk:** low.
 
 ---
