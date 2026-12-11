@@ -25,6 +25,7 @@ import { compileFragment, introspectSchema, jsonLogicToSqliteWhere } from "json-
 import { seqCursorFor, sequenceStart } from "./Cursor.js"
 import { hashDdl } from "./DdlHash.js"
 import { filterMatcher } from "./FilterMatch.js"
+import { decodeFailureOf } from "./ChainDecodeFailure.js"
 import { ChainExecutionError, isInputSlot, isNodeRef } from "./DraftEventChain.js"
 import { makeBacklinkMigrator } from "./BacklinkMigration.js"
 import { enforceCommutativity, presentBacklinks } from "./Commutativity.js"
@@ -1457,8 +1458,19 @@ export const make = <Reg extends SealedEventRegistry>(
 						// hashing, so DateTime/HashSet/etc. normalize identically across
 						// every store.
 						const encodedPayloads = yield* Effect.all(
-							chain.nodes.map((node) =>
-								Schema.encodeEffect(eventRegistry.events[node.tag].payload)(node.payload).pipe(
+							chain.nodes.map((node) => {
+								// A payload that failed to decode when the chain was built fails the
+								// append here (`add`/`addWithRef` do not throw on it).
+								const decodeFailure = decodeFailureOf(node)
+								if (decodeFailure !== undefined) {
+									return Effect.fail(
+										new ChainExecutionError({
+											refName: node.name ?? node.tag,
+											message: `Payload decoding failed for node "${node.name ?? node.tag}": ${decodeFailure}`,
+										})
+									)
+								}
+								return Schema.encodeEffect(eventRegistry.events[node.tag].payload)(node.payload).pipe(
 									Effect.mapError(
 										(e) =>
 											new ChainExecutionError({
@@ -1467,7 +1479,7 @@ export const make = <Reg extends SealedEventRegistry>(
 											})
 									)
 								)
-							)
+							})
 						)
 
 						// Resolve NodeRefs, compute content-addressed ids, and build

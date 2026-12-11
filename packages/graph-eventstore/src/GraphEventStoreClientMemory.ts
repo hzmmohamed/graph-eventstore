@@ -26,6 +26,7 @@ import { filterMatcher, matchesPayload } from "./FilterMatch.js"
 
 import type { SubscribeOptions } from "./Cursor.js"
 
+import { decodeFailureOf } from "./ChainDecodeFailure.js"
 import { ChainExecutionError, isInputSlot, isNodeRef } from "./DraftEventChain.js"
 import { makeBacklinkMigrator } from "./BacklinkMigration.js"
 import {
@@ -965,8 +966,19 @@ export const make = <Reg extends SealedEventRegistry>(
 				// Canonically encode each payload via its declared Schema before hashing,
 				// so DateTime/HashSet/etc. normalize identically across every store.
 				const encodedPayloads = yield* Effect.all(
-					chain.nodes.map((node) =>
-						Schema.encodeEffect(eventRegistry.events[node.tag].payload)(node.payload).pipe(
+					chain.nodes.map((node) => {
+						// A payload that failed to decode when the chain was built fails the
+						// append here (`add`/`addWithRef` do not throw on it).
+						const decodeFailure = decodeFailureOf(node)
+						if (decodeFailure !== undefined) {
+							return Effect.fail(
+								new ChainExecutionError({
+									refName: node.name ?? node.tag,
+									message: `Payload decoding failed for node "${node.name ?? node.tag}": ${decodeFailure}`,
+								})
+							)
+						}
+						return Schema.encodeEffect(eventRegistry.events[node.tag].payload)(node.payload).pipe(
 							Effect.mapError(
 								(e) =>
 									new ChainExecutionError({
@@ -975,7 +987,7 @@ export const make = <Reg extends SealedEventRegistry>(
 									})
 							)
 						)
-					)
+					})
 				)
 
 				// Resolve NodeRefs to actual IDs, compute content-addressed ids, and

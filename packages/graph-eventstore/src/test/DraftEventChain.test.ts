@@ -1,10 +1,12 @@
 import { describe, expect, it } from "@effect/vitest"
-import { DateTime, Effect, Schema as S } from "effect"
+import { SqliteClient } from "@effect/sql-sqlite-node"
+import { DateTime, Effect, Layer, Schema as S } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventRegistry } from "../EventRegistry.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { SqliteStoreLayerWith } from "../GraphEventStoreClientSqlite.js"
 
 const testRegistry = new EventRegistry()
 	.defineGroups({ Identity: { label: "Identity", description: "" } })
@@ -153,7 +155,7 @@ describe("DraftEventChain composition", () => {
 				occurredAt: at(minute),
 			}))
 
-	it("concatAllScoped keeps array order and defines no names", () => {
+	it("concatAllScoped keeps array order and defines each chain's names as \"i:name\"", () => {
 		const batch = DraftEventChain.concatAllScoped(testRegistry, [
 			userWithOrg("a", 0),
 			userWithOrg("b", 1),
@@ -166,7 +168,12 @@ describe("DraftEventChain composition", () => {
 			{ name: "b's org" },
 			{ name: "b's team" },
 		])
-		expect(batch.getDefinedNodes()).toEqual([])
+		expect(batch.getDefinedNodes()).toEqual([
+			{ name: "0:user", tag: "UserAccountCreated" },
+			{ name: "0:org", tag: "OrganizationCreated" },
+			{ name: "1:user", tag: "UserAccountCreated" },
+			{ name: "1:org", tag: "OrganizationCreated" },
+		])
 		expect(batch.hasUnsatisfiedInputs()).toBe(false)
 	})
 
@@ -201,5 +208,135 @@ describe("DraftEventChain composition", () => {
 		expect(() => DraftEventChain.namedIdsPerChain([userWithOrg("a", 0)], ["x"])).toThrow(
 			"DraftEventChain.namedIdsPerChain: the chains hold 3 events, the append returned 1 ids"
 		)
+	})
+})
+
+describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
+	it("provide with an undefined value keeps the slot required and its backlink", () => {
+		const chain = orgNeedingCreator().provide({ creator: undefined })
+		expect(chain.getRequiredInputs()).toEqual([{ name: "creator", tag: "UserAccountCreated" }])
+		expect(chain.nodes[0].backlinks).toEqual({
+			creator: { _brand: "InputSlot", name: "creator", tag: "UserAccountCreated" },
+		})
+	})
+
+	it("compose with an undefined mapping keeps the slot required and its backlink", () => {
+		const chain = namedUser("alice").compose(orgNeedingCreator(), { creator: undefined })
+		expect(chain.getRequiredInputs()).toEqual([{ name: "creator", tag: "UserAccountCreated" }])
+		expect(chain.nodes[1].backlinks).toEqual({
+			creator: { _brand: "InputSlot", name: "creator", tag: "UserAccountCreated" },
+		})
+	})
+
+	it("a slot name reused with a different tag is an error, not an overwrite", () => {
+		expect(() =>
+			orgNeedingCreator().add((ctx) => ({
+				tag: "TeamCreated",
+				payload: { name: "Team" },
+				backlinks: { organization: ctx.input("creator", "OrganizationCreated") },
+			}))
+		).toThrow(
+			'DraftEventChain: Input "creator" is required as UserAccountCreated and as OrganizationCreated.'
+		)
+		expect(() =>
+			orgNeedingCreator().addWithRef("team", (ctx) => ({
+				tag: "TeamCreated",
+				payload: { name: "Team" },
+				backlinks: { organization: ctx.input("creator", "OrganizationCreated") },
+			}))
+		).toThrow(
+			'DraftEventChain: Input "creator" is required as UserAccountCreated and as OrganizationCreated.'
+		)
+	})
+
+	it("a slot name reused with the same tag still merges", () => {
+		const chain = orgNeedingCreator().add((ctx) => ({
+			tag: "OrganizationCreated",
+			payload: { name: "Second" },
+			backlinks: { creator: ctx.input("creator", "UserAccountCreated") },
+		}))
+		expect(chain.getRequiredInputs()).toEqual([{ name: "creator", tag: "UserAccountCreated" }])
+	})
+
+	const badPayload = { name: 42 as unknown as string }
+
+	it("a payload that fails to decode does not throw while building", () => {
+		expect(() =>
+			DraftEventChain.create(testRegistry)
+				.add({ tag: "UserAccountCreated", payload: badPayload, backlinks: {} })
+				.addWithRef("user", { tag: "UserAccountCreated", payload: badPayload, backlinks: {} })
+		).not.toThrow()
+	})
+
+	it.effect.each([
+		["memory", InMemoryStoreLayer(testRegistry)],
+		[
+			"SQLite",
+			SqliteStoreLayerWith(testRegistry).pipe(
+				Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
+			),
+		],
+	] as const)("a payload that fails to decode is a ChainExecutionError at append (%s store)", ([, layer]) =>
+		Effect.gen(function* () {
+			const chain = namedUser("alice").addWithRef("bad", {
+				tag: "UserAccountCreated",
+				payload: badPayload,
+				backlinks: {},
+			})
+			const error = yield* Effect.gen(function* () {
+				const store = yield* EventStore
+				return yield* store.append(chain)
+			}).pipe(Effect.flip, Effect.provide(layer))
+			expect(error._tag).toBe("ChainExecutionError")
+			expect(error).toMatchObject({ refName: "bad" })
+			expect(error.message).toContain('Payload decoding failed for node "bad"')
+		})
+	)
+
+	it.effect("concatAllScoped types namedIds with the \"i:name\" keys the store returns", () =>
+		Effect.gen(function* () {
+			const chains = [namedUser("user"), namedUser("user")]
+			const scoped = DraftEventChain.concatAllScoped(testRegistry, chains)
+			expect(scoped.getDefinedNodes()).toEqual([
+				{ name: "0:user", tag: "UserAccountCreated" },
+				{ name: "1:user", tag: "UserAccountCreated" },
+			])
+			const result = yield* Effect.gen(function* () {
+				const store = yield* EventStore
+				return yield* store.append(scoped)
+			}).pipe(Effect.provide(InMemoryStoreLayer(testRegistry)))
+			const first: string | undefined = result.namedIds["0:user"]
+			expect(Object.keys(result.namedIds)).toEqual(["0:user", "1:user"])
+			expect(first).toBe(result.ids[0])
+		})
+	)
+
+	it("concat rejects chains built on different registries", () => {
+		const otherRegistry = new EventRegistry()
+			.defineGroups({ Identity: { label: "Identity", description: "" } })
+			.add("UserAccountCreated", {
+				group: "Identity",
+				payload: S.Struct({ name: S.String }),
+				backlinks: {},
+			})
+		const foreign = DraftEventChain.create(otherRegistry).addWithRef("bob", {
+			tag: "UserAccountCreated",
+			payload: { name: "bob" },
+			backlinks: {},
+		})
+		expect(() => DraftEventChain.concat(namedUser("alice"), foreign)).toThrow(
+			"DraftEventChain.concat: chain #1 is built on a different registry than chain #0"
+		)
+		expect(() =>
+			DraftEventChain.concatAll(testRegistry, [
+				userChain("a", 0),
+				// @ts-expect-error -- the registries' types differ too, so this one is also a compile error
+				DraftEventChain.create(otherRegistry).add({
+					tag: "UserAccountCreated",
+					payload: { name: "b" },
+					backlinks: {},
+				}),
+			])
+		).toThrow("DraftEventChain.concatAll: chain #1 is built on a different registry than the one given")
 	})
 })
