@@ -6,7 +6,9 @@ import { DraftEventChain } from "../DraftEventChain.js"
 import { EventStore, UndecodableEvent } from "../GraphEventStoreClient.js"
 import {
 	payloadFieldIndexOf,
+	PostgresReaderLayer,
 	PostgresStoreLayer,
+	PostgresWriterLayer,
 	tagLineageCondition,
 	tagLineageIndexOf,
 } from "../GraphEventStoreClientPostgres.js"
@@ -19,7 +21,11 @@ import {
 	runConformance,
 } from "./conformance/index.js"
 
-import type { ConformanceLayerFactory, ConformanceStore } from "./conformance/index.js"
+import type {
+	ConformanceLayerFactory,
+	ConformanceStore,
+	ConformanceViewsFactory,
+} from "./conformance/index.js"
 
 
 /** A Postgres store on its own table, emptied every time the layer builds. */
@@ -30,6 +36,28 @@ const postgresTestLayer =
 		// context to EventStore, and SqlClient then looks unprovided.
 		const layer = PostgresStoreLayer(registry, { tableName, ...localOnly }).pipe(
 			Layer.provideMerge(sqlLayer),
+			Layer.tap((context) =>
+				Effect.gen(function* () {
+					const sql = yield* SqlClient.SqlClient
+					yield* sql`DELETE FROM ${sql(`${tableName}_sync_status`)}`
+					yield* sql`DELETE FROM ${sql(tableName)}`
+				}).pipe(Effect.provide(context), Effect.orDie)
+			)
+		)
+		return layer
+	}
+
+/**
+ * The standalone reader and writer layers on one table and one pool, each its
+ * own store instance; built one after the other (each runs the table's DDL),
+ * then the table is emptied.
+ */
+const postgresViews =
+	(tableName: string): ConformanceViewsFactory =>
+	(registry) => {
+		const layer = PostgresWriterLayer(registry, { tableName }).pipe(
+			Layer.provideMerge(PostgresReaderLayer(registry, { tableName })),
+			Layer.provideMerge(TestSqlLayer),
 			Layer.tap((context) =>
 				Effect.gen(function* () {
 					const sql = yield* SqlClient.SqlClient
@@ -234,13 +262,17 @@ describePg("PostgresGraphEventStore concurrency", () => {
 	)
 })
 
+/** Postgres's divergences from the contract today (`docs/architecture/module-analysis.md` §2). */
+const POSTGRES_BUGS = ["B1", "B2", "B4", "B38"] as const
+
 // Every case on one table: each case's layer empties it when it builds.
 describePg("Postgres store contracts", () => {
 	runConformance(
 		"Postgres store",
 		postgresTestLayer("conformance_events"),
 		postgresCapabilities,
-		["B1"]
+		POSTGRES_BUGS,
+		postgresViews("conformance_view_events")
 	)
 
 	// The union contract again on a pool of ONE connection: rule checking reads
@@ -250,7 +282,7 @@ describePg("Postgres store contracts", () => {
 		name: "Postgres store, one pooled connection",
 		layer: postgresTestLayer("union_commutativity_events", pgLayer({ maxConnections: 1 })),
 		capabilities: postgresCapabilities,
-		knownBugs: ["B1"],
+		knownBugs: POSTGRES_BUGS,
 	}
 	describeUnionCommutativityContract(oneConnection)
 })

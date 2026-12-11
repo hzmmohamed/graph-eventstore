@@ -11,20 +11,32 @@ import { Effect, Exit, Schema as S } from "effect"
 import { EventRegistry } from "../../EventRegistry.js"
 import { EventStore } from "../../GraphEventStoreClient.js"
 import { describeAdvisoryReadContract } from "./advisoryReadContract.js"
+import { describeAppendContract } from "./appendContract.js"
 import { describeBacklinkTagContract } from "./backlinkTagContract.js"
 import { describeDeleteContract } from "./deleteContract.js"
+import { describeDeliveryContract } from "./deliveryContract.js"
 import { describeEncodedReadContract } from "./encodedReadContract.js"
 import { describeIdsReadContract } from "./idsReadContract.js"
 import { describeLocalOnlyContract } from "./localOnlyContract.js"
+import { describeMultiFilterContract } from "./multiFilterContract.js"
 import { describeQueryWindowContract } from "./queryWindowContract.js"
+import { describeReadContract } from "./readContract.js"
 import { describeSubscribeContract } from "./subscribeContract.js"
 import { describeUnionCommutativityContract } from "./unionCommutativityContract.js"
 
 import type { BugId, Capabilities } from "./capabilities.js"
-import type { ConformanceLayerFactory, ConformanceStore } from "./store.js"
+import type {
+	ConformanceLayerFactory,
+	ConformanceStore,
+	ConformanceViewsFactory,
+} from "./store.js"
 
 export * from "./capabilities.js"
-export type { ConformanceLayerFactory, ConformanceStore } from "./store.js"
+export type {
+	ConformanceLayerFactory,
+	ConformanceStore,
+	ConformanceViewsFactory,
+} from "./store.js"
 export { describeUnionCommutativityContract } from "./unionCommutativityContract.js"
 
 const capabilityRegistry = new EventRegistry()
@@ -53,14 +65,24 @@ const describeCapabilities = (subject: ConformanceStore) =>
 		)
 	})
 
-/** Runs every contract case on one store. */
+/**
+ * Runs every contract case on one store. `views` builds the store's standalone
+ * reader and writer layers over one database; without it their case is skipped.
+ */
 export const runConformance = (
 	name: string,
 	layer: ConformanceLayerFactory,
 	capabilities: Capabilities,
-	knownBugs: ReadonlyArray<BugId> = []
+	knownBugs: ReadonlyArray<BugId> = [],
+	views?: ConformanceViewsFactory
 ) => {
-	const subject: ConformanceStore = { name, layer, capabilities, knownBugs }
+	const subject: ConformanceStore = {
+		name,
+		layer,
+		capabilities,
+		knownBugs,
+		...(views === undefined ? {} : { views }),
+	}
 	describe(`${name}: conformance`, () => {
 		describeCapabilities(subject)
 		describeQueryWindowContract(subject)
@@ -72,5 +94,9 @@ export const runConformance = (
 		describeDeleteContract(subject)
 		describeUnionCommutativityContract(subject)
 		describeBacklinkTagContract(subject)
+		describeAppendContract(subject)
+		describeMultiFilterContract(subject)
+		describeReadContract(subject)
+		describeDeliveryContract(subject)
 	})
 }
