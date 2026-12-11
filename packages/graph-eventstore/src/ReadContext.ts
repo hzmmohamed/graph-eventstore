@@ -34,8 +34,8 @@ export interface ReadContext<
 	/**
 	 * The store's sequence number at capture time: `at`'s numeric view.
 	 *
-	 * @deprecated Kept until T27c (PR72): the Postgres and SQLite conflict
-	 * checks read it until T27b/T27c move them onto `at`. Read `at`.
+	 * @deprecated Kept until T27c (PR72): the SQLite conflict check reads it
+	 * until T27c moves it onto `at` (memory and Postgres read `at`). Read `at`.
 	 */
 	readonly atSequence: number
 

@@ -376,17 +376,14 @@ describePg("subscribe matches the stored payload", () => {
 	)
 })
 
-/** Postgres's divergences from the contract today (`docs/architecture/module-analysis.md` §2). */
-// Positions on Postgres: T27b (PR69).
-const POSTGRES_BUGS = ["T27b"] as const
-
 // Every case on one table: each case's layer empties it when it builds.
 describePg("Postgres store contracts", () => {
 	runConformance(
 		"Postgres store",
 		postgresTestLayer("conformance_events"),
 		postgresCapabilities,
-		POSTGRES_BUGS,
+		// Postgres's divergences from the contract (`docs/architecture/module-analysis.md` §2): none.
+		[],
 		postgresViews("conformance_view_events")
 	)
 
@@ -397,7 +394,7 @@ describePg("Postgres store contracts", () => {
 		name: "Postgres store, one pooled connection",
 		layer: postgresTestLayer("union_commutativity_events", pgLayer({ maxConnections: 1 })),
 		capabilities: postgresCapabilities,
-		knownBugs: POSTGRES_BUGS,
+		knownBugs: [],
 	}
 	describeUnionCommutativityContract(oneConnection)
 })
