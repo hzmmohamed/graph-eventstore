@@ -1,0 +1,40 @@
+{
+	"include": [
+		"alchemy/**/*",
+		"graph-eventstore/**/*",
+		"vitest.config.ts"
+	],
+	"compilerOptions": {
+		"types": [
+			"node"
+		],
+		"strict": true,
+		"exactOptionalPropertyTypes": false,
+		"moduleDetection": "force",
+		"skipLibCheck": true,
+		"moduleResolution": "NodeNext",
+		"module": "NodeNext",
+		"target": "ES2022",
+		"lib": [
+			"ES2022",
+			"DOM",
+			"DOM.Iterable"
+		],
+		"isolatedModules": true,
+		"allowImportingTsExtensions": true,
+		"noFallthroughCasesInSwitch": true,
+		"forceConsistentCasingInFileNames": true,
+		"noEmit": true,
+		"paths": {
+			"graph-eventstore": [
+				"../../packages/graph-eventstore/src/index.ts"
+			],
+			"graph-eventstore/internal": [
+				"../../packages/graph-eventstore/src/internal/index.ts"
+			],
+			"graph-eventstore/memory": [
+				"../../packages/graph-eventstore/src/memory.ts"
+			]
+		}
+	}
+}

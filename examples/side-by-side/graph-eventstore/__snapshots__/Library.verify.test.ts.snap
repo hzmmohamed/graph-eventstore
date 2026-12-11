@@ -1,0 +1,59 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the library keeps its rules 1`] = `
+"Library: 4 commands, 2 queries, 3 rules; stores memory
+
+By construction
+  ✓ event sets converge  ids are content hashes; append is idempotent (checked on each store below)
+
+Checked: every history of up to 3 commands from the setup, each snapshot up to 1 command stale (304 sequences, 24 distinct states)
+  ✓ OneOpenLoanPerBook          always: on one store (516 checks, 22 distinct answers)
+  ✓ AReturnedLoanStaysReturned  stable: on one store (301 checks, 21 distinct down-set pairs)
+  ✓ OpenLoans                   order-independent at each BookAdded, as OneOpenLoanPerBook reads it: 9 checks (9 exhaustive, 0 sampled): ran 11 orders of 1214 possible, 11 fold runs with batchings
+  ✓ LoanStatus                  order-independent at each BookLoaned, as AReturnedLoanStaysReturned reads it: 4 checks (4 exhaustive, 0 sampled): ran 5 orders of 1116 possible, 5 fold runs with batchings
+  ✓ memory                      idempotence, order, missing parent, filters, convergence, positions on 6 generated histories (22 events)
+      order: exhaustive on 6 histories (119 orders, up to 6 events), sampled on 0 (0 orders, 20 samples + 3 adversarial, seed 0)
+      missing parent: 9 non-extension orders; 3 histories without a backlink
+      filter algebra: 36 identities, 19 with a non-empty read
+      convergence: 6 pairs of replicas converged
+      positions: 78 subscriptions resumed, 28 of them before the tail arrived
+
+Under merge: 10 pairs of branches of up to 1 command from the setup; 4 sampled schedules of 3 replicas (partition {r0, r1} | {r2}, healed) re-checked after convergence
+  ✗ OneOpenLoanPerBook          always, coordinated: needs coordination
+      common past   BookAdded ba1 · MemberRegistered mr1 · MemberRegistered mr2
+      replica A     LoanBook {"book":ba1,"member":mr1}  → BookLoaned bl1    OpenLoans {"book":ba1} = 1
+      replica B     LoanBook {"book":ba1,"member":mr2}  → BookLoaned bl2    OpenLoans {"book":ba1} = 1
+      merged        OpenLoans {"book":ba1} = 2
+      On one store, replica A's commands then replica B's: LoanBook {"book":ba1,"member":mr2} is refused (BookAlreadyLoaned).
+  ✓ AReturnedLoanStaysReturned  stable, required: holds under merge
+
+Reached
+  ✓ ABookCanBeLoaned  LoanBook {book: #0, member: #0}
+      at {"book":"bciqlfkkdpsjwoirfk7qb5rxdrmmswyrqlnzou7ym46udjzbjuxsdr5i"}: 1
+  ✓ AddBook           1 of 1 declared outcomes reached
+      emits BookAdded: AddBook {title: " ", isbn: ""}
+  ✓ RegisterMember    1 of 1 declared outcomes reached
+      emits MemberRegistered: RegisterMember {name: ""}
+  ✓ LoanBook          2 of 2 declared outcomes reached
+      emits BookLoaned: LoanBook {book: #0, member: #0}
+      refuses BookAlreadyLoaned: LoanBook {book: #0, member: #0} → LoanBook {book: #0, member: #0}
+  ✓ ReturnBook        2 of 2 declared outcomes reached
+      emits BookReturned: LoanBook {book: #0, member: #0} → ReturnBook {loan: #0}
+      refuses LoanAlreadyReturned: LoanBook {book: #0, member: #0} → ReturnBook {loan: #0} → ReturnBook {loan: #0}
+
+Sampled: 8 walks of up to 5 commands, each snapshot up to 1 command stale (seed 1; 35 sequences)
+  ✓ OneOpenLoanPerBook          always: in every walk (64 checks, 11 distinct answers)
+  ✓ AReturnedLoanStaysReturned  stable: in every walk (39 checks, 11 distinct down-set pairs)
+
+Left out
+  - registry evolution  needs two registry revisions (StoreLaws.evolution)
+
+Assumed
+  - payload values are sampled from their schemas, not solved for: a boundary no sample hits is not tried
+  - an event-id input ranges over the ids its snapshot holds; other fields over the given values and seeds
+  - a command's time is fixed per command; clock skew between replicas is not explored
+  - skipping and the unpinned-filter lint read tag-level footprints, probed over the setup
+  - the store laws run on generated histories of the registry, not only those the commands reach
+
+Passed: every check was done and held."
+`;
