@@ -1,13 +1,17 @@
 # Dynamic placement: authority and replicas derived from commands and queries
 
-**Date:** 2026-12-11. **Status:** research for the owner. A design to decide from. No library code was changed.
+**Date:** 2026-12-11. **Status:** research for the owner, revised after review round 1. A design to decide from. No
+library code was changed. Milestone: later, on evidence, except P03 (footprints, needed by V06 in 0.1) and P19
+(reach, spike-1). Contract rule 1′ is decided (`../decisions/2026-12-contract-rules.md` §1′), which answers O4. The
+plan ([`../plans/2026-12-11-rebuild-plan.md`](../plans/2026-12-11-rebuild-plan.md)) governs ids, order and
+dependencies; numbered laws are `law:placement-N`, experiments `exp-N`, the map's spikes `spike-N`.
 
 **What this answers.** The owner's direction of 2026-12-11: no scope or home rule declared in the registry;
 placement derived from what commands and queries need; replication owned by the library; resharding a normal,
 continuous operation; and the owner's follow-up of the same day on closure horizons, horizon tags and command
 reach (sections 6 and 7). The earlier map
-(`origin/docs/deployment-design-space:docs/architecture/deployment-design-space.md`, called "the map" below) still
-leaned on declared scope roots. This document is the alternative without them.
+([`deployment-design-space.md`](deployment-design-space.md), called "the map" below) still leaned on declared scope
+roots. This document is the alternative without them.
 
 **Marks.** ✓ = a platform fact read from the vendor's page on 2026-12-11 (by this document or by the map; URL in
 section 15). ‡ = from the author's memory, **not verified**. Unmarked statements about the library come from code or
@@ -62,7 +66,7 @@ section 14 is cited from memory unless marked ✓.
 12. **A command's reach can be known outside compile time.** Every read a command makes goes through one service
     provided at four places, and the ghost proxy knows its path at each hop. Record reach over generated histories,
     guard it at run time, declare only the walks that cross a horizon, and lock the result. Reach plus horizons
-    gives the event set a unit must hold to run a command, which is the map's spike S1 as a standing report
+    gives the event set a unit must hold to run a command, which is the map's spike spike-1 as a standing report
     (section 7).
 13. **The path starts inside today's Postgres and needs no new substrate for three stages:** keys and reach as
     pure modules with a recorder; key locks and frontier rows in the Postgres store; one replica fed by a key feed
@@ -78,7 +82,7 @@ section 14 is cited from memory unless marked ✓.
 | Term | Meaning |
 |---|---|
 | **Leaf** | One filter leaf as contract rule 3 defines it: tag, optional `tracesTo`, optional predicate, window, ids (`docs/decisions/2026-12-contract-rules.md` §3; `src/LineageEventFilter.ts:83-126`) |
-| **Conflict key** | `(tag, anchor)` where the anchor is an ancestor id, the event's own id, or ⊤ ("any"). Optionally refined by `field = value` (section 3.5) |
+| **Conflict key** | `(tag, role path, anchor)` where the anchor is an ancestor id reached by that backlink path, the event's own id, or ⊤ ("any"). Optionally refined by `field = value` (section 3.5). The role path comes from the leaf's `via` (`queries.md` §1, finding B-10); a path-free leaf (`anyRole`) watches `(tag, *, anchor)` |
 | **Watch shape** | `(event tag, anchor tag)`, or `(event tag, ⊤)`: the shape of a key some command pins. A property of the command registry |
 | **Family** | All keys with the same anchor id. The default granularity of ownership |
 | **Unit** | One store instance with its own opaque positions (contract rule 2): a Postgres database or schema, a SQLite file, a Durable Object, an actor, a phone |
@@ -88,14 +92,16 @@ section 14 is cited from memory unless marked ✓.
 | **Placement map** | The library-owned, versioned record of which unit plays which role for which keys |
 | **Present / stub / known id** | The three levels at which a unit may hold an ancestor: the event; its tag, closure and backlink paths; its id and tag (section 6.2) |
 | **Horizon** | A tag the registry marks as the point where a copy's ancestor bodies stop. Not a partition (section 6.4) |
-| **Requirement** | What a command `.require`s at the moment of decision; the name suggested in place of "invariant" (section 7.1) |
+| **Requirement** | What a command `.require`s at the moment of decision; "requirement" replaces "invariant" (decided, `../decisions/2026-12-domains-and-vocabulary.md` item 4) |
 | **Reach** | The set of reads a command or fold makes into the closure: starts, backlink paths, and body or id (section 7) |
 
 ### 2.2 Keys
 
 For an event `e` with tag `T` and ancestor closure `C(e)` (`flat_ids`, PG:131):
 
-    K(e) = { (T, ⊤) } ∪ { (T, a) : a ∈ C(e) } ∪ { (T, self e.id) }
+    K(e) = { (T, *, ⊤) } ∪ { (T, p, a) : a ∈ C(e) reached by backlink path p } ∪ { (T, *, a) : a ∈ C(e) } ∪ { (T, self, e.id) }
+
+(Role paths are written out here; the rest of this section abbreviates `(T, p, a)` as `(T, a)`.)
 
 For a leaf `f` on tag `T`:
 
@@ -103,7 +109,7 @@ For a leaf `f` on tag `T`:
            = (T, self x)   for an ids filter naming x
            = (T, ⊤)        when it has neither
 
-**Law L1 (key soundness).** If `f` matches `e` then `key(f) ∈ K(e)`. Proof sketch: a `tracesTo` leaf matches only
+**law:placement-1 (key soundness).** If `f` matches `e` then `key(f) ∈ K(e)`. Proof sketch: a `tracesTo` leaf matches only
 events whose closure contains every listed id (`src/LineageEventFilter.ts:88-93`, PG:1169), so it contains the
 chosen one. Predicates and windows only narrow a match, so ignoring them in the key is conservative.
 
@@ -284,6 +290,11 @@ hash of the value. The Postgres store already builds per-tag payload field index
 (PG:894-921). The refinement is derived from the predicate (T25, "one predicate language", makes it inspectable);
 it is never declared.
 
+**`e.payload.name` is the decoded payload at the latest revision** (finding B-07), the value the requirement's
+predicate reads, never the stored encoding: a phone on an old build may write revision 1 with `title`, which an
+upcast renames to `name`. A payload revision that touches a field a refined key uses is a **shape-version bump**
+and goes through the activation barrier of 3.6 (`evolution.md` §2 rule 6).
+
 What cannot be refined: a leaf with no anchor and no equality, such as "no more than 100 projects exist". Its key
 is `(T, ⊤)` and every append of tag `T` registers there. That is the rule's own cost. The library's job is to show
 it (section 8.1), not to hide it.
@@ -299,8 +310,13 @@ barrier: every unit must know the shape before the first context that pins it is
 - Across units: the shape set has a version in the placement map; a unit refuses a context naming a shape newer
   than its version and fetches the map. This is the same discipline as an online schema change (F1 ‡).
 
-Past events need no re-registration. A check looks forward only, so a new key's frontier starts at "now"; the
-history a command reads is found through the lineage index as today.
+Past events need no re-registration, but the new key's frontier must not start at ⊥ (finding B-06). Activating a
+shape at a unit sets the frontier of every key of that shape, lazily on first use, to the unit's log position at
+activation. A context pinning that shape is accepted only if the replica it was captured against had applied the
+source at least up to the activation position. Otherwise a lagging replica that has not yet applied a matching
+event committed before activation would let a duplicate through, because the owner would compare ⊥ with ⊥. The
+same applies when 3.5's refinement adds an equality key. The history a command reads is found through the lineage
+index as today. Both cases are tests of P05 and P06.
 
 ### 3.7 One subtle bug the table lock is hiding
 
@@ -310,7 +326,7 @@ history a command reads is found through the lineage index as today.
 commit, so commits land in sequence order (PG:2640-2650). Remove that lock and a writer holding number 10 can commit
 after a context fenced at 12: the check for `> 12` never sees it. The fence must become the **safe frontier** the
 live delivery already computes, or a per-key frontier row read in the same snapshot as the context's streams. Any
-finer-grained locking in Postgres (the map's "T1b") has to make this change first.
+finer-grained locking in Postgres (the map's "topo-1b") has to make this change first.
 
 ---
 
@@ -360,7 +376,9 @@ Materialisation policy per query instance is the roadmap's: `ALWAYS_WARM`, `WARM
 requirement (`src/projector/Freshness.ts:27`); the placer treats lag against that requirement as the signal.
 
 Eviction is the store's existing deletion rule applied to a feed: an event may go only if no stored event has it in
-its causal past, and only if another store holds it (`src/EventDeletion.ts:6-15`). For a replica: drop the fold
+its causal past, and only if another store holds it (`src/EventDeletion.ts:6-15`). **A negating event** (a
+revocation, a return: `authorization.md` §4.4) is never evicted while the event it negates is held, even though it
+is a leaf (finding B-02). For a replica: drop the fold
 state, then the feeds with no subscriber, leaves first, and only events a keeper holds. The device's `PENDING`
 refusal ("authored here and not yet synced may not go") is the keeper rule in its first form.
 
@@ -388,13 +406,15 @@ keys, `(key, unit, epoch, position)`.
 
 A replica serving query `q` with token `t`:
 
-1. keeps the token's events whose keys meet `keys(q, p)` (the rest cannot change the answer);
-2. for each, waits until it holds the id and its fold checkpoint has passed the local position where it stored it;
+1. keeps the token's keys that meet `keys(q, p)` (the rest cannot change the answer);
+2. for each, waits until its applied position for that key's source has passed the token's position, the feed
+   sending watermarks past events its filter drops, and its fold checkpoint has passed that point;
 3. answers.
 
-Positions in the token are an optimisation: a replica subscribed directly to the owner can compare positions
-instead of looking up ids. The id check is the definition, and it does not care where the event was written, where
-it travelled, or how many handovers happened in between. Zanzibar's zookies carry a timestamp for the same purpose
+**The wait is defined by positions, not by holding the ids** (finding B-08; `queries.md` §4). A replica whose feed
+applies a predicate that excludes the written event, or a reader not allowed to receive it, would otherwise wait
+until the timeout for an id it will never hold. Holding the id is a fast path. Across a handover the token's
+`(unit, epoch, position)` is translated through the sealed epoch's last position, so a token survives moves. Zanzibar's zookies carry a timestamp for the same purpose
 ‡; here the token is exact because identity is global. The roadmap already states the client half: optimistic local
 writes become canonical "when the frontier includes their event ids" (decision 2026-10-11).
 
@@ -403,7 +423,7 @@ writes become canonical "when the frontier includes their event ids" (decision 2
 
 Across feeds a replica applies events in *an* order that respects each source's order and parents-before-children.
 It is a different linear extension from the owner's. A fold must therefore be order-independent, which is already
-rule R5 of the verification plan and a standing rule for RouteLab's projectors.
+the order-independence rule of the verification plan and a standing rule for RouteLab's projectors.
 
 ### 4.6 Cardinality, unit count and cost
 
@@ -480,9 +500,10 @@ Section 6 treats this in full, because the owner asked for it precisely. In shor
   sink never has to discover where an ancestor lives: it asks the peer that sent the child. `fetchByFilter` already
   returns each page's `ancestorIds` (`src/SyncServer.ts:811-830`).
 - **A stub cannot be re-hashed.** The id is the hash of tag, payload, `occurredAt` and backlinks in one preimage
-  (`src/EventHash.ts:163-168`). A stub verifiable without its payload would need a two-level hash, which changes
-  every id: a one-way door, not worth opening. Stubs are trusted from an authenticated source and auditable by
-  fetching one path (section 6.2).
+  (`spec/event-id.md`). A stub verifiable without its payload would need a two-level hash, which changes every id:
+  not worth it. Stubs are trusted from an authenticated server source and auditable by fetching one path (section
+  6.2). Personal fields are already commitments in the preimage (`personal-data.md`), so a stub or known id holds
+  nothing that names a person.
 
 ### 5.3 Unbounded fan-in to shared roots
 
@@ -555,7 +576,7 @@ effect, per key.
 
 Two things become possible that are not today. A device's command can carry the frontiers it read, so the owner can
 tell on arrival whether the offline decision was made on a stale view and flag it (the facts are still accepted;
-this is detection for rule R4, not prevention). And a device can *hold* a family's lease while offline when nobody
+this is detection for the under-merge rule, not prevention). And a device can *hold* a family's lease while offline when nobody
 else writes it (its own survey session), which makes its offline commands properly conditional. Both are later
 stages.
 
@@ -614,8 +635,10 @@ the source. Three facts bound that:
 - A receiver can audit any claimed ancestor by fetching one path of events to it (depth, not closure size).
 - Devices already trust the hub this way: `fetchByFilter` returns `ancestorIds` the device does not re-derive
   (`src/SyncServer.ts:811-830`; `history/2026-09-14-replication-streams-over-rpc-design.md` §3.1 step 5 and §8.2).
+  The rule, stated once (and in the target API §6): **event ids are recomputed by the receiver; ancestor closures
+  and stubs are accepted only from an authenticated server source, never from a device.**
 - The untrusted direction is unchanged. A hub deriving the closure of a device's event uses its own parents and
-  refuses a missing one (`src/SyncServer.ts:449` step 4). Keepers together hold every body (law L9).
+  refuses a missing one (`src/SyncServer.ts:449` step 4). Keepers together hold every body (law:placement-9).
 
 ### 6.3 Horizon tags
 
@@ -654,7 +677,7 @@ saves little storage today. The value is the contract, the personal data, and th
 | Decides where an event is stored | Yes | No. It decides which *ancestor bodies* accompany a copy, wherever the copy goes |
 | An event belongs to exactly one | Yes; overlap must be resolved by a rule | No. Horizons of different tags overlap freely (an event is under an assignment, a project and an organisation at once) and nothing has to choose |
 | Getting it wrong | Commands become cross-partition; fixing it is a migration of every unit | Reads cross the horizon and cost a remote fetch, or copies carry more than needed. Latency or bytes, never correctness |
-| Changing it later | Re-home events, rewrite positions | Add a horizon: replicas may drop bodies above it. Remove one: replicas backfill bodies by an ordinary feed. No id, key, owner or position changes (law L15) |
+| Changing it later | Re-home events, rewrite positions | Add a horizon: replicas may drop bodies above it. Remove one: replicas backfill bodies by an ordinary feed. No id, key, owner or position changes (law:placement-15) |
 
 The test that separates the two: a wrong horizon can be corrected while the system runs, by replication alone.
 
@@ -688,7 +711,7 @@ registries by union.
 ## 7. What each command reaches
 
 Also added on the owner's input. The question: outside compile time, exactly how far does each command read into
-the closure, so that the answer can drive placement? This is the measurement the map called spike S1.
+the closure, so that the answer can drive placement? This is the measurement the map called spike-1.
 
 ### 7.1 A name
 
@@ -698,9 +721,9 @@ The code already avoids "invariant": the builder verb is `.require(...)`, the fi
 - **Requirement**: what a command requires to hold at the moment of decision, against what it read. Checked where
   the command runs. Not guaranteed to survive a merge of two devices' histories.
 - **Rule**: a statement about all reachable histories, checked by the verification harness (wave 7 keeps
-  `Rule.invariant`, `Rule.stable`, `Rule.sometimes`).
+  `Rule.always`, `Rule.stable`, `Rule.sometimes`).
 
-"Invariant" then names only a kind of rule. A requirement is how a command tries to uphold one, and wave 7's R4
+"Invariant" is retired (the rule kind is `Rule.always`). A requirement is how a command tries to uphold one, and the under-merge check (V07)
 reports whether it succeeds under merge.
 
 ### 7.2 Every way a command reads
@@ -732,7 +755,7 @@ sequence of backlink keys, and whether the end is read as a body or only passed 
 | **(d) Declare and verify** | Horizons give the default allowance. Paths that cross a horizon are declared (a). The recorder (b) checks both directions: a path observed but not allowed fails the test; a path declared but never observed is reported. The guard (c) enforces at run time. A lock file per command (the pattern of V09) makes any widening visible in review | An upper bound from declarations, a lower bound from observation, and a diff between them | The most machinery; each piece is small |
 
 **Recommendation: (d), built in the order b, c, horizons, a.** The recorder and a `warn` guard need no API change
-and produce the S1 numbers at once. Horizons then make most commands need no declaration at all: **a command
+and produce the spike-1 numbers at once. Horizons then make most commands need no declaration at all: **a command
 declares only the walks that cross a horizon.** Declared paths arrive last and only for those.
 
 A type-level nudge is possible on top: `GetGhostTransitive` (`src/GraphNode.ts:65`) could stop at horizon tags so
@@ -757,7 +780,7 @@ A command is **local** to a unit that owns `Authority(c, i)` and holds `Hold(c, 
 brings `Carry` with every event, a unit that subscribes to the command's key feeds holds almost all of `Hold`
 without being told. What remains is `Walks`: a by-id subscription per cross-horizon path.
 
-Per command, with ids abstracted to tags, this is a **footprint record**, the unit of the S1 report:
+Per command, with ids abstracted to tags, this is a **footprint record**, the unit of the spike-1 report:
 
     DocumentTerminal                                  (illustrative; RouteLab's commands were not read)
       pins     (TerminalDocumented, NetworkModelCreated)  [name =]
@@ -837,36 +860,36 @@ Stated so that a test can fail them.
 
 | # | Law | Statement |
 |---|---|---|
-| L1 | Key soundness | For every leaf `f` and event `e`: `f` matches `e` ⇒ `key(f) ∈ K(e)` |
-| L2 | One authority | For every key and epoch at most one unit accepts registrations; epoch `n+1` opens only after `n` is sealed |
-| L3 | Conditional safety | If an append with read set `{(k, F_k)}` is accepted, no event matching the pinned leaf of any `k` was registered after `F_k` and before the append, across any number of handovers |
-| L4 | Placement transparency | For every history and every two placements, a query's answer after quiescence equals the reference fold over the history. During a move, an answer is the fold over a parent-closed subset and never goes backward for one reader |
-| L5 | Replica completeness | A unit advertising position `P` for key `k` from source `S` holds every event `S` registered under `k` at or before `P`; equal digests imply equal sets |
-| L6 | Closure (rule 1′) | On every unit, each direct parent of a held event is present or a stub, every other ancestor is a known id, and the closure ids on each event's row are complete |
-| L7 | Convergence | Any multiset of deliveries in any parents-first order yields the same held set and the same fold answers |
-| L8 | Read-your-writes | A read carrying a commit token, at any replica serving the query, includes every token event whose keys meet the query's |
-| L9 | Durability | Every acknowledged event is held by at least one keeper at all times; eviction removes only what a keeper holds |
-| L10 | Cursor safety | Resuming from any cursor after any sequence of moves skips no event |
-| L11 | Fencing | A registration, pin or feed frame naming a stale epoch is refused |
-| L12 | Free appends | An append with no read keys and no watched write keys, accepted anywhere in any order, changes no command's outcome |
-| L13 | Stable keys | `K(e)` is the same on every unit and under every registry revision that only adds backlinks or revises payloads |
-| L14 | Reach containment | Every read a command or fold makes is inside its footprint (horizon allowance plus declared walks), and the unit chosen to run it holds the body of everything in that footprint. A read outside is `BeyondHorizon` or a recorded remote fetch, never a wrong answer |
-| L15 | Horizon neutrality | Changing the set of horizon tags changes no event id, no key, no owner, no position and no query's answer; it changes only which bodies units hold |
+| law:placement-1 | Key soundness | For every leaf `f` and event `e`: `f` matches `e` ⇒ `key(f) ∈ K(e)` |
+| law:placement-2 | One authority | For every key and epoch at most one unit accepts registrations; epoch `n+1` opens only after `n` is sealed |
+| law:placement-3 | Conditional safety | If an append with read set `{(k, F_k)}` is accepted, no event matching the pinned leaf of any `k` was registered after `F_k` and before the append, across any number of handovers |
+| law:placement-4 | Placement transparency | For every history and every two placements, a query's answer after quiescence equals the reference fold over the history. During a move, an answer is the fold over a parent-closed subset and never goes backward for one reader |
+| law:placement-5 | Replica completeness | A unit advertising position `P` for key `k` from source `S` holds every event `S` registered under `k` at or before `P`; equal digests imply equal sets |
+| law:placement-6 | Closure (rule 1′) | On every unit, each direct parent of a held event is present or a stub, every other ancestor is a known id, and the closure ids on each event's row are complete |
+| law:placement-7 | Convergence | Any multiset of deliveries in any parents-first order yields the same held set and the same fold answers |
+| law:placement-8 | Read-your-writes | A read carrying a commit token, at any replica serving the query, includes every token event whose keys meet the query's |
+| law:placement-9 | Durability | Every acknowledged event is held by at least one keeper at all times; eviction removes only what a keeper holds |
+| law:placement-10 | Cursor safety | Resuming from any cursor after any sequence of moves skips no event |
+| law:placement-11 | Fencing | A registration, pin or feed frame naming a stale epoch is refused |
+| law:placement-12 | Free appends | An append with no read keys and no watched write keys, accepted anywhere in any order, changes no command's outcome |
+| law:placement-13 | Stable keys | `K(e)` is the same on every unit and under every registry revision that only adds backlinks or revises payloads |
+| law:placement-14 | Reach containment | Every read a command or fold makes is inside its footprint (horizon allowance plus declared walks), and the unit chosen to run it holds the body of everything in that footprint. A read outside is `BeyondHorizon` or a recorded remote fetch, never a wrong answer |
+| law:placement-15 | Horizon neutrality | Changing the set of horizon tags changes no event id, no key, no owner, no position and no query's answer; it changes only which bodies units hold |
 
-"A move never changes a query's answer" is L4. "No event has two authorities at one epoch" is L2.
+"A move never changes a query's answer" is law:placement-4. "No event has two authorities at one epoch" is law:placement-2.
 
 ### 8.4 Checking them with wave 7
 
 | Law | Wave 7 piece that checks it | What has to be added |
 |---|---|---|
-| L1, L13 | V01 generated histories, V03's differential against `filterMatcher` | Generated filter expressions paired with `key`; registry revisions from `registryEvolutionFixtures` |
-| L7 | V02 linear extensions, V03 convergence, V04 order-independence | Nothing new: it is R5 and R6 |
-| L12 | V06 `Footprint.of(command)` | The watch-shape derivation is the same function; the law is "no command's footprint contains a free tag's shape" |
-| L2, L3, L11 | V05 command explorer with stale snapshots | A **placement explorer**: `k` memory stores as units plus an in-memory placement map; handover steps, crash points between steps, and stale routes as explorable actions interleaved with commands. The oracle is refinement: the accepted commands and their outcomes must be a possible run of one memory store |
-| L4, L5, L8, L10 | V07 replicas (`k` memory stores, sync steps moving parent-closed sets) | Replica add, evict, coarsen and refine as actions; feed cursors resumed at every point; token waits |
-| L9 | V07 | Keeper marks and eviction as actions |
-| L6, L15 | V01 histories, V03 convergence | Copies made under different horizon sets, including none: lineage queries, keys and conflict checks must agree with the full store; a horizon change mid-run must leave answers unchanged |
-| L14 | V05 command explorer, V04 for folds | The recording reader and ghost (section 7.3 b) run under the explorer; the guard in `fail` mode; the footprint lock in the style of V09 |
+| law:placement-1, law:placement-13 | V01 generated histories, V03's differential against `filterMatcher` | Generated filter expressions paired with `key`; registry revisions from `registryEvolutionFixtures` |
+| law:placement-7 | V02 linear extensions, V03 convergence, V04 order-independence | Nothing new: it is the order-independence and convergence rules |
+| law:placement-12 | V06 `Footprint.of(command)` | The watch-shape derivation is the same function; the law is "no command's footprint contains a free tag's shape" |
+| law:placement-2, law:placement-3, law:placement-11 | V05 command explorer with stale snapshots | A **placement explorer**: `k` memory stores as units plus an in-memory placement map; handover steps, crash points between steps, and stale routes as explorable actions interleaved with commands. The oracle is refinement: the accepted commands and their outcomes must be a possible run of one memory store |
+| law:placement-4, law:placement-5, law:placement-8, law:placement-10 | V07 replicas (`k` memory stores, sync steps moving parent-closed sets) | Replica add, evict, coarsen and refine as actions; feed cursors resumed at every point; token waits |
+| law:placement-9 | V07 | Keeper marks and eviction as actions |
+| law:placement-6, law:placement-15 | V01 histories, V03 convergence | Copies made under different horizon sets, including none: lineage queries, keys and conflict checks must agree with the full store; a horizon change mid-run must leave answers unchanged |
+| law:placement-14 | V05 command explorer, V04 for folds | The recording reader and ghost (section 7.3 b) run under the explorer; the guard in `fail` mode; the footprint lock in the style of V09 |
 | all | V08 `Verify.model` report | A "placement" section: moves explored, laws checked, truncation |
 
 The handover protocol is small enough (two units, one family, three commands, crash at each step) to explore
@@ -916,13 +939,13 @@ is a transaction across arbitrary keys, which is why the first three stages lose
 | `Signals` | The counters of 8.1 as Effect metrics and a sampled co-access log | Metrics only |
 | `Placer` | The policy loop; dry-run mode that only reports | `plan(signals, map) → Move[]`, `execute(move)` |
 | `UnitHost` | The five things of section 9 as one port | Bindings: Postgres-logical, memory, Durable Object, Rivet, Effect Cluster |
-| `PlacementSim` (testing) | Units as memory stores, explorable moves and crashes | For L2 to L11 |
+| `PlacementSim` (testing) | Units as memory stores, explorable moves and crashes | For law:placement-2 to law:placement-11 |
 
 ### 10.2 Existing modules that change
 
 | Module | Change |
 |---|---|
-| `src/LineageEventFilter.ts`, `src/FilterMatch.ts` (T22) | A leaf exposes its key; the reference matcher gains the L1 property test |
+| `src/LineageEventFilter.ts`, `src/FilterMatch.ts` (T22) | A leaf exposes its key; the reference matcher gains the law:placement-1 property test |
 | `docs/decisions/2026-12-contract-rules.md` §1 | Restated as rule 1′ (section 6.2), if the owner agrees |
 | `src/EventRegistry.ts` | A horizon marker per tag, outside event revisions |
 | `src/GraphNode.ts:276-383` (`makeGhost`) | Carries its path; reports each hop to the recorder; `fetch` distinguishes `BeyondHorizon` |
@@ -958,15 +981,15 @@ Each stage ships alone and leaves the system working. Stages 1 to 3 need no new 
 | Stage | What exists after it | Moves data? | Proves |
 |---|---|---|---|
 | **0. Today** | One Postgres, one table lock, projectors on one feed | | |
-| **1. Keys and reach, pure** | `ConflictKey`, `Footprint`, the reach recorder and a `warn` guard; L1 and L12 as tests; a footprint record per RouteLab command (watch shapes, free tags, co-access, walks). Signals recorded in production with no behaviour change | No | Whether the workload is shaped as hoped: how many shapes, how many are `(T, ⊤)`, how connected the co-access graph is, where walks stop (the candidate horizons) |
+| **1. Keys and reach, pure** | `ConflictKey`, `Footprint`, the reach recorder and a `warn` guard; law:placement-1 and law:placement-12 as tests; a footprint record per RouteLab command (watch shapes, free tags, co-access, walks). Signals recorded in production with no behaviour change | No | Whether the workload is shaped as hoped: how many shapes, how many are `(T, ⊤)`, how connected the co-access graph is, where walks stop (the candidate horizons) |
 | **2. Keys in Postgres** | Per-key locks behind a flag, the safe-frontier fence, then frontier rows; positions become key vectors (with T27) | No | Concurrent appends to unrelated keys; the conflict rate per shape; the fix of 3.7 |
-| **3. One replica, truncated** | The feed protocol on the existing RPC; a second store (a schema, a SQLite file or an object) holding one query group; commit tokens and waits by id; digests; horizons declared, rule 1′ in the stores, copies cut at horizons, the guard in `fetch` mode | Copies only | L4, L5, L6, L8, L14, L15 against real data, with the root still the only owner |
-| **4. Free appends leave the root** | Ingest units accept unwatched tags; keepers hold them; replicas get them conflated where allowed | Pings stop entering the root | L9, L12; removes 97% of RouteLab's volume from the write path |
-| **5. A second owner** | Placement map, router with hints and `Moved`, handover; first in `PlacementSim`, then between two Postgres databases or two objects | Authority only | L2, L3, L10, L11 |
+| **3. One replica, truncated** | The feed protocol on the existing RPC; a second store (a schema, a SQLite file or an object) holding one query group; commit tokens and waits by id; digests; horizons declared, rule 1′ in the stores, copies cut at horizons, the guard in `fetch` mode | Copies only | law:placement-4, law:placement-5, law:placement-6, law:placement-8, law:placement-14, law:placement-15 against real data, with the root still the only owner |
+| **4. Free appends leave the root** | Ingest units accept unwatched tags; keepers hold them; replicas get them conflated where allowed | Pings stop entering the root | law:placement-9, law:placement-12; removes 97% of RouteLab's volume from the write path |
+| **5. A second owner** | Placement map, router with hints and `Moved`, handover; first in `PlacementSim`, then between two Postgres databases or two objects | Authority only | law:placement-2, law:placement-3, law:placement-10, law:placement-11 |
 | **6. The Placer** | Dry-run first (it reports the moves it would make), then live with budgets | Continuously | Stability: moves per day, no oscillation |
-| **7. Devices on the feed protocol** | One protocol; late validation of offline contexts; optionally leases to devices | No | R4 measured in production instead of argued |
+| **7. Devices on the feed protocol** | One protocol; late validation of offline contexts; optionally leases to devices | No | The under-merge rule measured in production instead of argued |
 
-Stage 1 is also the cheap decisive measurement the map called S1, with one difference: it does not ask "which
+Stage 1 is also the cheap decisive measurement the map called spike-1, with one difference: it does not ask "which
 partitioning is legal?" but "what would each command cost under any placement?", which has an answer even when no
 clean partitioning exists.
 
@@ -980,8 +1003,8 @@ clean partitioning exists.
 |---|---|---|---|
 | O1 | Exact or conservative checks at an owner | Compare frontiers only; or keep bodies for a window and evaluate predicates | Keep bodies: the owner is the commit point and has them anyway |
 | O2 | Where the placement map lives and what happens when it is down | A Postgres table; one object; the cluster's SQL | Routes are cached and hints travel, so an outage stops moves and cold lookups, not traffic. Needs stating as a law |
-| O3 | Is co-location always enough, or are pins needed in the first cut | Co-locate only, refuse the rest; or build pins | Co-locate only until E2 shows a pattern that ping-pongs |
-| O4 | Rule 1′ and horizons | Keep rule 1 as written (full closure everywhere); or restate it and cut copies at declared horizons | Restate. With no horizon declared nothing changes, so it is safe to adopt early |
+| O3 | Is co-location always enough, or are pins needed in the first cut | Co-locate only, refuse the rest; or build pins | Co-locate only until exp-2 shows a pattern that ping-pongs |
+| O4 | Rule 1′ and horizons | Keep rule 1 as written (full closure everywhere); or restate it and cut copies at declared horizons | **Decided 2026-12-11: restated as rule 1′** (`../decisions/2026-12-contract-rules.md` §1′) |
 | O12 | Inclusive or exclusive horizons | The horizon event's body always travels; or per tag | Per tag: exclusive for tags holding personal data |
 | O13 | Free reads in `handlerEffect`, `resolve` and codecs | Leave them and rely on the guard; or require declared paths | Guard first; declared paths only for walks that cross a horizon |
 | O14 | Read-time `migrate` on a truncated unit | Ship the migrated backlink as a derived field; or forbid a `migrate` from crossing a horizon | Ship it; lint the registry for migrations that cross |
@@ -989,7 +1012,7 @@ clean partitioning exists.
 | O5 | Watch shapes: derived, learned, or both | | Both: derived at build to pre-activate, learned as the backstop |
 | O6 | Granularity of ownership rows | Family; `(family, tag)`; `(family, tag, bucket)` | Family by default, finer only as an override |
 | O7 | Folds that are not mergeable over `(T, ⊤)` | Refuse at declaration past a size; or one big replica | Report, do not refuse |
-| O8 | Erasure across copies | Source table as system of record; tombstone feed | Open; the library has no erasure story across stores today |
+| O8 | Erasure across copies | Source table as system of record; tombstone feed | **Designed:** personal fields as salted commitments, keys destroyed per subject, `SubjectErased` as a negating event every copy purges on (`personal-data.md`) |
 | O9 | Device leases | Later, or never | Later; first measure how often offline contexts are stale (stage 7) |
 | O10 | Time-bucketed keys for free tags, `(T, anchor, window)` | A window is not ancestor-closed, which rules it out for pull scopes (`history/2026-09-14-…` §3.6) but not for feeds of leaves | Useful for ping feeds; decide with storage classes |
 | O11 | How much of this is visible to the application | Nothing but tokens and hints | A placement report in the developer tools; no placement API in commands or queries |
@@ -998,59 +1021,63 @@ clean partitioning exists.
 
 | # | Experiment | Measures | Cost |
 |---|---|---|---|
-| E1 | Record `shape(f)` for every pinned leaf at `captureContext` in RouteLab production for a week (span attributes exist: `context.filter_keys`, PG:3289) | The watch-shape set; free tags; share of `(T, ⊤)` shapes | Hours |
-| E2 | From the same log, the co-access graph of families; components and lightest cuts | Whether regions exist, how big, what crosses them | A day |
-| E3 | Per event, `|K(e) ∩ subscribed shapes|` under the current projector catalog (SQL over `flat_ids`) | Replication factor distribution | Hours |
-| E4 | Key locks plus safe-frontier fence on a branch of the Postgres store; the existing benchmark | Throughput; gap-tracker behaviour with concurrent writers (the map's S4) | Days |
-| E5 | Maintain `(count, xor)` per key in a trigger and in application code on dev data | Write overhead; digest size | A day |
-| E6 | The handover in `PlacementSim`, exhaustive for two units, one family, three commands, crashes at every step | L2, L3, L11; contexts invalidated per handover | Days |
-| E7 | Rows written per event in a Durable Object with frontier rows and one feed (extends the map's S3) | `w` in the cost model | A day; needs agreement to install tooling |
-| E8 | Conflated replication of pings to one replica | The replication factor after conflation | A day |
-| E9 | With candidate horizon sets, compute `Carry(e)` sizes and the count of stubs over RouteLab's events (SQL over `flat_ids` joined to tags) | What truncation saves; which tags are natural edges | Hours |
-| E10 | The recording reader and ghost under RouteLab's command tests and one week of production spans | A footprint record per command; saturation; walks that cross each candidate horizon | A day |
+| exp-1 | Record `shape(f)` for every pinned leaf at `captureContext` in RouteLab production for a week (span attributes exist: `context.filter_keys`, PG:3289) | The watch-shape set; free tags; share of `(T, ⊤)` shapes | Hours |
+| exp-2 | From the same log, the co-access graph of families; components and lightest cuts | Whether regions exist, how big, what crosses them | A day |
+| exp-3 | Per event, `|K(e) ∩ subscribed shapes|` under the current projector catalog (SQL over `flat_ids`) | Replication factor distribution | Hours |
+| exp-4 | Key locks plus safe-frontier fence on a branch of the Postgres store; the existing benchmark | Throughput; gap-tracker behaviour with concurrent writers (the map's spike-4) | Days |
+| exp-5 | Maintain `(count, xor)` per key in a trigger and in application code on dev data | Write overhead; digest size | A day |
+| exp-6 | The handover in `PlacementSim`, exhaustive for two units, one family, three commands, crashes at every step | law:placement-2, law:placement-3, law:placement-11; contexts invalidated per handover | Days |
+| exp-7 | Rows written per event in a Durable Object with frontier rows and one feed (extends the map's spike-3) | `w` in the cost model | A day; needs agreement to install tooling |
+| exp-8 | Conflated replication of pings to one replica | The replication factor after conflation | A day |
+| exp-9 | With candidate horizon sets, compute `Carry(e)` sizes and the count of stubs over RouteLab's events (SQL over `flat_ids` joined to tags) | What truncation saves; which tags are natural edges | Hours |
+| exp-10 | The recording reader and ghost under RouteLab's command tests and one week of production spans | A footprint record per command; saturation; walks that cross each candidate horizon | A day |
 
-E1 to E3 and E9 need no code in the library and decide whether stages 5 and 6 are worth building for RouteLab at all.
+exp-1 to exp-3 and exp-9 need no code in the library and decide whether stages 5 and 6 are worth building for RouteLab at all.
 
 ---
 
 ## 13. Todos
 
-In the format of `docs/plans/2026-12-10-rebuild-todos.md` (its "For every todo" block applies). Prefix P. Sizes: S
-under a day, M one to three days, L three to five days, XL more than a week.
+The bodies below are the detail; ids, milestones, dependencies and sizes are governed by
+[`../plans/2026-12-11-rebuild-plan.md`](../plans/2026-12-11-rebuild-plan.md), which wins where they differ (its
+"For every todo" block applies). Prefix P. Sizes: S under a day, M one to three days, L three to five days, XL more
+than a week.
 
 ### P01. Record the decision and the vocabulary
 
 - **Goal:** the owner's choice on dynamic placement written down, with the terms of section 2.1, so later todos cite it.
-- **Files:** new `docs/decisions/2026-12-dynamic-placement.md`; edit `docs/plans/2026-12-10-rebuild-todos.md` (mark
-  C01, C06, C07, C17, C20 as superseded or reworded).
-- **In scope:** keys, shapes, units, roles, epochs; "no scope or home rule in the registry"; horizon tags as the
-  one accepted declaration and why they are not partitions; "requirement" in place of "invariant" for commands;
-  answers to O1, O3, O4, O5, O12, O15.
+- **Files:** new `docs/decisions/2026-12-dynamic-placement.md`. (Marking C01, C06, C07, C17, C20 superseded was done
+  in the consolidated plan, review round 1.)
+- **In scope:** keys (with role paths), shapes, units, roles, epochs; "no scope or home rule in the registry";
+  horizon tags as the one accepted declaration and why they are not partitions; answers to O1, O3, O5, O12, O15
+  (O4 is decided as rule 1′; the vocabulary is decided in `2026-12-domains-and-vocabulary.md`).
 - **Out of scope:** any code.
 - **Depends on:** the owner. **Blocks:** P02 onward.
 - **Done when:** the file states each term in one paragraph with an example and says who decided and when.
 - **Size:** S. **Risk:** low.
 
-### P02. `ConflictKey`: keys for leaves and events, and law L1
+### P02. `ConflictKey`: keys for leaves and events, and law:placement-1
 
 - **Goal:** one pure module that derives keys, with the soundness law as a property test.
 - **Files:** new `src/ConflictKey.ts`, `src/test/ConflictKey.test.ts`; reads `src/LineageEventFilter.ts`,
   `src/FilterMatch.ts`, `src/EventRegistry.ts`.
-- **In scope:** `keyOfLeaf`, `keysOfEvent`, `shapeOf`, `covers`; canonical string encoding; equality refinement
-  from a predicate (section 3.5) behind an option; L1 over generated events and leaves against `filterMatcher`.
+- **In scope:** `keyOfLeaf`, `keysOfEvent`, `shapeOf`, `covers`, with role paths in keys; canonical string
+  encoding; equality refinement from a predicate (section 3.5) behind an option, reading the decoded payload at the
+  latest revision (finding B-07); law:placement-1 over generated events and leaves against `filterMatcher`.
 - **Out of scope:** any store change; combinators beyond what T22 defines.
 - **Depends on:** T22 (leaf and combinator shapes), T25 for the refinement. **Parallel with:** P03.
-- **Done when:** L1 runs at 1,000 cases; removing an ancestor from `keysOfEvent` fails it.
+- **Done when:** law:placement-1 runs at 1,000 cases; removing an ancestor from `keysOfEvent` fails it.
 - **Size:** M. **Risk:** low.
 
 ### P03. `Footprint`: watch shapes from the command registry
 
 - **Goal:** the watch-shape set and the free-tag list, derived without declarations; with P19's reach, one
-  footprint record per command.
-- **Files:** new `src/Footprint.ts`; reads `src/CmdRegistry.ts`, `src/CommandBuilder.ts`, `src/DomainPrecondition.ts`;
-  folds in V06's planned `laws/Footprint.ts`.
+  footprint record per command. **The one owner of `Footprint`** (review round 1, A-20): V06 consumes it, storage
+  classes read the free-tag list from it. Milestone 0.1, because V06's static lint needs it.
+- **Files:** new `src/Footprint.ts`; reads `src/CommandRegistry.ts`, `src/CommandBuilder.ts`, `src/Requirement.ts`;
+  replaces V06's planned `laws/Footprint.ts`.
 - **In scope:** probing filter functions with generated inputs; a recorder layer that logs shapes at
-  `captureContext`; `Footprint.shapes(registry)`, `Footprint.freeTags(registry)`; a printed report; law L12 as a
+  `captureContext`; `Footprint.shapes(registry)`, `Footprint.freeTags(registry)`; a printed report; law:placement-12 as a
   static check.
 - **Out of scope:** `resolvedFilters` that need a populated store (use the recorder for those).
 - **Depends on:** T35 (typed command registry), V01 (generated inputs). **Parallel with:** P02.
@@ -1063,7 +1090,7 @@ under a day, M one to three days, L three to five days, XL more than a week.
 - **Goal:** the measurements of section 8.1, recorded with no behaviour change.
 - **Files:** new `src/Signals.ts`; `src/CommandBuilder.ts` (context capture and append sites),
   `src/GraphEventStoreClientPostgres.ts` (`checkConflicts`, `append`).
-- **In scope:** per-shape and per-key counters as Effect metrics; a sampled co-access log; experiments E1 to E3
+- **In scope:** per-shape and per-key counters as Effect metrics; a sampled co-access log; experiments exp-1 to exp-3
   written up for RouteLab.
 - **Out of scope:** acting on any signal.
 - **Depends on:** P02. **Done when:** the report of section 8.1 prints from a test run and from a production sample.
@@ -1075,21 +1102,24 @@ under a day, M one to three days, L three to five days, XL more than a week.
 - **Files:** `src/GraphEventStoreClientPostgres.ts` (lock at 1736, 2373, 2650; `checkConflicts` at 1230;
   `captureContext` at 3275), `src/PostgresLiveDelivery.ts` (expose the safe frontier to contexts).
 - **In scope:** sorted per-key advisory locks for `R ∪ Wwatched`; a shared barrier lock and exclusive shape
-  activation (section 3.6); the context fence moved to the safe frontier (section 3.7); a flag, default off.
+  activation (section 3.6), with the activation position recorded and the B-06 interleaving (a lagging replica, a
+  matching event committed before activation) as a test; the context fence moved to the safe frontier (section
+  3.7); a flag, default off.
 - **Out of scope:** frontier rows (P06); other stores.
 - **Depends on:** P02, P03, T18 (one append plan), T05–T08.
 - **Done when:** a test with a slow writer on key A and a command on key B shows no waiting; the stale-context test
   of section 3.7 fails without the fence change and passes with it; the conformance suite is unchanged.
-- **Size:** L. **Risk:** high (commit order and the gap tracker; run E4 first).
+- **Size:** L. **Risk:** high (commit order and the gap tracker; run exp-4 first).
 
 ### P06. Frontier rows and key-vector positions
 
 - **Goal:** a context's position is a set of per-key frontiers that can leave the store.
 - **Files:** all four stores; `src/FineGrainedContext.ts`, `src/Cursor.ts`; new `src/Frontier.ts`.
-- **In scope:** a `frontier` table or map per store; `Position` encodes `(unit, epoch, position)` per key; the
-  check compares frontiers before running predicates.
+- **In scope:** a `frontier` table or map per store; the key frontier of `queries.md` §4 (`(unit, epoch, position)`
+  per key), a refinement of the position T27 implements, not a second design; the check compares frontiers before
+  running predicates; frontiers of newly activated keys start at the activation position (3.6).
 - **Out of scope:** more than one unit.
-- **Depends on:** T26, T27, P05.
+- **Depends on:** Q01 (the position family), T27, P05.
 - **Done when:** the conformance suite passes on four stores; a context round-trips through serialisation.
 - **Size:** L. **Risk:** medium.
 
@@ -1097,12 +1127,15 @@ under a day, M one to three days, L three to five days, XL more than a week.
 
 - **Goal:** two stores can tell whether they hold the same events for a key.
 - **Files:** new `src/KeyDigest.ts`; the four stores' insert paths.
-- **In scope:** `(count, xor of ids)` per subscribed key, updated on insert and on delete; `digest(key)`; law L5's
-  digest half.
+- **In scope:** `(count, xor of ids)` per subscribed key, updated on insert and on delete; `digest(key)`;
+  law:placement-5's digest half. The documentation says a count-and-XOR digest detects faults, not attacks (an
+  adversary who can create events under a key can forge a match by solving a linear system; finding B-19). Where a
+  digest backs a completeness claim that authorization relies on (revoker feeds), the digest is a non-linear
+  multiset hash (LtHash over a large modulus), or the claim is checked by listing ids.
 - **Out of scope:** range reconciliation (P08 lists ids on mismatch).
 - **Depends on:** P02. **Done when:** two stores fed the same events in different orders report equal digests;
   dropping one event is detected.
-- **Size:** M. **Risk:** low (E5 measures the write overhead).
+- **Size:** M. **Risk:** low (exp-5 measures the write overhead).
 
 ### P08. Feed protocol, version 1
 
@@ -1114,16 +1147,18 @@ under a day, M one to three days, L three to five days, XL more than a week.
 - **Out of scope:** devices (P17); multiplexing on one socket.
 - **Depends on:** T12, T14, T16, T19, P06, P07.
 - **Done when:** a memory store subscribed to another converges under generated histories with interruptions at
-  every frame (L5, L7, L10).
+  every frame (law:placement-5, law:placement-7, law:placement-10).
 - **Size:** L. **Risk:** medium.
 
 ### P09. Commit tokens and read-your-writes by id
 
 - **Goal:** a read after a write is correct at any replica.
 - **Files:** `src/CommandBuilder.ts` (result), `src/projector/ReadFreshness.ts`; new `src/CommitToken.ts`.
-- **In scope:** the token of section 4.5; `Replica.await(token, keys)`; keeping the integer path until its callers move.
+- **In scope:** the token of section 4.5, waiting by position with watermarks past filtered events (finding B-08);
+  `Replica.await(token, keys)`; the single-store token of Q03 is its special case.
 - **Out of scope:** the client's cache planner.
-- **Depends on:** T32, P06. **Done when:** L8 holds in a two-store test where the reader is not the writer.
+- **Depends on:** T32, Q03, P06. **Done when:** law:placement-8 holds in a two-store test where the reader is not the
+  writer, including a replica whose feed filters the written event out (the read returns, it does not time out).
 - **Size:** M. **Risk:** low.
 
 ### P10. Replica host
@@ -1134,7 +1169,7 @@ under a day, M one to three days, L three to five days, XL more than a week.
   eviction with the keeper check.
 - **Out of scope:** automatic placement (P15).
 - **Depends on:** P08, T36; the query registry for query-shaped folds (declared projectors work first).
-- **Done when:** two queries sharing a key open one feed; evicting one keeps the other correct (L4, L9).
+- **Done when:** two queries sharing a key open one feed; evicting one keeps the other correct (law:placement-4, law:placement-9).
 - **Size:** L. **Risk:** medium.
 
 ### P11. Placement map, anchor index and router
@@ -1154,7 +1189,7 @@ under a day, M one to three days, L three to five days, XL more than a week.
 - **In scope:** seal, feed tail, open with inherited frontiers, the abort path, `Moved`; context survival.
 - **Out of scope:** pins (a follow-up if O3 says so); forced take-over.
 - **Depends on:** P08, P11, P13 (written against the simulator).
-- **Done when:** P13's exhaustive run passes L2, L3, L10, L11; a quiet family's handover aborts no context.
+- **Done when:** P13's exhaustive run passes law:placement-2, law:placement-3, law:placement-10, law:placement-11; a quiet family's handover aborts no context.
 - **Size:** L. **Risk:** high.
 
 ### P13. `PlacementSim` and the placement laws
@@ -1165,7 +1200,7 @@ under a day, M one to three days, L three to five days, XL more than a week.
   coarsen, refine, stale routes), the refinement oracle against one memory store.
 - **Out of scope:** real transports and platforms.
 - **Depends on:** V02, V05, V07; P02, P06.
-- **Done when:** a handover with the seal step removed is caught by L2 with a shrunk counterexample.
+- **Done when:** a handover with the seal step removed is caught by law:placement-2 with a shrunk counterexample.
 - **Size:** L. **Risk:** medium.
 
 ### P14. Free appends outside the root
@@ -1175,7 +1210,7 @@ under a day, M one to three days, L three to five days, XL more than a week.
 - **In scope:** acceptance without an owner; parent presence by id set with parking; an outbox to keepers;
   conflated feeds to replicas.
 - **Out of scope:** segment formats and tiers (storage classes).
-- **Depends on:** P03, P08. **Done when:** L12 holds in the simulator with pings entering at two units.
+- **Depends on:** P03, P08. **Done when:** law:placement-12 holds in the simulator with pings entering at two units.
 - **Size:** M. **Risk:** medium.
 
 ### P15. The Placer
@@ -1192,12 +1227,15 @@ under a day, M one to three days, L three to five days, XL more than a week.
 ### P16. `UnitHost` and its bindings
 
 - **Goal:** one port for a unit's substrate, bound to Postgres, memory, Durable Objects, Rivet and Effect Cluster.
-- **Files:** new `src/UnitHost.ts`; host packages; replaces the scope-object todos of wave 6.
+- **Files:** new `src/UnitHost.ts`; host packages. Owns the port only; the bindings are L09 (Cloudflare SQL, which
+  absorbed C18) and L10 (Alchemy's `ObjectHost`, which absorbed C17), plus Postgres-logical and memory here. The
+  scope-object todos of wave 6 (C01, C06, C07, C17, C18, C20) are withdrawn or reworded in the plan.
 - **In scope:** address, storage, single writer, timer, outbox; one binding per pull request.
 - **Out of scope:** platform features outside the port.
 - **Depends on:** P12, C02–C05, C12.
 - **Done when:** the simulator's scenarios pass on each binding under its conformance run.
-- **Size:** XL (split per binding). **Risk:** high.
+- **Size:** XL, split in the plan as P16a (the port, memory and Postgres-logical bindings) and the L09/L10 bindings.
+  **Risk:** high.
 
 ### P17. Devices on the feed protocol
 
@@ -1213,14 +1251,15 @@ under a day, M one to three days, L three to five days, XL more than a week.
 
 ### P18. Rule 1′: stubs and known ids in every store
 
-- **Goal:** a store may hold an ancestor as a stub or a known id, and says so when asked for its body.
-- **Files:** `docs/decisions/2026-12-contract-rules.md` (§1); the four stores; `src/GraphEventStoreClient.ts`
+- **Goal:** a store may hold an ancestor as a stub or a known id, and says so when asked for its body (contract rule
+  1′, decided 2026-12-11).
+- **Files:** the four stores; `src/GraphEventStoreClient.ts`
   (`getById`, new `BeyondHorizon`); `src/GraphNode.ts` (`fetch`); the conformance suite.
-- **In scope:** the three levels of section 6.2; `insertReplicatedEvent` accepting a trusted source's closure when
-  a parent is a stub; `MissingCausalParent` unchanged for a parent that is none of the three; lineage filters and
-  conflict checks proven equal to the full store's (L6).
+- **In scope:** the three levels of section 6.2; `insertReplicatedEvent` accepting a closure only from an
+  authenticated server source when a parent is a stub, never from a device; `MissingCausalParent` unchanged for a parent that is none of the three; lineage filters and
+  conflict checks proven equal to the full store's (law:placement-6).
 - **Out of scope:** choosing what to truncate (P20); the device-to-hub direction.
-- **Depends on:** T03 (conformance suite), T18 (one append plan), T19; the owner's answer to O4.
+- **Depends on:** T03 (conformance suite), T18 (one append plan), T19.
 - **Done when:** a store built only from truncated copies answers every generated lineage filter as the full store
   does, appends a child under a stub, and fails a body read of a stub with `BeyondHorizon`.
 - **Size:** L. **Risk:** medium (four stores; the key-value store keeps closure in metadata already).
@@ -1232,7 +1271,7 @@ under a day, M one to three days, L three to five days, XL more than a week.
   `src/CommandBuilder.ts:648, 652, 664, 722` (the reader provided to a command); the testing package.
 - **In scope:** `Reach.record` over V01 histories and V05's explorer, with saturation reported; a path attribute on
   the existing `graph_eventstore.ghost_fetch` span; `Reach.bound(reader, footprint, policy)` with `warn`, `fail`
-  and `fetch`; the footprint record of section 7.4, printed per command; experiment E10 on RouteLab.
+  and `fetch`; the footprint record of section 7.4, printed per command; experiment exp-10 on RouteLab.
 - **Out of scope:** declared paths (P21); any truncation.
 - **Depends on:** V01 for generated histories (the production recorder and the `warn` guard need nothing).
 - **Done when:** the library fixture's commands print stable footprint records; a handler changed to walk one hop
@@ -1246,7 +1285,7 @@ under a day, M one to three days, L three to five days, XL more than a week.
   (`fetchByFilter`) for the source side; `src/Replicator.ts` for the sink.
 - **In scope:** `horizon` and `exclusive` per tag, outside event revisions; `Carry(e)`; closure sent as
   `(id, tag)` pairs with edge stubs; lints from P19's records ("anchors shapes but is not a horizon"; "a horizon
-  most walks cross"); law L15 over generated histories; migrated backlinks as a derived field (O14).
+  most walks cross"); law:placement-15 over generated histories; migrated backlinks as a derived field (O14).
 - **Out of scope:** authority and placement: a horizon touches neither.
 - **Depends on:** P18, P19; P08 for server feeds (devices can use it through the existing pull first).
 - **Done when:** with horizons declared on the fixture, a replica holds no body above them, every query answers as
@@ -1342,10 +1381,10 @@ numbers checked by search. Effect Cluster: `effect/src/cluster/ShardingConfig.ts
 calls (section 9). Rivet's guarantees beyond "an actor has its own SQLite and sleeps" (section 9). FoundationDB's
 resolver design, Zeus, LEAP, Calvin, Schism, Clay, Slicer, Shard Manager, EPaxos, F1, Kinesis shard lineage and
 range-based reconciliation (section 14 and the places that cite them): the design does not depend on their details,
-only on the ideas named. Rows written per event on a Durable Object (`w` in section 4.6; E7 measures it). Whether
+only on the ideas named. Rows written per event on a Durable Object (`w` in section 4.6; exp-7 measures it). Whether
 D1 or another Cloudflare product offers a conditional write suitable for the placement map (O2).
 
 **Not done.** No experiment in section 12 was run. RouteLab's command definitions were not read, so every statement
-about its watch shapes is a prediction that E1 tests. The two sibling documents (storage classes, composable
+about its watch shapes is a prediction that exp-1 tests. The two sibling documents (storage classes, composable
 registries) did not exist when this was written; sections 6.2, 6.4, 10.3, O10 and O15 name the joins. The
 `DocumentTerminal` footprint record in section 7.4 is an illustration, not a reading of RouteLab's code.
