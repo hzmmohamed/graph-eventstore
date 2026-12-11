@@ -1007,7 +1007,6 @@ export const make = <Reg extends SealedEventRegistry>(
 									)
 							)
 						),
-					missingParents: "accept",
 					backlinkPaths: true,
 					derivePending: migrator.derivePending,
 					commutativity: commutativityReader,

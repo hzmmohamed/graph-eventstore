@@ -8,6 +8,10 @@
  * payload schema, backlinks to earlier nodes of the chain, to stored events
  * and to events the store does not hold — go through both and through a real
  * memory store, and every result must agree.
+ *
+ * T18 (second half, PR38): a chain with a backlink to an event the store does
+ * not hold is refused, by the plan and by the store, with `MissingCausalParent`
+ * naming the first such backlink, and stores nothing (contract rule 1, B1).
  */
 import { describe, expect, it } from "@effect/vitest"
 import {
@@ -177,6 +181,7 @@ const oldPlan = (
 		return {
 			ids,
 			namedIds,
+			resolved: resolvedNodes,
 			ancestorClosures: flatIdsPerNode,
 			backlinkPaths: backlinkPathsPerNode,
 			encodedPayloads,
@@ -210,7 +215,7 @@ const script = Arbitrary.all({
 	chain: Arbitrary.array(step, { minLength: 1, maxLength: 12 }),
 })
 
-/** An id no store holds: a parent the memory store accepts as missing (until PR38). */
+/** An id no store holds: a parent every store refuses as missing (PR38). */
 const missingId = hashEvent({
 	tag: "Root",
 	payload: { name: "never stored" },
@@ -222,13 +227,14 @@ type Target = { readonly ref: string } | { readonly id: string }
 
 /**
  * Builds a chain from `steps`. Backlinks go to earlier named nodes of the
- * chain (`ctx.refs`), to the `stored` ids by tag, and now and then to an id
- * nothing holds.
+ * chain (`ctx.refs`), to the `stored` ids by tag, and — when `allowMissing` —
+ * now and then to an id nothing holds.
  */
 const buildChain = (
 	steps: ReadonlyArray<StepValue>,
 	stored: { readonly Root: ReadonlyArray<string>; readonly Child: ReadonlyArray<string> },
-	prefix: string
+	prefix: string,
+	allowMissing: boolean
 ) => {
 	const pools: Record<"Root" | "Child", Array<Target>> = {
 		Root: stored.Root.map((id) => ({ id })),
@@ -244,7 +250,10 @@ const buildChain = (
 		const at = (t: Target | undefined, refs: Record<string, unknown>) =>
 			t === undefined ? undefined : "ref" in t ? refs[t.ref] : t.id
 		const rootTarget = pick(pools.Root, s.pickA)
-		const tag = s.tag === "Child" && rootTarget === undefined ? "Root" : s.tag
+		const noParent =
+			(s.tag === "Child" && rootTarget === undefined) ||
+			(s.tag === "Link" && !allowMissing && pools.Root.length + pools.Child.length === 0)
+		const tag = noParent ? "Root" : s.tag
 		const event =
 			tag === "Root"
 				? () => ({ tag, payload: S.encodeSync(RootPayload)(s.root), backlinks: {}, occurredAt })
@@ -257,7 +266,8 @@ const buildChain = (
 						})
 					: (ctx: { refs: Record<string, unknown> }) => {
 							const parents = [...pools.Root, ...pools.Child]
-							const parent = s.pickA % 7 === 0 ? { id: missingId } : pick(parents, s.pickA)
+							const parent =
+								allowMissing && s.pickA % 7 === 0 ? { id: missingId } : pick(parents, s.pickA)
 							const other = s.withOther ? pick(pools.Child, s.pickB) : undefined
 							return {
 								tag,
@@ -302,7 +312,6 @@ const newPlan = (chain: DraftEventChain<typeof registry>, now: DateTime.Utc, sto
 		now,
 		parents: (ids) =>
 			Effect.succeed(new Map(ids.flatMap((id) => (stored.has(id) ? [[id, stored.get(id)!] as const] : [])))),
-		missingParents: "accept",
 		backlinkPaths: true,
 		derivePending: noMigrations,
 		commutativity: noStoredReads,
@@ -328,14 +337,39 @@ const agrees = (input: { readonly stored: ReadonlyArray<StepValue>; readonly cha
 		const stored = new Map<string, StoredParent>()
 
 		// Events the store already holds, appended through it.
-		const seed = buildChain(input.stored, { Root: [], Child: [] }, "s")
+		const seed = buildChain(input.stored, { Root: [], Child: [] }, "s", false)
 		const seedPlan = yield* newPlan(seed, now, stored)
 		remember(stored, seedPlan.events)
 		const seeded = yield* appendThrough(store, seed)
 		const byTag = (tag: string) => seedPlan.events.filter((e) => e.tag === tag).map((e) => e.id)
 
-		const chain = buildChain(input.chain, { Root: byTag("Root"), Child: byTag("Child") }, "c")
+		const chain = buildChain(input.chain, { Root: byTag("Root"), Child: byTag("Child") }, "c", true)
 		const old = yield* oldPlan(registry, chain, now, stored)
+
+		// Rule 1: the first backlink, in chain order, to the id nothing holds.
+		const firstMissing = old.resolved.flatMap((node) =>
+			Object.entries(node.resolvedBacklinks).flatMap(([backlink, id]) =>
+				id === missingId ? [{ _tag: "MissingCausalParent", id, tag: node.tag, backlink }] : []
+			)
+		)[0]
+		if (firstMissing !== undefined) {
+			const refusedPlan = yield* newPlan(chain, now, stored).pipe(Effect.flip)
+			const refusedAppend = yield* appendThrough(store, chain).pipe(Effect.flip)
+			const notSeeded = old.ids.filter((id) => !seeded.ids.includes(id))
+			const stored_ = yield* Effect.forEach(notSeeded, (id) =>
+				store.getById(id).pipe(
+					Effect.as(true),
+					Effect.catchTag("EventNotFoundError", () => Effect.succeed(false))
+				)
+			)
+			return (
+				equal(seeded.ids, seedPlan.events.map((e) => e.id)) &&
+				equal(refusedPlan, expect.objectContaining(firstMissing)) &&
+				equal(refusedAppend, expect.objectContaining(firstMissing)) &&
+				stored_.every((held) => !held)
+			)
+		}
+
 		const planned = yield* newPlan(chain, now, stored)
 		const appended = yield* appendThrough(store, chain)
 		const readBack = yield* Effect.forEach(planned.events, (e) => store.getById(e.id))
@@ -366,7 +400,7 @@ const equal = (a: unknown, b: unknown): boolean => {
 const RUNS = 500
 
 describe("planAppend (T18)", () => {
-	it.effect(`gives the ids and closures of the old append path (${RUNS} random chains)`, () =>
+	it.effect(`gives the ids and closures of the old append path, refusing a missing parent (${RUNS} random chains)`, () =>
 		Effect.gen(function* () {
 			const result = yield* Arbitrary.checkEffect(script, agrees, { runs: RUNS, seed: 18 })
 			expect(Arbitrary.formatCheckFailure(result)).toBeUndefined()

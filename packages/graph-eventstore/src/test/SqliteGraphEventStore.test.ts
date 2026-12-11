@@ -168,6 +168,6 @@ runConformance(
 	"SQLite store",
 	sqliteTestLayer,
 	sqliteCapabilities,
-	["B1", "B9", "B10", "B20"],
+	["B9", "B10", "B20"],
 	sqliteViews
 )
