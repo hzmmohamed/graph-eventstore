@@ -46,6 +46,9 @@ jobs:
       # Loads every exports path of the built package as ESM and CJS, checks shared classes exist once,
       # and that no entry exports sync or projector symbols (T43).
       - run: pnpm dist-smoke
+      # Fails when anything but graph-eventstore-alchemy's src/internal/alchemy.ts imports alchemy or @alchemy.run/*,
+      # in sources, built files or package.json dependencies (DR-09, L04).
+      - run: pnpm alchemy-imports
       # No database here: without GES_PG_URL the Postgres suites skip (the `postgres` job runs them).
       - run: pnpm test
 

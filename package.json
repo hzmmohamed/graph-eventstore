@@ -14,6 +14,7 @@
 		"lint": "oxlint .",
 		"plan-graph": "node scripts/plan-graph.ts",
 		"import-cycles": "node scripts/import-cycles.ts",
+		"alchemy-imports": "node scripts/alchemy-imports.ts",
 		"dist-smoke": "node scripts/dist-smoke.ts",
 		"api-report": "node scripts/api-report.ts",
 		"api-report:check": "node scripts/api-report.ts --check",
