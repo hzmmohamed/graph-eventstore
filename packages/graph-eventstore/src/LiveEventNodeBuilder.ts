@@ -109,7 +109,7 @@ export const buildLiveEventNode = <
 	// runtime `Object.keys` loop over `definition.backlinks`. No type in this
 	// function's signature proves the loop populated exactly those keys with
 	// exactly those (ghost / `Option<ghost>`) shapes — that correspondence is
-	// enforced by `EventRegistry`'s own invariants (every registered event's
+	// enforced by `EventRegistry`'s own guarantees (every registered event's
 	// `backlinks` map is sealed at registration), not by anything expressible
 	// in this generic function's types. Exact tsgo error without the cast
 	// (TS2352): "Conversion of type 'Record<string, unknown>' to type

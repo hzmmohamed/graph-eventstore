@@ -113,7 +113,7 @@ export class MissingCausalParent extends Schema.TaggedError<MissingCausalParent>
  * `RespondentRefused` carried a `scheduledSurveyAssignment` backlink
  * (declared target `ScheduledSurveyAssignedToFR`) whose id was actually a
  * `QuestionnaireSurveyScheduled` — a real id, the wrong kind — and it passed
- * every DAG and invariant check on the way into the store because none of
+ * every DAG and requirement check on the way into the store because none of
  * them looks at the target's tag.
  */
 export class InvalidBacklinkTag extends Schema.TaggedError<InvalidBacklinkTag>()(
@@ -263,7 +263,7 @@ export type UndecodableReason = "UNKNOWN_TAG" | "PAYLOAD" | "READ"
  * skip it and continue. Every other read (commands' requirement reads,
  * `getById`, a ghost `fetch`) still fails, with the named defect
  * {@link StoredPayloadUndecodable}: a requirement read over a history with a
- * hole could pass an invariant it should fail.
+ * hole could pass a requirement it should fail.
  */
 export class UndecodableEvent extends Data.TaggedClass("UndecodableEvent")<{
 	readonly sequenceNumber: number

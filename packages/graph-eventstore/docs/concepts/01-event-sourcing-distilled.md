@@ -267,7 +267,7 @@ Arbitrary number of product IDs—no aggregate design needed.
 
 ### Key Insights
 
-1. **Fine-grained consistency**: No need to reason about aggregate boundaries. Each command specifies exactly which events matter for its invariants through its query filter.
+1. **Fine-grained consistency**: No need to reason about aggregate boundaries. Each command specifies exactly which events matter for its requirements through its query filter.
 
 2. **Dynamic boundaries**: The consistency boundary (context) is determined at runtime by the query, not designed upfront as fixed aggregate streams.
 

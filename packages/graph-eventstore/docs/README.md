@@ -62,7 +62,7 @@ start from `2026-06-29-design-index`) settled the registry's shape:
 - Structural commutativity: two backlink paths of one event must reach the same ancestor, declared on the event and
   enforced at append (`2026-07-03-commutativity-enforcement-design`). A first type-level encoding ran the compiler out
   of memory and was replaced by the typed path builder (`2026-07-08-typed-commutativity-paths-plan`).
-- "Invariant" was renamed "precondition" (`2026-07-03-preconditions-vs-invariants-duality`).
+- "Invariant" was renamed "precondition" (`2026-07-03-preconditions-vs-invariants-duality`), and both became "requirement" in 0.1 (DR-C; `Requirement.ts`, `RequirementFailed`, `Requirement.make`).
 - Optional backlinks (`2026-07-08-optional-backlinks`).
 
 In the same weeks the store interface was split into reader and writer services, ghost nodes learned to narrow union

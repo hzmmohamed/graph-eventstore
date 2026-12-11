@@ -262,7 +262,7 @@ export const enforceCommutativity = <E>(
  * fails on the first one that doesn't, shared by every store's `append` the
  * same way {@link enforceCommutativity} is.
  *
- * Existence (the DAG) and payload shape (invariants) are checked elsewhere;
+ * Existence (the DAG) and payload shape (requirements) are checked elsewhere;
  * neither looks at a backlink's target's TAG, which is how a real id of the
  * wrong kind (2026-11-08: a `scheduledSurveyAssignment` backlink holding a
  * `QuestionnaireSurveyScheduled` id) passed every check on the way in.

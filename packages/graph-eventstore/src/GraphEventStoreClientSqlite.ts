@@ -1046,7 +1046,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			 * remote's claim about it would let a peer place an event in scopes it
 			 * does not belong to, and out of ones it does. Deriving needs the
 			 * parents present, so absence is a typed refusal — closure-soundness as
-			 * an invariant rather than a hope.
+			 * a guarantee rather than a hope.
 			 */
 			const insertReplicatedEvent = (
 				event: FetchEventResponse

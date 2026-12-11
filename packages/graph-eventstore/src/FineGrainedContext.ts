@@ -5,7 +5,7 @@ import type { Stream } from "effect"
 
 /**
  * FineGrainedContext - A highly-typed, multi-stream snapshot of the graph.
- * F represents the specific record of filters defined in the command or invariant.
+ * F represents the specific record of filters defined in the command or requirement.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- type erasure required for generic filter boundary and conditional type matching */
 export interface FineGrainedContext<

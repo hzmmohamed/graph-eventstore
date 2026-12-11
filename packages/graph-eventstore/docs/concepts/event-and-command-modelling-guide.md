@@ -102,7 +102,7 @@ Every event (except root events) has backlinks to parent events:
   direction family, which should read `directionDocumentation`; `survey`,
   `post`, `scheme` in traffic counts and `designatedBy` (prod rows).
 
-### What the DAG Enforces vs What Invariants Enforce
+### What the DAG Enforces vs What Requirements Enforce
 
 **DAG enforces (via backlinks):**
 - ✅ Existence of parents — an event names parents that exist (can't correct an entity before it is created)
@@ -377,11 +377,11 @@ qualifiers.
 
 ✅ Use union types for polymorphic backlinks: `agencyDesignation: ["AgencyDocumented", "IndependentDriversDesignated"]`
 
-### 3. Checking entity existence in invariants
+### 3. Checking entity existence in requirements
 
-❌ Invariant that checks "terminal exists" — The DAG already enforces this
+❌ Requirement that checks "terminal exists" — The DAG already enforces this
 
-✅ Use invariants for uniqueness, cardinality, and aggregate state
+✅ Use requirements for uniqueness, cardinality, and aggregate state
 
 ### 4. Creating separate ID fields
 
@@ -520,17 +520,18 @@ When a command emits multiple related events, use the chain builder:
 )
 ```
 
-### Invariant Definition
+### Requirement Definition
 
-Invariants are reusable validators for payload-based business rules.
+Requirements are reusable validators for payload-based business rules.
 
-#### Defining an Invariant
+#### Defining a Requirement
 
 ```typescript
-export const TerminalNameIsUnique = cmdRegistry
-  .defineInvariant({
+export const TerminalNameIsUnique = Requirement.make(cmdRegistry, {
     name: "Terminal Name Uniqueness",
     description: "Terminal name must be unique within a network model.",
+    errorTypeName: "TerminalNameTaken",
+    defaultMessage: "A terminal with this name already exists in the network model.",
   })
   .input(
     S.Struct({
@@ -575,7 +576,7 @@ export const TerminalNameIsUnique = cmdRegistry
   )
 ```
 
-#### Invariant Patterns
+#### Requirement Patterns
 
 **Uniqueness with archival awareness:**
 ```typescript
@@ -611,7 +612,7 @@ const activeTrips = yield* context.relatedTrips.pipe(
 return activeTrips === 0
 ```
 
-### Using Invariants in Commands
+### Using Requirements in Commands
 
 ```typescript
 .require("uniqueness", TerminalNameIsUnique, ({ nameEn, networkModelId }) => ({
@@ -623,11 +624,11 @@ return activeTrips === 0
 }))
 ```
 
-The third argument maps command input to invariant input.
+The third argument maps command input to requirement input.
 
-### What Invariants Should Check
+### What Requirements Should Check
 
-| Check Type | Use Invariant? | Example |
+| Check Type | Use a requirement? | Example |
 |------------|----------------|---------|
 | Uniqueness | ✅ Yes | Terminal name unique in network |
 | Cardinality | ✅ Yes | Min 2 subcategories |
@@ -642,7 +643,7 @@ The third argument maps command input to invariant input.
 2. **Version and summary provided?** For documentation
 3. **Input uses event IDs for references?** `eventIdSchema(registry, "...")`
 4. **Emitted events declared?** `.emits([...])`
-5. **Invariants defined and required?** For uniqueness, cardinality, state
+5. **Requirements defined and required?** For uniqueness, cardinality, state
 6. **User data provided?** For the `actorAccountCreation` backlink
 7. **Handler returns correct event structure?** Tag, payload, backlinks
 

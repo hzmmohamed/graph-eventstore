@@ -66,7 +66,7 @@ export type PersistedEvent = typeof PersistedEventSchema.Type
 /**
  * An ordered sequence of events forming a causal subgraph.
  *
- * Invariants:
+ * Always true of it:
  * - Events are topologically sorted (parents before children)
  * - All internal backlinks reference earlier events in the chain
  * - External backlinks reference events outside the chain (must exist in target store)

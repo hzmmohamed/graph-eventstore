@@ -47,8 +47,8 @@ free:
 
 Business rules that are _not_ about event relationships — uniqueness,
 cardinality limits, "this book has no open loan" — are enforced separately,
-as **invariants**: declarative, payload-based checks a command runs before
-it emits. This split (DAG enforces relationships, invariants enforce payload
+as **requirements**: declarative, payload-based checks a command runs before
+it emits. This split (DAG enforces relationships, requirements enforce payload
 rules) is the library's one opinionated idea; everything else follows from
 it.
 
@@ -222,11 +222,11 @@ it on the 0.1 store contract.
 > returns connections to the pool between transactions and silently drops
 > the `LISTEN` registration.
 
-## Commands and invariants (`CommandRegistry`)
+## Commands and requirements (`CommandRegistry`)
 
 A `CommandRegistry` wraps an `EventRegistry` and gives you declarative
-commands: an input schema, named `.require(...)` invariants (reusable
-requirements, each its own lineage-filtered read), and a handler that
+commands: an input schema, named `.require(...)` requirements (reusable,
+each its own lineage-filtered read), and a handler that
 builds a `DraftEventChain`.
 
 ```ts
@@ -277,13 +277,13 @@ its context in the handler is typed by the requirement's registry.
 
 A requirement's filtered reads are **deduplicated and memoized** within one
 command execution: two requirements (or a requirement and a `.query()`)
-that read the same lineage filter read it once, not twice. Invariants only
+that read the same lineage filter read it once, not twice. Requirements only
 ever see the command's **payload** plus whatever their filters pull from the
 store — this is the rule of thumb for the whole library: _if it's about
 event relationships, the DAG enforces it; if it's about payload contents,
-an invariant enforces it._ A backlink guarantees its parent event exists,
+a requirement enforces it._ A backlink guarantees its parent event exists,
 scoped and ordered correctly — it says nothing about that parent's current
-state (not retracted, not superseded), which is what invariants like
+state (not retracted, not superseded), which is what requirements like
 `BookIsAvailable` check.
 
 Note two things that surprise people the first time: a command's error

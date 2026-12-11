@@ -3,7 +3,7 @@
 	"private": true,
 	"version": "0.1.0",
 	"type": "module",
-	"description": "Entity-less event sourcing over a graph event store: content-addressed events, DAG backlinks, declarative commands with payload invariants, and Postgres/SQLite/memory backends. Built with Effect-TS.",
+	"description": "Entity-less event sourcing over a graph event store: content-addressed events, DAG backlinks, declarative commands with payload requirements, and Postgres/SQLite/memory backends. Built with Effect-TS.",
 	"license": "MIT",
 	"repository": {
 		"type": "git",

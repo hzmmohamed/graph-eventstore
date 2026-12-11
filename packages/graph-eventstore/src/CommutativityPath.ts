@@ -54,7 +54,7 @@ export type CommutativityRule =
  *
  * The phantom type parameter `ResolvedTag` tracks which event tag — or, for
  * a path ending on an un-narrowed union backlink, which union of tags — this
- * path points at. It is invariant, so `rule()` accepts only paths that
+ * path points at. It is neither covariant nor contravariant, so `rule()` accepts only paths that
  * resolve to exactly the same tag or the same union.
  */
 declare const PathTerminalSymbol: unique symbol

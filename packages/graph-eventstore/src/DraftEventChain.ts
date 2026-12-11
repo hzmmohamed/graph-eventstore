@@ -325,7 +325,7 @@ export type ChainTypeError<Msg extends string> = { readonly __error: Msg }
 type Simplify<T> = { [K in keyof T]: T[K] } & {}
 
 // `any` for the three non-extracted positions, not their declared
-// constraints: `DraftEventChain`'s type parameters are invariant (each
+// constraints: `DraftEventChain`'s type parameters are neither covariant nor contravariant (each
 // appears in both input and output positions across its methods — e.g.
 // `compose`'s `other` parameter), so `SomeChain extends
 // DraftEventChain<SealedEventRegistry, ...>` fails to match a chain whose

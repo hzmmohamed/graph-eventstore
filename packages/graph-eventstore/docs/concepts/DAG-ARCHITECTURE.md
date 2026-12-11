@@ -66,7 +66,7 @@ Each command defines its own consistency boundary:
 1. **Build Query**: Define filters for events relevant to the command
 2. **Replay**: Load matching events
 3. **Build Model**: Construct in-memory state
-4. **Check**: Validate domain invariants
+4. **Check**: Validate the command's requirements
 5. **Generate**: Produce new events
 6. **Record**: Atomic two-phase write with optimistic locking
 

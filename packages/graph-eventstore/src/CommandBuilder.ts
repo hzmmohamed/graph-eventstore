@@ -121,9 +121,7 @@ export class RequirementFailed extends S.TaggedError<RequirementFailed>()(
 	{
 		requirementName: S.NonEmptyString,
 		errorTypeName: S.NonEmptyString,
-		description: S.String.pipe(S.optional),
 		message: S.String.pipe(S.optional),
-		context: S.Unknown.pipe(S.optional),
 		/** The entity the rule ran into, when the rule names one. */
 		subjectId: S.String.pipe(S.optional),
 		/** Every failed requirement, in declaration order (at least one). */

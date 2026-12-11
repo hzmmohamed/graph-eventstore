@@ -106,7 +106,7 @@ export interface LineageEventFilter<
 	 * default): pinned, today's rule.
 	 *
 	 * Only for facts a command cannot hold anyway (an app's version, a
-	 * device's state): misused, it turns an invariant into a check-then-act
+	 * device's state): misused, it turns a requirement into a check-then-act
 	 * race. The reason says why the fact is advisory; it is not interpreted.
 	 */
 	readonly advisory?: AdvisoryRead
