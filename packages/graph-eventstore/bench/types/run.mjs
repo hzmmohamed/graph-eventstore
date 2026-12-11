@@ -95,7 +95,7 @@ for (const [N, D] of SIZES)
 		}
 
 // 3. Features and API shapes at 300 events: the last domain's command file with and without one use per command.
-const FEATURES = ["leaf5", "relation", "pathref", "ghosts", "foldkit", "curried", "kit", "free"]
+const FEATURES = ["leaf5", "relation", "pathref", "ghosts", "foldkit", "curried", "kit", "free", "store"]
 for (const style of STYLES)
 	for (const form of FORMS) {
 		const base = results.styles.find((r) => r.style === style && r.form === form && r.N === 300)

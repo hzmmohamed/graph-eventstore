@@ -6,7 +6,7 @@
 //
 //   style:   chained (today's `.add` chain) | literal (`defineEvents({...})`) | classes (a class per event)
 //   form:    one (one registry; commands typed by all of it) | modules (a module per domain, per-tag imports)
-//   feature: leaf5 | relation | pathref | ghosts | foldkit | curried | kit | free | norev | seam | param
+//   feature: leaf5 | relation | pathref | ghosts | foldkit | curried | kit | free | store | norev | seam | param
 //
 // Files written: events.ts (the registry), commands<d>.ts (one per domain), all.ts and consumer.ts (the
 // whole-program scope), feature.ts (the feature's uses, typed like the last domain's commands) and, for
@@ -203,6 +203,7 @@ export function generate({ style, form, N, D, out, features = [] }) {
 	const featureFile = (regImport, regName) => {
 		const cmdEvents = last.events.filter((_, i) => i % 4 !== 3)
 		const L = [`import { Schema as S } from "effect"`, `import { kit, Free } from "${BENCH}/shapes.js"`, `import type { HorizonGhost, Id } from "${BENCH}/shapes.js"`, `import type { EventsOf } from "${BENCH}/compose.js"`, regImport, ``,
+			...(has("store") ? [`import { Effect } from "effect"`, `import { EventStore } from "${LIB}/EventStore.js"`] : []),
 			`const K = kit(${regName})`, `type E = EventsOf<typeof ${regName}>`, ``]
 		const visible = new Set([...last.events.map((e) => e.tag), ...[...last.imports.values()].flatMap((s) => [...s])])
 		// Tags of the last domain sharing an ancestor other than the root actor (else the actor).
@@ -249,6 +250,9 @@ export function generate({ style, form, N, D, out, features = [] }) {
 				L.push(`export const q${n} = K.Query.make("Q${n}", { params: ${params}, sources: (p) => K.Filter.tag(${tags})${narrow}, fold: (f) => f.exists() })`)
 			if (has("free"))
 				L.push(`export const q${n} = Free.query(${regName}, "Q${n}", { params: ${fparams}, sources: (p) => Free.tag(${regName}, ${tags})${narrow}, fold: (f) => f.exists() })`)
+			// The store typed by its registry (T30, DR-03): `EventStore.for` and a tagged read per command.
+			if (has("store"))
+				L.push(`export const s${n} = (id: Id<"${src}">) => Effect.flatMap(EventStore.for(${regName}), (store) => Effect.map(store.getById(id, "${src}"), (event) => event.payload))`)
 		})
 		if (has("ghosts")) L.push(`type H = ${horizonTags.join(" | ")}`)
 		return L.join("\n") + "\n"
