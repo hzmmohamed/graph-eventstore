@@ -30,7 +30,7 @@ import type { EventIdBrand } from "../GraphNode.js"
 // ============================================================================
 
 const registry = new EventRegistry()
-	.add("UserAccountCreated", {
+	.add("PersonHired", {
 		domain: "Identity",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},
@@ -38,12 +38,12 @@ const registry = new EventRegistry()
 	.add("SurveyStarted", {
 		domain: "Surveys",
 		payload: S.Struct({ label: S.String }),
-		backlinks: { startedBy: "UserAccountCreated" },
+		backlinks: { startedBy: "PersonHired" },
 	})
 	.add("ObservationRecorded", {
 		domain: "Surveys",
 		payload: S.Struct({ note: S.String }),
-		backlinks: { survey: "SurveyStarted", recordedBy: "UserAccountCreated" },
+		backlinks: { survey: "SurveyStarted", recordedBy: "PersonHired" },
 	})
 
 const surveyScope = define("surveyScope", (p: { survey: EventIdBrand<"SurveyStarted"> }) => [
@@ -78,7 +78,7 @@ const seed = (ageOfSecond: Duration.Duration) =>
 		const first = yield* store.append(
 			DraftEventChain.create(registry)
 				.add("user", {
-					tag: "UserAccountCreated",
+					tag: "PersonHired",
 					payload: { name: "Alice" },
 					backlinks: {},
 					occurredAt: old,
@@ -131,7 +131,7 @@ describe("tagsReaching", () => {
 			// Transitive: an observation reaches the account through its survey as
 			// well as directly. A scope built from this is what lets "everything in
 			// this survey" stay correct as new event tags are added.
-			expect(new Set(tagsReaching(registry, "UserAccountCreated"))).toEqual(
+			expect(new Set(tagsReaching(registry, "PersonHired"))).toEqual(
 				new Set(["SurveyStarted", "ObservationRecorded"])
 			)
 		})

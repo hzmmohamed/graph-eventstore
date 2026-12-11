@@ -9,23 +9,23 @@ import { InMemoryProjector } from "../InMemoryProjector.js"
 import { SyncQueue } from "../SyncPorts.js"
 
 const registry = new EventRegistry()
-	.add("UserAccountCreated", {
+	.add("PersonHired", {
 		domain: "Identity",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},
 	})
 
 const nameProjector = InMemoryProjector.for(registry)
-	.events(["UserAccountCreated"])
+	.events(["PersonHired"])
 	.withInitialState((): readonly string[] => [])
-	.handle("UserAccountCreated", (state, event) => Effect.succeed([...state, event.payload.name]))
+	.handle("PersonHired", (state, event) => Effect.succeed([...state, event.payload.name]))
 	.build()
 
 const appendUser = (name: string) =>
 	Effect.flatMap(EventStore, (store) =>
 		store.append(
 			DraftEventChain.create(registry).add("user", {
-				tag: "UserAccountCreated",
+				tag: "PersonHired",
 				payload: { name },
 				backlinks: {},
 			})
@@ -49,10 +49,10 @@ describe("InMemoryProjector over the memory store", () => {
 			const alice = yield* appendUser("Alice")
 			yield* appendUser("Bob")
 			const afterAlice = InMemoryProjector.for(registry)
-				.events(["UserAccountCreated"])
+				.events(["PersonHired"])
 				.startFrom(Effect.succeed(alice.position))
 				.withInitialState((): readonly string[] => [])
-				.handle("UserAccountCreated", (state, event) => Effect.succeed([...state, event.payload.name]))
+				.handle("PersonHired", (state, event) => Effect.succeed([...state, event.payload.name]))
 				.build()
 			expect(yield* afterAlice.execute).toEqual(["Bob"])
 		}).pipe(Effect.provide(storeLayer()))
@@ -81,9 +81,9 @@ describe("InMemoryProjector over the memory store", () => {
 		Effect.gen(function* () {
 			let handlerCalls = 0
 			const counting = InMemoryProjector.for(registry)
-				.events(["UserAccountCreated"])
+				.events(["PersonHired"])
 				.withInitialState((): number => 0)
-				.handle("UserAccountCreated", (n) =>
+				.handle("PersonHired", (n) =>
 					Effect.sync(() => {
 						handlerCalls++
 						return n + 1

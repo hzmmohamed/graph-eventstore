@@ -9,7 +9,7 @@ import { InMemoryStoreLayer } from "../../../graph-eventstore/src/EventStoreMemo
 import { SqliteStoreLayerWith } from "../Layers.js"
 
 const testRegistry = new EventRegistry()
-	.add("UserAccountCreated", {
+	.add("PersonHired", {
 		domain: "Identity",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},
@@ -17,7 +17,7 @@ const testRegistry = new EventRegistry()
 	.add("OrganizationCreated", {
 		domain: "Identity",
 		payload: S.Struct({ name: S.String }),
-		backlinks: { creator: "UserAccountCreated" },
+		backlinks: { creator: "PersonHired" },
 	})
 	.add("TeamCreated", {
 		domain: "Identity",
@@ -29,7 +29,7 @@ const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, minut
 
 const userChain = (name: string, minute: number) =>
 	DraftEventChain.create(testRegistry).add({
-		tag: "UserAccountCreated",
+		tag: "PersonHired",
 		payload: { name },
 		backlinks: {},
 		occurredAt: at(minute),
@@ -37,7 +37,7 @@ const userChain = (name: string, minute: number) =>
 
 const namedUser = <Name extends string>(name: Name) =>
 	DraftEventChain.create(testRegistry).add(name, {
-		tag: "UserAccountCreated",
+		tag: "PersonHired",
 		payload: { name },
 		backlinks: {},
 		occurredAt: at(0),
@@ -47,7 +47,7 @@ const orgNeedingCreator = () =>
 	DraftEventChain.create(testRegistry).add((ctx) => ({
 		tag: "OrganizationCreated",
 		payload: { name: "Org" },
-		backlinks: { creator: ctx.input("creator", "UserAccountCreated") },
+		backlinks: { creator: ctx.input("creator", "PersonHired") },
 		occurredAt: at(1),
 	}))
 
@@ -69,8 +69,8 @@ describe("DraftEventChain composition", () => {
 	it("concat keeps every chain's names", () => {
 		const merged = DraftEventChain.concat([namedUser("alice"), namedUser("bob")])
 		expect(merged.getDefinedNodes()).toEqual([
-			{ name: "alice", tag: "UserAccountCreated" },
-			{ name: "bob", tag: "UserAccountCreated" },
+			{ name: "alice", tag: "PersonHired" },
+			{ name: "bob", tag: "PersonHired" },
 		])
 	})
 
@@ -109,17 +109,17 @@ describe("DraftEventChain composition", () => {
 
 	it("add(name, event) and add(event) add a named and an anonymous node", () => {
 		const chain = DraftEventChain.create(testRegistry)
-			.add("alice", { tag: "UserAccountCreated", payload: { name: "alice" }, backlinks: {} })
+			.add("alice", { tag: "PersonHired", payload: { name: "alice" }, backlinks: {} })
 			.add((ctx) => ({
 				tag: "OrganizationCreated",
 				payload: { name: "Org" },
 				backlinks: { creator: ctx.refs.alice },
 			}))
-		expect(chain.getDefinedNodes()).toEqual([{ name: "alice", tag: "UserAccountCreated" }])
+		expect(chain.getDefinedNodes()).toEqual([{ name: "alice", tag: "PersonHired" }])
 		expect(chain.nodes.map((node) => node.name)).toEqual(["alice", null])
 		expect(() =>
 			// @ts-expect-error -- node name "alice" is already defined
-			chain.add("alice", { tag: "UserAccountCreated", payload: { name: "again" }, backlinks: {} })
+			chain.add("alice", { tag: "PersonHired", payload: { name: "again" }, backlinks: {} })
 		).toThrow('DraftEventChain: Node name "alice" is already defined.')
 	})
 
@@ -127,7 +127,7 @@ describe("DraftEventChain composition", () => {
 		const source = DraftEventChain.create(testRegistry).add("org", (ctx) => ({
 			tag: "OrganizationCreated",
 			payload: { name: "Source" },
-			backlinks: { creator: ctx.input("creator", "UserAccountCreated") },
+			backlinks: { creator: ctx.input("creator", "PersonHired") },
 		}))
 		const target = DraftEventChain.create(testRegistry).add((ctx) => ({
 			tag: "TeamCreated",
@@ -138,7 +138,7 @@ describe("DraftEventChain composition", () => {
 			// @ts-expect-error -- slot "creator" is required with different event tags
 			source.compose(target, {})
 		).toThrow(
-			'DraftEventChain.compose: Input "creator" is required as UserAccountCreated by the source chain and as OrganizationCreated by the target chain.'
+			'DraftEventChain.compose: Input "creator" is required as PersonHired by the source chain and as OrganizationCreated by the target chain.'
 		)
 	})
 
@@ -160,7 +160,7 @@ describe("DraftEventChain composition", () => {
 	const userWithOrg = (name: string, minute: number) =>
 		DraftEventChain.create(testRegistry)
 			.add("user", {
-				tag: "UserAccountCreated",
+				tag: "PersonHired",
 				payload: { name },
 				backlinks: {},
 				occurredAt: at(minute),
@@ -191,9 +191,9 @@ describe("DraftEventChain composition", () => {
 			{ name: "b's team" },
 		])
 		expect(batch.getDefinedNodes()).toEqual([
-			{ name: "0:user", tag: "UserAccountCreated" },
+			{ name: "0:user", tag: "PersonHired" },
 			{ name: "0:org", tag: "OrganizationCreated" },
-			{ name: "1:user", tag: "UserAccountCreated" },
+			{ name: "1:user", tag: "PersonHired" },
 			{ name: "1:org", tag: "OrganizationCreated" },
 		])
 		expect(batch.hasUnsatisfiedInputs()).toBe(false)
@@ -236,17 +236,17 @@ describe("DraftEventChain composition", () => {
 describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
 	it("provide with an undefined value keeps the slot required and its backlink", () => {
 		const chain = orgNeedingCreator().provide({ creator: undefined })
-		expect(chain.getRequiredInputs()).toEqual([{ name: "creator", tag: "UserAccountCreated" }])
+		expect(chain.getRequiredInputs()).toEqual([{ name: "creator", tag: "PersonHired" }])
 		expect(chain.nodes[0].backlinks).toEqual({
-			creator: { _brand: "InputSlot", name: "creator", tag: "UserAccountCreated" },
+			creator: { _brand: "InputSlot", name: "creator", tag: "PersonHired" },
 		})
 	})
 
 	it("compose with an undefined mapping keeps the slot required and its backlink", () => {
 		const chain = namedUser("alice").compose(orgNeedingCreator(), { creator: undefined })
-		expect(chain.getRequiredInputs()).toEqual([{ name: "creator", tag: "UserAccountCreated" }])
+		expect(chain.getRequiredInputs()).toEqual([{ name: "creator", tag: "PersonHired" }])
 		expect(chain.nodes[1].backlinks).toEqual({
-			creator: { _brand: "InputSlot", name: "creator", tag: "UserAccountCreated" },
+			creator: { _brand: "InputSlot", name: "creator", tag: "PersonHired" },
 		})
 	})
 
@@ -258,7 +258,7 @@ describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
 				backlinks: { organization: ctx.input("creator", "OrganizationCreated") },
 			}))
 		).toThrow(
-			'DraftEventChain: Input "creator" is required as UserAccountCreated and as OrganizationCreated.'
+			'DraftEventChain: Input "creator" is required as PersonHired and as OrganizationCreated.'
 		)
 		expect(() =>
 			orgNeedingCreator().add("team", (ctx) => ({
@@ -267,7 +267,7 @@ describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
 				backlinks: { organization: ctx.input("creator", "OrganizationCreated") },
 			}))
 		).toThrow(
-			'DraftEventChain: Input "creator" is required as UserAccountCreated and as OrganizationCreated.'
+			'DraftEventChain: Input "creator" is required as PersonHired and as OrganizationCreated.'
 		)
 	})
 
@@ -275,9 +275,9 @@ describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
 		const chain = orgNeedingCreator().add((ctx) => ({
 			tag: "OrganizationCreated",
 			payload: { name: "Second" },
-			backlinks: { creator: ctx.input("creator", "UserAccountCreated") },
+			backlinks: { creator: ctx.input("creator", "PersonHired") },
 		}))
-		expect(chain.getRequiredInputs()).toEqual([{ name: "creator", tag: "UserAccountCreated" }])
+		expect(chain.getRequiredInputs()).toEqual([{ name: "creator", tag: "PersonHired" }])
 	})
 
 	const badPayload = { name: 42 as unknown as string }
@@ -285,8 +285,8 @@ describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
 	it("a payload that fails to decode does not throw while building", () => {
 		expect(() =>
 			DraftEventChain.create(testRegistry)
-				.add({ tag: "UserAccountCreated", payload: badPayload, backlinks: {} })
-				.add("user", { tag: "UserAccountCreated", payload: badPayload, backlinks: {} })
+				.add({ tag: "PersonHired", payload: badPayload, backlinks: {} })
+				.add("user", { tag: "PersonHired", payload: badPayload, backlinks: {} })
 		).not.toThrow()
 	})
 
@@ -301,7 +301,7 @@ describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
 	] as const)("a payload that fails to decode is a ChainExecutionError at append (%s store)", ([, layer]) =>
 		Effect.gen(function* () {
 			const chain = namedUser("alice").add("bad", {
-				tag: "UserAccountCreated",
+				tag: "PersonHired",
 				payload: badPayload,
 				backlinks: {},
 			})
@@ -320,8 +320,8 @@ describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
 			const chains = [namedUser("user"), namedUser("user")]
 			const scoped = DraftEventChain.concat(chains, { names: "indexed" })
 			expect(scoped.getDefinedNodes()).toEqual([
-				{ name: "0:user", tag: "UserAccountCreated" },
-				{ name: "1:user", tag: "UserAccountCreated" },
+				{ name: "0:user", tag: "PersonHired" },
+				{ name: "1:user", tag: "PersonHired" },
 			])
 			const result = yield* Effect.gen(function* () {
 				const store = yield* EventStore
@@ -335,13 +335,13 @@ describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
 
 	it("concat rejects chains built on different registries", () => {
 		const otherRegistry = new EventRegistry()
-			.add("UserAccountCreated", {
+			.add("PersonHired", {
 				domain: "Identity",
 				payload: S.Struct({ name: S.String }),
 				backlinks: {},
 			})
 		const foreign = DraftEventChain.create(otherRegistry).add("bob", {
-			tag: "UserAccountCreated",
+			tag: "PersonHired",
 			payload: { name: "bob" },
 			backlinks: {},
 		})
@@ -355,7 +355,7 @@ describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
 			DraftEventChain.concat([
 				userChain("a", 0),
 				DraftEventChain.create(otherRegistry).add({
-					tag: "UserAccountCreated",
+					tag: "PersonHired",
 					payload: { name: "b" },
 					backlinks: {},
 				}),
