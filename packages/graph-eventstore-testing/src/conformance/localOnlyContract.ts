@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { Cause, Effect, Exit, Schema as S, Stream } from "effect"
 
 import { DraftEventChain, EventRegistry, EventStore, makeLineageEventFilter } from "graph-eventstore"
-import { InMemoryProjector, pendingIds, SyncQueue, SyncStatus } from "../internal/coreSource.js"
+import { pendingIds, SyncQueue, SyncStatus } from "../internal/coreSource.js"
 import type { EventIdBrand } from "graph-eventstore"
 
 import type { ConformanceStore } from "./store.js"
@@ -42,11 +42,14 @@ const backlinkedRegistry = new EventRegistry()
 
 const LOCAL_ONLY = { localOnlyTags: ["Draft"] } as const
 
-const draftProjector = InMemoryProjector.for(localOnlyRegistry)
-	.events(["Draft"])
-	.withInitialState((): ReadonlyArray<string> => [])
-	.handle("Draft", (answers, event) => Effect.succeed([...answers, event.payload.answer]))
-	.build()
+/** Every draft's answer, read back by tag: what a fold over local-only events sees. */
+const draftAnswers = Effect.gen(function* () {
+	const store = yield* EventStore
+	const drafts = yield* store
+		.query(makeLineageEventFilter(localOnlyRegistry, "Draft"))
+		.pipe(Effect.flatMap(Stream.runCollect))
+	return Array.from(drafts, (event) => event.payload.answer)
+})
 
 const seed = Effect.gen(function* () {
 	const store = yield* EventStore
@@ -100,7 +103,7 @@ export const describeLocalOnlyContract = (subject: ConformanceStore) =>
 						.pipe(Effect.flatMap(Stream.runCollect))
 				)
 				expect(queried.map((e) => e.id)).toEqual([draft])
-				expect(yield* draftProjector.execute).toEqual(["first"])
+				expect(yield* draftAnswers).toEqual(["first"])
 
 				// The normal parent and child beside it still pend and chain.
 				expect(yield* pendingIds).toEqual([network, item].sort())
@@ -129,7 +132,7 @@ export const describeLocalOnlyContract = (subject: ConformanceStore) =>
 				const stats = yield* status.syncProgress()
 				expect(stats.find((s) => s.tag === "Draft")).toMatchObject({ uploaded: 0, localOnly: 1 })
 				// Still there to fold.
-				expect(yield* draftProjector.execute).toEqual(["first"])
+				expect(yield* draftAnswers).toEqual(["first"])
 			}).pipe(Effect.provide(subject.layer(localOnlyRegistry, LOCAL_ONLY)))
 		)
 
