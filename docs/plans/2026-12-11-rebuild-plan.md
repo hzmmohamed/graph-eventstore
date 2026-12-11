@@ -473,6 +473,7 @@ flowchart LR
 - **Milestone** 0.1 · **size** M · **depends on** RD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Also (second-pass scope note):** `.read` and `.require` only (`.queryById` as sugar with the same semantics), plus `.uses(Tag)` for services (T33); three failure names; `version` optional
 - **Review round 2:** Until positions land (T27a) the result carries `lastSequenceNumber` and the commit token wraps it as a `Sequenced` value; T27a replaces both with a position (R2C-16).
+- **Done in PR09:** `execute` succeeds with `CommandSuccess` `{ ids, namedIds, insertedIds, position, reply }`; `position` is `Sequenced` (`src/Sequenced.ts`, `{ _tag: "Sequenced", sequence }`), the one module T27a changes. `.reply(schema)` makes the handler return `{ chain, reply }`. A chain tag outside `.emits` fails to compile (`EmitsWithin`, from `DraftEventChain.InferDefined`/`InferAppended`) and dies at run time with `UndeclaredEventEmitted` before the append. `version` is optional. The three failure names keep today's names (`PreconditionViolationError`, `OptimisticLockError`, `SchemaError`); T35 renames.
 
 #### T33. Request context replaces `userData`; the `Actor` service
 
