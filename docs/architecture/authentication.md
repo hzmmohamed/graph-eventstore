@@ -845,11 +845,11 @@ export const hr = Domain.make("HR", { description: "People and their employment"
 ```ts
 // "This account is this person": the grant is CourierJoined; anchor = the person, holder = the account.
 const accountOfPerson = Relation.make("accountOfPerson", {
-  grant: "CourierJoined", anchor: "invitation.person", holder: "redemption.account",
+  grant: "CourierJoined", object: "invitation.person", holder: "redemption.account",
 })
 // "This person is the courier of this shift".
 const courierOfShift = Relation.make("courierOfShift", {
-  grant: "ShiftStarted", anchor: "$self", holder: "courier.person",
+  grant: "ShiftStarted", object: "$self", holder: "courier.person",
 })
 
 export class CompanyActor extends Actor.Class<CompanyActor>()("CompanyActor", {
@@ -1023,7 +1023,7 @@ Format and conventions as in `docs/plans/2026-12-10-rebuild-todos.md` ("For ever
   from the `Actor`; a handler that sets it to anything else is a defect), `src/DraftEventChain.ts` (the slot is
   pre-filled), `src/SyncServer.ts` (chain check; shared with A06), tests.
 - **In scope:** at most one actor backlink per tag per principal kind; `Registry.actorBacklinks(registry)`
-  exported for the policy; a lint that warns when a tag with the `leaf` trait declares one.
+  exported for the policy; a lint that warns when an observation (a terminal tag, or one of authoring class `device` with no act semantics) declares one.
 - **Out of scope:** attestations (I13).
 - **Depends on:** I02; T33.
 - **Done when:** the example's `OpenCase` no longer mentions the actor in its handler; a sync submission whose

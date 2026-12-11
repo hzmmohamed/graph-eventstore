@@ -1,8 +1,9 @@
 # The target API, in one example
 
-**Status:** a sketch of the shape we are aiming for (2026-12-11). Nothing here compiles today. Names are
-illustrative; each section cites the decision or study it comes from and the todos that build it. Where a study
-left a choice open, the sketch picks one and says so.
+**Status:** a sketch of the shape we are aiming for (2026-12-11, revised after review round 1). Nothing here
+compiles today. Names are illustrative; each section cites the decision or study it comes from and the todos that
+build it (ids from `docs/plans/2026-12-11-rebuild-plan.md`). Where a study left a choice open, the sketch picks
+one and says so. Words follow `docs/decisions/2026-12-domains-and-vocabulary.md`.
 
 The example is a shipping company: HR hires couriers, asset management issues them phones, couriers scan
 packages and their phones record where they are, and customer service opens cases about shipments. It is one
@@ -13,45 +14,55 @@ What changes compared with today's API (`packages/graph-eventstore/examples/libr
 
 | Area | Today | Target | Source |
 |---|---|---|---|
-| Domains | one registry, `group` label | domain modules merged at build time; `group` → `domain` | composable-registries, decision 2026-12-11; R01–R07 |
+| Domains | one registry, `group` label | `domain` label (0.1); domain modules merged at build time if R06 lands | composable-registries, decision 2026-12-11; R01–R07 |
 | Ids in inputs | `S.String` plus `as any` | `Id("Tag")`, typed end to end | evaluation finding 4; T33–T35 |
 | Registry ↔ store | `registry.eventId()` reads the store | the registry is pure; existence is the store's job | analysis; T17 |
 | Filters | a list with store-dependent meaning | explicit combinators, one reference matcher | contract rule 3; T22, T23 |
-| Reads | five spellings, positions are numbers | **one `Query`: sources + fold**; opaque positions | evaluation stage 2; contract rule 2; T26, T27 |
+| Reads | five spellings, positions are numbers | **one `Query`: sources + fold**; opaque positions | `queries.md`; contract rule 2; Q01–Q05, T27 |
 | Projectors | four builders | a query with a materialisation policy | roadmap 2026-10-11; T36–T40 |
 | Command rules | "invariants" over raw streams | **requirements** over queries | decision 2026-12-11 |
-| Command result | a sequence number | named ids plus a commit token | T35 |
-| Actor | positional `userData` | an ambient `Actor` service | T34 |
+| Command result | a sequence number | named ids plus a commit token | T32; `queries.md` §4 (P09 across replicas) |
+| Actor | positional `userData` | an ambient `Actor` service; authorization a separate stage | T33, I02, A05 |
 | `.emits` | not checked | the handler can only append what it declares | T32 |
-| Storage | one events table for everything | per-tag storage classes and traits | storage-classes; S00–S11 |
-| Copies | full ancestry | closure horizons; rule 1 allows stubs | dynamic-placement; P18, P20 |
+| Storage | one events table for everything | per-tag storage classes (later, on evidence) | storage-classes; SC00–SC11 |
+| Copies | full ancestry | closure horizons; contract rule 1′ allows stubs (decided) | dynamic-placement; P18, P20 |
 | Placement | one Postgres | derived from command footprints and query heat | dynamic-placement; P01–P21 |
 | Verification | contract tests per store | rules and laws over generated DAG histories | Alchemy comparison; V01–V10 |
-| Surfaces | GraphQL in the app | generated RPC, HTTP/OpenAPI, MCP, CLI from one `Api` | Alchemy comparison; S01–S03 (surfaces) |
-| Deployment | the app's own stack | profiles: Postgres, single-node SQLite, an actor host via Alchemy | design space; C17–C19, P16 |
+| Surfaces | GraphQL in the app | generated RPC, HTTP/OpenAPI, MCP, CLI from one `Api` | Alchemy comparison; U01–U03 |
+| Personal data | plain fields, never erasable | `Personal.field`: salted commitments in the id, a sidecar encrypted per subject | `personal-data.md`; `spec/event-id.md`; ID01–ID03, PD01–PD04 |
+| Sync admission | the hub trusts the device | authoring classes per tag; the hub admits, never re-authorizes | identity-and-access item 5; SEC02 |
+| Deployment | the app's own stack | profiles: Postgres and a function on AWS (0.1), single-node SQLite, an object host via Alchemy (0.3) | alchemy-integration; L05–L10, P16 |
 
 ---
 
 ## 1. Domains as modules
 
-Each domain is a module that owns its tags and imports, by name, the tags of other domains it backlinks.
-Modules form an acyclic graph (decided). They hide nothing; a lint rule watches the surface instead (decided).
-There is no domain at run time: storage, sync, placement and authorisation never read it.
+In the first cut (0.1) a domain is a label on each tag (`domain: "HR"` on `.add`), drawn by the domain map and
+checked by the domain lint (R01, R02). If domain modules land (R06), each domain is a module that owns its tags
+and imports, by name, the tags of other domains it backlinks; modules then form an acyclic graph and hide nothing,
+with a lint rule watching the surface instead (both decided). The module form is shown below. There is no domain at
+run time: storage, sync, placement and authorisation never read it.
+
+Every per-tag option lives in one documented slot on `.add`: `domain`, `horizon`, `exclusive`, `authoring`,
+`identity`, `timeless`, `storage`, actor backlinks (`actor("Tag")`), and `agree` (path agreements). Nothing else is
+declared per tag; terminal tags and free tags are derived.
 
 ```ts
 // hr.ts
 import { Schema as S } from "effect"
 import { Domain } from "graph-eventstore"
 
-export const hr = Domain.make("HR", { description: "People and their employment" })
+export const hr = Domain.make("HR", { description: "People and their employment" }, use(identity, ["AccountOpened"]))
   .add("PersonHired", {
-    payload: S.Struct({ name: S.NonEmptyTrimmedString }),
-    backlinks: {},
-    horizon: true,                 // a copy's ancestry stops here (dynamic-placement §7)
+    // A personal field: the id holds a salted commitment; the name lives in a sidecar encrypted for this person,
+    // and erasing the person destroys the key without changing any id (personal-data.md).
+    payload: S.Struct({ name: Personal.field(S.NonEmptyTrimmedString, { subject: "self" }) }),
+    backlinks: { hiredBy: actor("AccountOpened") },   // an act: its actor is a declared, role-named backlink
+    horizon: true,                 // a copy's ancestry stops here (dynamic-placement §6)
   })
   .add("CourierOnboarded", {
     payload: S.Struct({ region: S.String }),
-    backlinks: { person: "PersonHired" },
+    backlinks: { person: "PersonHired", onboardedBy: actor("AccountOpened") },
   })
 ```
 
@@ -93,25 +104,29 @@ export const shipping = Domain.make(
   })
   .add("PackageScanned", {
     payload: S.Struct({ at: Geo.Point }),
-    backlinks: { assignment: "PackageAssigned", shift: "ShiftStarted" },
-    // A cross-domain rule, checked on append from the backlink paths alone:
+    backlinks: { assignment: "PackageAssigned", shift: "ShiftStarted", scannedBy: actor("AccountOpened") },
+    authoring: "device",           // a courier's phone may author it, offline, within the courier's standing
+    // A path agreement, checked on append from the backlink paths alone:
     // the phone that scanned was issued to the courier the package is assigned to.
-    commutes: (path, rule) => [rule(path.assignment.courier, path.shift.courier)],
+    agree: (path, same) => [same(path.assignment.courier, path.shift.courier)],
   })
   .add("CourierLocationCaptured", {
     // "This courier is here at this time." The highest-volume tag by far, and still an ordinary event:
     // same recording, same pipe, same ids. Only its storage and wire format differ.
     payload: S.Struct({ gps: Geo.Reading.pipe(Geo.quantize({ lonLat: 6, accuracy: 0 })) }),
-    backlinks: { shift: "ShiftStarted" },
-    traits: { leaf: true, contexts: "never" },   // nothing backlinks it; no command reads it
+    backlinks: { shift: "ShiftStarted" },   // an observation: no actor backlink; its actor is reachable by path
+    authoring: "device",
+    identity: "content",           // one reading per shift per millisecond is one fact (spec/event-id.md §5)
+    // Terminal (nothing backlinks it) and free (no command pins it) are derived, not declared; the class
+    // below requires both and `seal()` refuses it otherwise. Storage classes are later, on evidence.
     storage: StorageClass.series({
-      anchor: "shift",
+      clusterBy: "shift",
       time: "occurredAt",
       window: "month",
       payload: "columns",
       indexes: [Index.anchorTime(), Index.time(), Index.point("gps.coordinates")],
       retain: { hot: "90 days", then: "archive" },
-      device: { keepSynced: "14 days" },
+      device: { retain: "14 days" },
       wire: Wire.columnar({ maxBatch: 500 }),
     }),
   })
@@ -120,18 +135,25 @@ export const shipping = Domain.make(
 ```ts
 // cases.ts
 export const cases = Domain.make("Cases", { description: "Customer service and compliance" },
-    use(shipping, ["PackageRegistered", "PackageScanned"]))
+    use(identity, ["AccountOpened"]), use(shipping, ["PackageRegistered", "PackageScanned"]))
   .add("CaseOpened", {
     payload: S.Struct({ reason: S.Literal("DAMAGED", "LATE", "LOST") }),
-    backlinks: { about: ["PackageRegistered", "PackageScanned"] },   // a union backlink
+    backlinks: {
+      about: ["PackageRegistered", "PackageScanned"],   // a union backlink
+      openedBy: actor("AccountOpened"),                 // filled by the command pipeline from the Actor
+    },
   })
-  .add("CaseResolved", { payload: S.Struct({ outcome: S.String }), backlinks: { case: "CaseOpened" } })
+  .add("CaseResolved", {
+    payload: S.Struct({ outcome: S.String }),
+    backlinks: { case: "CaseOpened", resolvedBy: actor("AccountOpened") },
+  })
 ```
 
 ```ts
 // company.ts — the one registry the stores, sync and placement see
 import { Registry } from "graph-eventstore"
-export const registry = Registry.merge(hr, assets, shipping, cases)
+import { identity } from "graph-eventstore-identity"     // owns AccountOpened (authentication.md §3.1)
+export const registry = Registry.merge(identity, hr, assets, shipping, cases)
 // registry.domains is derived; `DomainMap.render(registry, "mermaid")` draws it,
 // and `DomainLint.check(registry, baseline)` fails on a new cross-domain link or a cycle.
 ```
@@ -149,26 +171,29 @@ methods (`tracesTo`, `window`, `where`) then apply to every listed tag.
 ```ts
 import { Filter } from "graph-eventstore"
 
+// A lineage leaf names the backlink path it follows (`via`), so an account that appears in an event as its
+// actor does not match a leaf about the courier (queries.md §1, decision register DR-06).
 const returnsOf = (issue: Id<"DeviceIssued">) =>
-  Filter.tag("DeviceReturned").tracesTo(issue)
+  Filter.tag("DeviceReturned").tracesTo(issue, { via: "issue" })
 
 // Several tags in one leaf: any of them, all narrowed the same way.
 const activityOnPackage = (pkg: Id<"PackageRegistered">) =>
-  Filter.tag("PackageScanned", "CaseOpened", "CaseResolved").tracesTo(pkg)
+  Filter.tag("PackageScanned", "CaseOpened", "CaseResolved").tracesTo(pkg, { anyRole: true })
 
 // Filter.or is for leaves that differ in more than their tag.
 const activityWorthReviewing = (pkg: Id<"PackageRegistered">) =>
   Filter.or(
-    Filter.tag("PackageScanned", "CaseOpened").tracesTo(pkg),
-    Filter.tag("CaseResolved").tracesTo(pkg).where((p) => p.outcome !== "DUPLICATE"),
+    Filter.tag("PackageScanned", "CaseOpened").tracesTo(pkg, { anyRole: true }),
+    Filter.tag("CaseResolved").tracesTo(pkg, { anyRole: true }).where((p) => p.outcome !== "DUPLICATE"),
   )
 ```
 
 ## 3. Queries: sources and a fold
 
-The query is the one read concept. It declares its sources (filters computed from its parameters) and a fold.
-From that one definition come the one-shot answer, the live answer, the consistency token, the footprint a
-requirement pins, the replication set a device or unit needs, and, as a policy, a materialised projection.
+The query is the one read concept (design: [`queries.md`](queries.md)). It declares its sources (filters
+computed from its parameters) and a fold. From that one definition come the one-shot answer, the live answer, the
+consistency token, the footprint a requirement pins, the replication set a device or unit needs, and, as a policy
+(milestone 0.3), a materialised projection.
 
 ```ts
 import { Query, Fold, Materialize } from "graph-eventstore"
@@ -195,7 +220,7 @@ export const PackageTimeline = Query.make("PackageTimeline", {
 export const CourierTrack = Query.make("CourierTrack", {
   params: S.Struct({ shift: Id("ShiftStarted"), from: S.DateTimeUtc, to: S.DateTimeUtc }),
   sources: ({ shift, from, to }) =>
-    Filter.tag("CourierLocationCaptured").tracesTo(shift).window({ from, to }),
+    Filter.tag("CourierLocationCaptured").tracesTo(shift, { via: "shift" }).window({ from, to }),
   fold: Fold.list((e) => e.payload.gps),
   // No materialisation: the storage class's anchor+time index answers it directly (storage-classes §6).
   materialize: Materialize.lazy(),
@@ -213,8 +238,19 @@ export const OpenCasesByRegion = Query.make("OpenCasesByRegion", {
 ## 4. Requirements and commands
 
 A requirement is a predicate over a query, so its footprint is the query's sources: exactly the events the
-command must be consistent with. Commands take typed ids, return named ids and a commit token, read the actor
-from the environment, and can only append the tags they declare.
+command must be consistent with. Commands take typed ids, return named ids and a commit token, and can only append
+the tags they declare. Three stages stay apart (identity-and-access item 7): authentication builds the `Actor`;
+authorization checks it against `Access.policy` before requirements run; requirements never see it (they run in
+a context without the `Actor` service). Actor backlinks are filled by the pipeline from the `Actor`, so handlers do
+not mention it.
+
+```ts
+import { Access } from "graph-eventstore-identity"
+
+export const policy = Access.policy(registry)
+  .commands({ ScanPackage: Permission.of(assignedCourier), OpenCase: Permission.of(supportAgent) })
+  // … relations and permissions as in authorization.md §5.2
+```
 
 ```ts
 import { Requirement, Command, Actor } from "graph-eventstore"
@@ -243,13 +279,9 @@ export const OpenCase = Command.make("OpenCase", {
   input: S.Struct({ about: Id("PackageRegistered", "PackageScanned"), reason: CaseReason }),
   requires: {},
   emits: ["CaseOpened"],
+  // `openedBy` is an actor backlink: the pipeline fills it from the Actor; the handler cannot set it.
   handle: ({ about, reason }, chain) =>
-    Effect.gen(function* () {
-      const actor = yield* Actor                 // who is acting, from the environment
-      return chain.addWithRef("case", {
-        tag: "CaseOpened", payload: { reason }, backlinks: { about, openedBy: actor.account },
-      })
-    }),
+    chain.addWithRef("case", { tag: "CaseOpened", payload: { reason }, backlinks: { about } }),
 })
 
 export const commands = Commands.merge(
@@ -265,19 +297,21 @@ const program = Effect.gen(function* () {
   const result = yield* Commands.run(ScanPackage, { assignment, shift, at })
   // result: { ids: { scan: Id<"PackageScanned"> }, token: CommitToken }
   const timeline = yield* Queries.run(PackageTimeline, { pkg }, { after: result.token })
-  //                       read-your-writes by event id: survives any placement move (dynamic-placement §5)
+  //                       read-your-writes by position (queries.md §4): survives any placement move
   const live = Queries.watch(PackageTimeline, { pkg })   // Stream<Timeline>
 })
 ```
 
-Failures are typed: `ScanPackage` fails with `DeviceWasReturned | ConflictRetryExhausted | MissingCausalParent`,
-and the generated surfaces map each to a status code and an MCP error.
+Failures are typed: `ScanPackage` fails with `Forbidden | DeviceWasReturned | ConflictRetryExhausted |
+MissingCausalParent`, and the generated surfaces map each to a status code and an MCP error from the error
+catalogue (`operations.md` §3).
 
 ## 5. Stores: one contract, capabilities, storage-class drivers
 
-Every store honours the same core contract (append, read by filter, subscribe, head, opaque positions). Extra
-abilities are capabilities a store may provide (`Sequenced`, `Prunable`, `SyncDevice`). Storage classes are
-data; each store package ships drivers, and a store without a driver uses the default layout.
+Every store honours the same core contract (append, read by filter, subscribe, capture a context, opaque
+positions). Extra abilities are capabilities a store may provide: `Sequenced` (numeric positions and `head`, the
+safe head) and `Prunable`; the sync ports are `SyncQueue`, `SyncInbox` and `SyncStatus` (T28). Storage classes
+(later) are data; each store package ships drivers, and a store without a driver uses the default layout.
 
 ```ts
 import * as Memory from "graph-eventstore/memory"
@@ -291,13 +325,18 @@ const singleNode = Sqlite.layer({ registry, file: "./events.db", drivers: [Sqlit
 const phone    = Kv.layer({ registry, storage: MmkvStorage, drivers: [Kv.series] })
 ```
 
-Contract rule 1, restated for copies (P18): a direct parent is present or a known stub; any other ancestor is a
-known id; reading a body past the horizon fails with `BeyondHorizon`.
+Contract rule 1′ (decided 2026-12-11; built by P18): rule 1 holds for authoring stores; in a copy a direct parent
+is present or a known stub, any other ancestor is a known id, and reading a body past the horizon fails with
+`BeyondHorizon`.
 
 ## 6. Sync: one protocol, wire formats from the storage classes
 
-Devices and server units use the same feed protocol. A device subscribes to the cones it needs; a storage class
-carries its own wire format (columnar frames for location), and ids are recomputed by the receiver, never sent.
+Devices and the hub speak one versioned protocol (`evolution.md` §3; the feed protocol of placement is its later
+form). A device subscribes to the cones it needs; a storage class may carry its own wire format (columnar batches
+for location, later). Event ids are recomputed by the receiver; ancestor closures and stubs are accepted only from
+an authenticated server source, never from a device. The hub **admits** a device's chain by authoring class,
+author and standing (`threat-model.md` §3); it never re-authorizes the events as commands, and it decides what the
+device may **receive** from the policy.
 
 ```ts
 const device = Sync.device({
@@ -305,7 +344,11 @@ const device = Sync.device({
   select: ({ courier }) => Selection.cone(courier).upTo(Horizons.of(registry)),
 })
 
-const hub = Sync.hub({ authorize: Authz.byCone(registry) })   // persists each chain in one transaction (S01)
+const hub = Sync.hub({
+  authenticate: DeviceKey.challenge(),             // a bearer token until I12
+  admit: Admission.byAuthoringClass(registry),     // class, author, standing, budgets
+  receive: Access.receiveGate(policy),             // what each device may hold
+})                                                 // persists each chain in one transaction (SC01)
 ```
 
 ## 7. Rules and verification over the DAG
@@ -317,7 +360,7 @@ and reports per rule whether it holds under merge or needs coordination.
 ```ts
 import { Rule, Model } from "graph-eventstore"
 
-export const ScansUseTheCouriersDevice = Rule.invariant("ScansUseTheCouriersDevice", {
+export const ScansUseTheCouriersDevice = Rule.always("ScansUseTheCouriersDevice", {
   over: PackageTimeline, forEach: "PackageRegistered",
   holds: (timeline) => Timeline.everyScanByAssignedCourier(timeline),
   merge: "required",                 // must survive offline scans
@@ -372,7 +415,7 @@ export const CompanyApi = Api.make(Company, {
     commands: [ScanPackage, OpenCase],
     queries: [PackageTimeline, OpenCasesByRegion],     // CourierTrack stays internal
   },
-  authorize: Authz.byCone(registry),
+  access: policy,                                       // authorization, checked at command time
 })
 
 Api.http(CompanyApi)     // HttpApi with OpenAPI
@@ -422,12 +465,13 @@ export default Alchemy.app("company", function* () {
 
 ## What this sketch does not settle
 
-- **Placement's first cut.** `Placement.auto` assumes the derived model of dynamic-placement (PR #5). The
-  design-space study (PR #3) recommends starting from logical, declared units; the owner has rejected fixed
-  scopes, so this sketch shows the derived path. Spike S1 (command footprints on RouteLab) tests whether it holds.
+- **Placement's first cut.** `Placement.auto` assumes the derived model of `dynamic-placement.md`. The
+  design-space study recommended starting from logical, declared units; the owner rejected fixed scopes, so that
+  recommendation is superseded and this sketch shows the derived path. Spike-1 (command footprints on RouteLab),
+  now P19, tests whether it holds. Placement is later, on evidence; until then a deployment is one unit.
 - **Cross-unit commands.** Not visible in the API on purpose: the first cut moves keys into one unit before
   committing; a pin protocol is the fallback (dynamic-placement §4).
 - **Names.** `Domain`, `Query`, `Requirement`, `Rule`, `Model`, `Api` are placeholders. The vocabulary decided so
   far: `domain` (not `group`), requirements (not invariants), rules (only for verified statements).
-- **Packaging.** The imports assume the target layout of the module analysis (core, memory, postgres, sqlite, kv,
-  testing, plus an Alchemy package); the exact split is T44–T47.
+- **Packaging.** The imports assume the layout of `release.md` §1 (core with the memory store, postgres, sqlite,
+  kv, sync, api, testing, an Alchemy package; identity in 0.4); the split is T43–T47.

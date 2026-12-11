@@ -1,14 +1,15 @@
 # Authorization over the event DAG
 
-**Status:** design study, 2026-12-11. Nothing here is built. It replaces the `Authz.byCone(registry)` placeholder
-of the target API (`docs/architecture/target-api.md` §6 and §8, branch `docs/target-api`) with a design, and ends
-with todos in the rebuild-todo format.
+**Status:** design study, 2026-12-11, revised after review round 1. Nothing here is built. It replaces the
+`Authz.byCone(registry)` placeholder of the target API ([`target-api.md`](target-api.md) §6 and §8) with a design,
+and ends with todos (milestone 0.4 in [`../plans/2026-12-11-rebuild-plan.md`](../plans/2026-12-11-rebuild-plan.md),
+which overrides this document's ids, order and dependencies).
 
-**Read with:** the target API sketch (branch `docs/target-api`); the contract rules
-(`docs/decisions/2026-12-contract-rules.md`); dynamic placement (branch `docs/dynamic-placement`: conflict keys §2,
-closure horizons §6, command reach §7); storage classes (branch `docs/storage-classes`); domains and vocabulary
-(branch `docs/composable-registries`, `docs/decisions/2026-12-domains-and-vocabulary.md`); rules and Verify (branch
-`docs/alchemy-comparison`, `docs/plans/2026-12-10-rebuild-todos.md` wave 7). The library's own history of the
+**Read with:** the target API sketch; the contract rules (`../decisions/2026-12-contract-rules.md`); dynamic
+placement ([`dynamic-placement.md`](dynamic-placement.md): conflict keys §2, closure horizons §6, command reach
+§7); storage classes ([`storage-classes.md`](storage-classes.md)); domains and vocabulary
+(`../decisions/2026-12-domains-and-vocabulary.md`); identity and access (`../decisions/2026-12-identity-and-access.md`);
+the threat model ([`threat-model.md`](threat-model.md)); rules and Verify (the plan's V todos). The library's own history of the
 subject: `packages/graph-eventstore/docs/concepts/02-authorization.md` (superseded concept note),
 `docs/history/2026-08-06-identity-authz-pii-seams.md` (seams, the sync gate, keys as a later layer) and
 `docs/history/2026-10-28-authorization-as-path-queries.md` (the V-shaped probe; called "part four" below).
@@ -30,11 +31,15 @@ Names in the API (`Access`, `Relation`, `Permission`, `Standing`) are placeholde
 ---
 
 
-> **Decided 2026-12-11** (with the authentication study): authorization happens at command time and events are
-> facts. Sync authenticates who recorded events and checks what a device may receive, but never re-authorizes stored
-> events; an offline act that needs approval is recorded as a request event, and a later authorized command decides
-> it. This answers open question 6 and narrows todo A06 to the receive side. The decision record is
-> `docs/decisions/2026-12-identity-and-access.md` on the authentication branch (#9).
+> **Decided 2026-12-11:** authorization happens at command time and events are facts. Sync authenticates who
+> recorded events and checks what a device may receive, but never re-authorizes stored events; an offline act that
+> needs approval is recorded as a request event, and a later authorized command decides it. **Refined the same day
+> by authoring classes:** each tag declares whether a device may author it (`device`: observations, request events,
+> acts within the author's standing) or only the hub (`hub`, the default: grants, revocations, admin acts). On a
+> synced chain the hub runs **admission** (class, author, standing, budgets; `threat-model.md` §3), never the full
+> policy. This answers open question 6, turns todo A06 into **the receive gate**, and replaces the sync parts of
+> sections 5.5, 5.7 and 5.8 below. Records: `../decisions/2026-12-identity-and-access.md` items 1 and 5–10;
+> `../decisions/2026-12-review-round-1.md` item 1.
 
 ## 1. Summary
 
@@ -82,8 +87,9 @@ Names in the API (`Access`, `Relation`, `Permission`, `Standing`) are placeholde
    (sections 5.5 and 5.9).
 7. **Consistency follows the store's existing rules.** A positive answer is monotone; revocation is the only
    non-monotone part, and it always lives in the grant's own cone. So every decision is "as of a position": the
-   commit token for reads (read-your-grants), the command's context for writes, the sync frontier on a device,
-   where the hub stays the authority and re-checks (section 5.8).
+   commit token for reads (read-your-grants), the command's context for writes, the sync frontier on a device. A
+   device decides locally against its own copy; the hub admits what it authored by authoring class and standing,
+   and is the only author of grants and revocations (section 5.8).
 8. **RouteLab's projected row-level security is the right idea in a Postgres-only form.** Good: one enforcement
    point under every read path, policy facts projected from the same events as the data, fail-closed
    reconciliation, a flag with a shadow mode, an oracle harness. Bound to Postgres: roles, `security_invoker`
@@ -91,8 +97,8 @@ Names in the API (`Access`, `Relation`, `Permission`, `Standing`) are placeholde
    hand-written classes, a scope column denormalised into every table, and two more hand-written mechanisms for
    commands and sync that can drift from it (section 6).
 9. **Recommended path** (section 7): decide the vocabulary; build relations and a reference evaluator over the
-   memory store with the Verify laws; put the command stage and the sync gate on it (this closes the write side
-   uniformly); add the relation index and read restriction; then the row-level-security target, with RouteLab's
+   memory store with the Verify laws; put the command stage and the receive gate on it (admission by authoring
+   class closes the device's write side, milestone 0.2); add the relation index and read restriction; then the row-level-security target, with RouteLab's
    13 classes re-expressed and tested against its existing oracle. Field redaction, time rules, audit and
    capability tokens come after. Eighteen todos, A01 to A18, in section 8.
 
@@ -135,63 +141,63 @@ export const org = Domain.make("Org", { description: "Depots and who works at th
 
 | # | Check | RouteLab example | Shipping example | Marks |
 |---|---|---|---|---|
-| C01 | **Ownership by a direct backlink** | The account that issued an export link may revoke it (`ExportLinkIssued.actorAccountCreation`) | The person who opened a case may read it (`CaseOpened.openedBy`) | U I |
-| C02 | **Ownership inherited from an ancestor** | Whoever may read a network may read its terminals (`TerminalDocumented → NetworkModelCreated`) | Whoever may read a package may read its scans (`PackageScanned.assignment.package`) | U |
-| C03 | **Membership by inverse reachability, one hop** | A field researcher (FR) designated on the project: project ↓ `FieldResearcherDesignatedOnProject` ↑ account | The courier a package is assigned to: package ↓ `PackageAssigned` ↑ courier ↑ person | D U N |
-| C04 | **Membership by inverse reachability, several hops on one side** (the owner's case: the membership backlinks something that backlinks the organisation) | A member of an organisation reads a project: project ↑ organisation ↓ `OrganizationMemberJoined` ↑ account | A dispatcher of the depot: depot ↓ team ↓ `TeamMemberAdded` ↑ person | D D U N |
-| C05 | **Share with a registered account** | Not modelled yet (design: reviewer grant on one project, `RL:docs/plans/2026-11-25-read-authorization-design.md` §3.9) | `CaseShared.with → PersonHired` | D U N |
-| C06 | **Share with an email not yet registered** | A project invitation by email, matched to an account when it appears (`project_invitations.matched_user_id`, same design §2.4) | A case shared with an outside insurer's address | D P A N |
-| C07 | **Share by link token** (whoever holds the link) | `ProjectJoinLinkCreated`, `NetworkShareLinkCreated`: the request carries the token, the store its hash (`RL:packages/projections/src/access/policy-sql.ts:233-245`) | A tracking link for the recipient of a package | D P A N T |
-| C08 | **Share with a group** | Not modelled | `CaseShared.with → TeamFormed`: every live member of the team | D U D U N |
-| C09 | **Role on a membership** | Owner, admin, member of an organisation; only owners and admins publish (`RL:packages/commands/src/command-authorization.ts:105-200`) | `TeamMemberAdded.role`: only a LEAD closes a case | D U P N |
-| C10 | **Role hierarchy** (an admin can do what a member can) | owner ≥ admin ≥ member; the retired `fr` org role counts as none (same design, D4) | LEAD ≥ DISPATCHER | P |
-| C11 | **Role changed by a later event** | Design D11: `OrganizationMemberRoleChanged` (not an event today; `auth.member` is the truth) | A promotion event that backlinks the membership | D U N P |
-| C12 | **Nested groups** (a team inside a region inside the company) | None today | Teams of teams | D U, repeated |
-| C13 | **A check on an event id** | "May I fetch this event?" on the sync server (`SyncServer.ts:649`) | `Queries.get(id)` on a case id from a URL | I, then the tag's own check |
-| C14 | **A check on the tag** | An FR's phone is sent setup tags but not other people's survey tags (classes `PROJECT_SETUP` and `PROJECT_DATA`, `RL:packages/projections/src/access/classes.ts:38-52`) | A courier reads `PackageAssigned` but not `CaseOpened` | tag |
-| C15 | **A payload classification** | Personal tier: raw questionnaire answers, only admins (class `PERSONAL`) | `CaseOpened.reason = "LOST"` only for compliance | P |
-| C16 | **A payload value against an actor attribute** (region, amount) | None today | A dispatcher handles depots where `DepotOpened.region` is in their regions; refunds up to an amount | P A |
-| C17 | **Attribute-based conditions with no relationship at all** | Instance admin: a role on the installation, not on a resource (`InstanceAdminGranted`) | "Any employee during working hours" | A T |
-| C18 | **A grant that expires** | Export links (`ExportLinkIssued`, with `ExportLinkRevoked`) | `CaseShared.until` | P T |
-| C19 | **A grant that is valid only inside a window** | Live location only during the project's survey windows and scheduled shifts (class `LOCATION`, decision D6, `policy-sql.ts:193-200`) | A courier's track is visible to dispatch only during the shift | U P T |
-| C20 | **Revocation** (a later event cancels the grant) | `FieldResearcherRemovedFromProject` backlinks the designation it removes | `TeamMemberRemoved.membership`, `CaseShareRevoked.share`, `DeviceReturned.issue` | N |
-| C21 | **Re-grant after revocation** | Designate, remove, designate again: a new designation with nothing in its cone (part four §3) | The same person re-added to a team | N, structural |
-| C22 | **Delegation** (you may grant only what you hold) | Only an owner or admin creates a share link | Only someone who can read a case may share it | command-time check on the granting command |
-| C23 | **Cascading revocation** (a share dies with its issuer's access) | None today | A share made by a contractor ends when the contract does | N, repeated along the issuing chain |
-| C24 | **Impersonation and support access** | The operator has no ambient access; a client-approved support grant is planned (same design §7) | A support agent acts for a courier for one hour | D U N T, two principals |
-| C25 | **Device-bound checks** | A device enrolled for an account syncs that account's projects (`history/2026-08-06-identity-authz-pii-seams.md` §4) | The session's device is the one issued to the signed-in courier and not returned | A D U N |
-| C26 | **Field-level visibility and redaction** | Emails: admins and the person; names and images for teammates (decision D9); personal columns declared per relation | A customer's address on `PackageRegistered` hidden from other depots | X P |
-| C27 | **Aggregate-only access** | Org members see survey counts and progress, not raw answers (class split `PROJECT_DATA` / `PERSONAL`) | A regional manager sees open cases per depot, not the cases | X |
-| C28 | **The actor is the subject of the data** | An FR reads their own pings and their own survey rows ("or the subject is me", `policy-sql.ts:254-277`) | A courier reads their own `CourierLocationCaptured` | U I |
-| C29 | **Public or published data** | `NetworkPublished` until `NetworkPublicationRetracted`; the open-data views | A package's public tracking status | D N, no actor |
-| C30 | **Tenancy isolation** | No account of organisation B reads anything under organisation A (the harness's canary check) | Two customers of the same carrier | the absence of any grant |
-| C31 | **A command check that depends on the target** | Removing a researcher from a project is for the organisation's owners and admins | "Approve only cases about packages of my depot's region" | U D U P |
-| C32 | **A check that depends on history** (member at the time, not now) | A removed FR still sees the projects they once worked on, the row only (`project_ids('HISTORY')`, `RL:packages/projections/src/access/functions-sql.ts:66-70`); survey events collected before a removal must still be accepted | A scan made before the device was returned stays valid | D U T, "as of" |
-| C33 | **An offline device deciding with stale grants** | A phone lets an FR start a survey with the designation it last synced; the server re-checks (part four §6) | A courier scans in a tunnel | the same check at the device's frontier |
-| C34 | **Break-glass and audit** | Database access by runbook with notification; every read of a personal column writes `audit.personal_reads` (same design §5.4, §7) | An incident responder reads everything for one hour, and it is recorded | a declared bypass plus a decision log |
+| AC01 | **Ownership by a direct backlink** | The account that issued an export link may revoke it (`ExportLinkIssued.actorAccountCreation`) | The person who opened a case may read it (`CaseOpened.openedBy`) | U I |
+| AC02 | **Ownership inherited from an ancestor** | Whoever may read a network may read its terminals (`TerminalDocumented → NetworkModelCreated`) | Whoever may read a package may read its scans (`PackageScanned.assignment.package`) | U |
+| AC03 | **Membership by inverse reachability, one hop** | A field researcher (FR) designated on the project: project ↓ `FieldResearcherDesignatedOnProject` ↑ account | The courier a package is assigned to: package ↓ `PackageAssigned` ↑ courier ↑ person | D U N |
+| AC04 | **Membership by inverse reachability, several hops on one side** (the owner's case: the membership backlinks something that backlinks the organisation) | A member of an organisation reads a project: project ↑ organisation ↓ `OrganizationMemberJoined` ↑ account | A dispatcher of the depot: depot ↓ team ↓ `TeamMemberAdded` ↑ person | D D U N |
+| AC05 | **Share with a registered account** | Not modelled yet (design: reviewer grant on one project, `RL:docs/plans/2026-11-25-read-authorization-design.md` §3.9) | `CaseShared.with → PersonHired` | D U N |
+| AC06 | **Share with an email not yet registered** | A project invitation by email, matched to an account when it appears (`project_invitations.matched_user_id`, same design §2.4) | A case shared with an outside insurer's address | D P A N |
+| AC07 | **Share by link token** (whoever holds the link) | `ProjectJoinLinkCreated`, `NetworkShareLinkCreated`: the request carries the token, the store its hash (`RL:packages/projections/src/access/policy-sql.ts:233-245`) | A tracking link for the recipient of a package | D P A N T |
+| AC08 | **Share with a group** | Not modelled | `CaseShared.with → TeamFormed`: every live member of the team | D U D U N |
+| AC09 | **Role on a membership** | Owner, admin, member of an organisation; only owners and admins publish (`RL:packages/commands/src/command-authorization.ts:105-200`) | `TeamMemberAdded.role`: only a LEAD closes a case | D U P N |
+| AC10 | **Role hierarchy** (an admin can do what a member can) | owner ≥ admin ≥ member; the retired `fr` org role counts as none (same design, D4) | LEAD ≥ DISPATCHER | P |
+| AC11 | **Role changed by a later event** | Design D11: `OrganizationMemberRoleChanged` (not an event today; `auth.member` is the truth) | A promotion event that backlinks the membership | D U N P |
+| AC12 | **Nested groups** (a team inside a region inside the company) | None today | Teams of teams | D U, repeated |
+| AC13 | **A check on an event id** | "May I fetch this event?" on the sync server (`SyncServer.ts:649`) | `Queries.get(id)` on a case id from a URL | I, then the tag's own check |
+| AC14 | **A check on the tag** | An FR's phone is sent setup tags but not other people's survey tags (classes `PROJECT_SETUP` and `PROJECT_DATA`, `RL:packages/projections/src/access/classes.ts:38-52`) | A courier reads `PackageAssigned` but not `CaseOpened` | tag |
+| AC15 | **A payload classification** | Personal tier: raw questionnaire answers, only admins (class `PERSONAL`) | `CaseOpened.reason = "LOST"` only for compliance | P |
+| AC16 | **A payload value against an actor attribute** (region, amount) | None today | A dispatcher handles depots where `DepotOpened.region` is in their regions; refunds up to an amount | P A |
+| AC17 | **Attribute-based conditions with no relationship at all** | Instance admin: a role on the installation, not on a resource (`InstanceAdminGranted`) | "Any employee during working hours" | A T |
+| AC18 | **A grant that expires** | Export links (`ExportLinkIssued`, with `ExportLinkRevoked`) | `CaseShared.until` | P T |
+| AC19 | **A grant that is valid only inside a window** | Live location only during the project's survey windows and scheduled shifts (class `LOCATION`, decision D6, `policy-sql.ts:193-200`) | A courier's track is visible to dispatch only during the shift | U P T |
+| AC20 | **Revocation** (a later event cancels the grant) | `FieldResearcherRemovedFromProject` backlinks the designation it removes | `TeamMemberRemoved.membership`, `CaseShareRevoked.share`, `DeviceReturned.issue` | N |
+| AC21 | **Re-grant after revocation** | Designate, remove, designate again: a new designation with nothing in its cone (part four §3) | The same person re-added to a team | N, structural |
+| AC22 | **Delegation** (you may grant only what you hold) | Only an owner or admin creates a share link | Only someone who can read a case may share it | command-time check on the granting command |
+| AC23 | **Cascading revocation** (a share dies with its issuer's access) | None today | A share made by a contractor ends when the contract does | N, repeated along the issuing chain |
+| AC24 | **Impersonation and support access** | The operator has no ambient access; a client-approved support grant is planned (same design §7) | A support agent acts for a courier for one hour | D U N T, two principals |
+| AC25 | **Device-bound checks** | A device enrolled for an account syncs that account's projects (`history/2026-08-06-identity-authz-pii-seams.md` §4) | The session's device is the one issued to the signed-in courier and not returned | A D U N |
+| AC26 | **Field-level visibility and redaction** | Emails: admins and the person; names and images for teammates (decision D9); personal columns declared per relation | A customer's address on `PackageRegistered` hidden from other depots | X P |
+| AC27 | **Aggregate-only access** | Org members see survey counts and progress, not raw answers (class split `PROJECT_DATA` / `PERSONAL`) | A regional manager sees open cases per depot, not the cases | X |
+| AC28 | **The actor is the subject of the data** | An FR reads their own pings and their own survey rows ("or the subject is me", `policy-sql.ts:254-277`) | A courier reads their own `CourierLocationCaptured` | U I |
+| AC29 | **Public or published data** | `NetworkPublished` until `NetworkPublicationRetracted`; the open-data views | A package's public tracking status | D N, no actor |
+| AC30 | **Tenancy isolation** | No account of organisation B reads anything under organisation A (the harness's canary check) | Two customers of the same carrier | the absence of any grant |
+| AC31 | **A command check that depends on the target** | Removing a researcher from a project is for the organisation's owners and admins | "Approve only cases about packages of my depot's region" | U D U P |
+| AC32 | **A check that depends on history** (member at the time, not now) | A removed FR still sees the projects they once worked on, the row only (`project_ids('HISTORY')`, `RL:packages/projections/src/access/functions-sql.ts:66-70`); survey events collected before a removal must still be accepted | A scan made before the device was returned stays valid | D U T, "as of" |
+| AC33 | **An offline device deciding with stale grants** | A phone lets an FR start a survey with the designation it last synced; the server re-checks (part four §6) | A courier scans in a tunnel | the same check at the device's frontier |
+| AC34 | **Break-glass and audit** | Database access by runbook with notification; every read of a personal column writes `audit.personal_reads` (same design §5.4, §7) | An incident responder reads everything for one hour, and it is recorded | a declared bypass plus a decision log |
 
 **How they group.**
 
 | Kind | Checks | Count |
 |---|---|---|
-| Reachability up only | C01, C02, C28 | 3 |
-| Reachability down then up (a grant event), with revocation | C03, C04, C05, C08, C12, C20, C21, C23, C29, C30, C31 | 11 |
-| Payload or actor-attribute conditions on top of a path | C06, C07, C09, C10, C11, C15, C16, C17, C25 | 9 |
-| Ids and tags | C13, C14 | 2 |
-| Time | C18, C19, C24, C32, C33 | 5 |
-| Shape of the answer | C26, C27 | 2 |
-| Meta (who may grant; bypass) | C22, C34 | 2 |
+| Reachability up only | AC01, AC02, AC28 | 3 |
+| Reachability down then up (a grant event), with revocation | AC03, AC04, AC05, AC08, AC12, AC20, AC21, AC23, AC29, AC30, AC31 | 11 |
+| Payload or actor-attribute conditions on top of a path | AC06, AC07, AC09, AC10, AC11, AC15, AC16, AC17, AC25 | 9 |
+| Ids and tags | AC13, AC14 | 2 |
+| Time | AC18, AC19, AC24, AC32, AC33 | 5 |
+| Shape of the answer | AC26, AC27 | 2 |
+| Meta (who may grant; bypass) | AC22, AC34 | 2 |
 
 Three observations decide the design.
 
-- **Every relationship check has at most one "turn" per relation.** C03, C04 and C05 are one grant event; C08 and
-  C12 are a chain of grant events (a share to a team, then a membership of the team). Nothing in the catalogue
+- **Every relationship check has at most one "turn" per relation.** AC03, AC04 and AC05 are one grant event; AC08 and
+  AC12 are a chain of grant events (a share to a team, then a membership of the team). Nothing in the catalogue
   needs a path that wanders: it goes up from the resource to an anchor, down to a grant, up to a holder, and
   repeats only when the holder is itself a group.
 - **Revocation is always anchored at the grant** when the model follows part four's rule: *a revoking act
   backlinks the act it revokes*. Then "not revoked" needs no clock and no pair matching, and re-granting is a new
-  event with an empty cone (C21). The library should say this rule out loud and lint for it.
-- **Four checks are not about events at all** (C06, C07, C17, C25): they compare stored facts with something the
+  event with an empty cone (AC21). The library should say this rule out loud and lint for it.
+- **Four checks are not about events at all** (AC06, AC07, AC17, AC25): they compare stored facts with something the
   actor proves at the door (an email, a token, a device key). Proving them is authentication, which is another
   study's subject; what authorization does with the proven facts is stated in section 5.2.
 
@@ -204,19 +210,19 @@ What each system would look like over this store, and what to take from it.
 | System | Its model in one line | Over this event store | Borrow | Leave |
 |---|---|---|---|---|
 | **Zanzibar** (Google) <https://research.google/pubs/zanzibar-googles-consistent-global-authorization-system/> (abstract checked; details from memory) | Relation tuples `object#relation@user-or-userset`; namespace configs with userset rewrites (union, intersection, exclusion, tuple-to-userset); "zookies" so a check is at least as fresh as a known write; the Leopard index flattens deeply nested groups | A grant event *is* a tuple: `package#courier@person` is `PackageAssigned`. Userset rewrites are the permission expressions of section 5.2. A zookie is the commit token | Usersets (a holder can be "the holders of another relation"); zookies; Check, Expand and the reverse lookups as the three shapes of one definition; Leopard only if nesting gets deep | A separate tuple store written by the application: here the tuples are derived, so they cannot drift from the domain |
-| **SpiceDB** <https://authzed.com/docs/spicedb/concepts/caveats>, <https://authzed.com/docs/spicedb/concepts/consistency> (both checked) | Zanzibar plus a schema language; **caveats**: boolean expressions (CEL) attached to relationships, evaluated at check time with request context, with a "conditional" answer when context is missing; four consistency modes (`minimize_latency`, `at_least_as_fresh`, `at_exact_snapshot`, `fully_consistent`); ZedTokens | Caveats are conditions on the grant's payload and the actor's attributes (C16, C18). The consistency modes map onto `Queries.run(…, { after: token })` and freshness classes | The three-valued answer (allowed, denied, **needs context**), which is exactly what a device needs when it lacks a revocation tail; consistency as a per-call choice | CEL: conditions are TypeScript predicates over typed payloads, as in `Filter.where` |
-| **OpenFGA** <https://openfga.dev/docs/concepts> (checked) | Authorization model of types and relations; tuples `(user, relation, object)`; **contextual tuples** sent with a request and not persisted; `Check`, `ListObjects`, `ListUsers` | Contextual tuples are the actor's presented facts (a link token, a verified email): relations that hold for this request only | Contextual tuples as the model for C06, C07 and C25; `ListObjects` as a first-class question, not an afterthought | — |
+| **SpiceDB** <https://authzed.com/docs/spicedb/concepts/caveats>, <https://authzed.com/docs/spicedb/concepts/consistency> (both checked) | Zanzibar plus a schema language; **caveats**: boolean expressions (CEL) attached to relationships, evaluated at check time with request context, with a "conditional" answer when context is missing; four consistency modes (`minimize_latency`, `at_least_as_fresh`, `at_exact_snapshot`, `fully_consistent`); ZedTokens | Caveats are conditions on the grant's payload and the actor's attributes (AC16, AC18). The consistency modes map onto `Queries.run(…, { after: token })` and freshness classes | The three-valued answer (allowed, denied, **needs context**), which is exactly what a device needs when it lacks a revocation tail; consistency as a per-call choice | CEL: conditions are TypeScript predicates over typed payloads, as in `Filter.where` |
+| **OpenFGA** <https://openfga.dev/docs/concepts> (checked) | Authorization model of types and relations; tuples `(user, relation, object)`; **contextual tuples** sent with a request and not persisted; `Check`, `ListObjects`, `ListUsers` | Contextual tuples are the actor's presented facts (a link token, a verified email): relations that hold for this request only | Contextual tuples as the model for AC06, AC07 and AC25; `ListObjects` as a first-class question, not an afterthought | — |
 | **Ory Keto** <https://www.ory.sh/docs/keto> (memory) | An open implementation of Zanzibar with the Ory Permission Language | Same as Zanzibar | Nothing further | — |
 | **Oso / Polar** <https://www.osohq.com/docs> (memory) | A logic language for policies; "data filtering" turns a policy into a filter for list queries instead of checking rows one by one | The compile step from a permission to a restriction on a query's sources (section 5.6) | Policy → list filter by partial evaluation, not post-filtering | A general logic language |
 | **Cedar** (AWS) <https://docs.cedarpolicy.com/policies/syntax-policy.html> (checked) | `permit` / `forbid` over principal, action, resource with `when` / `unless`; an explicit forbid overrides any permit; default deny; entities form a hierarchy (`in`); policies are analysable (memory) | The hierarchy `in` is the ancestor closure. Policies are the permission expressions | Default deny; `forbid` as a separate, overriding layer (section 5.2 uses it for suspension and tenancy guards); analysability as a design constraint | Entities supplied by the caller on every request: here they are in the store |
 | **OPA / Rego** <https://www.openpolicyagent.org/docs/latest/> (memory) | General-purpose Datalog-like policy over JSON documents; partial evaluation | A policy document evaluated over events fetched for the request | Decision logs as a product feature | Generality: Rego has no notion of this DAG, so every policy would re-implement lineage |
 | **Postgres row-level security** <https://www.postgresql.org/docs/current/ddl-rowsecurity.html> (checked) | Per-table policies added to every query; permissive policies are OR-ed, restrictive AND-ed; default deny when enabled with no policy; owners bypass unless forced | RouteLab's mechanism (section 6) | Enforcement under every read path, including aggregates and joins; restrictive policies as the place for tenancy guards | As the *source* of truth: it exists on one store only |
-| **Macaroons** <https://research.google/pubs/macaroons-cookies-with-contextual-caveats-for-decentralized-authorization-in-the-cloud/> (memory) | Bearer tokens that anyone can narrow by appending caveats, verified by the issuer | A link token with conditions (C07, C18) | Attenuation: a share may only narrow what its issuer holds (C22) | Shared-secret verification |
-| **UCAN** <https://github.com/ucan-wg/spec> (memory) | Signed capability chains: each delegation names its proof; verifiable offline with public keys | A grant event that backlinks the grant it was delegated from *is* a capability chain; signing the hash makes it verifiable without the hub (history 2026-08-06 §3.2 says so already) | The chain shape for C22 and C23, and the export of a standing as a token for offline or peer-to-peer use | Revocation by lists outside the data |
+| **Macaroons** <https://research.google/pubs/macaroons-cookies-with-contextual-caveats-for-decentralized-authorization-in-the-cloud/> (memory) | Bearer tokens that anyone can narrow by appending caveats, verified by the issuer | A link token with conditions (AC07, AC18) | Attenuation: a share may only narrow what its issuer holds (AC22) | Shared-secret verification |
+| **UCAN** <https://github.com/ucan-wg/spec> (memory) | Signed capability chains: each delegation names its proof; verifiable offline with public keys | A grant event that backlinks the grant it was delegated from *is* a capability chain; signing the hash makes it verifiable without the hub (history 2026-08-06 §3.2 says so already) | The chain shape for AC22 and AC23, and the export of a standing as a token for offline or peer-to-peer use | Revocation by lists outside the data |
 | **Biscuit** <https://www.biscuitsec.org/> (memory; the reference page did not load today) | Tokens carrying Datalog facts, rules and checks; attenuation by appended blocks; public-key verification | A serialised standing plus conditions, checkable on a device | The idea that an offline credential is "facts plus checks", which a compiled permission also is | Datalog at run time |
-| **Datomic** <https://docs.datomic.com/> (memory) | The database is a value; a filtered database (`d/filter`) hides datoms by predicate; as-of views | A filtered store: `EventStoreReader` narrowed by the actor's standing before any query runs | **Authorization as a narrowed reader**: the same trick the reach guard uses (dynamic placement §7.3 c); as-of for C32 | Row predicates that run per datom |
+| **Datomic** <https://docs.datomic.com/> (memory) | The database is a value; a filtered database (`d/filter`) hides datoms by predicate; as-of views | A filtered store: `EventStoreReader` narrowed by the actor's standing before any query runs | **Authorization as a narrowed reader**: the same trick the reach guard uses (dynamic placement §7.3 c); as-of for AC32 | Row predicates that run per datom |
 | **XTDB** <https://docs.xtdb.com/> (memory) | Bitemporal records; no relationship model of its own that I can confirm | — | Valid time vs transaction time as the two "as of" questions (occurred vs recorded) | — |
-| **Graph database access control** (Neo4j) <https://neo4j.com/docs/operations-manual/current/authentication-authorization/> (memory) | Privileges on labels, relationship types and properties: traverse, read, match | Privileges on tags and payload fields (C14, C26) | "Traverse without read": a copy may pass through an ancestor it cannot read, which is a stub or a known id (dynamic placement §6.2) | Role-to-label grants with no relationship to the data |
+| **Graph database access control** (Neo4j) <https://neo4j.com/docs/operations-manual/current/authentication-authorization/> (memory) | Privileges on labels, relationship types and properties: traverse, read, match | Privileges on tags and payload fields (AC14, AC26) | "Traverse without read": a copy may pass through an ancestor it cannot read, which is a stub or a known id (dynamic placement §6.2) | Role-to-label grants with no relationship to the data |
 | **Ditto** <https://docs.ditto.live/key-concepts/authentication-and-authorization> (checked) | An authentication webhook returns identity and permissions; permissions are read and write **queries per collection** | The sync gate returning filters per actor (history 2026-08-06 §4, `SyncGate.grant`) | Permissions expressed in the same query language as subscriptions, so the gate is an intersection of filters | Permissions fixed at login until the credential expires |
 | **Jazz** <https://jazz.tools/docs> (memory; the groups page did not load) | Every value is owned by a group; roles reader, writer, admin; groups can extend groups; enforced with keys | Group = a horizon-tagged anchor with membership events | Ownership as a mandatory property of every value: here, every tag must resolve to an anchor or be declared public (fail closed) | Key management as the only enforcement |
 | **Keyhive** (Ink & Switch) <https://www.inkandswitch.com/keyhive/notebook/> (checked in part) | "Convergent capabilities": a delegation graph kept as a CRDT, coordination-free revocation, BeeKEM for group keys | Membership and revocation events in the DAG, merged like any other events; keys as the later layer (history 2026-08-06 §4) | The honest statement of concurrent revoke-versus-act: both happened, a rule decides, nothing is rolled back silently (section 5.8) | Group key agreement, until an untrusted relay exists |
@@ -238,18 +244,18 @@ decide who may *understand*, and the gate comes first.
 
 | # | Question | Example | Needed by |
 |---|---|---|---|
-| Q1 | **Up, existence**: is Y an ancestor of X? | Is this scan under that package? | C02; every inherited permission |
-| Q2 | **Up, along named backlinks**: does X reach Y by the path `assignment.package`? | Y is the scan's package, not some other package in its closure | Exactness of Q1 where a tag can be reached two ways (a person as courier and as `addedBy`) |
-| Q3 | **Down, by tag, existence**: is there an event of tag T below Y? | Has this device issue been returned? | Revocation (C20) |
-| Q4 | **The V**: is there an event of tag G below both A and P, whose named legs end at A and at P? | Is P a member of a team of depot A? | C03 to C09: the core check |
-| Q5 | **A chain of Vs** | Shared with a team, P is in the team | C08, C12 |
-| Q6 | **Down, enumeration from the anchor**: all holders of a relation on A | Who can see this case? | Share dialogs, audits, "who has access" |
-| Q7 | **Down, enumeration from the actor**: all anchors where P holds a relation (the **standing**) | Which depots is P staff of? | Lists, sync, row-level security |
-| Q8 | **Resources under a set of anchors** | Every case under any of my depots | List queries (C30 by construction) |
-| Q9 | **Negation at a grant**: no event of tag R backlinks G | Not removed | C20, C21 |
-| Q10 | **As of a position**: the same questions against the store as it was at a token | Read-your-grants; a command's snapshot | Consistency (section 5.8) |
-| Q11 | **As of an occurrence time**: was the grant live when the event happened? | A scan made before the device was returned | C32, offline acceptance |
-| Q12 | **Down, tag-free**: everything that references Y | — | Not needed for authorization. Deletion and erasure need it (`EventDeletion.ts`), which is a separate concern |
+| RQ1 | **Up, existence**: is Y an ancestor of X? | Is this scan under that package? | AC02; every inherited permission |
+| RQ2 | **Up, along named backlinks**: does X reach Y by the path `assignment.package`? | Y is the scan's package, not some other package in its closure | Exactness of RQ1 where a tag can be reached two ways (a person as courier and as `addedBy`) |
+| RQ3 | **Down, by tag, existence**: is there an event of tag T below Y? | Has this device issue been returned? | Revocation (AC20) |
+| RQ4 | **The V**: is there an event of tag G below both A and P, whose named legs end at A and at P? | Is P a member of a team of depot A? | AC03 to AC09: the core check |
+| RQ5 | **A chain of Vs** | Shared with a team, P is in the team | AC08, AC12 |
+| RQ6 | **Down, enumeration from the anchor**: all holders of a relation on A | Who can see this case? | Share dialogs, audits, "who has access" |
+| RQ7 | **Down, enumeration from the actor**: all anchors where P holds a relation (the **standing**) | Which depots is P staff of? | Lists, sync, row-level security |
+| RQ8 | **Resources under a set of anchors** | Every case under any of my depots | List queries (AC30 by construction) |
+| RQ9 | **Negation at a grant**: no event of tag R backlinks G | Not removed | AC20, AC21 |
+| RQ10 | **As of a position**: the same questions against the store as it was at a token | Read-your-grants; a command's snapshot | Consistency (section 5.8) |
+| RQ11 | **As of an occurrence time**: was the grant live when the event happened? | A scan made before the device was returned | AC32, offline acceptance |
+| RQ12 | **Down, tag-free**: everything that references Y | — | Not needed for authorization. Deletion and erasure need it (`EventDeletion.ts`), which is a separate concern |
 
 ### 4.2 Why inverse reachability is one probe, whatever the number of hops
 
@@ -275,32 +281,32 @@ in `closure(G)` too.
 So the general statement, extending part four §2: **a relation is a grant tag with two upward legs. However many
 inverse hops the path has when read from the resource, the check is one probe for the grant and one row check for
 the legs.** Downward hops never have to be walked one at a time, and no event other than the candidates is read.
-Negation (Q9) is one more probe anchored at G.
+Negation (RQ9) is one more probe anchored at G.
 
 What the probe cannot do alone:
 
 - **Be exact.** It returns grants where A or P sits in the closure for another reason. With one or two candidates
-  per pair this is a row filter. From the actor's end (Q7) it is not small: an administrator who added a thousand
+  per pair this is a row filter. From the actor's end (RQ7) it is not small: an administrator who added a thousand
   members is in a thousand closures as `addedBy`.
 - **Run fast outside Postgres.** SQLite has an index on `tag` only and tests the closure with `json_each` per row
   (SQ:364, SQ:481-485). The key-value store keeps an in-memory map by tag and scans the bucket (KV:377-379). The
   memory store scans. All three are linear in the number of events of the grant tag.
-- **Answer Q8 for a set of anchors** in one leaf. Contract rule 3 gives `tracesTo` "all of these ids"; a list
+- **Answer RQ8 for a set of anchors** in one leaf. Contract rule 3 gives `tracesTo` "all of these ids"; a list
   restricted to a standing needs "any of these ids".
 
 ### 4.3 Index structures
 
 | Structure | Answers | Write cost | Storage | Postgres | SQLite | KV (phone) | Memory | Verdict |
 |---|---|---|---|---|---|---|---|---|
-| **Ancestor closure on each event** (`flat_ids`) | Q1 in O(1) on the resource's row | Union of the parents' closures at append (PG:2705-2726 per dynamic placement §6.1) | Mean 2.26 ids, maximum 20 on RouteLab's development data (dynamic placement §2.2) | exists (PG:131) | exists (SQ:79) | exists (KV:124) | exists | Keep. It is the reason nothing here needs a traversal |
-| **Backlink paths on each event** | Q2 on the resource's row; the leg check of Q4 | Derived from the parents' paths at append | Same order as the closure | exists (PG:605-615) | **absent** (`Commutativity.ts:1-11` says SQLite keeps none) | exists (KV:125) | exists (Mem:90) | Keep; add to SQLite, or have SQLite walk the leg by id (at most leg-length reads) |
-| **(tag, ancestor) lineage index** | Q3, Q4 candidates, Q6, Q9 | One GIN entry per closure id | Proportional to the closure | exists (`TAG_LINEAGE`, PG:368, PG:863) | absent | in-memory by tag only | absent | Keep on Postgres. Not worth building generally on the others: the relation index below covers the grant tags, which are the tags that need it |
-| **Relation index** (new) | Q4, Q5, Q6, Q7, Q9 exactly, by `(relation, anchor)` and by `(relation, holder)` | One row per grant event per relation it serves, one row per revoking event; computed from fields the append already has in hand | Rows only for grant tags: thousands for a RouteLab-sized deployment, where events are millions | a table, two B-tree indexes | the same table | two maps rebuilt from the grant tags' buckets when the read index is built | two maps | **Build.** Section 4.4 |
-| **"Any of" lineage leaf** (`tracesToAny`) | Q8 | none | none | an OR of `(tag, ancestor)` probes (a bitmap OR); beyond about a thousand anchors, a join against the relation index | a join against the relation index, or `json_each` with `IN` | filter over the tag bucket with a set | the same | **Build** as a filter leaf (it is `Filter.or` over leaves, so rule 3 already defines its meaning) |
-| **Standing, materialised per actor** | Q7 in O(1), row-level security arrays | Changes only when a grant or revocation touches the actor | One small set per actor per relation | RouteLab's `access.*` functions compute it per statement from fact tables (section 6) | a query over the relation index | the same | the same | Not a structure of its own: it is the relation index read by holder, memoised per request. Materialise only where an enforcement point cannot call back (row-level security) |
-| **Child index** (parent, backlink key → child), tag-free | Q12; one-hop inverse adjacency | One row per backlink | About one row per backlink | absent | absent | absent | absent | Not for authorization. Build it when deletion or erasure needs it |
-| **Flattened group closure** (Zanzibar's Leopard; memory) | Q5 when groups nest deeply | Incremental maintenance on every membership change; a removal can touch many rows | Up to groups × members | — | — | — | — | **Defer** until a model has groups inside groups more than two or three deep. A bounded repeat over the relation index covers the rest |
-| **Reachability labelling** (interval or tree-cover labels, 2-hop labels, GRAIL; memory of the literature) | Q1 with labels smaller than the closure | Labels depend on the whole graph; an append-only, content-addressed, multi-writer DAG would have to relabel or keep labels outside the id | Small | — | — | — | — | **Reject.** The stored closure is the simplest labelling there is, closures are small, and horizons already bound what a copy carries (dynamic placement §6) |
+| **Ancestor closure on each event** (`flat_ids`) | RQ1 in O(1) on the resource's row | Union of the parents' closures at append (PG:2705-2726 per dynamic placement §6.1) | Mean 2.26 ids, maximum 20 on RouteLab's development data (dynamic placement §2.2) | exists (PG:131) | exists (SQ:79) | exists (KV:124) | exists | Keep. It is the reason nothing here needs a traversal |
+| **Backlink paths on each event** | RQ2 on the resource's row; the leg check of RQ4 | Derived from the parents' paths at append | Same order as the closure | exists (PG:605-615) | **absent** (`Commutativity.ts:1-11` says SQLite keeps none) | exists (KV:125) | exists (Mem:90) | Keep; add to SQLite, or have SQLite walk the leg by id (at most leg-length reads) |
+| **(tag, ancestor) lineage index** | RQ3, RQ4 candidates, RQ6, RQ9 | One GIN entry per closure id | Proportional to the closure | exists (`TAG_LINEAGE`, PG:368, PG:863) | absent | in-memory by tag only | absent | Keep on Postgres. Not worth building generally on the others: the relation index below covers the grant tags, which are the tags that need it |
+| **Relation index** (new) | RQ4, RQ5, RQ6, RQ7, RQ9 exactly, by `(relation, anchor)` and by `(relation, holder)` | One row per grant event per relation it serves, one row per revoking event; computed from fields the append already has in hand | Rows only for grant tags: thousands for a RouteLab-sized deployment, where events are millions | a table, two B-tree indexes | the same table | two maps rebuilt from the grant tags' buckets when the read index is built | two maps | **Build.** Section 4.4 |
+| **"Any of" lineage leaf** (`tracesToAny`) | RQ8 | none | none | an OR of `(tag, ancestor)` probes (a bitmap OR); beyond about a thousand anchors, a join against the relation index | a join against the relation index, or `json_each` with `IN` | filter over the tag bucket with a set | the same | **Build** as a filter leaf (it is `Filter.or` over leaves, so rule 3 already defines its meaning) |
+| **Standing, materialised per actor** | RQ7 in O(1), row-level security arrays | Changes only when a grant or revocation touches the actor | One small set per actor per relation | RouteLab's `access.*` functions compute it per statement from fact tables (section 6) | a query over the relation index | the same | the same | Not a structure of its own: it is the relation index read by holder, memoised per request. Materialise only where an enforcement point cannot call back (row-level security) |
+| **Child index** (parent, backlink key → child), tag-free | RQ12; one-hop inverse adjacency | One row per backlink | About one row per backlink | absent | absent | absent | absent | Not for authorization. Build it when deletion or erasure needs it |
+| **Flattened group closure** (Zanzibar's Leopard; memory) | RQ5 when groups nest deeply | Incremental maintenance on every membership change; a removal can touch many rows | Up to groups × members | — | — | — | — | **Defer** until a model has groups inside groups more than two or three deep. A bounded repeat over the relation index covers the rest |
+| **Reachability labelling** (interval or tree-cover labels, 2-hop labels, GRAIL; memory of the literature) | RQ1 with labels smaller than the closure | Labels depend on the whole graph; an append-only, content-addressed, multi-writer DAG would have to relabel or keep labels outside the id | Small | — | — | — | — | **Reject.** The stored closure is the simplest labelling there is, closures are small, and horizons already bound what a copy carries (dynamic placement §6) |
 | **A graph engine** (Apache AGE, recursive CTEs per check) | Everything | A second copy of the DAG | Large | — | — | — | — | **Reject**, as the 2026-10 note on the concept document already did. A graph engine walks from one end; the closure asks for both ends at once (part four §2) |
 
 ### 4.4 The relation index
@@ -324,15 +330,15 @@ with two access paths on the first, `(relation, anchor, holder)` and `(relation,
   This is the shape RouteLab arrived at for the same reason: `access.designations` and
   `access.designation_removals` are "insert-once fact rows keyed by event id"
   (`RL:docs/plans/2026-11-25-read-authorization-design.md` §3.2).
-- **Holders that are not ids.** For a link token or an email (C06, C07) the `holder` column holds the digest the
-  actor must present, with a kind marker. For a group holder (C08) it holds the group's anchor id, and the check
+- **Holders that are not ids.** For a link token or an email (AC06, AC07) the `holder` column holds the digest the
+  actor must present, with a kind marker. For a group holder (AC08) it holds the group's anchor id, and the check
   joins once more through the group's relation.
 - **It follows the events.** Like ids, the rows are recomputed by the receiver of a copy and never sent. A device
   holds the rows for the grants it holds.
 - **Changing the policy rebuilds it.** The index carries a hash of the relation declarations (the trick of
   RouteLab's hash-named policies, `RL:packages/projections/src/access/policy-sql.ts:15-17`). A changed relation is
   rebuilt from the grant tag's events, an index build over thousands of rows.
-- **Positions.** `position` lets a check run "as of" a token (Q10); `occurred_at` on both tables answers Q11
+- **Positions.** `position` lets a check run "as of" a token (RQ10); `occurred_at` on both tables answers RQ11
   without reading events.
 
 **Cost.** Writes: for a tag that is not a grant or a revoker, nothing. For a grant: one row per relation it
@@ -340,24 +346,32 @@ serves (a `TeamMemberAdded` serves `teamMember` and `depotStaff`: two rows). Rea
 and one anti-join; a standing is one range scan by holder. Upper bound: the index grows with grant events, not
 with data. A deployment with 10,000 people, each with 20 live grants, is 200,000 rows. A relation whose grant tag
 is high-volume (someone declares every scan to be a grant) would defeat this, so the policy lint warns when a
-grant tag has the `leaf` trait or a `series` storage class.
+grant tag is terminal (nothing backlinks it, derived) or has a `series` storage class.
 
 **Is it just a projection?** Yes: it is the always-warm materialisation of the relation's query (section 5.3),
 with one property that lets it live inside the store: each row comes from one event, so there is no fold state
 and no ordering to get wrong. A store without it falls back to the filter plan, which is slower and has the same
-meaning. That fallback is the reference the index is tested against (law A1).
+meaning. That fallback is the reference the index is tested against (law:access-1).
+
+**Revocations are negating events, and nothing prunes them** (review finding B-02). Liveness is an anti-join with
+`relation_revocations`, so a revocation row must outlive any deletion of the revoking event. Revoking tags (every
+tag named in a relation's `revokedBy`), and any tag a requirement reads through an absence ("no later event
+backlinks X": a return, a resolution) are **negating**, derived from the declarations. No store prunes or evicts a
+negating event while the event it negates is held, on a device (retention) or on a replica (eviction); and the
+index keeps a revocation as a tombstone row even if its event is deleted on purpose. Law: deleting any deletable
+set never turns a refused check into an allowed one (todo T50 for the store side, A07 for the index).
 
 ### 4.5 Placement, horizons, copies and storage classes
 
 | Concept (dynamic placement, storage classes) | What authorization needs from it | Consequence |
 |---|---|---|
-| **Closure ids are complete on every copy** (rule 1′, §6.2) | Q1 anywhere | An upward check never fails with `BeyondHorizon`: it reads ids, not bodies |
-| **Stubs carry tag, closure and backlink paths** (§6.2) | The leg check on a grant whose parent is past a horizon | Holds: a leg ends at an id, and an exclusive horizon on the principal tag (`UserAccountCreated`, `PersonHired`) still leaves the id. A condition that reads the *anchor's payload* (C16: the depot's region) is a walk and counts in the reach of whatever evaluates it |
+| **Closure ids are complete on every copy** (rule 1′, §6.2) | RQ1 anywhere | An upward check never fails with `BeyondHorizon`: it reads ids, not bodies |
+| **Stubs carry tag, closure and backlink paths** (§6.2) | The leg check on a grant whose parent is past a horizon | Holds: a leg ends at an id, and an exclusive horizon on the principal tag (`UserAccountCreated`, `PersonHired`) still leaves the id. A condition that reads the *anchor's payload* (AC16: the depot's region) is a walk and counts in the reach of whatever evaluates it |
 | **Conflict keys** `(tag, anchor)` (§2.2) | A *pinned* check watches `(grant tag, anchor)` and `(revoker tag, grant id)` | Pinning authorization on a command adds watch shapes. A command with no requirement is a free append today (`OpenCase`, target API §9); pinning its check would make it need an authority. So the default is **read, not pinned**, and pinning is chosen per permission (section 5.5) |
-| **Key feeds and completeness** (§5.1) | Negation: "no revocation" is sound only if the unit holds the complete feed of `(revoker tag, grant id)` | The hard problem of dynamic placement §1 item 8, inherited as is. A unit that enforces a relation must hold that relation's grant and revoker feeds for the anchors it serves, with the key digest (P07) as proof. A device cannot prove it and is therefore a predictor, not an authority |
+| **Key feeds and completeness** (§5.1) | Negation: "no revocation" is sound only if the unit holds the complete feed of `(revoker tag, grant id)` | The hard problem of dynamic placement §1 item 8, inherited as is. A unit that enforces a relation must hold that relation's grant and revoker feeds for the anchors it serves. A count-and-XOR digest detects faults, not a relay that withholds on purpose (finding B-19), so where completeness backs an authorization decision the digest is a non-linear multiset hash (LtHash) or the ids are listed (P07). A device decides against its own copy (its decisions are facts once admitted); it cannot author grants or revocations, which are `hub`-class tags |
 | **Replicas placed by query** (§4) | Every unit that serves reads needs the actors' standings | Grant and revoker tags are small, change rarely and are read everywhere: place their feeds on every read unit, as Zanzibar replicates relationship data everywhere (memory) |
 | **Horizon tags** (§6.3) | Anchors of relations are the entities people are granted access *to* | Relation anchors are good horizon candidates, and the lint can say so ("`DepotOpened` anchors 3 relations and is not a horizon") |
-| **Storage classes: `leaf` and `series` tags** (storage classes §4) | A per-event check on a million pings is the wrong grain | A leaf tag is authorised through its anchor and a time window only (C19, C28), so the `series` driver's anchor-and-time index answers the restricted read directly. The policy lint refuses a payload condition on a `series` tag unless the field is an indexed column |
+| **Storage classes: terminal and `series` tags** (storage classes §4) | A per-event check on a million pings is the wrong grain | A terminal tag is authorised through its anchor and a time window only (AC19, AC28), so the `series` driver's anchor-and-time index answers the restricted read directly. The policy lint refuses a payload condition on a `series` tag unless the field is an indexed column |
 | **Wire formats and frames** (storage classes §5) | The gate decides per event today (`canRead`, `SyncServer.ts:789`) | For a `series` tag the gate decides per anchor and window, and a frame is served or not as a whole |
 | **Commit tokens and read-your-writes by id** (§4.5) | Read-your-grants | A grant command's token names the grant event; a read "after" it waits for the unit to hold that event, and the relation index row is written with it |
 
@@ -394,7 +408,7 @@ reference evaluator and no compiled plan).
 #### The boundary with authentication: what authorization receives
 
 Authentication answers *who*; authorization answers *may*. A separate study,
-`docs/architecture/authentication.md` (in progress on 2026-12-11, not read for this one), owns how a request or a
+[`authentication.md`](authentication.md), owns how a request or a
 device becomes an actor: the actor model, credentials, sign-in flows, identity as events, and the provider port.
 This document owns none of that. It states only what the policy needs to be handed, and both documents should
 agree on this list:
@@ -402,12 +416,12 @@ agree on this list:
 | # | What authorization receives | Why it needs it | Used by |
 |---|---|---|---|
 | 1 | **The principal's identity event ids**, each with its tag: an account or person, a device or store enrolment, a service. None at all means anonymous | The holder end of every relation leg is one of these ids | Every relation |
-| 2 | **Identity facts, as they hold now and as of a time**: this address is verified (since when), this account is suspended, this device is enrolled and not returned, these attributes come from the identity provider | Conditions on permissions; the "as of" forms of section 5.8 | C06, C16, C17, C25, C32 |
-| 3 | **Presented credentials, as digests**: bearer items this request carries, such as a link token | Matching a grant whose holder is "whoever presents this" | C07 |
+| 2 | **Identity facts, as they hold now and as of a time**: this address is verified (since when), this account is suspended, this device is enrolled and not returned, these attributes come from the identity provider | Conditions on permissions; the "as of" forms of section 5.8 | AC06, AC16, AC17, AC25, AC32 |
+| 3 | **Presented credentials, as digests**: bearer items this request carries, such as a link token | Matching a grant whose holder is "whoever presents this" | AC07 |
 | 4 | **The strength of the authentication**: the methods used, an assurance level, when the person last authenticated, whether the session is bound to a device key | Step-up rules: "resolving a case needs a second factor within the last 15 minutes" | Conditions on sensitive permissions |
-| 5 | **Whom the principal acts for**, if anyone | Impersonation and support access | C24 |
+| 5 | **Whom the principal acts for**, if anyone | Impersonation and support access | AC24 |
 | 6 | **The position at which the identity facts were read** | So the identity facts and the grants are judged in one snapshot | Section 5.8 |
-| 7 | **The kind of actor**: a person, a declared system actor, break-glass | Declared bypasses | C34 |
+| 7 | **The kind of actor**: a person, a declared system actor, break-glass | Declared bypasses | AC34 |
 
 Three rules keep the two concerns apart.
 
@@ -427,24 +441,25 @@ in the store (the strength of this session, a token in this request) has to arri
 
 The policy is typed by the actor it expects, so a policy that reads a fact the authenticator cannot supply does
 not compile. That is the shared type parameter of the 2026-08 design (history 2026-08-06 §3.3: "the gate can only
-consume what the authenticator can prove"). The shape below is an illustration of the list above; the real one
-belongs to the authentication study.
+consume what the authenticator can prove"). The shape below is the authentication study's (§2.2), which is
+canonical (`../decisions/2026-12-identity-and-access.md` item 6).
 
 ```ts
 import { Access, Actor, Relation, Permission } from "graph-eventstore"
 
 export class CompanyActor extends Actor.Class<CompanyActor>()("CompanyActor", {
-  person: S.optional(Id("PersonHired")),     // 1: absent means anonymous
-  device: S.optional(Id("DeviceIssued")),    // 1: the session's device, when one is bound
-  presented: S.Array(Access.Digest),         // 3: link tokens sent with this request
+  account: S.optional(Id("AccountOpened")),  // 1: all principals absent means anonymous
+  person:  S.optional(Id("PersonHired")),    // 1: resolved from the account by a declared relation
+  device:  S.optional(Id("DevicePaired")),   // 1: the pairing the session's device key proved
   regions: S.Array(S.String),                // 2: an attribute from the identity provider
-  strength: Actor.Strength,                  // 4: methods, level, authenticatedAt
 }) {}
+// Actor.Class adds: presented (3: digests of link tokens), authentication: { method, strength, at } (4: strength
+// is the ordered enum NONE | BEARER | SINGLE | MULTI | HARDWARE), actingFor (5), identity (2, lazily).
 
 // An identity fact as a relation over identity events (kind 2), usable "now" or "as of":
 export const emailVerified = Relation.make("emailVerified", {
   grant: "EmailVerified",                    // payload: { addressDigest }; an illustrative identity tag
-  anchor: (g) => g.person,
+  object: (g) => g.person,
   holder: (g) => g.person,
   attributes: (g) => ({ address: g.payload.addressDigest }),
   revokedBy: { EmailRemoved: (r) => r.verification },
@@ -459,42 +474,46 @@ export const acceptInvitation = Permission.make("invitation.accept", {
 
 // A step-up rule reads the strength and nothing else about how the person signed in:
 const recentSecondFactor = Access.when<CompanyActor>((actor, { now }) =>
-  actor.strength.level >= 2 && DateTime.distance(actor.strength.authenticatedAt, now) < Duration.minutes(15))
+  Actor.atLeast(actor, "MULTI") && DateTime.distance(actor.authentication.at, now) < Duration.minutes(15))
 ```
+
+**Words.** A relation's two legs are its **object** (what the grant is about: the depot, the package; declared
+`object:`) and its **holder**. Prose below calls the object's id the relation's *anchor*, as placement calls the id
+of a conflict key; storage classes call their clustering backlink `clusterBy`, so the three no longer collide.
 
 **Relations.** A grant tag and two legs, each a dot path from the grant, checked against the registry: the anchor
 leg must end at one tag, the holder leg at the actor's principal tag, at another relation's anchor, or at a digest
 the actor presents.
 
 ```ts
-// C03. One hop each side.
+// AC03. One hop each side.
 export const assignedCourier = Relation.make("assignedCourier", {
   grant: "PackageAssigned",
-  anchor: (g) => g.package,                        // → PackageRegistered
+  object: (g) => g.package,                        // → PackageRegistered
   holder: (g) => g.courier.person,                 // → PersonHired
 })
 
-// C04, the owner's inverse case. From the depot this is down, down, up; from the grant it is two legs.
+// AC04, the owner's inverse case. From the depot this is down, down, up; from the grant it is two legs.
 export const depotStaff = Relation.make("depotStaff", {
   grant: "TeamMemberAdded",
-  anchor: (g) => g.team.depot,                     // → DepotOpened, two hops
+  object: (g) => g.team.depot,                     // → DepotOpened, two hops
   holder: (g) => g.person,                         // not g.addedBy: the label is the policy
   revokedBy: { TeamMemberRemoved: (r) => r.membership },
-  attributes: (g) => ({ role: g.payload.role }),   // C09: carried into the index
-  roles: ["DISPATCHER", "LEAD"],                   // C10: ordered, later includes earlier
+  attributes: (g) => ({ role: g.payload.role }),   // AC09: carried into the index
+  roles: ["DISPATCHER", "LEAD"],                   // AC10: ordered, later includes earlier
 })
 
 export const teamMember = Relation.make("teamMember", {
   grant: "TeamMemberAdded",
-  anchor: (g) => g.team,
+  object: (g) => g.team,
   holder: (g) => g.person,
   revokedBy: { TeamMemberRemoved: (r) => r.membership },
 })
 
-// C05, C08, C18. A share with a person or with a team, optionally expiring.
+// AC05, AC08, AC18. A share with a person or with a team, optionally expiring.
 export const caseShare = Relation.make("caseShare", {
   grant: "CaseShared",
-  anchor: (g) => g.case,
+  object: (g) => g.case,
   holder: (g) => g.with.match({                    // a union backlink
     PersonHired: (person) => person,
     TeamFormed: (team) => teamMember.holdersOf(team),   // a chain: one more lookup
@@ -503,16 +522,16 @@ export const caseShare = Relation.make("caseShare", {
   liveWhile: (g, { now }) => g.payload.until === undefined || DateTime.lessThan(now, g.payload.until),
 })
 
-// C07. The holder is whoever presents the matching digest; no backlink exists yet.
+// AC07. The holder is whoever presents the matching digest; no backlink exists yet.
 // (For an email, the holder is the person for whom the `emailVerified` identity fact matches the address.)
 export const trackingLink = Relation.make("trackingLink", {
   grant: "TrackingLinkIssued",                     // payload: { tokenDigest, until }
-  anchor: (g) => g.package,
+  object: (g) => g.package,
   holder: (g) => Access.presents(g.payload.tokenDigest),
   revokedBy: { TrackingLinkRevoked: (r) => r.link },
 })
 
-// C01, C28. No grant event: the resource names its holder.
+// AC01, AC28. No grant event: the resource names its holder.
 export const caseOpener = Relation.direct("caseOpener", { on: "CaseOpened", holder: (e) => e.openedBy })
 export const shiftCourier = Relation.direct("shiftCourier", { on: "ShiftStarted", holder: (e) => e.courier.person })
 ```
@@ -520,7 +539,7 @@ export const shiftCourier = Relation.direct("shiftCourier", { on: "ShiftStarted"
 `revokedBy` is checked against the registry too: the named backlink of the revoking tag must point at the grant
 tag. A relation whose grant tag has events that backlink it and are not listed is reported ("`TeamMemberAdded` is
 backlinked by `TeamMemberPromoted`, which `depotStaff` neither lists nor ignores"), because that is how a role
-change (C11) gets forgotten.
+change (AC11) gets forgotten.
 
 **Permissions.** An action on a resource tag: which relations allow it, reached from the resource by an upward
 path, with conditions. `deny` overrides `allow` (Cedar's rule).
@@ -540,7 +559,7 @@ export const readCase = Permission.make("case.read", {
   allow: (c) => Permission.any(caseOpener.at(c), caseShare.at(c), depotStaff.at(depotOfCase(c))),
 })
 
-// C31, C16. A command-time check on the target, with a role and an attribute of the actor.
+// AC31, AC16. A command-time check on the target, with a role and an attribute of the actor.
 export const resolveCase = Permission.make("case.resolve", {
   on: "CaseOpened",
   allow: (c, actor) =>
@@ -549,7 +568,7 @@ export const resolveCase = Permission.make("case.resolve", {
   pin: true,                                       // section 5.5
 })
 
-// C19. Dispatch sees a courier's track only during the shift; the courier always sees their own.
+// AC19. Dispatch sees a courier's track only during the shift; the courier always sees their own.
 export const readTrack = Permission.make("track.read", {
   on: "ShiftStarted",
   allow: (shift) => Permission.any(
@@ -571,7 +590,7 @@ with no entry is refused, and the lint lists it.
 export const policy = Access.policy(registry, { actor: CompanyActor })
   .tags({
     PackageRegistered:       { read: readPackage },
-    PackageAssigned:         { read: readPackage.via((a) => a.package) },                  // C02: inherited upward
+    PackageAssigned:         { read: readPackage.via((a) => a.package) },                  // AC02: inherited upward
     PackageScanned:          { read: readPackage.via((s) => s.assignment.package),
                                append: assignedCourier.at((s) => s.assignment.package) },
     ShiftStarted:            { read: readTrack, append: Access.self((s) => s.courier.person) },
@@ -579,19 +598,19 @@ export const policy = Access.policy(registry, { actor: CompanyActor })
                                append: shiftCourier.at((e) => e.shift) },
     CaseOpened:              { read: readCase, append: Access.signedIn },
     CaseResolved:            { read: readCase.via((r) => r.case) },
-    PersonHired:             { read: Access.fields({                                         // C26
+    PersonHired:             { read: Access.fields({                                         // AC26
                                  name: Permission.any(Access.self((p) => p), sameDepot),
                                  "*":  hrOnly }) },
-    DepotOpened:             { read: Access.public },                                        // C29, with a reason
+    DepotOpened:             { read: Access.public },                                        // AC29, with a reason
   })
   .commands({
     ScanPackage: ({ assignment }) => assignedCourier.at(Path.of(assignment).package),
     OpenCase:    () => Access.signedIn,
     ResolveCase: ({ case: c }) => resolveCase.at(c),
-    ShareCase:   ({ case: c }) => readCase.at(c),          // C22: you may share what you can read
+    ShareCase:   ({ case: c }) => readCase.at(c),          // AC22: you may share what you can read
   })
   .queries({
-    OpenCasesByRegion: Access.aggregate(({ region }, actor) => actor.regions.includes(region)),   // C27
+    OpenCasesByRegion: Access.aggregate(({ region }, actor) => actor.regions.includes(region)),   // AC27
     // PackageTimeline and CourierTrack need no entry: their sources are anchored (section 5.6).
   })
   .actorBacklinks(["openedBy", "addedBy", "sharedBy"])     // must equal the actor on every append
@@ -675,10 +694,15 @@ principal sets (`access.project_ids('FIELD')`, `access.organization_ids('ADMIN')
 2. read the Actor              from the environment
 3. AUTHORIZE                   the command's permission, evaluated at the context's position
                                → Forbidden { permission, on }, or NotFound when the actor may not even see the target
-4. requirements                predicates over queries; the Actor is not in their environment
-5. handle                      builds the chain; may read the Actor only to fill actor backlinks
+4. requirements                predicates over queries, run in a context with the Actor service removed
+5. handle                      builds the chain; actor backlinks are filled by the pipeline, not the handler
 6. AUTHORIZE THE CHAIN         each event's tag has an `append` permission; actor backlinks equal the actor
 7. append                      with the context: requirement sources, plus authorization sources where `pin: true`
+
+Backlink targets named in the input are authorized at step 3 **before** their existence is checked, and a target
+the actor cannot read is answered exactly as a missing one (`NotFound`), so deterministic ids are not an
+existence oracle (finding B-23). An idempotent re-append of an event the actor cannot read is answered as a fresh
+append.
 ```
 
 Steps 3, 4 and 7 use **one context**, so the check and the action see the same snapshot.
@@ -686,28 +710,30 @@ Steps 3, 4 and 7 use **one context**, so the check and the action see the same s
 | | Requirement | Authorization |
 |---|---|---|
 | The question | Is this act valid in the domain, whoever performs it? | May this actor perform it? |
-| Sees the actor | Never. `Requirement` is evaluated without `Actor` in its environment, so a requirement that reads it does not type-check | Always |
+| Sees the actor | Never. Requirements run in a context from which `Actor` has been removed (`Effect.serviceOption(Actor)` would type-check, so the removal is the guarantee, with a lint against reading it; finding B-18) | Always |
 | Declared | On the command, by the domain | In the policy, by whoever owns access; one entry per command, missing means refused |
 | Applies to | Commands only | Commands, queries, sync, fields |
 | Failure | A typed domain error the user is meant to read (`DeviceWasReturned`) | One uniform `Forbidden`, or a masked `NotFound`; never reveals why beyond the permission's name |
 | Order | After authorization, so a refused actor learns nothing about domain state | First |
 | Consistency | Always pinned: its footprint is the command's consistency boundary | Read at the same position; pinned only when the permission says `pin: true` |
-| Under merge and offline | Reported by Verify per rule (holds under merge, or needs coordination) | The authority re-checks on receipt with an "as of" rule (section 5.8) |
+| Under merge and offline | Reported by Verify per rule (holds under merge, or needs coordination) | Decided where the command runs, against that store's copy; a device's decision is admitted by authoring class and standing, never re-checked (section 5.8) |
 | Bypass | None | A declared system actor; audited break-glass |
 | Changes when | The domain model changes | A grant event is appended (data), or the policy is redeployed |
 | Verified by | Rules over histories (wave 7) | The access laws (section 5.9) |
 
 The target API's own example shows the line. "The phone that scanned was issued to the courier the package is
-assigned to" (`commutes` on `PackageScanned`) is a **domain rule**: it would be false whoever sent the command.
-"The device of this session is the one issued to the signed-in person, and it has not been returned" (C25) is
+assigned to" (the path agreement `agree` on `PackageScanned`) is a **domain rule**: it would be false whoever sent the command.
+"The device of this session is the one issued to the signed-in person, and it has not been returned" (AC25) is
 **authorization**: it is about who is asking. `DeviceStillHeld` stays a requirement.
 
 **Why not pin by default.** A pinned check adds watch shapes `(grant tag, anchor)` and `(revoker tag, grant)` to
 the command. That turns a free append into one that needs an authority (section 4.5) and makes every command of
 an organisation conflict with every membership change. Unpinned, a revocation that lands between the check and
-the append lets one last command through, at most one context old. That is the right default for observations
-and ordinary edits; `pin: true` is for acts where one stale success is unacceptable (approving, publishing,
-granting).
+the append can let commands through that were decided against a context captured before it. The bound is the
+**age of that context**, not "one command": a phone offline for three days decides every command against its
+copy (finding B-14). A permission may therefore declare `maxContextAge` (a context older than that is refused for
+it); the default for observations and ordinary edits is no limit; `pin: true` is for acts where one stale success
+is unacceptable (approving, publishing, granting), and those are `hub`-class tags anyway.
 
 ### 5.6 Reads: restricting a query
 
@@ -717,35 +743,40 @@ from the query's definition:
 | Case | Example | What happens |
 |---|---|---|
 | **Anchored sources**: every source leaf traces to an id taken from the parameters | `PackageTimeline({ pkg })`: `Filter.tag(…).tracesTo(pkg)` | One permission check on the anchor per tag in the leaf, before the query runs. If the tags of a leaf differ in permission, the leaf is split and the refused tags are dropped. Cost: constant per request |
-| **Unanchored sources** | "all open cases" | Each leaf is rewritten to `tracesToAny(standing anchors)`, per alternative of the tag's read permission. The fold then runs over what the actor may read, which makes tenancy isolation (C30) true by construction |
+| **Unanchored sources** | "all open cases" | Each leaf is rewritten to `tracesToAny(standing anchors)`, per alternative of the tag's read permission. The fold then runs over what the actor may read, which makes tenancy isolation (AC30) true by construction |
 | **Materialised or accelerated** | `OpenCasesByRegion` kept in a Postgres table | The stored rows must be keyed by an anchor the permission is expressed on (the "scope column"). The restriction is a predicate on that key: `depot_id = ANY(standing)`. On Postgres it can be emitted as row-level security (section 6); elsewhere the library adds it to the read. A materialisation whose key does not determine access is refused at `Model.make`, unless the query is declared aggregate |
-| **Declared** | `Access.aggregate(…)`, `Permission.custom(…)` | The query-level entry replaces derivation. Aggregates may fold events the actor cannot read individually (C27), so they are explicit, listed in the policy lock file, and may carry a minimum group size |
+| **Declared** | `Access.aggregate(…)`, `Permission.custom(…)` | The query-level entry replaces derivation. Aggregates may fold events the actor cannot read individually (AC27), so they are explicit, listed in the policy lock file, and may carry a minimum group size |
 
-Field-level visibility (C26) is applied where payloads are decoded: a field the actor may not read is absent from
-the decoded event, so a fold cannot use it by accident. For an accelerated table the personal columns are
-declared on the query (as RouteLab's `personal` columns are) and masked in the read. This is the read-side face of
-the payload cipher seam of 2026-08: with sealed fields, "may not read" and "holds no key" become the same branch.
+Field-level visibility (AC26) applies only to **personal fields** (`personal-data.md`). A plain field travels in
+clear to anyone who can receive the event, because a receiver needs the exact encoded payload to re-hash it
+(finding B-04), so the policy lint refuses a field-level read rule on a plain field. A personal field enters the
+id as a commitment; a reader without the subject's key decodes it as `Personal.Redacted`, so "may not read" and
+"holds no key" are the same branch, on the hub, on a replica and on a phone. For an accelerated table the personal
+columns are declared on the query (as RouteLab's `personal` columns are) and masked in the read.
 
-A read by id (C13) is the event's tag permission, answered as not found when refused, as the sync server already
+A read by id (AC13) is the event's tag permission, answered as not found when refused, as the sync server already
 does (`SyncServer.ts:649`).
 
 ### 5.7 Sync and the generated surfaces
 
-`Sync.hub({ authorize: policy })` implements today's two hooks (`SyncCallerGate`, `SyncServer.ts:56-76`) from the
-same declarations:
+`Sync.hub({ authenticate, admit, receive: Access.receiveGate(policy) })` replaces today's two hooks
+(`SyncCallerGate`, `SyncServer.ts:56-76`):
 
 - **What a device may receive** (`canRead`): the device's selection is intersected with the actor's standing. A
   cone is served if the actor holds the tag's read permission at the cone's anchor; tags inside it the actor may
-  not read are left out; a leaf tag restricted to its subject (own pings) becomes a filter on its anchor.
+  not read are left out; a terminal tag restricted to its subject (own pings) becomes a filter on its anchor.
 - **What a device needs in order to decide locally**: the grant and revoker events of the relations in its own
   standing. `Selection.standing(policy)` adds them, so the phone can run the same checks as a predictor.
-- **What a device may send** (`authorizeChain`): for each event, the tag's `append` permission against its
-  parents, and the actor backlinks equal to the caller, which is the actor binding RouteLab's sync server added by
-  hand after the gap was found (`RL:docs/plans/2026-10-11-write-authorization-gap.md`, status paragraph).
+- **What a device may send** is **admission**, not authorization (`threat-model.md` §3): every tag in the chain
+  is of authoring class `device`; every act's actor backlink equals the authenticated actor, which is the actor
+  binding RouteLab's sync server added by hand after the gap was found
+  (`RL:docs/plans/2026-10-11-write-authorization-gap.md`, status paragraph); every device act's object lies in the
+  author's standing (the same computation as `canRead`); budgets hold. No `append` permission is evaluated against
+  a synced event. An act a device may not author is recorded as a request event.
 - **A principal that is a device, not a person** (the 2026-08 store-grain design) is an actor with `device` and no
   `person`; relations whose holder leg ends at a device tag serve it with no change.
 
-`Api.make(Model, { authorize: policy })` generates, per surface: the actor from the transport's authenticator;
+`Api.make(Model, { access: policy })` generates, per surface: the actor from the transport's authenticator;
 `Forbidden` and `NotFound` mapped to status codes and MCP errors; the commit token returned by a grant command
 passed as `after` on the next read; and a `can` endpoint (`Api.can(permission, target)`) so a user interface can
 hide what would be refused, using the same evaluator. `Api.cli` gets `access explain <actor> <permission>
@@ -760,29 +791,32 @@ hide what would be refused, using the same evaluator. `Api.cli` gets `access exp
   wait for. RouteLab needs a waited `access` schema for this today because its facts are projected asynchronously
   (`RL:docs/plans/2026-11-25-read-authorization-design.md` §0.7 and correction 2).
 - **Revocation latency.** On the unit that accepts the revocation: zero. On a replica: the feed's lag, which the
-  query's freshness class already bounds. On a device: until the next sync, with the hub re-checking. Each
-  permission may state a maximum staleness; `pin: true` means zero on the authority.
+  query's freshness class already bounds. On a device: until the next sync. What the device authored meanwhile is
+  admitted if it stayed within the device's authoring class and its standing as the hub knows it at receipt; a
+  permission may bound the gap with `maxContextAge`; `pin: true` means zero on the authority.
 - **Caching.** A standing is cached per (actor, policy hash) with the position it was computed at, and reused
   while no grant or revoker row for that holder is newer. A cheap way to know: a per-holder counter in the
   relation index. Denials are not cached across requests.
 - **Expiry and clocks.** `liveWhile` reads a clock the enforcer supplies. On the hub that is the server's clock.
-  A device's clock is advisory.
-- **History (C32, Q11).** Two different questions, and a permission says which it means:
+  A device's clock is advisory: the hub never accepts a claimed `occurredAt` as evidence that a grant or a pairing
+  was live (finding B-11; `threat-model.md` §4 row 4 and §5).
+- **History (AC32, RQ11).** Two different questions, and a permission says which it means:
   `relation.at(x)` asks about now; `relation.at(x).asOf((e) => e.occurredAt)` asks whether the grant was live
   when the event occurred, from the `occurred_at` columns of the index.
-- **Offline acceptance (C33).** When the hub receives a device's event, the grant may have been revoked since the
-  device recorded it. The `append` permission declares the rule: `asOf: "RECEIPT"` (refuse; right for commands
-  that change shared state) or `asOf: "OCCURRED"` with a maximum lateness (accept if the grant was live when the
-  event occurred; right for observations, which are facts about the world). Nothing is dropped silently: a refused
-  chain is reported to the device, as today (`SyncServer.ts:596`). This is Keyhive's concurrent
-  revoke-versus-act case, settled by a declared rule at the authority.
-- **Delegation and cascade (C22, C23).** "You may grant only what you hold" is the permission on the granting
+- **Offline acceptance (AC33), superseded.** The earlier design let the hub re-evaluate an `append` permission on
+  receipt, "as of receipt" or "as of occurrence". Decision 1 and authoring classes replace it: a device's events
+  are admitted by class, author and standing; an act that needs approval it could not get offline is a request
+  event, which a command on the hub accepts or rejects later. Nothing is dropped silently: a refused chain is
+  reported to the device, as today (`SyncServer.ts:596`). Keyhive's concurrent revoke-versus-act case is settled
+  by the class: a device cannot author a grant, and its acts inside a revoked standing are refused at admission
+  once the hub has stored the revocation.
+- **Delegation and cascade (AC22, AC23).** "You may grant only what you hold" is the permission on the granting
   command. Cascade is opt-in on the relation (`cascade: (g) => g.sharedBy` means the share is live only while its
   issuer still passes the same permission), because it makes a check a bounded chain.
-- **Impersonation (C24).** The actor carries `person` and `actingFor`. A support relation (`SupportGranted`,
+- **Impersonation (AC24).** The actor carries `person` and `actingFor`. A support relation (`SupportGranted`,
   expiring) must hold for `person` at the target's anchor, the decision uses the intersection of that grant and
   `actingFor`'s standing, and appended events record both.
-- **Break-glass and audit (C34).** `Access.breakGlass(reason)` is a declared actor kind that every enforcement
+- **Break-glass and audit (AC34).** `Access.breakGlass(reason)` is a declared actor kind that every enforcement
   point allows and records. `Access.decisions` is a stream of decisions (actor, permission, target, witness or
   refusal, position) that an application can append as events or ship to a log; a policy may mark permissions
   whose *allowed* decisions must be recorded (reads of personal fields, as RouteLab's `audit.personal_reads`).
@@ -790,19 +824,19 @@ hide what would be refused, using the same evaluator. `Api.cli` gets `access exp
 ### 5.9 Verification
 
 The access laws run in `Verify` over generated histories (wave 7's generators V01 and the command explorer V05),
-with generated actors. Laws A1 to A5 need no user rules.
+with generated actors. Laws law:access-1 to law:access-5 need no user rules.
 
 | Law | Statement | How it is checked |
 |---|---|---|
-| **A1. The plans agree** | For every history, actor, permission and target, the index plan, the closure-probe plan, the generated SQL and the reference evaluator return the same decision | Differential test per store, like T23 for filters |
-| **A2. Non-interference** | For every actor and exposed query, the answer does not change when events the actor may not read are added, removed or altered | Generate a history, compute the answer, mutate only unreadable events, compare. This is the precise form of "no path grants more than declared", and it catches a materialisation whose key does not determine access |
-| **A3. Every allow has a witness, and labels are exact** | An allowed decision names a grant chain that matches a declared relation leg by leg. The generator puts every principal in every *non-holder* backlink position (`addedBy`, `sharedBy`, `openedBy` where it is not the holder) and expects no access from it | Part four's trap (the designating admin read as a designated researcher) as a standing test |
-| **A4. Revocation takes effect and is exact** | After a revoker is stored at position p, every decision at or after p that relied only on that grant is `Denied`; a new grant restores access; a revoker never affects another grant | Generated grant, revoke, re-grant sequences, in every order the DAG allows |
-| **A5. Fail closed** | A tag, query, command or field with no policy entry is refused on every surface | Enumerate the registry and the `Api` against the policy |
-| **A6. Tenancy** | With two disjoint roots, no actor whose grants are all under one root receives any event, row or field derived from the other | A2 with canary values, RouteLab's harness idea (`RL:docs/plans/2026-11-25-read-authorization-design.md` §8.1) |
-| **A7. One snapshot** | With `pin: true`, a revocation interleaved between the check and the append makes the command conflict, and the retry is `Forbidden` | The command explorer with staleness 1 |
-| **A8. Convergence** | Two units holding the same events make the same decision at the same clock | The relation fold is order-independent (the existing order-independence law, applied to relation queries) |
-| **A9. The authority is final** | Whatever a device allowed locally, nothing the hub's rule refuses is in the hub's store afterwards, and the device is told | Replica simulation with a stale device |
+| **law:access-1. The plans agree** | For every history, actor, permission and target, the index plan, the closure-probe plan, the generated SQL and the reference evaluator return the same decision | Differential test per store, like T23 for filters |
+| **law:access-2. Non-interference** | For every actor and exposed query, the answer does not change when events the actor may not read are added, removed or altered | Generate a history, compute the answer, mutate only unreadable events, compare. This is the precise form of "no path grants more than declared", and it catches a materialisation whose key does not determine access |
+| **law:access-3. Every allow has a witness, and labels are exact** | An allowed decision names a grant chain that matches a declared relation leg by leg. The generator puts every principal in every *non-holder* backlink position (`addedBy`, `sharedBy`, `openedBy` where it is not the holder) and expects no access from it | Part four's trap (the designating admin read as a designated researcher) as a standing test |
+| **law:access-4. Revocation takes effect and is exact** | After a revoker is stored at position p, every decision at or after p that relied only on that grant is `Denied`; a new grant restores access; a revoker never affects another grant | Generated grant, revoke, re-grant sequences, in every order the DAG allows |
+| **law:access-5. Fail closed** | A tag, query, command or field with no policy entry is refused on every surface | Enumerate the registry and the `Api` against the policy |
+| **law:access-6. Tenancy** | With two disjoint roots, no actor whose grants are all under one root receives any event, row or field derived from the other | law:access-2 with canary values, RouteLab's harness idea (`RL:docs/plans/2026-11-25-read-authorization-design.md` §8.1) |
+| **law:access-7. One snapshot** | With `pin: true`, a revocation interleaved between the check and the append makes the command conflict, and the retry is `Forbidden` | The command explorer with staleness 1 |
+| **law:access-8. Convergence** | Two units holding the same events make the same decision at the same clock | The relation fold is order-independent (the existing order-independence law, applied to relation queries) |
+| **law:access-9. Admission is exact** | Nothing a device authored outside its authoring classes, as another actor, or on objects outside its standing as the hub knew it at receipt is in the hub's store afterwards, and the device is told; nothing inside them is refused | Replica simulation with a stale and with a modified device |
 
 And one static artefact: **the policy lock file**. `Access.matrix(policy)` prints, per tag, query and command,
 the permission expression in a normal form (relations, legs, conditions by name). It is committed, like the
@@ -829,10 +863,10 @@ security is projected too.
 | **One enforcement point under every read path**: fields, joins, aggregates, counts, exports | Option A against plugin filters, design §3.1: "one forgotten path is a leak" | Restriction on a query's sources, before the fold (section 5.6); row-level security as the backstop where tables are exposed to a general query layer |
 | **The policy's facts come from the same events as the data** | `access.designations`, `access.designation_removals`: insert-once rows keyed by event id (design §3.2) | The relation index (section 4.4) |
 | **The actor's end is evaluated once per statement** | Every set wrapped as a scalar subquery so it is one `InitPlan` (`policy-sql.ts:19-24`) | The standing (section 5.4) |
-| **Fail closed**: an undeclared relation is empty, a null scope is invisible | `reconcile.ts:33-36`; `policy-sql.ts:23-24` | Law A5 |
+| **Fail closed**: an undeclared relation is empty, a null scope is invisible | `reconcile.ts:33-36`; `policy-sql.ts:23-24` | Law law:access-5 |
 | **Idempotent reconciliation by content hash** | Policy names carry a hash of what they say (`policy-sql.ts:15-17`) | The relation index's declaration hash; the policy lock file |
 | **A separate role, a flag, a shadow mode, instant rollback** | Design §3.4 and §8.3: OFF, SHADOW, ON | `Access.layer(policy, { mode })` with the same three modes; shadow compares decisions and logs differences |
-| **An oracle that does not share code with the thing it checks** | `RL:packages/projections/src/access/harness/oracle.ts:1-5` | The reference evaluator and law A1 |
+| **An oracle that does not share code with the thing it checks** | `RL:packages/projections/src/access/harness/oracle.ts:1-5` | The reference evaluator and law:access-1 |
 | **Negation must not fail open** | Correction 8: hiding removal rows under `NOT EXISTS` would bring removed researchers back | The revocation tables are never subject to the restriction they implement; a unit must hold complete revoker feeds (section 4.5) |
 
 **What is bound to Postgres.**
@@ -876,8 +910,8 @@ security is projected too.
 | `generateReconcileSql` and the reconciler | One compile target: `Access.postgres(policy)` emits the same policies from permissions, for accelerated tables; the reconciler moves to the Postgres package nearly as it is |
 | Join-link setting (`rls.join_token_hash`) | `Access.presents(digest)` on the actor |
 | `command-authorization.ts` | The command stage, from the same permissions |
-| The sync gatekeeper | `Sync.hub({ authorize: policy })` |
-| The harness oracle | The reference evaluator, and laws A1, A2, A6 |
+| The sync gatekeeper | `Sync.hub({ admit, receive: Access.receiveGate(policy) })`: admission by authoring class, and the receive gate |
+| The harness oracle | The reference evaluator, and laws law:access-1, law:access-2, law:access-6 |
 
 "The policy can change at run time" holds at two levels and both carry over. **Grants are events**, so who has
 access changes with every append and no deployment. **The declarations** change with a deployment and a
@@ -895,18 +929,18 @@ permissions. It should not remain the place where the policy is *defined*.
 
 **Recommendation.** Adopt relations, permissions and a policy as the authorization model; compile relations to
 queries; add the relation index to every store; enforce in three places (the command stage, query restriction,
-the sync gate) from one policy; keep Postgres row-level security as a compile target; verify with the access
+the receive gate) from one policy, with admission by authoring class on synced chains; keep Postgres row-level security as a compile target; verify with the access
 laws. Do not build a path language, a graph engine, a tuple store written by the application, reachability
 labelling, or group key agreement.
 
 | Stage | What exists at the end | Todos | Needs from the rebuild |
 |---|---|---|---|
 | 0. Decide | The vocabulary, the separation from requirements, the revocation rule, pin-by-exception | A01 | — |
-| 1. The model, in memory | Actor, relations, permissions, the policy and its lint; the reference evaluator over today's filters; the first laws | A02, A03, A04, A11 (A1, A3, A4, A5, A8) | Wave 0; the history generator V01 for the laws. Nothing else: it runs on `LineageEventFilter` as it is |
-| 2. Writes | The command stage and the sync gate on the policy. RouteLab can replace its command stopgap and its gatekeeper | A05, A06 | T34 (ambient actor) for the final form; an interim adapter over `withUserData` works today |
-| 3. Reads | The relation index on four stores; the "any of" leaf; query restriction; read-your-grants | A07, A08, A09 | T22 (filter combinators), T26 and T27 (query, positions) |
+| 1. The model, in memory | Actor, relations, permissions, the policy and its lint; the reference evaluator over today's filters; the first laws | A02, A03, A04, A11 (law:access-1, law:access-3, law:access-4, law:access-5, law:access-8) | Wave 0; the history generator V01 for the laws. Nothing else: it runs on `LineageEventFilter` as it is |
+| 2. Writes | The command stage and the receive gate on the policy; admission by authoring class (SEC02, 0.2) already closes the device's write side. RouteLab can replace its command stopgap and its gatekeeper | A05, A06 | T33 (ambient actor) for the final form; an interim adapter over `withUserData` works today |
+| 3. Reads | The relation index on four stores; the "any of" leaf; query restriction; read-your-grants | A07, A08, A09 | T22 (filter combinators), Q02–Q05 and T27 (queries, positions) |
 | 4. Postgres target and RouteLab | Row-level security generated from permissions; RouteLab's 13 classes re-expressed and proven equal to its oracle | A10, A12 | Stage 3; RouteLab's decision D11 (membership removals as events) |
-| 5. Shape and time | Field visibility, aggregates, expiry, "as of", offline acceptance, decisions and audit, break-glass | A13, A14, A15 | The surfaces wave for `Api.can` |
+| 5. Shape and time | Field visibility on personal fields, aggregates, expiry, "as of", decisions and audit, break-glass | A13, A14, A15 | The surfaces (U01, U02) for `Api.can`; PD02 for personal fields |
 | Later, boxed | Nested groups with a flattened closure; capability tokens exported from a standing; keys | A16, A17, A18 | Only when a deployment needs them |
 
 Stages 1 and 2 are worth doing before the query registry exists: they need nothing that is not in the library
@@ -916,10 +950,13 @@ today, and they remove RouteLab's largest known gap (three mechanisms that can d
 
 ## 8. Todos
 
-In the format of `docs/plans/2026-12-10-rebuild-todos.md` (branch `docs/alchemy-comparison`); its "For every todo"
-block applies. Sizes: S under a day, M one to three days, L three to five days, XL more than a week.
+The bodies below are the detail; ids, milestones, dependencies and sizes are governed by
+[`../plans/2026-12-11-rebuild-plan.md`](../plans/2026-12-11-rebuild-plan.md), which wins where the two differ. Its
+"For every todo" block applies. Sizes: S under a day, M one to three days, L three to five days, XL more than a
+week. After review round 1: **A01 is folded into the identity-and-access record** (items 5–10 there, the rest in
+the decision register); **A02 is merged into I02** ("Actor value"); **A06 is the receive gate**.
 
-### A01. Record the authorization decisions
+### A01. Record the authorization decisions (folded into `2026-12-identity-and-access.md`)
 
 - **Goal:** the owner's answers written down so every later todo can cite them.
 - **Files:** new `docs/decisions/2026-12-authorization.md`.
@@ -930,14 +967,19 @@ block applies. Sizes: S under a day, M one to three days, L three to five days, 
 - **Out of scope:** any code.
 - **Depends on:** this study.
 - **Done when:** the file is merged and the target API sketch names `Access` in place of `Authz.byCone`.
+- **Review round 1:** no separate file. Items 5–10 of `../decisions/2026-12-identity-and-access.md` record the
+  decided parts (authoring classes, actor shape, three stages, context age, negating events, fail closed); the
+  rest are decision register entries DR-45 to DR-47. The target API now names `Access`.
 - **Size:** S. **Risk:** low.
 
-### A02. The authorization side of the actor contract
+### A02. The authorization side of the actor contract (merged into I02)
 
 - **Goal:** the seven things authorization receives (section 5.2) as one typed interface that the actor value
   from the authentication work satisfies.
+- **Merged into I02** ("Actor value", authentication study), which owns `src/Actor.ts`; the shape is fixed by
+  identity-and-access item 6. What follows is kept as the list of what I02 must also deliver for the policy.
 - **Files:** new `src/access/Subject.ts` (the interface the policy is typed by); `src/CommandBuilder.ts:324-327,
-  646-664` (an adapter from `withUserData` until T34); `src/SyncServer.ts:82-90` (`SyncGatekeeper.forCaller`
+  646-664` (an adapter from `withUserData` until T33); `src/SyncServer.ts:82-90` (`SyncGatekeeper.forCaller`
   receives the actor).
 - **In scope:** principal ids with tags; presented digests (`Access.Digest`, `Access.presents`); attributes;
   strength; `actingFor`; the position the identity facts were read at; the actor kinds (person, system,
@@ -974,7 +1016,7 @@ block applies. Sizes: S under a day, M one to three days, L three to five days, 
   `.where`, `.during`, `.asOf`; `Access.public`, `signedIn`, `self`, `fields`, `aggregate`, `custom`;
   `Access.policy(registry).tags().commands().queries().actorBacklinks().system()`; three-valued decisions;
   `Access.matrix` and its lock; lints (uncovered tag, command, exposed query; a payload condition on a `series`
-  tag; a grant tag with the `leaf` trait; a relation anchor that is not a horizon); policies and relations
+  tag; a terminal grant tag; a relation anchor that is not a horizon); policies and relations
   exported per domain and merged.
 - **Out of scope:** enforcement.
 - **Depends on:** A03.
@@ -987,29 +1029,33 @@ block applies. Sizes: S under a day, M one to three days, L three to five days, 
 - **Goal:** every command is authorized before its requirements, in the same context, with its own error.
 - **Files:** `src/CommandBuilder.ts:622-722` (the execute pipeline), `src/DomainPrecondition.ts`; new
   `src/access/Enforcer.ts` (`Access.layer`, `Access.allowAll` for tests).
-- **In scope:** stages 3 and 6 of section 5.5; `Forbidden` and masked `NotFound`; pinned permissions add their
-  sources to `captureContext`; requirements evaluated without the actor service (a type test proves a
-  requirement that reads it does not compile); actor-backlink binding; modes OFF, SHADOW, ON; a decision record
-  per check.
+- **In scope:** stages 3 and 6 of section 5.5; `Forbidden` and masked `NotFound`, with backlink targets
+  authorized before their existence is checked (finding B-23); pinned permissions add their sources to
+  `captureContext`; `maxContextAge` per permission; requirements evaluated in a context with the `Actor` service
+  removed, with a test that `Effect.serviceOption(Actor)` inside a requirement finds nothing and a lint that flags
+  it (finding B-18); actor-backlink binding; modes OFF, SHADOW, ON; a decision record per check.
 - **Out of scope:** reads; sync.
-- **Depends on:** A04; T32 (`emits` enforced) and T34 for the final form.
+- **Depends on:** A04; T32 (`emits` enforced) and T33 for the final form.
 - **Done when:** the fixture's commands are refused without a grant, allowed with one, refused after a
-  revocation; with `pin: true` an interleaved revocation conflicts (law A7); a command not in the policy cannot be
+  revocation; with `pin: true` an interleaved revocation conflicts (law:access-7); a command not in the policy cannot be
   run.
 - **Size:** M. **Risk:** medium.
 
-### A06. The sync gate from the policy
+### A06. The receive gate
 
-- **Goal:** `SyncCallerGate` implemented from permissions, so devices receive and send only what the policy
-  allows.
-- **Files:** new `src/access/Gate.ts`; `src/SyncServer.ts:56-90, 596, 649, 789` (call sites, unchanged in shape).
-- **In scope:** `canRead` from tag read permissions and the standing; `authorizeChain` from `append` permissions
-  and actor binding; `asOf: "RECEIPT" | "OCCURRED"` with a maximum lateness; `Selection.standing(policy)` so a
-  device holds its own grants and their revokers; refusals reported per chain.
-- **Out of scope:** device-key authentication; frames for `series` tags (after S07).
-- **Depends on:** A04; A07 for speed on large standings.
-- **Done when:** in the two-replica fixture a device with a revoked grant is refused new events under RECEIPT,
-  has earlier-occurred events accepted under OCCURRED, and is never sent another anchor's events (law A9).
+- **Goal:** what a device may *receive*, implemented from the policy; and the standing that admission (SEC02)
+  uses for device acts. Sync never re-authorizes stored events (identity-and-access items 1 and 5).
+- **Files:** new `src/access/Gate.ts`; `src/SyncServer.ts:56-90, 649, 789` (call sites, unchanged in shape).
+- **In scope:** `canRead` from tag read permissions and the standing; `Selection.standing(policy)` so a device
+  holds its own grants and their revokers; `Access.standingOf(actor)` exported for admission's standing check;
+  withholding personal-field keys the device may not read (with PD02). A fixture where a device that needs an
+  approval offline records a request event (`…Requested`) and a hub command decides it.
+- **Out of scope:** device-key authentication (I12); admission itself (SEC02); columnar batches for `series`
+  tags (after SC07).
+- **Depends on:** A04; A07 for speed on large standings; SEC02 for the shared standing computation.
+- **Done when:** in the two-replica fixture a device is never sent another anchor's events; a device's request
+  event is accepted at admission and decided by a hub command; law:access-9 (admission is exact) passes with
+  A11.
 - **Size:** M. **Risk:** medium.
 
 ### A07. The relation index in every store
@@ -1018,13 +1064,14 @@ block applies. Sizes: S under a day, M one to three days, L three to five days, 
   memory.
 - **Files:** PG (schema near :579-615, append near :2705), SQ (schema near :348-380, append near :1582-1720), KV
   (read index :364-421), Mem; new `src/access/RelationIndex.ts` (the pure row derivation); the contract tests.
-- **In scope:** `relation_edges` and `relation_revocations` as in section 4.4; rows derived in the append and in
+- **In scope:** `relation_edges` and `relation_revocations` as in section 4.4, a revocation row kept as a
+  tombstone if its event is deleted (finding B-02); rows derived in the append and in
   `insertReplicatedEvent`; declaration hash and rebuild; positions and `occurred_at` columns; the index plan in
   the evaluator; a capability so a store without it uses the scan plan; backlink paths on SQLite or a by-id leg
   walk there.
 - **Out of scope:** a general `(tag, ancestor)` index on SQLite; the child index.
 - **Depends on:** A03; T19 or whichever todo unifies the append pipeline (one place to derive rows).
-- **Done when:** law A1 passes on all four stores with the index on and off; a check on Postgres is one index
+- **Done when:** law:access-1 passes on all four stores with the index on and off; a check on Postgres is one index
   lookup in `EXPLAIN`.
 - **Size:** L. **Risk:** medium (four stores in step).
 
@@ -1043,13 +1090,13 @@ block applies. Sizes: S under a day, M one to three days, L three to five days, 
 ### A09. Query restriction
 
 - **Goal:** `Queries.run` and `Queries.watch` return only what the actor may read.
-- **Files:** the query module (T26); `src/access/Restrict.ts`.
+- **Files:** the query module (Q02); `src/access/Restrict.ts`.
 - **In scope:** the four cases of section 5.6; leaf splitting by tag permission; restriction of live queries when
   the standing changes (re-evaluate on a grant or revoker touching the actor); the build-time check that a
   materialisation's key determines access; read-your-grants through commit tokens.
 - **Out of scope:** fields (A13); Postgres row-level security (A10).
-- **Depends on:** A04, A07, A08; T26, T27.
-- **Done when:** laws A2 and A6 pass for the fixture's queries on every store; a materialised query keyed by
+- **Depends on:** A04, A07, A08; Q03, T27.
+- **Done when:** laws law:access-2 and law:access-6 pass for the fixture's queries on every store; a materialised query keyed by
   something that does not determine access is refused at `Model.make`.
 - **Size:** L. **Risk:** high (non-interference is the law most likely to find real leaks).
 
@@ -1063,19 +1110,19 @@ block applies. Sizes: S under a day, M one to three days, L three to five days, 
   DISABLE; OFF, SHADOW, ON.
 - **Out of scope:** GraphQL specifics; RouteLab's classes (A12).
 - **Depends on:** A07, A09, T36 to T40 (accelerated queries).
-- **Done when:** law A1 includes the generated SQL as a fourth plan and passes; an unchanged policy plans no
+- **Done when:** law:access-1 includes the generated SQL as a fourth plan and passes; an unchanged policy plans no
   statement.
 - **Size:** L. **Risk:** medium.
 
 ### A11. The access laws in `Verify`
 
-- **Goal:** laws A1 to A9 as library tests any model gets.
+- **Goal:** laws law:access-1 to law:access-9 as library tests any model gets.
 - **Files:** the testing package: new `Verify/access.ts`; generators for actors, grants and revocations on top
   of V01.
-- **In scope:** `Verify.access(policy, { registry, stores })`; the adversarial generator of A3; canaries for A6;
+- **In scope:** `Verify.access(policy, { registry, stores })`; the adversarial generator of law:access-3; canaries for law:access-6;
   counterexamples that print the history, the actor and the witness.
 - **Out of scope:** user-written access rules.
-- **Depends on:** V01; A03 for A1, A3, A4, A5, A8; A05 for A7; A06 for A9; A09 for A2, A6.
+- **Depends on:** V01; A03 for law:access-1, law:access-3, law:access-4, law:access-5, law:access-8; A05 for law:access-7; A06 for law:access-9; A09 for law:access-2, law:access-6.
 - **Done when:** each law fails on a seeded defect (a holder leg pointed at `addedBy`; a revocation table hidden
   from the check; an unkeyed materialisation) and passes on the fixture.
 - **Size:** L, delivered in three parts as its dependencies land. **Risk:** medium.
@@ -1098,20 +1145,22 @@ block applies. Sizes: S under a day, M one to three days, L three to five days, 
 - **Goal:** a field the actor may not read is absent, and aggregate access is explicit.
 - **Files:** `src/access/Fields.ts`; the payload decode path of each store (one place after T24); the query
   module.
-- **In scope:** `Access.fields` per tag; masked decoding; `personal` outputs on accelerated queries;
-  `Access.aggregate` with an optional minimum group size; law A2 extended to fields.
-- **Out of scope:** sealed payloads and keys (the 2026-08 cipher seam).
-- **Depends on:** A09, T24.
+- **In scope:** `Access.fields` per tag, allowed only on personal fields (the lint refuses a plain field,
+  finding B-04); masked decoding as `Personal.Redacted`; `personal` outputs on accelerated queries;
+  `Access.aggregate` with an optional minimum group size; law:access-2 extended to fields.
+- **Out of scope:** the commitment encoding and key store themselves (PD02).
+- **Depends on:** A09, T24, PD02.
 - **Done when:** a fold that reads a masked field fails to type-check or receives `Option.none`, by decision in
   the todo; the non-interference law covers a personal field.
 - **Size:** M. **Risk:** medium.
 
 ### A14. Time: expiry, "as of", windows
 
-- **Goal:** the five time checks (C18, C19, C24, C32, C33) have one implementation.
+- **Goal:** the time checks (AC18, AC19, AC24, AC32; AC33 is now admission's) have one implementation.
 - **Files:** `src/access/Time.ts`; the relation index's `occurred_at` columns (A07).
-- **In scope:** `liveWhile` with a supplied clock; `.asOf`; `.during(anchor, window)`; maximum lateness; tests
-  with skewed device clocks.
+- **In scope:** `liveWhile` with a supplied clock; `.asOf` for reads and hub commands; `.during(anchor,
+  window)`; tests with skewed device clocks showing a backdated `occurredAt` never extends a grant (finding B-11).
+  Offline acceptance by "as of" is gone (identity-and-access item 1).
 - **Out of scope:** a trusted time source for devices.
 - **Depends on:** A04, A07.
 - **Done when:** a grant that expires between check and append is handled by the declared rule on both paths.
@@ -1156,7 +1205,7 @@ block applies. Sizes: S under a day, M one to three days, L three to five days, 
 - **Goal:** administrators define roles at run time without a deployment.
 - **Files:** a note, then `src/access/Permission.ts`.
 - **In scope:** a role-definition query; `.as(role)` resolved against it; the lock file's treatment of
-  data-defined roles; law A2 with changing definitions.
+  data-defined roles; law:access-2 with changing definitions.
 - **Out of scope:** user-defined relations.
 - **Depends on:** A04, A09.
 - **Done when:** decided, with one example.
@@ -1172,16 +1221,16 @@ block applies. Sizes: S under a day, M one to three days, L three to five days, 
    in the append, no lag). If the query registry gets an in-transaction materialisation policy, it can be that.
 3. **Masking a refused target as not found** hides existence but makes support harder. The default proposed here:
    `NotFound` when the actor has no read permission on the target, `Forbidden` when they can read it but not act.
-4. **Does a requirement ever legitimately need the actor?** "The reviewer cannot be the author" compares two
+4. **Decided (identity-and-access item 7).** **Does a requirement ever legitimately need the actor?** "The reviewer cannot be the author" compares two
    people named in the data, and the acting person happens to be one. Proposed: it is a requirement over the
    input, with the actor's id passed into the input by the handler's caller, so the rule stays "whoever acts".
 5. **Pinned authorization and free appends** (section 5.5): confirm that unpinned is the default.
-6. **Offline acceptance by occurrence time** trusts the device's clock up to the maximum lateness. Is that
+6. **Decided (identity-and-access items 1 and 5).** **Offline acceptance by occurrence time** trusts the device's clock up to the maximum lateness. Is that
    acceptable for RouteLab's observations, or should the hub accept only what was recorded causally before the
    device learned of the revocation?
 7. **Organisation membership in RouteLab** must become events (its D11) before stage 4 means anything there.
-8. **The list of section 5.2** (what authorization receives) has to be agreed with the authentication study,
-   which was written in parallel and not read here. The likely points of friction: whether identity facts not
+8. **Decided (identity-and-access item 6).** **The list of section 5.2** (what authorization receives) has to be
+   agreed with the authentication study, which was written in parallel and not read here. The likely points of friction: whether identity facts not
    held as events carry their own "as of" time, and who owns the digest function for presented credentials.
 
 ## 10. Sources
