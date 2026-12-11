@@ -43,7 +43,8 @@
  * can fire on a safe command and skipping can keep an irrelevant one; neither
  * drops a command that can affect a rule.
  *
- * Out of scope here: rules under merge (V07), the model report (V08).
+ * {@link failuresHere} checks the rules on one store as it stands: `laws/Replicas.ts`
+ * re-checks them on merged replicas (V07). Out of scope here: the model report (V08).
  *
  * @module
  */
@@ -136,23 +137,24 @@ export const describeUnpinned = (finding: Unpinned): string =>
 		? `pins no filter over the rule's sources (${finding.sources.join(", ")})`
 		: `no probe reached its captureContext, so its pins are unknown (a \`probeSetup\` with events its inputs can name lets it be probed)`)
 
-/** Where an always or stable rule fails, in a shortest history. */
-export type Counterexample =
+/** Where an always or stable rule fails in one history: the instance and its answers. */
+export type Failure =
 	| {
 			readonly _tag: "Always"
-			readonly history: ReadonlyArray<Explore.Step>
 			readonly params: unknown
 			readonly answer: unknown
 	  }
 	| {
 			readonly _tag: "Stable"
-			readonly history: ReadonlyArray<Explore.Step>
 			readonly params: unknown
 			/** The ids of the query's source events in the smaller down-set, and its answer. */
 			readonly before: { readonly sources: ReadonlyArray<string>; readonly answer: unknown }
 			/** The same in the larger one. */
 			readonly after: { readonly sources: ReadonlyArray<string>; readonly answer: unknown }
 	  }
+
+/** Where an always or stable rule fails, in a shortest history. */
+export type Counterexample = Failure & { readonly history: ReadonlyArray<Explore.Step> }
 
 /** How one rule fared. */
 export type Verdict =
@@ -363,6 +365,120 @@ interface Tracker {
 	readonly seen: Map<string, boolean>
 }
 
+/** The down-sets of a history's DAG, as sets of indices (at most `limit`). */
+const downSetsOf = (view: HistoryView, limit: number): ReadonlyArray<ReadonlySet<number>> =>
+	[...Orders.downSets(view.dag, { limit })].map((set) => new Set(set))
+
+/** What checking one rule in one history found: a failure, a sometimes rule reached, or nothing. */
+type Found =
+	| { readonly _tag: "Fails"; readonly failure: Failure }
+	| { readonly _tag: "Reached"; readonly params: unknown; readonly answer: unknown }
+	| undefined
+
+/**
+ * Checks `tracker`'s rule in one history (the store in context, read as
+ * `view`), counting its checks and caching `holds` across histories; stops at
+ * the first instance that fails an always or stable rule, or reaches a
+ * sometimes rule.
+ */
+const checkView = (tracker: Tracker, view: HistoryView, downSets: ReadonlyArray<ReadonlySet<number>>) =>
+	Effect.gen(function* () {
+		const { rule } = tracker
+		const node = (i: number) => view.events[i]!
+		const ids = (indices: ReadonlyArray<number>) => indices.map((i) => node(i).id as string)
+		const fold = rule.over.fold
+		const holds = rule.holds as (value: unknown, params: unknown) => boolean
+		for (const instance of yield* instancesOf(rule, view)) {
+			tracker.checks++
+			const answerOf = (sources: ReadonlyArray<number>) => fold.run(sources.map(node))
+			/** `holds` of `value`, computed once per key across histories. */
+			const decide = (key: string, value: () => unknown): boolean => {
+				const cached = tracker.seen.get(key)
+				if (cached !== undefined) return cached
+				tracker.distinct++
+				const result = holds(value(), instance.params)
+				tracker.seen.set(key, result)
+				return result
+			}
+			const paramsKey = JSON.stringify(instance.params)
+
+			if (rule.kind === "always" || rule.kind === "sometimes") {
+				const key = `${paramsKey}|${ids(instance.sources).join(",")}`
+				const answer = answerOf(instance.sources)
+				const ok = decide(key, () => answer)
+				if (rule.kind === "always" && !ok)
+					return { _tag: "Fails", failure: { _tag: "Always", params: instance.params, answer } } satisfies Found
+				if (rule.kind === "sometimes" && ok) return { _tag: "Reached", params: instance.params, answer } satisfies Found
+				continue
+			}
+
+			// stable: the distinct source sets of the down-sets holding the
+			// instance's event, each pair one inside the other.
+			const at = instance.id === undefined ? undefined : view.events.findIndex((n) => n.id === instance.id)
+			const projections = new Map<string, ReadonlyArray<number>>()
+			for (const set of downSets) {
+				if (at !== undefined && !set.has(at)) continue
+				const inside = instance.sources.filter((i) => set.has(i))
+				projections.set(inside.join(","), inside)
+			}
+			const sets = [...projections.values()].sort((a, b) => a.length - b.length)
+			const members = new Map(sets.map((set) => [set, new Set(set)]))
+			for (const before of sets) {
+				for (const after of sets) {
+					const larger = members.get(after)!
+					if (after.length < before.length || !before.every((i) => larger.has(i))) continue
+					const key = `${paramsKey}|${ids(before).join(",")}|${ids(after).join(",")}`
+					const answers = { before: answerOf(before), after: answerOf(after) }
+					if (!decide(key, () => answers))
+						return {
+							_tag: "Fails",
+							failure: {
+								_tag: "Stable",
+								params: instance.params,
+								before: { sources: ids(before), answer: answers.before },
+								after: { sources: ids(after), answer: answers.after },
+							},
+						} satisfies Found
+				}
+			}
+		}
+		return undefined as Found
+	})
+
+/**
+ * Checks every always and stable rule on the store in context, as one
+ * history (a merged replica, say: `laws/Replicas.ts` re-checks the rules
+ * after replicas converge, V07): per rule, in order, its first failure, or
+ * `undefined` when it holds there. A sometimes rule is `undefined`.
+ * `downSets` caps the down-sets enumerated for a stable rule (default 10 000).
+ */
+export const failuresHere = (
+	rules: ReadonlyArray<AnyRule>,
+	registry: SealedEventRegistry,
+	options: { readonly downSets?: number } = {}
+): Effect.Effect<ReadonlyArray<Failure | undefined>, never, EventStore> =>
+	Effect.gen(function* () {
+		const view = yield* readHistory(registry)
+		const downSets = rules.some((rule) => rule.kind === "stable") ? downSetsOf(view, options.downSets ?? 10_000) : []
+		return yield* Effect.forEach(rules, (rule) =>
+			rule.kind === "sometimes"
+				? Effect.succeed(undefined)
+				: Effect.map(
+						checkView({ rule, verdict: undefined, checks: 0, distinct: 0, seen: new Map() }, view, downSets),
+						(found) => (found?._tag === "Fails" ? found.failure : undefined)
+					)
+		)
+	})
+
+/** A rule's query answer at `params` on the store in context (its sources folded in `(occurredAt, id)` order). */
+export const answerHere = (rule: AnyRule, params: unknown): Effect.Effect<unknown, never, EventStore> =>
+	Effect.gen(function* () {
+		const store = yield* EventStore
+		const sources = rule.over.sources(params) as FilterExpr<SealedEventRegistry>
+		const read = Array.from(yield* Effect.orDie(Effect.flatMap(store.queryStream(sources), Stream.runCollect)))
+		return rule.over.fold.run((read as ReadonlyArray<StoredNode>).slice().sort(byOccurredAtThenId))
+	})
+
 /**
  * Checks every rule of `model` over the explored histories and reports each
  * one's verdict, with the lint's findings and the commands skipped; never
@@ -402,75 +518,11 @@ const evaluateWith = (model: RuleModel, options: CheckOptions, footprints: Footp
 				history,
 				Effect.gen(function* () {
 					const view = yield* readHistory(registry)
-					const node = (i: number) => view.events[i]!
-					const ids = (indices: ReadonlyArray<number>) => indices.map((i) => node(i).id as string)
-					const downSets = needsDownSets ? [...Orders.downSets(view.dag, { limit })].map((set) => new Set(set)) : []
+					const downSets = needsDownSets ? downSetsOf(view, limit) : []
 					for (const tracker of open) {
-						const { rule } = tracker
-						const fold = rule.over.fold
-						const holds = rule.holds as (value: unknown, params: unknown) => boolean
-						for (const instance of yield* instancesOf(rule, view)) {
-							if (tracker.verdict !== undefined) break
-							tracker.checks++
-							const answerOf = (sources: ReadonlyArray<number>) => fold.run(sources.map(node))
-							/** `holds` of `value`, computed once per key across histories. */
-							const decide = (key: string, value: () => unknown): boolean => {
-								const cached = tracker.seen.get(key)
-								if (cached !== undefined) return cached
-								tracker.distinct++
-								const result = holds(value(), instance.params)
-								tracker.seen.set(key, result)
-								return result
-							}
-							const paramsKey = JSON.stringify(instance.params)
-
-							if (rule.kind === "always" || rule.kind === "sometimes") {
-								const key = `${paramsKey}|${ids(instance.sources).join(",")}`
-								const answer = answerOf(instance.sources)
-								const ok = decide(key, () => answer)
-								if (rule.kind === "always" && !ok)
-									tracker.verdict = {
-										_tag: "Broken",
-										counterexample: { _tag: "Always", history, params: instance.params, answer },
-									}
-								if (rule.kind === "sometimes" && ok)
-									tracker.verdict = { _tag: "Reached", history, params: instance.params, answer }
-								continue
-							}
-
-							// stable: the distinct source sets of the down-sets holding the
-							// instance's event, each pair one inside the other.
-							const at = instance.id === undefined ? undefined : view.events.findIndex((n) => n.id === instance.id)
-							const projections = new Map<string, ReadonlyArray<number>>()
-							for (const set of downSets) {
-								if (at !== undefined && !set.has(at)) continue
-								const inside = instance.sources.filter((i) => set.has(i))
-								projections.set(inside.join(","), inside)
-							}
-							const sets = [...projections.values()].sort((a, b) => a.length - b.length)
-							const members = new Map(sets.map((set) => [set, new Set(set)]))
-							search: for (const before of sets) {
-								for (const after of sets) {
-									const larger = members.get(after)!
-									if (after.length < before.length || !before.every((i) => larger.has(i))) continue
-									const key = `${paramsKey}|${ids(before).join(",")}|${ids(after).join(",")}`
-									const answers = { before: answerOf(before), after: answerOf(after) }
-									if (!decide(key, () => answers)) {
-										tracker.verdict = {
-											_tag: "Broken",
-											counterexample: {
-												_tag: "Stable",
-												history,
-												params: instance.params,
-												before: { sources: ids(before), answer: answers.before },
-												after: { sources: ids(after), answer: answers.after },
-											},
-										}
-										break search
-									}
-								}
-							}
-						}
+						const found = yield* checkView(tracker, view, downSets)
+						if (found?._tag === "Fails") tracker.verdict = { _tag: "Broken", counterexample: { ...found.failure, history } }
+						if (found?._tag === "Reached") tracker.verdict = { _tag: "Reached", history, params: found.params, answer: found.answer }
 					}
 				}),
 				options
