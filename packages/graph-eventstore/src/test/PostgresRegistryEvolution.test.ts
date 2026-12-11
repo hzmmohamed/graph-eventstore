@@ -23,6 +23,7 @@ import {
 import type { SealedEventRegistry } from "../EventRegistry.js"
 import type { EventIdBrand } from "../GraphNode.js"
 import type { Trip } from "./registryEvolutionFixtures.js"
+import { storedFormOf } from "./storedForm.js"
 
 const table = "evolution_events"
 
@@ -68,10 +69,10 @@ describePg("Postgres: addBacklink migrations", () => {
 				])
 
 				const trip = (yield* store.getById(oldTrip.id)) as unknown as Trip
-				expect(trip.immediateBacklinkIds.network).toBe(network.id)
-				expect(trip.immediateBacklinkIds.originRoute).toEqual(Option.some(route.id))
-				expect(trip.immediateBacklinkIds.note).toEqual(Option.none())
-				expect(trip.encodedBacklinks).toEqual({ route: route.id })
+				expect(trip.parents.network).toBe(network.id)
+				expect(trip.parents.originRoute).toBe(route.id)
+				expect(trip.parents.note).toBeUndefined()
+				expect((yield* storedFormOf(oldTrip.id)).parents).toEqual({ route: route.id })
 
 				// The events table itself is untouched.
 				const sql = yield* SqlClient.SqlClient
@@ -183,9 +184,9 @@ describePg("Postgres: addBacklink migrations", () => {
 				})
 			const view = (trip: Trip) => ({
 				id: trip.id,
-				network: trip.immediateBacklinkIds.network,
-				originRoute: trip.immediateBacklinkIds.originRoute,
-				note: trip.immediateBacklinkIds.note,
+				network: trip.parents.network,
+				originRoute: trip.parents.originRoute,
+				note: trip.parents.note,
 			})
 			/** Every trip, read by `query` in a fresh store (an empty migration cache). */
 			const readAll = Effect.gen(function* () {

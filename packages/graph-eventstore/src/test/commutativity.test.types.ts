@@ -8,7 +8,9 @@ import { Effect, Option, Schema as S } from "effect"
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventRegistry } from "../EventRegistry.js"
 
-import type { EventIdBrand, LiveEventNodeSingle } from "../GraphNode.js"
+import type { EventIdBrand } from "../GraphNode.js"
+import type { StoredEventSingle } from "../Event.js"
+import { ghostsOf } from "../GraphNode.js"
 
 const P = S.Struct({})
 const DIRECTION = ["RouteDocumented", "RouteReturnDirectionDocumented"] as const
@@ -66,12 +68,12 @@ const evolved = legacy
 		key: "direction",
 		target: DIRECTION,
 		required: true,
-		migrate: (event) => Effect.succeed(event.immediateBacklinkIds.route),
+		migrate: (event) => Effect.succeed(event.parents.route),
 	})
 	.addBacklink("Legacy", {
 		key: "maybeDirection",
 		target: DIRECTION,
-		migrate: (event) => Effect.succeed(Option.some(event.immediateBacklinkIds.direction)),
+		migrate: (event) => Effect.succeed(Option.some(event.parents.direction)),
 	})
 
 // The added unions flow into path builders like a union declared in `.add`.
@@ -96,29 +98,28 @@ legacy.addBacklink("Legacy", {
 	required: true,
 	migrate: (event) =>
 		// @ts-expect-error -- migrate returns an id of a member, not of another tag
-		event.backlinks.route.pipe(Effect.map((route) => route.immediateBacklinkIds.org)),
+		event.backlinks.route.pipe(Effect.map((route) => route.parents.org)),
 })
 
 legacy.addBacklink("Legacy", {
 	key: "direction",
 	target: DIRECTION,
 	// @ts-expect-error -- an optional union migration returns an Option
-	migrate: (event) => Effect.succeed(event.immediateBacklinkIds.route),
+	migrate: (event) => Effect.succeed(event.parents.route),
 })
 
 // Readers get a polymorphic ghost (`narrow`, `match`), writers may link any member.
-declare const node: LiveEventNodeSingle<typeof evolved, "Legacy">
-node.backlinks.direction.narrow("RouteReturnDirectionDocumented")
-node.backlinks.maybeDirection.pipe(
+declare const node: StoredEventSingle<typeof evolved, "Legacy">
+ghostsOf(evolved, node).direction.narrow("RouteReturnDirectionDocumented")
+ghostsOf(evolved, node).maybeDirection.pipe(
 	Effect.flatMap(
 		Option.match({ onNone: () => Effect.void, onSome: (ghost) => ghost.narrow("RouteDocumented") })
 	)
 )
 const required: EventIdBrand<"RouteDocumented"> | EventIdBrand<"RouteReturnDirectionDocumented"> =
-	node.immediateBacklinkIds.direction
-const optional: Option.Option<
-	EventIdBrand<"RouteDocumented"> | EventIdBrand<"RouteReturnDirectionDocumented">
-> = node.immediateBacklinkIds.maybeDirection
+	node.parents.direction
+const optional: EventIdBrand<"RouteDocumented"> | EventIdBrand<"RouteReturnDirectionDocumented"> | undefined =
+	node.parents.maybeDirection
 
 declare const route: EventIdBrand<"RouteDocumented">
 declare const returnDirection: EventIdBrand<"RouteReturnDirectionDocumented">

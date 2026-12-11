@@ -50,7 +50,7 @@ import { filterMatcher } from "../FilterMatch.js"
 import { EventStore } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
-import { ownPositions, sequencePosition, sequenceRange } from "../Position.js"
+import { ownPositions, sequencePosition, sequenceRange, sequenceOf } from "../Position.js"
 import { eventIdFields } from "../StoreSchemas.js"
 
 import type { RequirementViolation } from "../CommandBuilder.js"
@@ -332,17 +332,17 @@ const eventsOf = (registry: SealedEventRegistry) =>
 		const store = yield* EventStore
 		const tags = Object.keys(registry.events)
 		const nodes = (yield* Effect.forEach(tags, (tag) =>
-			Effect.orDie(Effect.flatMap(store.query(makeLineageEventFilter(registry, tag, {})), Stream.runCollect))
+			Effect.orDie(Effect.flatMap(store.query(makeLineageEventFilter(registry, tag, {}), { decode: false }), Stream.runCollect))
 		))
 			.flat()
-			.sort((a, b) => a.sequenceNumber - b.sequenceNumber)
+			.sort((a, b) => sequenceOf(a) - sequenceOf(b))
 		const ancestors = new Map<string, ReadonlyArray<string>>()
 		return nodes.map((node): StoredEvent => {
-			const parents = Object.values(node.encodedBacklinks)
+			const parents = Object.values(node.parents)
 			const closure = [...new Set(parents.flatMap((parent) => [parent, ...(ancestors.get(parent) ?? [])]))]
 			ancestors.set(node.id, closure)
 			return {
-				sequence: node.sequenceNumber,
+				sequence: sequenceOf(node),
 				matchable: {
 					id: node.id,
 					tag: node.tag,

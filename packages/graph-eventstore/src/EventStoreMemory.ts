@@ -23,7 +23,7 @@ import type { Scope } from "effect"
 import { positionSequence, seqPositionFor, sequenceBounds, sequenceStart } from "./Position.js"
 import { filterMatcher } from "./FilterMatch.js"
 
-import type { PositionFromAnotherInstance, QueryBounds, SubscribeOptions } from "./Position.js"
+import type { Position, PositionFromAnotherInstance, QueryBounds, SubscribeOptions } from "./Position.js"
 
 import { ChainExecutionError } from "./DraftEventChain.js"
 import { makeBacklinkMigrator } from "./BacklinkMigration.js"
@@ -33,10 +33,10 @@ import { backlinkTagMismatch } from "./EventRegistry.js"
 import { hashEvent, toWireBacklinks, toWireEventId } from "./EventHash.js"
 import {
 	buildEncodedEventNode,
-	buildLiveEventNode as buildLiveEventNodeShared,
+	buildStoredEvent,
 	decodeStoredPayload,
 	reportUndecodable,
-} from "./LiveEventNodeBuilder.js"
+} from "./Event.js"
 import {
 	EventStore,
 	getByIdWithTag,
@@ -76,7 +76,8 @@ import type {
 	SequenceNumber,
 } from "./StoreCapabilities.js"
 import type { ReplicationResult } from "./SyncPorts.js"
-import type { EventIdBrand, LiveEventNode } from "./GraphNode.js"
+import type { EventIdBrand } from "./GraphNode.js"
+import type { RawEventRecord, StoredEvent } from "./Event.js"
 import {
 	type FilterExpr,
 	type LineageEventFilter,
@@ -230,8 +231,9 @@ const decodeNode = <
 	Tag extends keyof Reg["events"] & string = keyof Reg["events"] & string,
 >(
 	registry: Reg,
-	node: EventNode
-): Result.Result<LiveEventNode<Reg, Tag>, UndecodableEvent> =>
+	node: EventNode,
+	positionOf: (seq: number) => Position
+): Result.Result<StoredEvent<Reg, Tag>, UndecodableEvent> =>
 	Result.map(
 		decodeStoredPayload(registry, {
 			id: node.id,
@@ -241,36 +243,34 @@ const decodeNode = <
 			rev: node.rev,
 		}),
 		(payload) =>
-			buildLiveEventNodeShared<Reg, Tag>(
-				registry,
-				{
-					id: node.id,
-					tag: node.tag,
-					backlinks: node.backlinks,
-					sequenceNumber: node.sequenceNumber,
-					occurredAt: node.occurredAt,
-					persistedAt: node.persistedAt,
-					syncedAt: node.syncedAt,
-					ancestorClosure: node.flatIds,
-					rev: node.rev,
-				},
-				payload,
-				node.payload
-			)
+			buildStoredEvent<Reg, Tag>(registry, rawOf(node, positionOf), payload)
 	)
+
+/** A held node as the store-agnostic raw record, at its position in this store. */
+const rawOf = (node: EventNode, positionOf: (seq: number) => Position): RawEventRecord => ({
+	id: node.id,
+	tag: node.tag,
+	backlinks: node.backlinks,
+	position: positionOf(node.sequenceNumber),
+	occurredAt: node.occurredAt,
+	persistedAt: node.persistedAt,
+	ancestorClosure: node.flatIds,
+	rev: node.rev,
+})
 
 /**
  * {@link decodeNode} for reads that cannot report per event: a node that does
  * not decode dies with the named defect `StoredPayloadUndecodable`.
  */
-const toLiveEventNode = <
+const toStoredEvent = <
 	Reg extends SealedEventRegistry,
 	Tag extends keyof Reg["events"] & string = keyof Reg["events"] & string,
 >(
 	registry: Reg,
-	node: EventNode
-): Effect.Effect<LiveEventNode<Reg, Tag>> =>
-	Result.match(decodeNode<Reg, Tag>(registry, node), {
+	node: EventNode,
+	positionOf: (seq: number) => Position
+): Effect.Effect<StoredEvent<Reg, Tag>> =>
+	Result.match(decodeNode<Reg, Tag>(registry, node, positionOf), {
 		onSuccess: Effect.succeed,
 		onFailure: (undecodable) => Effect.die(undecodable.toDefect()),
 	})
@@ -285,9 +285,10 @@ const decodeOrReport = <
 >(
 	registry: Reg,
 	node: EventNode,
+	positionOf: (seq: number) => Position,
 	onUndecodable: OnUndecodable | undefined
-): Effect.Effect<Option.Option<LiveEventNode<Reg, Tag>>> =>
-	reportUndecodable(decodeNode<Reg, Tag>(registry, node), onUndecodable)
+): Effect.Effect<Option.Option<StoredEvent<Reg, Tag>>> =>
+	reportUndecodable(decodeNode<Reg, Tag>(registry, node, positionOf), onUndecodable)
 
 /**
  * What the matcher needs of a stored node. A node with backlinks but no
@@ -393,7 +394,7 @@ export const make = <Reg extends SealedEventRegistry>(
 		/** The stored event as is — added backlinks NOT yet migrated. */
 		const getByIdRaw = <R extends Reg, T extends keyof R["events"] & string>(
 			id: string
-		): Effect.Effect<LiveEventNode<R, T>, EventNotFoundError | PersistedStorageError, never> =>
+		): Effect.Effect<StoredEvent<R, T>, EventNotFoundError | PersistedStorageError, never> =>
 			Effect.tx(TxRef.get(stateRef)).pipe(
 				Effect.flatMap((state) =>
 					Option.match(nodeOf(state, id), {
@@ -401,7 +402,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						// TS limitation (TS2345): `R extends Reg` is this call's own
 						// narrower generic, and the module's one `eventRegistry: Reg`
 						// can't be narrowed to an arbitrary caller's `R` without a cast.
-						onSome: (node) => toLiveEventNode<R, T>(eventRegistry as never, node),
+						onSome: (node) => toStoredEvent<R, T>(eventRegistry as never, node, positionOf),
 					})
 				),
 				Effect.mapError((e) =>
@@ -417,7 +418,7 @@ export const make = <Reg extends SealedEventRegistry>(
 
 		const getById = <R extends Reg, T extends keyof R["events"] & string>(
 			id: string
-		): Effect.Effect<LiveEventNode<R, T>, EventNotFoundError | PersistedStorageError, never> =>
+		): Effect.Effect<StoredEvent<R, T>, EventNotFoundError | PersistedStorageError, never> =>
 			getByIdRaw<R, T>(id).pipe(Effect.flatMap((node) => migrator.apply(node)))
 
 		/** Stored events as rule checking reads them: added backlinks derived. */
@@ -427,14 +428,14 @@ export const make = <Reg extends SealedEventRegistry>(
 					Effect.map(([node, state]) => ({
 						id,
 						tag: node.tag,
-						backlinks: presentBacklinks(node.immediateBacklinkIds),
+						backlinks: presentBacklinks(node.parents),
 						backlinkPaths: nodeOf(state, id).pipe(
 							Option.match({
 								onNone: () => ({}),
 								onSome: (stored) => stored.backlinkPaths,
 							})
 						),
-						ancestorClosure: node.ancestorClosure,
+						ancestorClosure: node.ancestors,
 					}))
 				),
 			withTag: (ids, tag) =>
@@ -458,7 +459,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			fromSequenceNumber?: number,
 			readOptions?: QueryOptions
 		): Effect.Effect<
-			Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
+			Stream.Stream<StoredEvent<Reg, TagsOfFilter<F>>, PersistedStorageError>,
 			PersistedStorageError
 		> =>
 			Effect.tx(TxRef.get(stateRef)).pipe(
@@ -472,6 +473,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							decodeOrReport<Reg, TagsOfFilter<F>>(
 								eventRegistry,
 								node,
+								positionOf,
 								readOptions?.onUndecodable
 							)
 						),
@@ -516,10 +518,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				Effect.map((filtered) =>
 					Stream.fromIterable(filtered).pipe(
 						Stream.map((node) =>
-							buildEncodedEventNode<TagsOfFilter<F>>(
-								{ ...node, ancestorClosure: node.flatIds },
-								node.payload
-							)
+							buildEncodedEventNode<TagsOfFilter<F>>(rawOf(node, positionOf), node.payload)
 						)
 					)
 				),
@@ -622,6 +621,7 @@ export const make = <Reg extends SealedEventRegistry>(
 								decodeOrReport<Reg, TagsOfFilter<Filters>>(
 									eventRegistry,
 									node,
+									positionOf,
 									options?.onUndecodable
 								)
 							),
@@ -632,7 +632,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				return Stream.concat(backlog, live).pipe(
 					Stream.map((event) => ({
 						event,
-						position: positionOf(event.sequenceNumber),
+						position: event.stored.position,
 					}))
 				)
 			})

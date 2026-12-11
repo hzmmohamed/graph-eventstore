@@ -17,7 +17,7 @@ import { SyncInbox, SyncQueue, SyncStatus } from "./SyncPorts.js"
 import type { Brand, Scope, Stream } from "effect"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { UndecodableEvent } from "./EventStore.js"
-import type { LiveEventNode } from "./GraphNode.js"
+import type { StoredEvent } from "./Event.js"
 import type { EventDeletionRefused, PersistedStorageError } from "./StoreErrors.js"
 
 /** A store's number for an event's place in its order (a `Sequenced` store's). */
@@ -28,7 +28,7 @@ export type SequenceNumber = number & Brand.Brand<"SequenceNumber">
  * row this build cannot decode, with an estimate of its stored size.
  */
 export interface RangeItem {
-	readonly item: LiveEventNode<SealedEventRegistry, string> | UndecodableEvent
+	readonly item: StoredEvent<SealedEventRegistry, string> | UndecodableEvent
 	/** Stored size of the row's JSON columns (payload, backlinks, flat_ids), in bytes. */
 	readonly storedBytes: number
 }

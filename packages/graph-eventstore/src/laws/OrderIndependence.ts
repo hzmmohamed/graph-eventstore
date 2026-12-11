@@ -49,7 +49,7 @@ import * as Orders from "./Orders.js"
 
 import type { SealedEventRegistry } from "../EventRegistry.js"
 import type { Fold, FoldKind } from "../Fold.js"
-import type { LiveEventNode } from "../GraphNode.js"
+import type { StoredEvent } from "../Event.js"
 import type { AnswerOf, ParamsOf, Query } from "../Query.js"
 
 // ============================================================================
@@ -458,7 +458,7 @@ export interface GeneratedHistory {
 }
 
 /** An event a query folds, as the options see it. */
-export type QueryEvent = LiveEventNode<SealedEventRegistry>
+export type QueryEvent = StoredEvent<SealedEventRegistry>
 
 /** Options of {@link orderIndependent}. */
 export interface QueryLawOptions<P, A>

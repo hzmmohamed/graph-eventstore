@@ -35,6 +35,8 @@ import {
 import type { SealedEventRegistry } from "../EventRegistry.js"
 import type { EventIdBrand } from "../GraphNode.js"
 import type { Trip } from "./registryEvolutionFixtures.js"
+import { ghostsOf } from "../GraphNode.js"
+import { storedFormOf } from "./storedForm.js"
 
 // ============================================================================
 // Store layers
@@ -53,21 +55,23 @@ const stores = [
 const readOldTrip = Effect.gen(function* () {
 	const store = yield* seed
 	const trip = (yield* store.getById(oldTrip.id)) as unknown as Trip
-	const viaGhost = yield* trip.backlinks.network.id
-	const originRoute = yield* trip.backlinks.originRoute
+	const ghosts = ghostsOf(registry, trip)
+	const viaGhost = yield* ghosts.network.id
+	const originRoute = yield* ghosts.originRoute
+	const stored = yield* storedFormOf(oldTrip.id)
 	return {
-		network: trip.immediateBacklinkIds.network,
+		network: trip.parents.network,
 		viaGhost,
-		originRoute: trip.immediateBacklinkIds.originRoute,
+		originRoute: trip.parents.originRoute,
 		originRouteGhost: Option.isSome(originRoute),
-		note: trip.immediateBacklinkIds.note,
-		route: trip.immediateBacklinkIds.route,
-		encodedBacklinks: trip.encodedBacklinks,
+		note: trip.parents.note,
+		route: trip.parents.route,
+		storedBacklinks: stored.parents,
 		rehash: hashEvent({
 			tag: trip.tag,
-			payload: trip.encodedPayload,
+			payload: stored.encodedPayload,
 			occurredAt: trip.occurredAt,
-			backlinks: trip.encodedBacklinks,
+			backlinks: stored.parents,
 		}),
 	}
 })
@@ -79,12 +83,12 @@ describe("addBacklink: read-time migration", () => {
 				const seen = yield* readOldTrip
 				expect(seen.network).toBe(network.id)
 				expect(seen.viaGhost).toBe(network.id)
-				expect(seen.originRoute).toEqual(Option.some(route.id))
+				expect(seen.originRoute).toBe(route.id)
 				expect(seen.originRouteGhost).toBe(true)
-				expect(seen.note).toEqual(Option.none())
+				expect(seen.note).toBeUndefined()
 				expect(seen.route).toBe(route.id)
 				// The stored record is untouched, and still hashes to the id.
-				expect(seen.encodedBacklinks).toEqual({ route: route.id })
+				expect(seen.storedBacklinks).toEqual({ route: route.id })
 				expect(seen.rehash).toBe(oldTrip.id)
 			}).pipe(Effect.provide(layer(registry)))
 		)
@@ -118,7 +122,7 @@ describe("addBacklink: read-time migration", () => {
 					)
 				)
 				;[...Array.from(queried), ...Array.from(subscribed)].forEach((trip) =>
-					expect((trip as unknown as Trip).immediateBacklinkIds.network).toBe(network.id)
+					expect((trip as unknown as Trip).parents.network).toBe(network.id)
 				)
 				expect(queried.length).toBe(1)
 			}).pipe(Effect.provide(layer(registry)))
@@ -163,13 +167,13 @@ describe("addBacklink: read-time migration", () => {
 				})
 			)
 			const trip = (yield* store.getById(namedIds.trip)) as unknown as Trip
-			expect(trip.immediateBacklinkIds.network).toBe(network.id)
-			expect(trip.encodedBacklinks).toEqual({
+			expect(trip.parents.network).toBe(network.id)
+			expect((yield* storedFormOf(namedIds.trip)).parents).toEqual({
 				route: route.id,
 				network: network.id,
 			})
 			// originRoute was omitted by the writer and is derivable: derived.
-			expect(trip.immediateBacklinkIds.originRoute).toEqual(Option.some(route.id))
+			expect(trip.parents.originRoute).toBe(route.id)
 		}).pipe(Effect.provide(memoryLayer(registry)))
 	)
 
@@ -211,7 +215,7 @@ describe("addBacklink: read-time migration", () => {
 				required: true,
 				migrate: (event) =>
 					Effect.succeed(
-						event.immediateBacklinkIds.route as unknown as EventIdBrand<"NetworkCreated">
+						event.parents.route as unknown as EventIdBrand<"NetworkCreated">
 					),
 			})
 			.seal()
@@ -224,13 +228,12 @@ describe("addBacklink: read-time migration", () => {
 })
 
 describe("addBacklink: types", () => {
-	it("required added backlinks are required, optional ones Option", () => {
+	it("required added backlinks are required, optional ones may be absent", () => {
 		const check = (trip: Trip) => {
-			const required: EventIdBrand<"NetworkCreated"> = trip.immediateBacklinkIds.network
-			const optional: Option.Option<EventIdBrand<"RouteAdded">> =
-				trip.immediateBacklinkIds.originRoute
-			// @ts-expect-error -- an optional added backlink is not a bare id
-			const notBare: EventIdBrand<"NoteWritten"> = trip.immediateBacklinkIds.note
+			const required: EventIdBrand<"NetworkCreated"> = trip.parents.network
+			const optional: EventIdBrand<"RouteAdded"> | undefined = trip.parents.originRoute
+			// @ts-expect-error -- an optional added backlink may be absent
+			const notBare: EventIdBrand<"NoteWritten"> = trip.parents.note
 			return [required, optional, notBare]
 		}
 		expect(check).toBeTypeOf("function")
@@ -272,7 +275,7 @@ describe("addBacklink: types", () => {
 				key: "network",
 				target: "NetworkCreated",
 				// @ts-expect-error -- an optional migration returns an Option
-				migrate: (event) => Effect.succeed(event.immediateBacklinkIds.route),
+				migrate: (event) => Effect.succeed(event.parents.route),
 			}),
 			base.addBacklink("TripObserved", {
 				key: "network",

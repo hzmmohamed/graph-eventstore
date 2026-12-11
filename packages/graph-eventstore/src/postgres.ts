@@ -3,8 +3,6 @@ export {
 	PostgresStoreLayer,
 	PostgresWriterLayer,
 	liveNodesCreatedTotal,
-	decodeLiveEventNode,
-	toLiveEventNode,
 	postgresStoreSchema,
 } from "./EventStorePostgres.js"
 export type { PostgresStoreOptions, PostgresStoreSchema } from "./EventStorePostgres.js"

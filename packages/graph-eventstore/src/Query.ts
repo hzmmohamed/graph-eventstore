@@ -23,7 +23,8 @@ import { foldKit } from "./Fold.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { Fold, FoldKit } from "./Fold.js"
-import type { EventIdBrand, LiveEventNode } from "./GraphNode.js"
+import type { EventIdBrand } from "./GraphNode.js"
+import type { StoredEvent } from "./Event.js"
 import type {
 	FilterAnd,
 	FilterExpr,
@@ -33,7 +34,7 @@ import type {
 import type { makeLineageEventFilter } from "./LineageEventFilter.js"
 
 /** The events a query over sources `F` folds, typed by the registry. */
-export type SourceEvent<Reg extends SealedEventRegistry, F> = LiveEventNode<
+export type SourceEvent<Reg extends SealedEventRegistry, F> = StoredEvent<
 	Reg,
 	TagsOfFilter<F> & keyof Reg["events"] & string
 >

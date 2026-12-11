@@ -32,13 +32,13 @@ Query.make("Tags", {
 			const notASource: "BookAdded" = event.tag
 			void notASource
 			if (event.tag === "BookReturned") {
-				const loan: EventIdBrand<"BookLoaned"> = event.immediateBacklinkIds.loan
+				const loan: EventIdBrand<"BookLoaned"> = event.parents.loan
 				void loan
 			} else {
-				const book: EventIdBrand<"BookAdded"> = event.immediateBacklinkIds.book
+				const book: EventIdBrand<"BookAdded"> = event.parents.book
 				void book
 				// @ts-expect-error -- a loan has no `loan` backlink
-				void event.immediateBacklinkIds.loan
+				void event.parents.loan
 			}
 			void tag
 			return n + 1

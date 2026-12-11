@@ -32,7 +32,7 @@ import type * as SqlError from "effect/sql/SqlError"
 import type { Context, Scope } from "effect"
 import { WideEvent, withWideEvent } from "effect-wide-event"
 
-import { ownPositions, sequencePosition, sequenceRange } from "../Position.js"
+import { ownPositions, sequencePosition, sequenceRange, sequenceOf } from "../Position.js"
 import { or } from "../Filter.js"
 import { EventStoreReader, UndecodableEvent } from "../EventStore.js"
 import type { PersistedStorageError } from "../StoreErrors.js"
@@ -301,7 +301,7 @@ export type LaneItem = AnyEvent | UndecodableEvent
 const isEvent = (item: LaneItem): item is AnyEvent => !(item instanceof UndecodableEvent)
 
 const bySequence = (a: LaneItem, b: LaneItem) =>
-	a.sequenceNumber < b.sequenceNumber ? -1 : a.sequenceNumber > b.sequenceNumber ? 1 : 0
+	sequenceOf(a) < sequenceOf(b) ? -1 : sequenceOf(a) > sequenceOf(b) ? 1 : 0
 
 const messageOf = (u: unknown): string =>
 	u instanceof Error
@@ -610,13 +610,13 @@ export const make = <const Id extends string = string>(
 					const last = Arr.lastNonEmpty(events)
 					yield* WideEvent.set({
 						"batch.events": events.length,
-						"batch.first_seq": events[0].sequenceNumber,
-						"batch.last_seq": last.sequenceNumber,
+						"batch.first_seq": sequenceOf(events[0]),
+						"batch.last_seq": sequenceOf(last),
 					})
 					yield* batchContext(events)
-					const results = yield* commit(combine(intents), last.sequenceNumber)
-					yield* Ref.set(committedRef, last.sequenceNumber)
-					yield* advanced(last.sequenceNumber)
+					const results = yield* commit(combine(intents), sequenceOf(last))
+					yield* Ref.set(committedRef, sequenceOf(last))
+					yield* advanced(sequenceOf(last))
 					yield* Option.match(measure, {
 						onNone: () => Effect.void,
 						onSome: (m) =>
@@ -643,7 +643,7 @@ export const make = <const Id extends string = string>(
 						"batch.duration_ms": elapsed,
 					})
 					yield* Effect.logDebug(
-						`Projector ${projectorName}: batch of ${events.length} committed at ${last.sequenceNumber}`,
+						`Projector ${projectorName}: batch of ${events.length} committed at ${sequenceOf(last)}`,
 						Object.fromEntries(
 							Arr.map(Object.entries(Arr.groupBy(events, (e) => e.tag)), ([tag, es]) => [
 								tag,
@@ -670,18 +670,18 @@ export const make = <const Id extends string = string>(
 							message: messageOf(cause),
 							stack: cause instanceof Error ? (cause.stack ?? "") : "",
 							eventTag: event.tag,
-							eventSeq: event.sequenceNumber,
+							eventSeq: sequenceOf(event),
 							occurredAt: DateTime.formatIso(now),
 						})
 					)
 					yield* Effect.logError(
-						`Projector ${projectorName}: event ${event.tag} seq=${event.sequenceNumber} fails on its own; stopping`,
+						`Projector ${projectorName}: event ${event.tag} seq=${sequenceOf(event)} fails on its own; stopping`,
 						cause
 					)
 					return yield* Effect.fail(
 						new ProjectorPoisonError({
 							projectorId,
-							seq: event.sequenceNumber,
+							seq: sequenceOf(event),
 							tag: event.tag,
 							eventId: event.id,
 							cause,
@@ -711,7 +711,7 @@ export const make = <const Id extends string = string>(
 				isParseError(cause) || isStoredUndecodable(cause)
 					? skipUndecodable(
 							new UndecodableEvent({
-								sequenceNumber: event.sequenceNumber,
+								sequenceNumber: sequenceOf(event),
 								eventId: event.id,
 								tag: event.tag,
 								reason: isParseError(cause) ? "PAYLOAD" : "READ",
@@ -747,7 +747,7 @@ export const make = <const Id extends string = string>(
 				Effect.flatMap(Ref.get(committedRef), (committed) =>
 					Effect.forEach(
 						runsOf(
-							Arr.filter(items, (e) => e.sequenceNumber > committed),
+							Arr.filter(items, (e) => sequenceOf(e) > committed),
 							runsAlone
 						),
 						settleRun,
@@ -919,14 +919,14 @@ export const make = <const Id extends string = string>(
 				const persistedMs = (item: LaneItem): Option.Option<number> =>
 					Feed.isUndecodable(item)
 						? Option.none()
-						: Option.some(DateTime.toEpochMillis(item.persistedAt))
+						: Option.some(DateTime.toEpochMillis(item.stored.persistedAt))
 				const tenure = yield* openTenureWith(
 					Option.some({
 						pendingAfter: (seq: number) =>
 							Effect.map(Ref.get(pending), (p) =>
 								Option.getOrElse(
 									Option.flatMap(
-										Arr.findFirst(p.items, (i) => i.sequenceNumber > seq && !Feed.isUndecodable(i)),
+										Arr.findFirst(p.items, (i) => sequenceOf(i) > seq && !Feed.isUndecodable(i)),
 										persistedMs
 									),
 									() => p.after

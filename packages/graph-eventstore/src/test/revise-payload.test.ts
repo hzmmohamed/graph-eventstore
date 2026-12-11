@@ -17,7 +17,7 @@ import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { PostgresStoreLayer } from "../EventStorePostgres.js"
 import { SqliteStoreLayerWith } from "../EventStoreSqlite.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
-import { decodeStoredPayload } from "../LiveEventNodeBuilder.js"
+import { decodeStoredPayload } from "../Event.js"
 import { SyncServer, SyncServerLive } from "../SyncServer.js"
 import { pgEnabled, pgSkipReason, TestSqlLayer } from "./postgresFixtures.js"
 import { SyncInbox } from "../SyncPorts.js"
@@ -159,7 +159,10 @@ for (const subject of stores) {
 					.pipe(Effect.flatMap(Stream.runCollect))
 				const byId = yield* store.getById(oldId)
 				const upcast = { ...old.payload, area: { _tag: "LegacyCity", city: "Cairo" } }
-				expect([read?.payload, byId.payload, read?.encodedPayload]).toEqual([
+				const [stored] = yield* store
+					.query(makeLineageEventFilter(registry, "ThingCreated"), { decode: false })
+					.pipe(Effect.flatMap(Stream.runCollect))
+				expect([read?.payload, byId.payload, stored?.encodedPayload]).toEqual([
 					upcast,
 					upcast,
 					old.payload,

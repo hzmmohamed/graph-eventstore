@@ -48,6 +48,7 @@
  *
  * @module
  */
+import { sequenceOf } from "../Position.js"
 import { Data, DateTime, Effect, Schema, Stream } from "effect"
 
 import * as Footprint from "../Footprint.js"
@@ -59,7 +60,7 @@ import * as Explore from "./Explore.js"
 import * as Orders from "./Orders.js"
 
 import type { SealedEventRegistry } from "../EventRegistry.js"
-import type { LiveEventNode } from "../GraphNode.js"
+import type { StoredEvent } from "../Event.js"
 import type { FilterExpr } from "../LineageEventFilter.js"
 import type { AnyRule, Kind } from "../Rule.js"
 
@@ -288,7 +289,7 @@ const coneOf = (model: RuleModel, footprints: Footprints, options: CheckOptions)
 // One history
 // ============================================================================
 
-type StoredNode = LiveEventNode<SealedEventRegistry>
+type StoredNode = StoredEvent<SealedEventRegistry>
 
 /** A history as the checker reads it: its events in sequence order, as a DAG. */
 interface HistoryView {
@@ -303,13 +304,13 @@ const readHistory = (registry: SealedEventRegistry) =>
 			Effect.orDie(Effect.flatMap(store.query(makeLineageEventFilter(registry, tag, {})), Stream.runCollect))
 		))
 			.flat()
-			.sort((a, b) => a.sequenceNumber - b.sequenceNumber) as ReadonlyArray<StoredNode>
+			.sort((a, b) => sequenceOf(a) - sequenceOf(b)) as ReadonlyArray<StoredNode>
 		const index = new Map(nodes.map((node, i) => [node.id as string, i]))
 		const dag: Orders.Dag = {
 			events: nodes.map((node) => ({
 				// A backlink is one id or a list of them.
 				parents: Object.fromEntries(
-					Object.entries(node.encodedBacklinks as Readonly<Record<string, string | ReadonlyArray<string>>>).flatMap(
+					Object.entries(node.parents as Readonly<Record<string, string | ReadonlyArray<string>>>).flatMap(
 						([role, ids]) =>
 							(typeof ids === "string" ? [ids] : ids).map((id, i) => [`${role}#${i}`, index.get(id)!] as const)
 					)

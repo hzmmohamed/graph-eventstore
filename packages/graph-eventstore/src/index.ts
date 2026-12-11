@@ -126,12 +126,8 @@ export {
 	type PendingChainsOptions,
 } from "./PendingChains.js"
 export { resolveLocalOnlyTags, type LocalOnlyOptions } from "./LocalOnly.js"
-export {
-	type DistributedEventIdBrand,
-	type EventIdBrand,
-	type LiveEventNode,
-	type LiveEventNodeSingle,
-} from "./GraphNode.js"
+export { type DistributedEventIdBrand, type EventIdBrand } from "./GraphNode.js"
+export type { Parents, StoredAt, StoredEvent, StoredEventSingle } from "./Event.js"
 
 // Not exported by any entry point (DR-15, T43): sync and its ports, the
 // replicator, the push scheduler, leases, and the relational and in-memory

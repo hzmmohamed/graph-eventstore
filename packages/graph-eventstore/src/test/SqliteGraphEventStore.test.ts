@@ -1,3 +1,4 @@
+import { sequenceOf } from "../Position.js"
 import { Sequenced, Prunable } from "../StoreCapabilities.js"
 import { describe, expect, it } from "@effect/vitest"
 import { SqliteClient } from "@effect/sql-sqlite-node"
@@ -107,7 +108,7 @@ describe("SQLite store", () => {
 				yield* store
 					.query(makeLineageEventFilter(registry, "Thing"), { decode: false })
 					.pipe(Effect.flatMap(Stream.runCollect))
-			).map((e) => e.sequenceNumber)
+			).map((e) => sequenceOf(e))
 			expect(numbers).toEqual(Array.from({ length: 25 }, (_, i) => i + 1))
 		}).pipe(
 			Effect.provide(

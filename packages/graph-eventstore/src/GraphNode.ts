@@ -1,6 +1,6 @@
 import { DateTime, Duration, Effect, Metric, Option } from "effect"
 
-import { backlinkTargets, isOptionalBacklink } from "./EventRegistry.js"
+import { backlinkTargets, ghostTagOf, isOptionalBacklink } from "./EventRegistry.js"
 import { EventStoreReader } from "./EventStore.js"
 
 import type {
@@ -15,7 +15,8 @@ import type {
 	PersistedStorageError,
 } from "./StoreErrors.js"
 import { EventTagMismatchError as EventTagMismatchErrorValue } from "./StoreErrors.js"
-import type { Brand, Schema } from "effect"
+import type { StoredEvent, StoredEventSingle } from "./Event.js"
+import type { Brand } from "effect"
 
 // Metrics for ghost node operations
 const ghostFetchesTotal = Metric.counter("graph_eventstore_ghost_node_fetches_total")
@@ -36,7 +37,7 @@ export type GetGhostTransitive<
 	// Optional backlinks — Effect<Option<GhostNode>>
 	// Effect because GhostNode.backlinks uses a Proxy that doesn't know
 	// if the backlink is present until the parent is fetched.
-	// On LiveEventNode, toLiveEventNode wraps the known value in Effect.succeed().
+	// From a known event (`ghostsOf`), the known value is wrapped in Effect.succeed().
 	readonly [K in OptionalBacklinkKeys<Reg["events"][Tag]["backlinks"]> & string]: Effect.Effect<
 		Option.Option<
 			GhostNode<Reg, UnwrapBacklinkTarget<Reg["events"][Tag]["backlinks"][K]> & string>
@@ -65,11 +66,11 @@ interface BaseGhostNode<Reg extends SealedEventRegistry, Tag extends keyof Reg["
 	readonly backlinks: GetGhostTransitive<Reg, Tag>
 
 	/**
-	 * The Sibling 'fetch': Materializes the full data for THIS node.
-	 * Uses LiveEventNode (distributed) so union Tags produce a proper discriminated union.
+	 * The Sibling 'fetch': reads THIS node from the store, as plain data
+	 * (a discriminated union when `Tag` is a union).
 	 */
 	readonly fetch: Effect.Effect<
-		LiveEventNode<Reg, Tag>,
+		StoredEvent<Reg, Tag>,
 		PersistedStorageError | EventNotFoundError,
 		EventStoreReader
 	>
@@ -105,19 +106,19 @@ interface PolymorphicGhostMethods<
 	/**
 	 * Exhaustively match on the tag of a polymorphic ghost.
 	 * Fetches the node, discriminates by tag, and runs the matched branch.
-	 * Each callback receives a `LiveEventNodeSingle` narrowed to that tag.
+	 * Each callback receives the {@link StoredEventSingle} narrowed to that tag.
 	 *
 	 * @example
 	 * ```typescript
 	 * const targetId = yield* e.backlinks.assignment.match({
-	 *   IdentificationSurveyScheduled: (node) => node.backlinks.terminal.id,
-	 *   OnboardSurveyScheduled: (node) => node.backlinks.trip.id,
+	 *   IdentificationSurveyScheduled: (node) => Effect.succeed(node.parents.terminal),
+	 *   OnboardSurveyScheduled: (node) => Effect.succeed(node.parents.trip),
 	 *   // ... all branches required
 	 * })
 	 * ```
 	 */
 	readonly match: <R extends Effect.Effect<unknown, unknown, unknown>>(cases: {
-		[K in Tag]: (node: LiveEventNodeSingle<Reg, K>) => R
+		[K in Tag]: (node: StoredEventSingle<Reg, K>) => R
 	}) => Effect.Effect<
 		Effect.Success<R>,
 		Effect.Error<R> | EventNotFoundError | PersistedStorageError,
@@ -137,144 +138,6 @@ export type GhostNode<
 	Tag extends keyof Reg["events"] & string,
 > = BaseGhostNode<Reg, Tag> &
 	(IsUnion<Tag> extends true ? PolymorphicGhostMethods<Reg, Tag> : unknown)
-
-export interface BasicLiveEventNode<
-	Reg extends SealedEventRegistry,
-	Tag extends keyof Reg["events"] & string = keyof Reg["events"] & string,
-> {
-	readonly id: EventIdBrand<Tag>
-	readonly tag: Tag
-	readonly payload: Schema.Schema.Type<Reg["events"][Tag]["payload"]>
-	readonly sequenceNumber: number
-	/** When the event actually happened (caller-provided or auto-generated at append time). */
-	readonly occurredAt: DateTime.Utc
-	/** When the event was first persisted to a store (always store-generated). */
-	readonly persistedAt: DateTime.Utc
-	/** When the event was synced to/from a remote store. */
-	readonly syncedAt: DateTime.Utc
-
-	readonly immediateBacklinkIds: {
-		readonly [K in RequiredBacklinkKeys<Reg["events"][Tag]["backlinks"]> &
-			string]: Reg["events"][Tag]["backlinks"][K] extends readonly string[]
-			? DistributedEventIdBrand<Reg["events"][Tag]["backlinks"][K][number] & string>
-			: EventIdBrand<Reg["events"][Tag]["backlinks"][K] & string>
-	} & {
-		readonly [K in OptionalBacklinkKeys<Reg["events"][Tag]["backlinks"]> & string]: Option.Option<
-			DistributedEventIdBrand<UnwrapBacklinkTarget<Reg["events"][Tag]["backlinks"][K]> & string>
-		>
-	}
-}
-
-/**
- * A single LiveEventNode for a specific tag.
- * This is the base interface - use `LiveEventNode` for discriminated unions.
- */
-export interface LiveEventNodeSingle<
-	Reg extends SealedEventRegistry,
-	Tag extends keyof Reg["events"] & string,
-> {
-	readonly id: EventIdBrand<Tag>
-	readonly tag: Tag
-	readonly payload: Schema.Schema.Type<Reg["events"][Tag]["payload"]>
-	/**
-	 * The payload exactly as stored — the canonical encoded (JSON) form the
-	 * event's content-addressed id was hashed from.
-	 *
-	 * In every store `payload` is the DECODED value, and decoding may upcast a
-	 * previous payload shape (see `EventRegistry.revisePayload`), so
-	 * re-encoding `payload` can yield different bytes than were hashed.
-	 * Anything that transmits an existing event to a peer or recomputes its id
-	 * must use this field, never `Schema.encode(payload)`.
-	 */
-	readonly encodedPayload: unknown
-	/**
-	 * The backlinks exactly as stored — the record the event's id was hashed
-	 * from, key → parent id.
-	 *
-	 * `immediateBacklinkIds` and `backlinks` are the registry's CURRENT view:
-	 * they include keys added by `EventRegistry.addBacklink` and derived at read
-	 * time for events stored before the key existed, and wrap optional keys in
-	 * `Option`. Anything that transmits an existing event to a peer or
-	 * recomputes its id must use this field, as with `encodedPayload`.
-	 */
-	readonly encodedBacklinks: Readonly<Record<string, string>>
-	readonly sequenceNumber: number
-	/** When the event actually happened (caller-provided or auto-generated at append time). */
-	readonly occurredAt: DateTime.Utc
-	/** When the event was first persisted to a store (always store-generated). */
-	readonly persistedAt: DateTime.Utc
-	/** When the event was synced to/from a remote store. */
-	readonly syncedAt: DateTime.Utc
-	/**
-	 * The payload revision the writer encoded with (`docs/spec/event-id.md` §2),
-	 * stored beside the event and outside its id's preimage; absent for an event
-	 * stored before revisions were recorded.
-	 */
-	readonly rev?: number | undefined
-
-	readonly immediateBacklinkIds: {
-		readonly [K in RequiredBacklinkKeys<Reg["events"][Tag]["backlinks"]> &
-			string]: Reg["events"][Tag]["backlinks"][K] extends readonly string[]
-			? DistributedEventIdBrand<Reg["events"][Tag]["backlinks"][K][number] & string>
-			: EventIdBrand<Reg["events"][Tag]["backlinks"][K] & string>
-	} & {
-		readonly [K in OptionalBacklinkKeys<Reg["events"][Tag]["backlinks"]> & string]: Option.Option<
-			DistributedEventIdBrand<UnwrapBacklinkTarget<Reg["events"][Tag]["backlinks"][K]> & string>
-		>
-	}
-	/**
-	 * The entry point into the ghost graph.
-	 */
-	readonly backlinks: GetGhostTransitive<Reg, Tag>
-
-	/**
-	 * Every event this one transitively descends from — its **ancestor
-	 * closure**, the principal down-set of this event in the DAG.
-	 *
-	 * Named for what it is rather than how it is kept. The relational stores
-	 * materialize it as a `flat_ids` array with a GIN index because that is what
-	 * makes lineage filtering one indexed containment check; a store answering
-	 * the same question by recursive CTE would be indistinguishable from here.
-	 * The closure laws written elsewhere in the sync corpus — closure-soundness
-	 * `κ(G) = G`, closure-completeness — are laws about *this*, which the old
-	 * name `flatAncestorIds` gave no way to tell.
-	 *
-	 * Unbranded, because a closure mixes every tag in the lineage.
-	 */
-	readonly ancestorClosure: ReadonlyArray<string>
-}
-
-/**
- * Helper type that distributes over a union of tags to create LiveEventNodeSingle instances.
- * Uses mapped type + index access pattern for proper union distribution.
- */
-type DistributedLiveEventNode<
-	Reg extends SealedEventRegistry,
-	Tags extends keyof Reg["events"] & string,
-> = {
-	[K in Tags]: LiveEventNodeSingle<Reg, K>
-}[Tags]
-
-/**
- * A discriminated union of LiveEventNodes.
- *
- * When `Tag` is a union type (e.g., "A" | "B" | "C"), this distributes over
- * each tag to create a proper discriminated union that can be narrowed with
- * `Match.discriminators("tag")` or `Extract<..., { tag: "A" }>`.
- *
- * @example
- * ```ts
- * type MyEvents = LiveEventNode<Registry, "Created" | "Updated" | "Deleted">
- * // Equivalent to:
- * // LiveEventNodeSingle<Registry, "Created">
- * // | LiveEventNodeSingle<Registry, "Updated">
- * // | LiveEventNodeSingle<Registry, "Deleted">
- * ```
- */
-export type LiveEventNode<
-	Reg extends SealedEventRegistry,
-	Tag extends keyof Reg["events"] & string = keyof Reg["events"] & string,
-> = DistributedLiveEventNode<Reg, Tag>
 
 export const makeGhost = <
 	Reg extends SealedEventRegistry,
@@ -371,11 +234,7 @@ export const makeGhost = <
 				// Return Effect<Option<GhostNode>> — fetches parent to check presence
 				return fetch.pipe(
 					Effect.map((node) => {
-						const backlinkId = (node.immediateBacklinkIds as any)[key]
-						if (Option.isOption(backlinkId)) {
-							return Option.map(backlinkId, (id: any) => makeGhost(registry, targetTag as any, id))
-						}
-						// Fallback for pre-optional data
+						const backlinkId = (node.parents as any)[key]
 						if (backlinkId == null) return Option.none()
 						return Option.some(makeGhost(registry, targetTag as any, backlinkId as any))
 					})
@@ -383,7 +242,7 @@ export const makeGhost = <
 			}
 
 			// Required backlink — existing behavior
-			const nextIdSource = fetch.pipe(Effect.map((node) => (node.immediateBacklinkIds as any)[key]))
+			const nextIdSource = fetch.pipe(Effect.map((node) => (node.parents as any)[key]))
 
 			return makeGhost(registry, targetTag as any, nextIdSource as any)
 		},
@@ -428,6 +287,33 @@ export const makeGhost = <
 	return { ...base, narrow, match } as any
 	/* eslint-enable @typescript-eslint/no-explicit-any */
 }
+/**
+ * The ghost backlinks of a stored event: each backlink key as a lazy
+ * {@link GhostNode} (an optional key as `Effect<Option<GhostNode>>`), reading
+ * the store only when fetched. Kept for the walk until `withAncestors`
+ * (T29's second half, PR81) replaces it; reads return plain {@link StoredEvent}s.
+ */
+export const ghostsOf = <Reg extends SealedEventRegistry, Tag extends keyof Reg["events"] & string>(
+	registry: Reg,
+	event: StoredEventSingle<Reg, Tag>
+): GetGhostTransitive<Reg, Tag> => {
+	const definition = registry.events[event.tag]
+	const parents = event.parents as Readonly<Record<string, string | undefined>>
+	const ghosts: Record<string, unknown> = {}
+	for (const key of Object.keys(definition.backlinks)) {
+		const target = definition.backlinks[key]
+		const id = parents[key]
+		// TS limitation: a ghost's target tag is a runtime string (possibly a
+		// " | "-joined union); `makeGhost` is typed to a compile-time tag union.
+		const targetTag = ghostTagOf(target) as Tag
+		ghosts[key] = isOptionalBacklink(target)
+			? Effect.succeed(id == null ? Option.none() : Option.some(makeGhost(registry, targetTag, id as EventIdBrand<Tag>)))
+			: makeGhost(registry, targetTag, id as EventIdBrand<Tag>)
+	}
+	// TS limitation: built by a runtime loop over the registry's backlink keys.
+	return ghosts as unknown as GetGhostTransitive<Reg, Tag>
+}
+
 export type EventIdBrand<T extends string = string> = Brand.Brand<T> & string
 
 /**

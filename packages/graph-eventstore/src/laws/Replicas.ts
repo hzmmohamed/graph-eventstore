@@ -41,6 +41,7 @@
  *
  * @module
  */
+import { sequenceOf } from "../Position.js"
 import { Sequenced } from "../StoreCapabilities.js"
 import { Clock, Data, DateTime, Effect, Layer, Stream } from "effect"
 
@@ -201,27 +202,27 @@ interface Held {
 const heldEvents = (registry: SealedEventRegistry) =>
 	Effect.gen(function* () {
 		const store = yield* EventStore
-		const stream = yield* store.query(tagFilter(registry, Object.keys(registry.events)))
+		const stream = yield* store.query(tagFilter(registry, Object.keys(registry.events)), { decode: false })
 		const nodes = Array.from(yield* Stream.runCollect(stream))
 		return nodes
 			.map(
 				(node): Held => ({
-					sequence: node.sequenceNumber,
+					sequence: sequenceOf(node),
 					stored: {
 						id: node.id,
 						tag: node.tag,
 						payload: canonical(node.encodedPayload),
-						backlinks: node.encodedBacklinks,
+						backlinks: node.parents,
 						occurredAt: DateTime.toEpochMillis(node.occurredAt),
-						closure: [...node.ancestorClosure].sort(),
+						closure: [...node.ancestors].sort(),
 					},
 					wire: {
 						id: node.id,
 						tag: node.tag,
 						payload: node.encodedPayload,
 						occurredAt: node.occurredAt,
-						persistedAt: node.persistedAt,
-						backlinks: node.encodedBacklinks,
+						persistedAt: node.stored.persistedAt,
+						backlinks: node.parents,
 						...(node.rev === undefined ? {} : { rev: node.rev }),
 					} as FetchEventResponse,
 				})

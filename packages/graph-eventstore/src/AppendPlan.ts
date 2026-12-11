@@ -225,9 +225,9 @@ export const planAppend = <EC, EP, EM, ER extends { readonly _tag: string }>(
 				id: event.id,
 				tag: event.tag,
 				encodedPayload: event.encodedPayload,
-				encodedBacklinks: event.backlinks,
+				parents: event.backlinks,
 				occurredAt: event.occurredAt,
-				ancestorClosure: event.ancestorClosure,
+				ancestors: event.ancestorClosure,
 			}))
 		)
 		yield* enforceCommutativity(

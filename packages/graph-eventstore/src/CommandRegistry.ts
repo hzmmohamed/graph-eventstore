@@ -2,21 +2,19 @@ import { CommandBuilder } from "./CommandBuilder.js"
 
 import type { CommandDefinition, CommandMetadata, NoHandler } from "./CommandBuilder.js"
 import type * as Requirement from "./Requirement.js"
-import type { EmittableTag, SealedEventRegistry } from "./EventRegistry.js"
 import type {
-	EventStoreReader,
-} from "./EventStore.js"
+	EmittableTag,
+	OptionalBacklinkKeys,
+	RequiredBacklinkKeys,
+	SealedEventRegistry,
+} from "./EventRegistry.js"
 import type {
 	EventNotFoundError,
 	EventTagMismatchError,
 	PersistedStorageError,
 } from "./StoreErrors.js"
-import type {
-	BasicLiveEventNode,
-	GhostNode,
-	LiveEventNode,
-	LiveEventNodeSingle,
-} from "./GraphNode.js"
+import type { EventStoreReader } from "./EventStore.js"
+import type { ParentTag, StoredEvent, StoredEventSingle } from "./Event.js"
 import type { FilterExpr, TagsOfFilter } from "./LineageEventFilter.js"
 import type { AdvisoryRead } from "./ReadContext.js"
 import type { AnyQuery } from "./QueryRegistry.js"
@@ -53,22 +51,31 @@ export interface FactReader<EReg extends SealedEventRegistry> {
 		id: string,
 		tag: T
 	) => Effect.Effect<
-		LiveEventNodeSingle<EReg, T>,
+		StoredEventSingle<EReg, T>,
 		EventNotFoundError | EventTagMismatchError | PersistedStorageError
 	>
-	/** Follows a required backlink: the event `node.backlinks.<key>` names. */
-	readonly follow: <T extends keyof EReg["events"] & string>(
-		ghost: GhostNode<EReg, T>
-	) => Effect.Effect<LiveEventNode<EReg, T>, EventNotFoundError | PersistedStorageError>
-	/** Follows an optional backlink: the event it names, if it is set. */
-	readonly followOptional: <T extends keyof EReg["events"] & string>(
-		backlink: Effect.Effect<
-			Option.Option<GhostNode<EReg, T>>,
-			EventNotFoundError | PersistedStorageError,
-			EventStoreReader
-		>
+	/** Follows a required backlink: the event `event.parents[key]` names. */
+	readonly follow: <
+		T extends keyof EReg["events"] & string,
+		K extends RequiredBacklinkKeys<EReg["events"][T]["backlinks"]> & string,
+	>(
+		event: StoredEventSingle<EReg, T>,
+		key: K
 	) => Effect.Effect<
-		Option.Option<LiveEventNode<EReg, T>>,
+		StoredEvent<EReg, ParentTag<EReg["events"][T]["backlinks"][K]> & keyof EReg["events"] & string>,
+		EventNotFoundError | PersistedStorageError
+	>
+	/** Follows an optional backlink: the event it names, if it is set. */
+	readonly followOptional: <
+		T extends keyof EReg["events"] & string,
+		K extends OptionalBacklinkKeys<EReg["events"][T]["backlinks"]> & string,
+	>(
+		event: StoredEventSingle<EReg, T>,
+		key: K
+	) => Effect.Effect<
+		Option.Option<
+			StoredEvent<EReg, ParentTag<EReg["events"][T]["backlinks"][K]> & keyof EReg["events"] & string>
+		>,
 		EventNotFoundError | PersistedStorageError
 	>
 }
@@ -169,7 +176,7 @@ export type MaterializedContext<
 	Filters extends Record<string, FilterExpr<EReg>>,
 > = {
 	readonly [K in keyof Filters]: Stream.Stream<
-		BasicLiveEventNode<EReg, TagsOfFilter<Filters[K]>>,
+		StoredEvent<EReg, TagsOfFilter<Filters[K]>>,
 		never,
 		never
 	>

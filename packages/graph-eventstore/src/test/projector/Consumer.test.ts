@@ -6,6 +6,7 @@
  * catch-up and never while paused; the current-latency gauge is 0 at the
  * position and the age of the oldest pending event otherwise.
  */
+import { sequenceOf } from "../../Position.js"
 import { describe, expect, it } from "@effect/vitest"
 import { Clock, DateTime, Effect, Fiber, Metric, Option, Schema as S } from "effect"
 import { TestClock } from "effect/testing"
@@ -68,7 +69,7 @@ describe("consumer freshness", () => {
 			yield* TestClock.adjust("200 millis")
 			yield* Fiber.join(woke)
 			const taken = yield* consumer.take(0, yield* consumer.position, consumer.limit(1_000))
-			expect(Arr.map(taken.items, (i) => i.sequenceNumber)).toEqual([1, 2])
+			expect(Arr.map(taken.items, (i) => sequenceOf(i))).toEqual([1, 2])
 		}).pipe(Effect.provide(InMemoryStoreLayer(registry)))
 	)
 

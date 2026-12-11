@@ -187,7 +187,7 @@ const badReport = (w: Written) => ({
 // A declared projector over the reading registry
 // ============================================================================
 
-const backlink = (e: AnyEvent, key: string) => e.encodedBacklinks[key] ?? ""
+const backlink = (e: AnyEvent, key: string) => (e.parents as Readonly<Record<string, string>>)[key] ?? ""
 
 const notes = (id: string, options: Partial<RuntimeSpec> = {}): Omit<RuntimeSpec, "schema"> => ({
 	id,
@@ -356,7 +356,7 @@ describePg("unreadable stored rows", () => {
 							.handle(
 								"Note",
 								(e, _sql, schemaSql) => schemaSql`
-									INSERT INTO notes (id, org_id) VALUES (${e.id}, ${e.immediateBacklinkIds.org})
+									INSERT INTO notes (id, org_id) VALUES (${e.id}, ${e.parents.org})
 									ON CONFLICT (id) DO NOTHING
 								`
 							)

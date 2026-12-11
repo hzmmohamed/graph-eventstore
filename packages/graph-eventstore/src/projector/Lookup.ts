@@ -15,7 +15,7 @@ import type * as SqlError from "effect/sql/SqlError"
 import { EventStoreReader } from "../EventStore.js"
 import type { EventNotFoundError, PersistedStorageError } from "../StoreErrors.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
-import type { LiveEventNode } from "../GraphNode.js"
+import type { StoredEvent } from "../Event.js"
 import type { TableModel } from "./Declaration.js"
 import { arrayCast, arrayParam, quoteIdent } from "./Emit.js"
 import { keyString } from "./Intent.js"
@@ -23,7 +23,7 @@ import type { Key, TableName } from "./Intent.js"
 
 export type Row = Readonly<Record<string, unknown>>
 
-export type AnyEvent = LiveEventNode<SealedEventRegistry, string>
+export type AnyEvent = StoredEvent<SealedEventRegistry, string>
 
 export class LookupError extends Data.TaggedError("LookupError")<{
 	readonly reason: string
@@ -195,7 +195,7 @@ export const make = (
 			// effect 3.21 a failure there that is not the last element hangs it.
 			// v4 batches through the resolver whenever the fetches run concurrently.
 			ancestor: (node, tag) =>
-				Effect.forEach(node.ancestorClosure, (id) => Effect.result(event(id)), {
+				Effect.forEach(node.ancestors, (id) => Effect.result(event(id)), {
 					concurrency: FETCH_CONCURRENCY,
 				}).pipe(
 					Effect.flatMap((fetched) => Effect.fromResult(Result.all(fetched))),

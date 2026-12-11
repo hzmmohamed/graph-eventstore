@@ -14,7 +14,8 @@ import { EventIdString } from "./EventHash.js"
 import { EventStoreReader } from "./EventStore.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { EventIdBrand, LiveEventNodeSingle } from "./GraphNode.js"
+import type { EventIdBrand } from "./GraphNode.js"
+import type { StoredEventSingle } from "./Event.js"
 
 /** The stored event `id`, or `undefined` when there is none; storage failures die. */
 const lookUp = (id: string) =>
@@ -93,7 +94,7 @@ export const liveEventNodeSchema = <Reg extends SealedEventRegistry, Tag extends
 ) => {
 	// A placeholder codec that carries the target `Type` for `decodeTo` below;
 	// its guard never runs — `decode` replaces it with the store lookup.
-	const node = S.declare((_u: unknown): _u is LiveEventNodeSingle<Reg, Tag> => true)
+	const node = S.declare((_u: unknown): _u is StoredEventSingle<Reg, Tag> => true)
 	return EventIdString.pipe(
 		S.decodeTo<typeof node, typeof EventIdString, EventStoreReader, never>(node, {
 			decode: SchemaGetter.transformEffect((id: string) =>
@@ -113,7 +114,7 @@ export const liveEventNodeSchema = <Reg extends SealedEventRegistry, Tag extends
 											id
 										)
 									)
-								: Effect.succeed(eventNode as LiveEventNodeSingle<Reg, Tag>)
+								: Effect.succeed(eventNode as StoredEventSingle<Reg, Tag>)
 					),
 					Effect.withSpan("StoreSchemas.liveEventNode", {
 						attributes: { "event.tag": tag, "event.id": id },
@@ -122,7 +123,7 @@ export const liveEventNodeSchema = <Reg extends SealedEventRegistry, Tag extends
 			),
 			// node.id is a tag-branded EventIdBrand; the from-type is the
 			// multibase EventId string. Same underlying string.
-			encode: SchemaGetter.transform((node: LiveEventNodeSingle<Reg, Tag>) => node.id as string),
+			encode: SchemaGetter.transform((node: StoredEventSingle<Reg, Tag>) => node.id as string),
 		}),
 		S.annotate({
 			message: `Failed to load ${tag} event node from Event Store`,

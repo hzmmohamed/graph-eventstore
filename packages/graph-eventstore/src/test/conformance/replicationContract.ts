@@ -5,6 +5,7 @@
  * tags, all before the "already held" shortcut; `replicateFromRemote` fetches
  * parents first and derives each closure locally.
  */
+import { sequenceOf } from "../../Position.js"
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Ref, Schema as S } from "effect"
 
@@ -149,10 +150,10 @@ export const describeReplicationContract = (subject: ConformanceStore) =>
 						expect(yield* fetched).toEqual([grand.id, child.id, root.id])
 
 						const held = yield* store.getById(grand.id as never)
-						expect([...held.ancestorClosure].sort()).toEqual([child.id, root.id].sort())
+						expect([...held.ancestors].sort()).toEqual([child.id, root.id].sort())
 						// Parents landed first: lower sequence numbers.
 						const seq = (id: string) =>
-							store.getById(id as never).pipe(Effect.map((node) => node.sequenceNumber))
+							store.getById(id as never).pipe(Effect.map((node) => sequenceOf(node)))
 						expect(yield* seq(root.id)).toBeLessThan(yield* seq(child.id))
 						expect(yield* seq(child.id)).toBeLessThan(yield* seq(grand.id))
 

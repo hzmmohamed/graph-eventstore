@@ -3,6 +3,7 @@
  * held is not delivered again, nor announced as a new sequence number (B8); a reader view hears what a writer view of
  * the same store appends (B9, fixed by T20: memory and SQLite derive both views from one instance).
  */
+import { sequenceOf } from "../../Position.js"
 import { Sequenced } from "../../StoreCapabilities.js"
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Fiber, Schedule, Schema as S, Stream } from "effect"
@@ -86,7 +87,7 @@ export const describeDeliveryContract = (subject: ConformanceStore) =>
 							// The numbers the two stored events hold.
 							const assigned = Array.from(
 								yield* store.query(pings, { decode: false }).pipe(Effect.flatMap(Stream.runCollect))
-							).map((e) => e.sequenceNumber)
+							).map((e) => sequenceOf(e))
 							// Wait until the sentinel's number has been announced.
 							yield* Effect.sync(() => seen.includes(assigned[1]!)).pipe(
 								Effect.repeat({ until: (done) => done, schedule: Schedule.spaced("10 millis") }),

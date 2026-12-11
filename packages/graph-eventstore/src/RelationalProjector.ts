@@ -30,7 +30,7 @@ import { WideEvent, withWideEvent } from "effect-wide-event"
 
 import { or } from "./Filter.js"
 import { EventStoreReader, UndecodableEvent } from "./EventStore.js"
-import { ownPositions, sequencePosition, sequenceRange } from "./Position.js"
+import { ownPositions, sequencePosition, sequenceRange, sequenceOf } from "./Position.js"
 import { makeLineageEventFilter } from "./LineageEventFilter.js"
 import { ProjectorLeaseLostError, runWhileLeased } from "./ProjectorLease.js"
 import { projectorSetupHash, runGatedSetup } from "./ProjectorSetup.js"
@@ -58,7 +58,7 @@ import type { Summary as UndecodableSummary } from "./projector/Undecodable.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { EventNotFoundError, PersistedStorageError } from "./StoreErrors.js"
-import type { LiveEventNode } from "./GraphNode.js"
+import type { StoredEvent } from "./Event.js"
 import type { LineageEventFilter } from "./LineageEventFilter.js"
 import type { Context, Schema as S } from "effect"
 import type * as SqlError from "effect/sql/SqlError"
@@ -460,7 +460,7 @@ const runProjectorSetup = (
  * does not block handler execution.
  */
 export type WideEventContextFn<Reg extends SealedEventRegistry> = (
-	event: LiveEventNode<Reg, keyof Reg["events"] & string>
+	event: StoredEvent<Reg, keyof Reg["events"] & string>
 ) => Effect.Effect<
 	Record<string, unknown>,
 	PersistedStorageError | EventNotFoundError,
@@ -491,7 +491,7 @@ interface RuntimeConfig<
 		Record<
 			EventTags[number],
 			(
-				event: LiveEventNode<Reg, EventTags[number]>,
+				event: StoredEvent<Reg, EventTags[number]>,
 				sql: SqlClient.SqlClient,
 				schemaSql: SchemaSqlClient,
 				schema: string
@@ -737,7 +737,7 @@ export class RelationalProjectorBuilder<
 	handle<Tag extends EventTags[number]>(
 		eventTag: Tag,
 		handler: (
-			event: LiveEventNode<Reg, Tag>,
+			event: StoredEvent<Reg, Tag>,
 			sql: SqlClient.SqlClient,
 			schemaSql: SchemaSqlClient,
 			schema: string
@@ -855,7 +855,7 @@ export class RelationalProjectorBuilder<
 				// Create a queue for filtered events, and for the rows of our tags the
 				// store cannot decode (skipped in order, below)
 				const queue = yield* TxQueue.unbounded<
-					LiveEventNode<Reg, EventTags[number]> | UndecodableEvent
+					StoredEvent<Reg, EventTags[number]> | UndecodableEvent
 				>()
 
 				// On the shared feed (PROJECTOR_FEED=1) the producer below reads the
@@ -887,11 +887,11 @@ export class RelationalProjectorBuilder<
 					yield* subscription.value.pipe(
 						Stream.tap((event) =>
 							Effect.logTrace(
-								`Projector ${projectorName}: Subscription received ${event.tag} seq=${event.sequenceNumber}`
+								`Projector ${projectorName}: Subscription received ${event.tag} seq=${sequenceOf(event)}`
 							).pipe(
 								trace(projectorName, "EventStore", "Producer", "deliver", {
 									tag: event.tag,
-									seq: event.sequenceNumber,
+									seq: sequenceOf(event),
 								})
 							)
 						),
@@ -899,18 +899,18 @@ export class RelationalProjectorBuilder<
 							Effect.gen(function* () {
 								// TS limitation, confirmed by removing the cast (TS2345):
 								// `store.subscribe(filters, …)` returns the registry's full
-								// `LiveEventNode<Reg, keyof Reg["events"] & string>`, not narrowed to
+								// `StoredEvent<Reg, keyof Reg["events"] & string>`, not narrowed to
 								// `EventTags[number]` even though `filters` only matches those tags —
 								// the narrowing happens at runtime (the filters), not in `subscribe`'s
 								// type. Safe: the queue only ever receives events `filters` let through.
-								yield* TxQueue.offer(queue, event as LiveEventNode<Reg, EventTags[number]>)
+								yield* TxQueue.offer(queue, event as StoredEvent<Reg, EventTags[number]>)
 								const size = yield* TxQueue.size(queue)
 								yield* Effect.logTrace(
-									`Projector ${projectorName}: Producer enqueued ${event.tag} seq=${event.sequenceNumber}, queueSize=${size}`
+									`Projector ${projectorName}: Producer enqueued ${event.tag} seq=${sequenceOf(event)}, queueSize=${size}`
 								).pipe(
 									trace(projectorName, "Producer", "Queue", "offer", {
 										tag: event.tag,
-										seq: event.sequenceNumber,
+										seq: sequenceOf(event),
 									})
 								)
 							})
@@ -983,12 +983,12 @@ export class RelationalProjectorBuilder<
 								Effect.gen(function* () {
 									const last = Arr.last(chunk)
 									if (Option.isSome(last)) {
-										yield* updateCheckpoint(last.value.sequenceNumber)
+										yield* updateCheckpoint(sequenceOf(last.value))
 										yield* Effect.logTrace(
-											`Projector ${projectorName}: Gap filler advanced checkpoint to ${last.value.sequenceNumber} (${chunk.length} events skipped)`
+											`Projector ${projectorName}: Gap filler advanced checkpoint to ${sequenceOf(last.value)} (${chunk.length} events skipped)`
 										).pipe(
 											trace(projectorName, "Handler", "Checkpoint", "gap-advance", {
-												seq: last.value.sequenceNumber,
+												seq: sequenceOf(last.value),
 												count: chunk.length,
 											})
 										)
@@ -1047,7 +1047,7 @@ export class RelationalProjectorBuilder<
 									offer: (item) =>
 										TxQueue.offer(
 											queue,
-											item as LiveEventNode<Reg, EventTags[number]> | UndecodableEvent
+											item as StoredEvent<Reg, EventTags[number]> | UndecodableEvent
 										),
 									awaitsCommit: () => true,
 									awaitDrained: Effect.tx(
@@ -1072,7 +1072,7 @@ export class RelationalProjectorBuilder<
 					const item = yield* TxQueue.poll(queue)
 					const eventOption = Option.filter(
 						item,
-						(i): i is LiveEventNode<Reg, EventTags[number]> => !(i instanceof UndecodableEvent)
+						(i): i is StoredEvent<Reg, EventTags[number]> => !(i instanceof UndecodableEvent)
 					)
 					const undecodableOption = Option.filter(
 						item,
@@ -1087,7 +1087,7 @@ export class RelationalProjectorBuilder<
 						hasEvent: Option.isSome(eventOption),
 						queueSize,
 						eventTag: Option.isSome(eventOption) ? eventOption.value.tag : null,
-						sequenceNumber: Option.isSome(eventOption) ? eventOption.value.sequenceNumber : null,
+						sequenceNumber: Option.isSome(eventOption) ? sequenceOf(eventOption.value) : null,
 					})
 
 					if (Option.isSome(eventOption)) {
@@ -1107,13 +1107,13 @@ export class RelationalProjectorBuilder<
 										Effect.gen(function* () {
 											yield* Effect.logWarning(`No handler defined for event type: ${event.tag}`)
 											// Still update checkpoint even if no handler
-											yield* updateCheckpoint(event.sequenceNumber)
+											yield* updateCheckpoint(sequenceOf(event))
 											yield* Effect.logTrace(
-												`Projector ${projectorName}: Skipped ${event.tag} seq=${event.sequenceNumber} (no handler)`
+												`Projector ${projectorName}: Skipped ${event.tag} seq=${sequenceOf(event)} (no handler)`
 											).pipe(
 												trace(projectorName, "Handler", "Checkpoint", "skip", {
 													tag: event.tag,
-													seq: event.sequenceNumber,
+													seq: sequenceOf(event),
 												})
 											)
 										}),
@@ -1129,7 +1129,7 @@ export class RelationalProjectorBuilder<
 											yield* Effect.gen(function* () {
 												yield* WideEvent.set({
 													"event.tag": event.tag,
-													"event.seq": event.sequenceNumber,
+													"event.seq": sequenceOf(event),
 													"event.id": event.id,
 												})
 
@@ -1137,7 +1137,7 @@ export class RelationalProjectorBuilder<
 												if (config.wideEventContextFn) {
 													yield* config
 														.wideEventContextFn(
-															event as LiveEventNode<Reg, keyof Reg["events"] & string>
+															event as StoredEvent<Reg, keyof Reg["events"] & string>
 														)
 														.pipe(
 															Effect.flatMap((fields) => WideEvent.set(fields)),
@@ -1151,10 +1151,10 @@ export class RelationalProjectorBuilder<
 													handler(event, sql, schemaSql, projectorSchema).pipe(
 														Effect.annotateLogs({
 															"event.tag": event.tag,
-															"event.seq": event.sequenceNumber,
+															"event.seq": sequenceOf(event),
 															"event.id": event.id,
 														}),
-														Effect.andThen(updateCheckpoint(event.sequenceNumber))
+														Effect.andThen(updateCheckpoint(sequenceOf(event)))
 													)
 												)
 
@@ -1181,10 +1181,10 @@ export class RelationalProjectorBuilder<
 											Effect.catchTag("SchemaError", () =>
 												Effect.gen(function* () {
 													yield* Effect.logWarning(
-														`Corrupted payload for event no. ${event.sequenceNumber} of type ${event.tag}. Skipping..`
+														`Corrupted payload for event no. ${sequenceOf(event)} of type ${event.tag}. Skipping..`
 													)
 													// Update checkpoint even for corrupted events
-													yield* updateCheckpoint(event.sequenceNumber)
+													yield* updateCheckpoint(sequenceOf(event))
 												})
 											),
 											Effect.catchIf(
@@ -1199,7 +1199,7 @@ export class RelationalProjectorBuilder<
 																message: error instanceof Error ? error.message : String(error),
 																stack: error instanceof Error ? (error.stack ?? "") : "",
 																eventTag: event.tag,
-																eventSeq: event.sequenceNumber,
+																eventSeq: sequenceOf(event),
 																occurredAt: new Date().toISOString(),
 															})
 														)
@@ -1232,12 +1232,12 @@ export class RelationalProjectorBuilder<
 													`Projector ${projectorName}: New event arrived during gap-filling, interrupting`,
 													{
 														eventTag: event.tag,
-														sequenceNumber: event.sequenceNumber,
+														sequenceNumber: sequenceOf(event),
 													}
 												).pipe(
 													trace(projectorName, "Producer", "Handler", "gap-interrupt", {
 														tag: event.tag,
-														seq: event.sequenceNumber,
+														seq: sequenceOf(event),
 													})
 												)
 											})
@@ -1359,18 +1359,18 @@ export class RelationalProjectorBuilder<
 								sql
 									.withTransaction(
 										// TS limitation (as the tenure's producer above): the step reads
-										// the registry-erased `LiveEventNode<SealedEventRegistry, string>`;
+										// the registry-erased `StoredEvent<SealedEventRegistry, string>`;
 										// the range read only returns rows of `config.eventTags`, so the
 										// node is one of this builder's tags at run time.
 										handler(
-											event as unknown as LiveEventNode<Reg, EventTags[number]>,
+											event as unknown as StoredEvent<Reg, EventTags[number]>,
 											sql,
 											schemaSql,
 											projectorSchema
 										).pipe(
 											Effect.annotateLogs({
 												"event.tag": event.tag,
-												"event.seq": event.sequenceNumber,
+												"event.seq": sequenceOf(event),
 												"event.id": event.id,
 											})
 										)
@@ -1380,7 +1380,7 @@ export class RelationalProjectorBuilder<
 										Effect.catchTag("SchemaError", () =>
 											Effect.as(
 												Effect.logWarning(
-													`Corrupted payload for event no. ${event.sequenceNumber} of type ${event.tag}. Skipping..`
+													`Corrupted payload for event no. ${sequenceOf(event)} of type ${event.tag}. Skipping..`
 												),
 												false
 											)
@@ -1448,7 +1448,7 @@ export interface FreeHandlerContext<
 	 * and processing each event accordingly.
 	 */
 	readonly stream: Stream.Stream<
-		LiveEventNode<Reg, EventTags[number] & string>,
+		StoredEvent<Reg, EventTags[number] & string>,
 		PersistedStorageError
 	>
 
@@ -1467,7 +1467,7 @@ export interface FreeHandlerContext<
 	 * the writes it covers, so a stale instance's writes roll back with it.
 	 */
 	readonly commitCheckpoint: (
-		event: LiveEventNode<Reg, EventTags[number]>
+		event: StoredEvent<Reg, EventTags[number]>
 	) => Effect.Effect<void, SqlError.SqlError | ProjectorLeaseLostError, never>
 
 	/** Regular SQL client (queries run against the default/public schema) */
@@ -1533,7 +1533,7 @@ export type FreeStep<
 	Reg extends SealedEventRegistry,
 	EventTags extends readonly (keyof Reg["events"] & string)[],
 > = (
-	events: Arr.NonEmptyReadonlyArray<LiveEventNode<Reg, EventTags[number] & string>>,
+	events: Arr.NonEmptyReadonlyArray<StoredEvent<Reg, EventTags[number] & string>>,
 	ctx: {
 		readonly sql: SqlClient.SqlClient
 		readonly schemaSql: SchemaSqlClient
@@ -2018,7 +2018,7 @@ export class FreeRelationalProjectorBuilder<
 
 				// Create watched queue that updates size ref on offer/take
 				const { offer: queueOffer, stream: watchedQueueStream } =
-					yield* makeWatchedTQueue<LiveEventNode<Reg, EventTags[number]>>(queueSizeRef)
+					yield* makeWatchedTQueue<StoredEvent<Reg, EventTags[number]>>(queueSizeRef)
 
 				// Event arrival signal - PubSub for gap-filler race
 				const eventArrivalSignal = yield* PubSub.unbounded<void>()
@@ -2039,11 +2039,11 @@ export class FreeRelationalProjectorBuilder<
 					yield* subscription.value.pipe(
 						Stream.tap((event) =>
 							Effect.logTrace(
-								`Projector ${projectorName}: Subscription delivered event seq=${event.sequenceNumber} tag=${event.tag} id=${event.id}`
+								`Projector ${projectorName}: Subscription delivered event seq=${sequenceOf(event)} tag=${event.tag} id=${event.id}`
 							).pipe(
 								trace(projectorName, "EventStore", "Producer", "deliver", {
 									tag: event.tag,
-									seq: event.sequenceNumber,
+									seq: sequenceOf(event),
 								})
 							)
 						),
@@ -2051,21 +2051,21 @@ export class FreeRelationalProjectorBuilder<
 							Effect.gen(function* () {
 								yield* Effect.logTrace(
 									`Projector ${projectorName}: Producer received filtered event`,
-									{ eventTag: event.tag, sequenceNumber: event.sequenceNumber }
+									{ eventTag: event.tag, sequenceNumber: sequenceOf(event) }
 								).pipe(
 									trace(projectorName, "Producer", "Queue", "offer", {
 										tag: event.tag,
-										seq: event.sequenceNumber,
+										seq: sequenceOf(event),
 									})
 								)
 								yield* latch.close // Signal: we have events to process
 								// TS limitation, same as the relational builder's subscribe loop
 								// above (TS2345, confirmed the same way): `store.subscribe`'s stream
 								// isn't narrowed to `EventTags[number]`, only runtime-filtered to it.
-								yield* queueOffer(event as LiveEventNode<Reg, EventTags[number]>) // Offer updates queueSizeRef automatically
+								yield* queueOffer(event as StoredEvent<Reg, EventTags[number]>) // Offer updates queueSizeRef automatically
 								yield* PubSub.publish(eventArrivalSignal, void 0) // Signal for gap-filler race
 								yield* Effect.logTrace(
-									`Projector ${projectorName}: Event ${event.sequenceNumber} queued, latch closed`
+									`Projector ${projectorName}: Event ${sequenceOf(event)} queued, latch closed`
 								).pipe(trace(projectorName, "Producer", "Handler", "latch-close"))
 							})
 						),
@@ -2126,12 +2126,12 @@ export class FreeRelationalProjectorBuilder<
 								Effect.gen(function* () {
 									const last = Arr.last(chunk)
 									if (Option.isSome(last)) {
-										yield* updateCheckpoint(last.value.sequenceNumber)
+										yield* updateCheckpoint(sequenceOf(last.value))
 										yield* Effect.logTrace(
-											`Projector ${projectorName}: Gap-filler advanced checkpoint to ${last.value.sequenceNumber} (${chunk.length} events skipped)`
+											`Projector ${projectorName}: Gap-filler advanced checkpoint to ${sequenceOf(last.value)} (${chunk.length} events skipped)`
 										).pipe(
 											trace(projectorName, "Handler", "Checkpoint", "gap-advance", {
-												seq: last.value.sequenceNumber,
+												seq: sequenceOf(last.value),
 												count: chunk.length,
 											})
 										)
@@ -2167,9 +2167,9 @@ export class FreeRelationalProjectorBuilder<
 				 * allowing the gap-filler to run if the queue is empty.
 				 */
 				const commitCheckpoint = (
-					event: LiveEventNode<Reg, EventTags[number]>
+					event: StoredEvent<Reg, EventTags[number]>
 				): Effect.Effect<void, SqlError.SqlError | ProjectorLeaseLostError, never> => {
-					const seq = event.sequenceNumber
+					const seq = sequenceOf(event)
 					return Effect.gen(function* () {
 						yield* updateCheckpoint(seq)
 						yield* Effect.logTrace(
@@ -2201,11 +2201,11 @@ export class FreeRelationalProjectorBuilder<
 						Effect.gen(function* () {
 							yield* Effect.logTrace(
 								`Projector ${projectorName}: Handler consuming event from queue`,
-								{ eventTag: event.tag, sequenceNumber: event.sequenceNumber }
+								{ eventTag: event.tag, sequenceNumber: sequenceOf(event) }
 							).pipe(
 								trace(projectorName, "Queue", "Handler", "take", {
 									tag: event.tag,
-									seq: event.sequenceNumber,
+									seq: sequenceOf(event),
 								})
 							)
 							yield* latch.close
@@ -2247,7 +2247,7 @@ export class FreeRelationalProjectorBuilder<
 										isUndecodable(item)
 											? recordUnreadable(item)
 											: latch.close.pipe(
-													Effect.andThen(queueOffer(item as LiveEventNode<Reg, EventTags[number]>)),
+													Effect.andThen(queueOffer(item as StoredEvent<Reg, EventTags[number]>)),
 													Effect.andThen(PubSub.publish(eventArrivalSignal, void 0)),
 													Effect.asVoid
 												),
@@ -2414,7 +2414,7 @@ export class FreeRelationalProjectorBuilder<
 								// rows of `config.eventTags` only, typed registry-erased.
 								yield* stepFn(
 									events as unknown as Arr.NonEmptyReadonlyArray<
-										LiveEventNode<Reg, EventTags[number] & string>
+										StoredEvent<Reg, EventTags[number] & string>
 									>,
 									{ sql, schemaSql: makeSchemaSql(sql, projectorSchema), schema: projectorSchema }
 								)

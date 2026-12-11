@@ -591,8 +591,8 @@ export class EventRegistry<
 	 * Events written from now on carry the key (the type level requires it for
 	 * `required: true`). Events stored BEFORE — whose bytes and content-addressed
 	 * ids can never change — get it at read time from `migrate`, in every store:
-	 * `immediateBacklinkIds` and the ghost `backlinks` present it as if stored,
-	 * while `encodedBacklinks` keeps the stored record for re-hashing and sync.
+	 * a read event's `parents` presents it as if stored, while the stored form
+	 * (`EncodedEventNode.parents`) keeps the record for re-hashing and sync.
 	 *
 	 * `migrate` sees ONLY the event's causal past: a {@link ClosureNodeSingle}
 	 * whose `backlinks` follow the event's own backlinks, ancestor to ancestor.
@@ -608,9 +608,9 @@ export class EventRegistry<
 	 * the store reads which member it is from the event it names.
 	 *
 	 * - `required: true` — `migrate` returns the id for every pre-existing event.
-	 *   Consumers get `GhostNode`; writers must supply the key.
+	 *   Readers get the id in `parents`; writers must supply the key.
 	 * - `required: false` (default) — `migrate` returns `Option`; `none` leaves
-	 *   the backlink absent. Consumers get `Effect<Option<GhostNode>>`.
+	 *   the backlink absent from `parents`.
 	 *
 	 * Migrations of one tag run in registration order: a later `migrate` sees
 	 * the keys derived by earlier ones.
@@ -629,7 +629,7 @@ export class EventRegistry<
 	 *     // The trip's network: reached through the event's own backlinks.
 	 *     migrate: (event) =>
 	 *       event.backlinks.tripAddition.pipe(
-	 *         Effect.map((trip) => trip.immediateBacklinkIds.network)
+	 *         Effect.map((trip) => trip.parents.network)
 	 *       ),
 	 *   })
 	 * ```

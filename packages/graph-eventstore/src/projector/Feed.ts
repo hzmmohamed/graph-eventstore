@@ -59,7 +59,7 @@ import type {
 	RangeReadOptions,
 } from "../StoreCapabilities.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
-import { ownPositions, sequenceRange } from "../Position.js"
+import { ownPositions, sequenceRange, sequenceOf } from "../Position.js"
 import { toRecord } from "./Freshness.js"
 import type { Freshness, Priority, Tier } from "./Freshness.js"
 import type { AnyEvent } from "./Lookup.js"
@@ -191,7 +191,7 @@ export const takeFromWindow = (
 		if (tags.has(e.tag)) items.push(e.item)
 	}
 	const last = items.length >= limit ? items[items.length - 1] : undefined
-	return { items, upTo: last === undefined ? upTo : last.sequenceNumber }
+	return { items, upTo: last === undefined ? upTo : sequenceOf(last) }
 }
 
 // ============================================================================
@@ -457,9 +457,9 @@ const readRangeVia =
 					),
 				],
 				(a: RangeItem, b: RangeItem) =>
-					a.item.sequenceNumber < b.item.sequenceNumber
+					sequenceOf(a.item) < sequenceOf(b.item)
 						? -1
-						: a.item.sequenceNumber > b.item.sequenceNumber
+						: sequenceOf(a.item) > sequenceOf(b.item)
 							? 1
 							: 0
 			)
@@ -470,7 +470,7 @@ const readRangeVia =
 					all.length > options.limit
 						? Option.match(Arr.last(items), {
 								onNone: () => options.upTo,
-								onSome: (last) => last.item.sequenceNumber,
+								onSome: (last) => sequenceOf(last.item),
 							})
 						: options.upTo,
 			}
@@ -539,7 +539,7 @@ export const make = (
 		yield* Metric.update(metrics.capacityBytes, config.windowBytes)
 
 		const toEntry = (r: RangeItem): Entry => ({
-			seq: r.item.sequenceNumber,
+			seq: sequenceOf(r.item),
 			tag: r.item.tag,
 			item: r.item as FeedItem,
 			bytes: config.eventOverheadBytes + r.storedBytes * config.bytesFactor,

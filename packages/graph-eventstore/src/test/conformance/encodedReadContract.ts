@@ -7,7 +7,7 @@ import { or } from "../../Filter.js"
 import { EventStore } from "../../EventStore.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 
-import { sequenceRange } from "../../Position.js"
+import { sequenceRange, sequenceOf } from "../../Position.js"
 import type { EventIdBrand } from "../../GraphNode.js"
 import type { QueryBounds } from "../../Position.js"
 import type { LineageEventFilter } from "../../LineageEventFilter.js"
@@ -169,23 +169,21 @@ export const describeEncodedReadContract = (subject: ConformanceStore) =>
 					encoded.map((e) => ({
 						id: e.id,
 						tag: e.tag,
-						encodedPayload: e.encodedPayload,
-						encodedBacklinks: e.encodedBacklinks,
-						sequenceNumber: e.sequenceNumber,
+						parents: e.parents,
+						ancestors: e.ancestors,
+						position: e.stored.position,
 						occurredAt: DateTime.toEpochMillis(e.occurredAt),
-						persistedAt: DateTime.toEpochMillis(e.persistedAt),
-						syncedAt: DateTime.toEpochMillis(e.syncedAt),
+						persistedAt: DateTime.toEpochMillis(e.stored.persistedAt),
 					}))
 				).toEqual(
 					live.map((e) => ({
 						id: e.id,
 						tag: e.tag,
-						encodedPayload: e.encodedPayload,
-						encodedBacklinks: e.encodedBacklinks,
-						sequenceNumber: e.sequenceNumber,
+						parents: e.parents,
+						ancestors: e.ancestors,
+						position: e.stored.position,
 						occurredAt: DateTime.toEpochMillis(e.occurredAt),
-						persistedAt: DateTime.toEpochMillis(e.persistedAt),
-						syncedAt: DateTime.toEpochMillis(e.syncedAt),
+						persistedAt: DateTime.toEpochMillis(e.stored.persistedAt),
 					}))
 				)
 				// What a reader does with it: decode only the part it needs.
@@ -201,8 +199,8 @@ export const describeEncodedReadContract = (subject: ConformanceStore) =>
 				yield* seed
 				const all = [makeLineageEventFilter(encodedRegistry, "Item")]
 				const { live: everything } = yield* bothReads(all)
-				const second = everything[1]!.sequenceNumber
-				const third = everything[2]!.sequenceNumber
+				const second = sequenceOf(everything[1]!)
+				const third = sequenceOf(everything[2]!)
 				const bounded = yield* Effect.forEach(
 					[
 						[third, undefined],
