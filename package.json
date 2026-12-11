@@ -17,6 +17,8 @@
 		"alchemy-imports": "node scripts/alchemy-imports.ts",
 		"dist-smoke": "node scripts/dist-smoke.ts",
 		"pack-smoke": "node scripts/pack-smoke.ts",
+		"licence-check": "node scripts/licence-check.ts && node --test scripts/licence-check.test.ts",
+		"release": "pnpm -r publish --access public --provenance --no-git-checks && changeset tag",
 		"api-report": "node scripts/api-report.ts",
 		"api-report:check": "node scripts/api-report.ts --check",
 		"error-catalogue": "node scripts/error-catalogue.ts",

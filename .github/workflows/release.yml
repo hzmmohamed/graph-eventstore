@@ -1,0 +1,148 @@
+name: Release
+
+# Publishing from CI with changesets and npm provenance, and the licence check (REL03, RELEASING.md).
+#
+# - pull_request: the licence check, then a dry run: the versions `changeset version` would write and what
+#   `pnpm publish` would upload, in the job summary. Nothing is pushed or published.
+# - push to main: the licence check, then, once the owner has set the repository variable RELEASE_ENABLED to
+#   `true` (after the npm names are reserved, OA-2, and trusted publishing is set up, OA-3), changesets/action
+#   opens or updates the "Version Packages" pull request while changesets are pending, and publishes when that
+#   pull request is merged (no changeset left): `pnpm release` publishes every package whose version is not on npm
+#   with provenance, through npm trusted publishing (OIDC, no token), then tags. Until then, the dry run.
+# - workflow_dispatch: the licence check, the dry run, and a trusted-publisher check: for each package, the
+#   GitHub OIDC token is exchanged with npm as `npm publish` would; npm accepting it proves the trusted publisher
+#   is configured. Nothing is published.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  # Never cancel a publish half-way; a newer pull request run supersedes an older one.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+
+jobs:
+  licences:
+    name: licence check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      # Production dependencies, the packages' own licences and their direct peers against the allow-list
+      # (MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0); effect-wide-event is a known exception (DR-31).
+      - run: node scripts/licence-check.ts
+      # Includes a scratch dependency with a disallowed licence, which must fail the check.
+      - run: node --test scripts/licence-check.test.ts
+
+  dry-run:
+    name: release dry run
+    needs: licences
+    if: github.event_name != 'push' || vars.RELEASE_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          # Node 24: the npm that trusted publishing needs (>= 11.5.1) ships with it.
+          node-version: 24
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: pending changesets
+        run: pnpm changeset status --verbose
+      # What the "Version Packages" pull request would contain, applied to this throwaway checkout only.
+      - name: versions after `changeset version`
+        run: |
+          pnpm changeset version
+          {
+            echo "### Release dry run"
+            echo
+            echo "| Package | Version | On npm |"
+            echo "|---|---|---|"
+            for manifest in packages/*/package.json; do
+              name=$(node -p "require('./$manifest').name")
+              version=$(node -p "require('./$manifest').version")
+              private=$(node -p "Boolean(require('./$manifest').private)")
+              [ "$private" = "true" ] && continue
+              if npm view "$name@$version" version >/dev/null 2>&1; then on=yes; else on="no: would publish"; fi
+              echo "| \`$name\` | $version | $on |"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      # The same command `pnpm release` runs, without uploading (provenance needs the real OIDC publish).
+      - name: pnpm publish --dry-run
+        run: pnpm -r publish --dry-run --access public --no-git-checks
+
+  trusted-publisher:
+    name: trusted publisher check
+    needs: licences
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      # npm's OIDC exchange, as `npm publish` does it under trusted publishing: an accepted exchange (2xx) means
+      # npm trusts this repository and workflow for the package. The npm token it returns is discarded.
+      - name: exchange the OIDC token with npm, per package
+        run: |
+          oidc=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=npm:registry.npmjs.org" | jq -r .value)
+          echo "::add-mask::$oidc"
+          (
+          failed=0
+          for manifest in packages/*/package.json; do
+            [ "$(jq -r '.private // false' "$manifest")" = "true" ] && continue
+            name=$(jq -r .name "$manifest")
+            status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
+              -H "Authorization: Bearer $oidc" -H "Content-Type: application/json" \
+              "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/${name//\//%2f}")
+            if [ "${status:0:1}" = "2" ]; then echo "$name: trusted publisher accepted ($status)"
+            else echo "::error::$name: trusted publisher not accepted (HTTP $status)"; failed=1; fi
+          done
+          exit "$failed"
+          ) | tee -a "$GITHUB_STEP_SUMMARY"  # bash -eo pipefail: the subshell's status fails the step
+
+  release:
+    name: release
+    needs: licences
+    if: github.event_name == 'push' && vars.RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+          # No registry-url: an .npmrc with an empty token would be used instead of trusted publishing.
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - uses: changesets/action@v1
+        with:
+          version: pnpm changeset version
+          publish: pnpm release
+          title: "chore: version packages"
+          commit: "chore: version packages"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_PROVENANCE: "true"
