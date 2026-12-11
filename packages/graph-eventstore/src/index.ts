@@ -8,7 +8,33 @@ export {
 	type PreconditionErrorInfo,
 	PreconditionViolationError,
 } from "./CommandBuilder.js"
-export * from "./EventRegistry.js"
+// The registry. Helper types and functions only the registry itself reads
+// (the path-builder internals, `WritePayloadSchema`, `DeprecationInfo`,
+// `deprecationOf`, `tagsReaching`) stay inside the module.
+export {
+	backlinkTagMismatch,
+	backlinkTargets,
+	ensureEmittable,
+	EventRegistry,
+	EventTagSchema,
+	ghostTagOf,
+	isOptionalBacklink,
+	isUnionBacklink,
+	type AnyTypedCommutativityRule,
+	type CommutativityRule,
+	type EmittableTag,
+	type OptionalBacklink,
+	type OptionalBacklinkKeys,
+	type PathBuilder,
+	type PathStep,
+	type RequiredBacklinkKeys,
+	type SchemaNoContext,
+	type SealedEventRegistry,
+	type TypedCommutativityRule,
+	type UnwrapBacklinkTarget,
+	type WritePayloadEncoded,
+} from "./EventRegistry.js"
+export * as Registry from "./Registry.js"
 export {
 	backlinkMigrationsOf,
 	type BacklinkMigrationSpec,
