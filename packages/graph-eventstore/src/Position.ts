@@ -185,14 +185,27 @@ export const seqPositionFor =
 		encodePosition({ v: 1, kind: "seq", instance: instanceId, seq })
 
 /**
- * @internal. The old positional upper bound of a store that does not read
- * positions yet; the position form dies there, naming the todo that brings it
- * (T27b Postgres, T27c SQLite).
+ * @internal. For code that keeps integer checkpoints on a `Sequenced` store
+ * (the relational projectors, the sync hub's paging): the bounds of a read
+ * after the sequence number `after` (exclusive) and up to `upTo` (inclusive),
+ * as the instance-less positions of {@link sequencePosition}. An `after` of 0
+ * or below reads from the beginning.
  */
-export const numericBoundsOnly = (
-	bounds: number | QueryBounds | undefined,
-	todo: string
-): Effect.Effect<number | undefined> =>
-	isQueryBounds(bounds)
-		? Effect.die(new Error(`reads bounded by positions are not on this store yet (${todo})`))
-		: Effect.succeed(bounds)
+export const sequenceRange = (range: { readonly after?: number; readonly upTo?: number }): QueryBounds => ({
+	...(range.after === undefined || range.after <= 0 ? {} : { from: sequencePosition(range.after) }),
+	...(range.upTo === undefined ? {} : { upTo: sequencePosition(range.upTo) }),
+})
+
+/**
+ * @internal. A read bounded only by {@link sequencePosition}'s instance-less
+ * positions, which a sequence store reads as its own: its refusal
+ * (`PositionFromAnotherInstance`) cannot happen, so one is a defect.
+ */
+export const ownPositions = <A, E, R>(
+	read: Effect.Effect<A, E | PositionFromAnotherInstance, R>
+): Effect.Effect<A, Exclude<E, PositionFromAnotherInstance>, R> =>
+	Effect.catchIf(
+		read,
+		(e): e is PositionFromAnotherInstance => e instanceof PositionFromAnotherInstance,
+		(e) => Effect.die(e)
+	) as Effect.Effect<A, Exclude<E, PositionFromAnotherInstance>, R>

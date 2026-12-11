@@ -19,7 +19,9 @@ import type { ConformanceStore } from "./store.js"
  * them as bounds (`from` exclusive, `upTo` inclusive); `append({
  * validatedAgainst })` conflicts by `at`; and a position another store
  * instance issued is refused (`PositionFromAnotherInstance`), never compared.
- * Postgres reads positions from T27b (PR69), SQLite from T27c (PR72).
+ * Every store reads position bounds (the callers read by positions since
+ * PR67); Postgres checks conflicts by `at` and refuses another instance's
+ * context from T27b (PR69), SQLite from T27c (PR72).
  */
 export const positionRegistry = new EventRegistry()
 	.add("Ledger", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
@@ -43,6 +45,7 @@ const fromAnotherInstance = (position: Position): Position =>
 export const describePositionContract = (subject: ConformanceStore) =>
 	describe(`${subject.name}: positions`, () => {
 		const it = itEffectUnlessAny(subject, POSITIONS)
+		const itReads = itEffectUnlessAny(subject, [])
 
 		const ledger = Effect.gen(function* () {
 			const store = yield* EventStore
@@ -78,7 +81,7 @@ export const describePositionContract = (subject: ConformanceStore) =>
 				Effect.map((all) => Array.from(all).map((e) => (e.payload as { amount: number }).amount))
 			)
 
-		it(`a context's \`at\` and an append's \`position\` bound reads (${POSITIONS.join(", ")})`, () =>
+		itReads("a context's `at` and an append's `position` bound reads", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const ledgerId = yield* ledger
@@ -151,7 +154,7 @@ export const describePositionContract = (subject: ConformanceStore) =>
 			}).pipe(Effect.provide(subject.layer(positionRegistry)))
 		)
 
-		it(`a read bounded by another instance's position is refused (${POSITIONS.join(", ")})`, () =>
+		itReads("a read bounded by another instance's position is refused", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const ledgerId = yield* ledger

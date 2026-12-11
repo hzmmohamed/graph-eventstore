@@ -35,7 +35,7 @@ import * as Arr from "effect/Array"
 import * as Clock from "effect/Clock"
 import * as Schema from "effect/Schema"
 
-import { numericBoundsOnly, seqPositionFor, sequenceStart } from "./Position.js"
+import { seqPositionFor, sequenceBounds, sequenceStart } from "./Position.js"
 import type { QueryBounds } from "./Position.js"
 import { hashDdl } from "./DdlHash.js"
 import {
@@ -1310,8 +1310,10 @@ export const make = <Reg extends SealedEventRegistry>(
 				R extends Reg,
 				T extends keyof R["events"] & string,
 				F extends FilterExpr<R, T>,
-			>(filter: F, bounds?: number | QueryBounds, fromSequenceNumber?: number) {
-				const maxSequenceNumber = yield* numericBoundsOnly(bounds, "T27b")
+			>(filter: F, bounds?: number | QueryBounds, fromSequenceArg?: number) {
+				const { to: maxSequenceNumber, from: fromSequenceNumber } = yield* Effect.fromResult(
+					sequenceBounds(bounds, fromSequenceArg, instanceId)
+				)
 				const leaves = leavesOf(filter as FilterExpr<SealedEventRegistry, string>)
 				const allAncestors = leaves.flatMap((f) => lineageIds(f.tracesTo as never))
 				const allEventTags = leaves.map((f) => f.eventTag)
@@ -1375,10 +1377,12 @@ export const make = <Reg extends SealedEventRegistry>(
 			>(
 				filter: F,
 				bounds?: number | QueryBounds,
-				fromSequenceNumber?: number,
+				fromSequenceArg?: number,
 				readOptions?: ReadOptions
 			) {
-				const maxSequenceNumber = yield* numericBoundsOnly(bounds, "T27b")
+				const { to: maxSequenceNumber, from: fromSequenceNumber } = yield* Effect.fromResult(
+					sequenceBounds(bounds, fromSequenceArg, instanceId)
+				)
 				const leaves = leavesOf(filter as FilterExpr<SealedEventRegistry, string>)
 				const allAncestors = leaves.flatMap((f) => lineageIds(f.tracesTo as never))
 				const allEventTags = leaves.map((f) => f.eventTag)
@@ -1479,8 +1483,10 @@ export const make = <Reg extends SealedEventRegistry>(
 				R extends Reg,
 				T extends keyof R["events"] & string,
 				F extends FilterExpr<R, T>,
-			>(filter: F, bounds?: number | QueryBounds, fromSequenceNumber?: number) {
-				const maxSequenceNumber = yield* numericBoundsOnly(bounds, "T27b")
+			>(filter: F, bounds?: number | QueryBounds, fromSequenceArg?: number) {
+				const { to: maxSequenceNumber, from: fromSequenceNumber } = yield* Effect.fromResult(
+					sequenceBounds(bounds, fromSequenceArg, instanceId)
+				)
 				const expr = filter as FilterExpr<SealedEventRegistry, string>
 				yield* Effect.annotateCurrentSpan({
 					"eventstore.operation": "queryEncodedStream",
@@ -2722,9 +2728,10 @@ export const make = <Reg extends SealedEventRegistry>(
 						// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see above
 					) as any,
 
-				queryStream,
-				queryEncodedStream,
-				queryCount,
+				// Each read fails with `PositionFromAnotherInstance` only in its position form.
+				queryStream: queryStream as Context.Service.Shape<typeof EventStore>["queryStream"],
+				queryEncodedStream: queryEncodedStream as Context.Service.Shape<typeof EventStore>["queryEncodedStream"],
+				queryCount: queryCount as Context.Service.Shape<typeof EventStore>["queryCount"],
 				subscribe: ((
 					filter: FilterExpr<SealedEventRegistry>,
 					options?: SubscribeOptions
