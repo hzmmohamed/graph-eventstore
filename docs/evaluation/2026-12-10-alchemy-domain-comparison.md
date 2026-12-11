@@ -2,6 +2,14 @@
 
 **Date:** 2026-12-10. **Status:** research for the owner. Documents only; no library code was changed.
 
+> **Superseded in part (2026-12-11).** Point 8 below and section 4.1 map Alchemy's object per aggregate onto "our
+> object per scope root" (todo C01): the owner rejected declared scopes, C01 is withdrawn, and placement is derived
+> ([`../architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)). The todos of section 5 are
+> consolidated, with their ids, milestones and dependencies, in
+> [`../plans/2026-12-11-rebuild-plan.md`](../plans/2026-12-11-rebuild-plan.md): the surface todos S01–S03 are now
+> U01–U03, C17–C19 are merged into L10, L09, L05 and L06, and C20 is withdrawn. Rule kinds are named, not numbered
+> (R1 "invariant" is now `Rule.always`).
+
 **Read for this.**
 
 - Alchemy `@alchemy.run/domain` **2.0.0-beta.88** (npm `latest`, published 2026-12-03; tag `v2.0.0-beta.88` of
@@ -63,11 +71,11 @@ TypeScript), `Explore/internal/ModelSearch.ts` beyond its types, `Kernel.ts`, `D
    and memory. A scope object written against it runs on all four. The SQLite route of `cloudflare.md` stays the
    fast path on Cloudflare. RouteLab's own stack already deploys with Alchemy (beta.85) on Lambda and Postgres,
    a target Alchemy's domain package does not host.
-8. **Scope decision C01 maps cleanly:** their object per aggregate instance is our object per scope root; their
+8. **(Superseded: declared scopes were rejected.)** **Scope decision C01 maps cleanly:** their object per aggregate instance is our object per scope root; their
    `Decision` is our cross-scope command, and its shipped protocol (a primary, prepare, one committing write,
    recovery by re-running, no timeouts) is the reference for C01's "two-step protocol" option.
 9. **Proposal:** a new wave 7 "Rules" (V01–V10) whose first four todos need no query registry; four additions to
-   wave 6 (C17–C20) for the Alchemy host and the deploy experience; a wave 8 "Surfaces" (S01–S03). Ranked list
+   wave 6 (C17–C20) for the Alchemy host and the deploy experience; a wave 8 "Surfaces" (S01–S03, now U01–U03). Ranked list
    in section 5.
 
 ---
@@ -118,11 +126,11 @@ when a command arrives.
 
 | Rule | Declared on | Given | Standing it can reach |
 |---|---|---|---|
-| `invariants` | an aggregate | the state | Proved |
+| `invariants` (ours: `Rule.always`) | an aggregate | the state | Proved |
 | `transitions` | an aggregate | `{ before, after, command, events }`, and it may read the request context | Proved |
 | `transitions` | a decision | every state it read, before and after | Proved |
 | `relations` | a model | one instance each of the aggregates named in `over` | Proved (all relations are assumed before the step and re-proved together) |
-| `invariants` | a model | every instance of every aggregate, each view's keys, and what each projection was given | Checked only |
+| `invariants` (ours: `Rule.always`) | a model | every instance of every aggregate, each view's keys, and what each projection was given | Checked only |
 | `eventually` | a model | as above, at the end of sequences that ran their course | Checked only |
 | `sometimes` | a model | as above | Reached, with the shortest sequence |
 
@@ -256,7 +264,7 @@ already covers a gap.
 | Rule lock | `lock` file, solver-compared | None | V09 (text and footprint compared) |
 | Commands | Class with `input`, `events`, `rejects`, `reply`, `middleware` | `CommandBuilder.ts`, `CmdRegistry.ts`; returns a sequence number; `.emits` unchecked | T32–T35 |
 | Typed registry of commands | `Api` over a `Model` | Mutable `CommandRegistry` | T35 |
-| Generated HTTP, MCP, tools, CLI, client | From `Api`, with `expose` | GraphQL mutations in RouteLab's server only | Wave 8 (S01–S03) |
+| Generated HTTP, MCP, tools, CLI, client | From `Api`, with `expose` | GraphQL mutations in RouteLab's server only | Wave 8 (U01–U03) |
 | Read-your-writes | Receipt + `atLeast`; `consistency: "strong"` | Sequence-number wait in RouteLab's server; `projector/ReadFreshness.ts` | Positions (T26, T27), then per-query frontiers |
 | Schema evolution | `Rewrite`, `Compaction`, view `version` | `revisePayload`, `addBacklink`, `deprecate` (`EventRegistry.ts`, `BacklinkMigration.ts`) | Laws for them (V03, rule 7 below) |
 | Erasure | Crypto-shredding per subject | `EventDeletion.ts`, `deleteEvents` | Out of scope here |
@@ -296,17 +304,17 @@ Seven kinds. The first four are the user's; the last three are the library's own
 
 | # | Kind | Statement | Alchemy analogue |
 |---|---|---|---|
-| R1 | **Invariant** | A predicate over a query's answer (a fold over declared sources), for every value of its parameters, in every reachable history | `invariants` |
-| R2 | **Stable** | A relation between a query's answer at a downward-closed subset and at any larger one: "a returned loan stays returned". This is `transitions` without a privileged "one step": any extension of the past | `transitions` |
-| R3 | **Sometimes** | Some reachable history satisfies the predicate; the shortest is reported | `sometimes` |
-| R4 | **Under merge** | R1 or R2 also holds for the union of two reachable histories that share a past. Each rule is classified *holds under merge* or *needs coordination* | none |
-| R5 | **Order-independence** | A fold (a query, an `InMemoryProjector`, a declared projector) gives the same answer for every linear extension and every batching | none (`reorder` fault is narrower) |
-| R6 | **Convergence and conformance** | Replicas that exchange events in any legal order end with the same event set and the same answers; every store agrees with the memory store; a materialised table equals its in-memory fold | host conformance suite |
-| R7 | **Contract and evolution laws** | The four contract rules; filter combinators form the expected algebra and the SQL compilers agree with `filterMatcher`; `revisePayload` upcasts are total; a migrated backlink points into the event's causal past; structural commutativity rules hold after migration | `Prove.rewrite`, `Prove.compaction` |
+| always | **Invariant** | A predicate over a query's answer (a fold over declared sources), for every value of its parameters, in every reachable history | `invariants` (ours: `Rule.always`) |
+| stable | **Stable** | A relation between a query's answer at a downward-closed subset and at any larger one: "a returned loan stays returned". This is `transitions` without a privileged "one step": any extension of the past | `transitions` |
+| sometimes | **Sometimes** | Some reachable history satisfies the predicate; the shortest is reported | `sometimes` |
+| under merge | **Under merge** | An always or stable rule also holds for the union of two reachable histories that share a past. Each rule is classified *holds under merge* or *needs coordination* | none |
+| order-independence | **Order-independence** | A fold (a query, an `InMemoryProjector`, a declared projector) gives the same answer for every linear extension and every batching | none (`reorder` fault is narrower) |
+| convergence | **Convergence and conformance** | Replicas that exchange events in any legal order end with the same event set and the same answers; every store agrees with the memory store; a materialised table equals its in-memory fold | host conformance suite |
+| contract | **Contract and evolution laws** | The four contract rules; filter combinators form the expected algebra and the SQL compilers agree with `filterMatcher`; `revisePayload` upcasts are total; a migrated backlink points into the event's causal past; structural commutativity rules hold after migration | `Prove.rewrite`, `Prove.compaction` |
 
 Two remarks.
 
-**R4 is the rule this design must own.** A precondition is a guard at the place of decision. `SyncServer.ts:363`
+**Under merge is the rule this design must own.** A precondition is a guard at the place of decision. `SyncServer.ts:363`
 inserts a device's events with `insertReplicatedEvent`; it does not re-run the command. So "a book has at most
 one open loan" can be true of every history any single store produces and false after two phones sync. This is
 invariant confluence (Bailis and others, *Coordination Avoidance in Database Systems*, 2014): some invariants
@@ -314,14 +322,14 @@ survive merge and some need coordination. RouteLab already lives by the distinct
 "observations pass no preconditions"). The harness should compute it per rule and print it, because the answer
 decides whether a command may run offline.
 
-**R1 also tests the pinning itself.** If a precondition forgets to pin a filter its rule depends on, two
+**"Always" also tests the pinning itself.** If a precondition forgets to pin a filter its rule depends on, two
 commands against the same snapshot both pass on one store. Alchemy gets this guarantee from the aggregate and
 never has to test it. Here it is the commonest modelling bug, and section 3.6 shows it can be caught statically
 in many cases.
 
 ### 3.3 Generating legal histories
 
-Two generators, because rules R5–R7 need only well-formed histories and rules R1–R4 need reachable ones.
+Two generators, because the order-independence, convergence and contract rules need only well-formed histories and the always, stable, sometimes and under-merge rules need reachable ones.
 
 **G1. Schema-driven (well-formed).** From the registry alone:
 
@@ -373,12 +381,12 @@ graph supplies.
 
 1. **Causality prunes for free.** An ancestor and its descendant are never swapped. The more a domain uses
    backlinks, the fewer orders exist. Per-aggregate streams get this only inside one stream.
-2. **Independence from intents (partial-order reduction for R5).** A declared handler returns intents, and an
+2. **Independence from intents (partial-order reduction for order-independence).** A declared handler returns intents, and an
    intent is data naming its table, key and stamped group (`projector/Intent.ts`: `Upsert`, `Delta`, `Delete`).
    Two unrelated events whose intents touch disjoint `(table, key, group)` cells commute. So the explorer needs
    one order per equivalence class (a Mazurkiewicz trace), computed dynamically from the intents themselves, with
    no annotation. Alchemy has to approximate ("each reaction that shares an aggregate with another").
-3. **Independence from pinned filters (for R1 and R4).** Two commands are independent exactly when neither's
+3. **Independence from pinned filters (for always and under merge).** Two commands are independent exactly when neither's
    emitted events match the other's pinned filters. `filterMatcher` (`FilterMatch.ts:61`) decides that; it is the
    same test the optimistic lock runs. Only dependent pairs need both orders and the stale-snapshot variant.
 4. **Canonical states for free.** The state of a store is its set of event ids, and ids are content hashes. With
@@ -402,7 +410,7 @@ sub-DAG of the original. Order of shrinking: drop a replica; drop a command with
 its events; reduce staleness toward sequential; reduce the linear extension toward the canonical one; shrink
 payloads by their schema.
 
-**For an order-dependence failure (R5), reduce to one swap.** Any two linear extensions of the same DAG are
+**For an order-dependence failure, reduce to one swap.** Any two linear extensions of the same DAG are
 connected by swaps of adjacent, causally unrelated events. Walk from the order that gives answer A to the one
 that gives B and stop at the single swap where the answer changes. The report then names two events and one
 row, not two long orders.
@@ -457,12 +465,12 @@ written as a story script, as Alchemy does.
 | A chain is satisfied; backlinks have the right tags | Type | `DraftEventChain.ts` (`Defined`, `Required`, `ChainTypeError`) |
 | A command emits only what it declares | Type, after T32 | handler returns typed events |
 | Parents exist; ids are their content | Runtime, every append | rule 1; `hashEvent` |
-| Order-independence of a pure-intent fold | **By construction** | A handler that receives only the event (and its immutable ancestors) and returns intents cannot observe order; the algebra's permutation law is tested once in the library (T36). Only `Restate`, `Raw`, lookups of other rows (`projector/Lookup.ts`) and reducer-style folds need R5 to be searched |
-| Event sets converge | By construction | set union of content-addressed events; the *stores* are still tested (R6) |
+| Order-independence of a pure-intent fold | **By construction** | A handler that receives only the event (and its immutable ancestors) and returns intents cannot observe order; the algebra's permutation law is tested once in the library (T36). Only `Restate`, `Raw`, lookups of other rows (`projector/Lookup.ts`) and reducer-style folds need order-independence to be searched |
+| Event sets converge | By construction | set union of content-addressed events; the *stores* are still tested (convergence) |
 | A command cannot affect a rule | **Static** | emitted tags ∩ the rule's source tags = ∅, from the registry |
 | A command that can affect a rule pins nothing over it | **Static lint** | the command emits a tag in the rule's sources and none of its pinned filters has a tag in those sources: "LoanBook can break OneOpenLoanPerBook and pins no filter over BookLoaned" |
-| R1–R4 for small bounds | Runtime, exhaustive | 3.4 |
-| R1–R4 beyond the bounds; all payload values | Runtime, sampled | walks; arbitraries |
+| Always, stable, sometimes and under merge, for small bounds | Runtime, exhaustive | 3.4 |
+| The same beyond the bounds; all payload values | Runtime, sampled | walks; arbitraries |
 | Unbounded proof ("after any number of commands") | Not available | see below |
 
 **On proof.** Alchemy's `Prove` works because an aggregate's state has a fixed shape and each command is one
@@ -526,11 +534,11 @@ it.effect("the library keeps its rules", () =>
 The laws that need no rules at all are one line each, and they are what can ship first:
 
 ```ts
-Verify.orderIndependent(OpenLoans, { registry })            // R5, from generated histories (G1)
-Verify.converges({ registry, stores: [Memory.layer, Kv.layerTest] })   // R6
-Verify.conforms(Sqlite.layerTest, { registry })             // R6: against the memory store
-Verify.contract(Postgres.layerTest, { registry })           // R7: the four rules and the filter algebra
-Verify.evolves({ from: registryV1, to: registryV2 })        // R7
+Verify.orderIndependent(OpenLoans, { registry })            // order-independence, from generated histories (G1)
+Verify.converges({ registry, stores: [Memory.layer, Kv.layerTest] })   // convergence
+Verify.conforms(Sqlite.layerTest, { registry })             // convergence: against the memory store
+Verify.contract(Postgres.layerTest, { registry })           // contract: the four rules and the filter algebra
+Verify.evolves({ from: registryV1, to: registryV2 })        // contract
 ```
 
 ### 3.8 Harder, different, better
@@ -546,7 +554,7 @@ Verify.evolves({ from: registryV1, to: registryV2 })        // R7
 | State deduplication | Encoded states compared | A set of content hashes: **better** |
 | Shrinking | Shortest by search order only | Sub-DAGs with stable ids; one-swap reduction: **better** |
 | Reads | Queries, projection tables and streams "left out" | A query is a fold with declared sources, so it is inside the checked model; conformance against SQL is a law: **better** |
-| Offline, replicas | Out of scope | First-class (R4, R6): **better, and different** |
+| Offline, replicas | Out of scope | First-class (under merge, convergence): **better, and different** |
 | Reactions, sagas, redelivery faults | Explored | Nothing to explore: the library has no processes: **different** |
 | Cost | 45 s for the example bank | Unknown; the space is larger. Budget and truncation must be reported the same way |
 
@@ -652,7 +660,7 @@ store layout; when a query's policy becomes "materialised" or a projection is ad
 before the deploy finishes and report progress; refuse to deploy over a newer layout.
 
 What it takes, in order: the wave 2–3 store work `cloudflare.md` 5.1 lists; C01; either I1 (adapter, small) or
-C02–C08 (large); a typed command registry and at least one generated surface (T35, S01), since without an Api
+C02–C08 (large); a typed command registry and at least one generated surface (T35, U01), since without an Api
 there is nothing to serve; then C17–C20.
 
 ---
@@ -666,7 +674,7 @@ there is nothing to serve; then C17–C20.
 | 1 | No user-facing laws at all, while the library's central claims (order-independence, convergence, interchangeable stores) are exactly law-shaped and need no new concept | Cheapest proof of the design; finds real bugs now (`B2`, `B3`, `B8`, `B12` are all law violations); no query registry needed | V01–V04 |
 | 2 | Rules under merge are unexamined; the hub does not re-decide | The differentiator, and a real hazard for any offline user | V05, V07 |
 | 3 | No typed command registry, so nothing can be generated or explored through it | Blocks surfaces, the explorer and the deploy story | T32–T35 (exist) |
-| 4 | No query concept, so user rules have nothing to speak about | Blocks R1–R3 in their final form | evaluation stage 2 (no todos yet) |
+| 4 | No query concept, so user rules have nothing to speak about | Blocks the always, stable and sometimes rules in their final form | evaluation stage 2 (no todos yet) |
 | 5 | No generated surface (RPC, HTTP, MCP) | The most visible gap to a newcomer; Alchemy's generators are small once an Api exists (`Ai.ts` is 236 lines) | S01–S03 |
 | 6 | No one-command deploy | Needed for adoption; large | wave 6, C17–C20 |
 | 7 | No proof | Alchemy's strongest claim; not matchable; worth one spike | V10 |
@@ -719,7 +727,7 @@ V09`, `V06 → V10`.
 
 ##### V03. Store laws: convergence, conformance, contract, evolution
 
-- **Goal:** rules R6 and R7 over generated histories, on all four stores.
+- **Goal:** the convergence and contract rules over generated histories, on all four stores.
 - **Read first:** `docs/decisions/2026-12-contract-rules.md`; module-map `11`; analysis 3.17.
 - **Files:** new `laws/StoreLaws.ts`; the four store test files call it; reads `FilterMatch.ts`,
   `EventHash.ts`, `test/registryEvolutionFixtures.ts`.
@@ -758,7 +766,7 @@ V09`, `V06 → V10`.
 ##### V05. Command explorer with stale snapshots
 
 - **Goal:** every sequence of up to `depth` commands, each decided against a snapshot up to `staleness` back, on
-  the memory store; the reachable histories for rules R1–R3.
+  the memory store; the reachable histories for the always, stable and sometimes rules.
 - **Read first:** this document 3.3 (G2), 3.4; module-map `02`.
 - **Files:** new `laws/Explore.ts`; reads `CommandBuilder.ts` (execution pipeline), `ContextReads.ts`,
   `FineGrainedContext.ts`, `GraphEventStoreClientMemory.ts`, `FilterMatch.ts`.
@@ -782,7 +790,7 @@ V09`, `V06 → V10`.
 - **Files:** new `Rule.ts` in the core package (declarations are pure data), `laws/Rules.ts`,
   `laws/Footprint.ts`.
 - **In scope:** `Rule.invariant`, `Rule.stable`, `Rule.sometimes` over a fold (`InMemoryProjector` now, a query
-  later) with `forEach: <tag>`; checking R1 at every reachable history, R2 across `Orders.downSets` pairs, R3 by
+  later) with `forEach: <tag>`; checking always at every reachable history, stable across `Orders.downSets` pairs, sometimes by
   first hit; `Footprint.of(rule)` and `Footprint.of(command)` (source tags, emitted tags, pinned-filter tags)
   from the registries; skip commands that cannot affect a rule; lint "command C can break rule R and pins no
   filter over R's sources"; the home-rule check (every tag has exactly one home path) once C01 lands.
@@ -794,12 +802,12 @@ V09`, `V06 → V10`.
 
 ##### V07. Replicas and rules under merge
 
-- **Goal:** R4 and the replica half of R6: classify each rule as *holds under merge* or *needs coordination*.
+- **Goal:** The under-merge rule and the replica half of convergence: classify each rule as *holds under merge* or *needs coordination*.
 - **Files:** new `laws/Replicas.ts`; reads `SyncServer.ts` (`insertReplicatedEvent` path near 363),
   `Replicator.ts`, `PendingChains.ts`.
 - **In scope:** `k` memory stores; commands placed on replicas; sync steps moving downward-closed sets; one
   partition by default; children-before-parents delivery asserted to park and later apply; after quiescence all
-  replicas equal (R6) and each rule re-checked (R4); `merge: "required" | "coordinated"` on a rule and
+  replicas equal (convergence) and each rule re-checked (under merge); `merge: "required" | "coordinated"` on a rule and
   `offline: true | false` on a command, with the test failing only on a contradiction (a `required` rule
   broken, or a `coordinated` rule breakable by commands that are all `offline: true`); the two-branch
   counterexample.
@@ -936,7 +944,7 @@ V09`, `V06 → V10`.
 1. Now, alongside waves 1–2: **V01, V02**, then **V03** in parts. They harden the rebuild itself.
 2. With T36: **V04**. This is the first publishable claim ("your projector is order-independent, or here is the
    swap").
-3. After wave 4: **V05, V06, V07**, then **V08**. This is the answer to "Verify", and R4 is what Alchemy cannot
+3. After wave 4: **V05, V06, V07**, then **V08**. This is the answer to "Verify", and under merge is what Alchemy cannot
    say.
 4. In parallel after T35: **S01, S02**.
 5. Wave 6 as planned, with **C20** folded into C01 at once, **C17** as the cheap first host, **C18** and
