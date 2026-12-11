@@ -1,6 +1,7 @@
-import { SqlClient } from "effect/sql"
+import { SqlClient, Statement } from "effect/sql"
 import { expect, it } from "@effect/vitest"
-import { Effect, Layer, Option, Schedule } from "effect"
+import { Effect, Layer, Option, Ref, Schedule, Stream } from "effect"
+import * as Arr from "effect/Array"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventStore } from "../GraphEventStoreClient.js"
@@ -15,6 +16,7 @@ import {
 	registry,
 	route,
 	seed,
+	stored,
 } from "./registryEvolutionFixtures.js"
 
 import type { SealedEventRegistry } from "../EventRegistry.js"
@@ -35,7 +37,10 @@ const clean = Effect.gen(function* () {
 
 const storeLayer = (
 	reg: SealedEventRegistry,
-	options?: { readonly backfillBacklinkMigrations?: boolean }
+	options?: {
+		readonly backfillBacklinkMigrations?: boolean
+		readonly backlinkMigrationCacheCapacity?: number
+	}
 ) =>
 	PostgresStoreLayer(reg, { tableName: table, ...options }).pipe(Layer.provideMerge(TestSqlLayer))
 
@@ -138,6 +143,103 @@ describePg("Postgres: addBacklink migrations", () => {
 				const held = yield* store.getById(oldThing.id)
 				expect(held.payload).toEqual({ name: "legacy" })
 			}).pipe(Effect.provide(storeLayer(registry)))
+		})
+	)
+
+	it.effect("reading 500 migrated events reads the side table in batches; results equal the unbatched path", () =>
+		Effect.gen(function* () {
+			yield* clean
+			const trips = Arr.map(Arr.range(1, 500), (count) =>
+				stored("TripObserved", { count }, { route: route.id })
+			)
+			// An older build stored them: nothing materialised.
+			yield* Effect.gen(function* () {
+				const store = yield* EventStore
+				yield* Effect.forEach([network, route, ...trips], (e) => store.insertReplicatedEvent(e), {
+					discard: true,
+				})
+			}).pipe(Effect.provide(storeLayer(base.seal())))
+
+			/** Side-table reads `effect` makes, counted as its statements compile. */
+			const sideTableReads = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+				Effect.gen(function* () {
+					const reads = yield* Ref.make(0)
+					const result = yield* effect.pipe(
+						Effect.provideService(Statement.CurrentTransformer, (statement) =>
+							Effect.as(
+								Effect.sync(() => statement.compile()[0]).pipe(
+									Effect.flatMap((text) =>
+										/^\s*SELECT[\s\S]*_backlink_migrations/.test(text)
+											? Ref.update(reads, (n) => n + 1)
+											: Effect.void
+									)
+								),
+								statement
+							)
+						)
+					)
+					return { result, reads: yield* Ref.get(reads) }
+				})
+			const view = (trip: Trip) => ({
+				id: trip.id,
+				network: trip.immediateBacklinkIds.network,
+				originRoute: trip.immediateBacklinkIds.originRoute,
+				note: trip.immediateBacklinkIds.note,
+			})
+			/** Every trip, read by `queryStream` in a fresh store (an empty migration cache). */
+			const readAll = Effect.gen(function* () {
+				const store = yield* EventStore
+				return yield* sideTableReads(
+					Effect.flatMap(
+						store.queryStream(makeLineageEventFilter(registry, "TripObserved")),
+						Stream.runCollect
+					)
+				)
+			}).pipe(Effect.provide(storeLayer(registry, { backfillBacklinkMigrations: false })))
+
+			// First read: nothing materialised, every trip derived and saved.
+			const first = yield* readAll
+			expect(first.result.length).toBe(500)
+			expect(first.reads).toBeGreaterThan(0)
+			expect(first.reads).toBeLessThanOrEqual(40)
+			// Second read: every trip loaded from the side table.
+			const second = yield* readAll
+			expect(second.reads).toBeGreaterThan(0)
+			expect(second.reads).toBeLessThanOrEqual(40)
+
+			// The unbatched path: one getById after another, in a fresh store.
+			const oneByOne = yield* Effect.gen(function* () {
+				const store = yield* EventStore
+				return yield* Effect.forEach(first.result, (trip) => store.getById(trip.id))
+			}).pipe(Effect.provide(storeLayer(registry, { backfillBacklinkMigrations: false })))
+			const expected = Arr.map(oneByOne, (t) => view(t as unknown as Trip))
+			expect(Arr.map(first.result, (t) => view(t as unknown as Trip))).toEqual(expected)
+			expect(Arr.map(second.result, (t) => view(t as unknown as Trip))).toEqual(expected)
+			expect(expected[0]?.network).toBe(network.id)
+			expect(expected[0]?.originRoute).toEqual(Option.some(route.id))
+
+			// The migration cache: kept within a store, up to its capacity.
+			const twice = (capacity?: number) =>
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const read = sideTableReads(
+						Effect.flatMap(
+							store.queryStream(makeLineageEventFilter(registry, "TripObserved")),
+							Stream.runCollect
+						)
+					)
+					yield* read
+					return (yield* read).reads
+				}).pipe(
+					Effect.provide(
+						storeLayer(registry, {
+							backfillBacklinkMigrations: false,
+							...(capacity === undefined ? {} : { backlinkMigrationCacheCapacity: capacity }),
+						})
+					)
+				)
+			expect(yield* twice()).toBe(0)
+			expect(yield* twice(10)).toBeGreaterThan(0)
 		})
 	)
 })

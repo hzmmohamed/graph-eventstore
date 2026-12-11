@@ -23,7 +23,7 @@
  *
  * See docs/plans/2026-10-09-registry-evolution-migrate-deprecate.md.
  */
-import { Effect, HashMap, HashSet, Option, SchemaIssue, Predicate, Ref, Schema } from "effect"
+import { Cache, Effect, HashMap, HashSet, Option, SchemaIssue, Predicate, Schema } from "effect"
 
 import { BacklinkMigrationError, PersistedStorageError } from "./GraphEventStoreClient.js"
 import type { EventNotFoundError } from "./GraphEventStoreClient.js"
@@ -211,6 +211,9 @@ const asRecord = (value: unknown): Readonly<Record<string, string>> =>
 const toStorageError = (error: BacklinkMigrationError): PersistedStorageError =>
 	new PersistedStorageError({ message: error.message, cause: error })
 
+/** Events whose migrated keys a migrator keeps in memory, unless told otherwise. */
+export const DEFAULT_MIGRATION_CACHE_CAPACITY = 10_000
+
 export const makeBacklinkMigrator = (
 	registry: SealedEventRegistry,
 	options: {
@@ -222,10 +225,20 @@ export const makeBacklinkMigrator = (
 			id: string
 		) => Effect.Effect<RawNode, EventNotFoundError | PersistedStorageError>
 		readonly materialisation?: MigrationMaterialisation
+		/**
+		 * Events whose migrated keys are kept in memory; the least recently
+		 * used are dropped past it (and loaded or derived again when read).
+		 * Defaults to {@link DEFAULT_MIGRATION_CACHE_CAPACITY}.
+		 */
+		readonly cacheCapacity?: number
 	}
 ): Effect.Effect<BacklinkMigrator> =>
 	Effect.gen(function* () {
-		const cache = yield* Ref.make(HashMap.empty<string, MigratedBacklinks>())
+		// Read with getOption and filled with set; the lookup is never called.
+		const cache = yield* Cache.make<string, MigratedBacklinks>({
+			capacity: options.cacheCapacity ?? DEFAULT_MIGRATION_CACHE_CAPACITY,
+			lookup: (id) => Effect.die(new Error(`backlink migration cache: no lookup (${id})`)),
+		})
 
 		const fail = (node: SourceEvent, key: string, detail: string) =>
 			new BacklinkMigrationError({
@@ -412,7 +425,7 @@ export const makeBacklinkMigrator = (
 					const covers = (migrated: MigratedBacklinks) =>
 						missing.every((spec) => HashMap.has(migrated, spec.key))
 
-					const cached = HashMap.get(yield* Ref.get(cache), id)
+					const cached = yield* Cache.getOption(cache, id)
 					if (Option.exists(cached, covers)) {
 						return Option.getOrElse(cached, () => HashMap.empty())
 					}
@@ -460,7 +473,7 @@ export const makeBacklinkMigrator = (
 								)
 							)
 					}
-					yield* Ref.update(cache, HashMap.set(id, migrated))
+					yield* Cache.set(cache, id, migrated)
 					return migrated
 				})
 

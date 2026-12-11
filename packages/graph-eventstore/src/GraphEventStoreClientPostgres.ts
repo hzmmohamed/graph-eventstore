@@ -9,6 +9,7 @@ import type { EventDeletionRefused } from "./GraphEventStoreClient.js"
 import {
 	Filter,
 	Cache,
+	Context,
 	DateTime,
 	Deferred,
 	Duration,
@@ -111,9 +112,9 @@ import type { ReplicationResult } from "./SyncPorts.js"
 import type { LiveEventNode } from "./GraphNode.js"
 import type { FetchEventResponse } from "./SyncPorts.js"
 import * as SqlClient from "effect/sql/SqlClient"
+import * as SqlResolver from "effect/sql/SqlResolver"
 import type * as SqlError from "effect/sql/SqlError"
 import type * as Statement from "effect/sql/Statement"
-import type { Context } from "effect"
 import { checkReplicated, replicateFromRemote as replicateShared } from "./Replication.js"
 import type { ReplicatedEventRefused, ReplicatedParent } from "./Replication.js"
 
@@ -194,164 +195,130 @@ const NotifyPayload = Schema.Struct({
 })
 const decodeNotifyPayload = Schema.decodeUnknownEffect(NotifyPayload)
 
-/** A cache miss of the store's event cache (`makeCachedLookup`'s batched read). */
-interface GetStoredEvent extends Request.Request<
-	LiveEventNode<SealedEventRegistry, string>,
-	SqlError.SqlError | EventNotFoundError
-> {
-	readonly _tag: "GetStoredEvent"
-	readonly id: string
-}
-
-const GetStoredEvent = Request.tagged<GetStoredEvent>("GetStoredEvent")
-
 /** Ids read by one statement of the batched cache lookup. */
 const BATCHED_LOOKUP_MAX_IDS = 1000
 
+/** Nodes a read migrates at once (`BacklinkMigrator.apply`), so their side-table reads batch. */
+const MIGRATION_CONCURRENCY = 16
+
+/** A row of the backlink-migration side table. */
+const MigratedRow = Schema.Struct({
+	event_id: Schema.String,
+	key: Schema.String,
+	target_id: Schema.NullOr(Schema.String),
+})
+
+/** How long the event cache keeps an event it read. A failed read is not kept. */
+const EVENT_CACHE_TIME_TO_LIVE = Duration.minutes(5)
+
 /**
- * Creates the Cached Lookup logic.
- * This should be used inside your 'make' function for the EventStore.
+ * The store's event cache and its batched read.
+ *
+ * A miss is read by `SqlResolver.findById`: the misses requested together (a
+ * step's concurrent handlers, a lookup resolver's batch) are one `id = ANY($1)`
+ * per {@link BATCHED_LOOKUP_MAX_IDS} ids instead of one statement each
+ * (2026-11-06: 2.47 M single-id reads in production's replay, one per
+ * backlinked parent a handler fetched). `SqlResolver` keys its batches by the
+ * requests' transaction, so a lookup inside a transaction runs on that
+ * transaction's connection and never shares a batch with a caller outside it
+ * or in another transaction. Rows are decoded per entry: an id not stored fails
+ * as `EventNotFoundError`, a row that does not decode dies for that entry only.
  */
 const makeCachedLookup = <Reg extends SealedEventRegistry>(
 	registry: Reg,
-	sql: PgClient.PgClient, // Your postgres-array execution tool
+	sql: PgClient.PgClient,
 	table: string,
 	cacheMissesTotal: Metric.Counter<number>
-) => {
-	const lookup = Effect.fn("graph_eventstore.cache_lookup")(function* (id: string) {
-		yield* Effect.annotateCurrentSpan("cache.key", id)
-		const startTime = yield* DateTime.now
+) =>
+	Effect.gen(function* () {
+		const resolver = SqlResolver.findById({
+			Id: Schema.String,
+			// Decoded per entry below, so one bad row fails only its own request.
+			Result: Schema.Unknown,
+			ResultId: (_, row: Record<string, unknown>) => String(row["id"]),
+			execute: (ids) =>
+				sql.unsafe<Record<string, unknown>>(
+					`SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at
+					 FROM ${quoteIdentifier(table)} WHERE id = ANY($1::text[])`,
+					[ids]
+				).withoutTransform,
+		}).pipe(RequestResolver.batchN(BATCHED_LOOKUP_MAX_IDS))
 
-		yield* Metric.update(cacheMissesTotal, 1)
-		yield* Effect.logDebug("Cache miss, fetching from database", { id })
-
-		yield* Effect.annotateCurrentSpan({
-			"eventstore.operation": "cache_lookup",
-			"cache.operation": "miss",
-		})
-
-		// 1. The actual SQL query
-		const rows = yield* sql`
-          SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at
-          FROM ${sql(table)}
-          WHERE id = ${id}
-        `
-		const row = rows[0]
-		if (!row) {
-			yield* Effect.logWarning("Event not found in database", { id })
-			return yield* Effect.fail(new EventNotFoundError({ id }))
-		}
-
-		// 2. Decode using the helper we built
-		// We use the 'toLiveEventNode' function that handles
-		// the immediate -> ghost transformation
-		const node = toLiveEventNode(registry, Schema.decodeUnknownSync(EntrySql)(row))
-		const durationMs = Duration.toMillis(DateTime.distance(startTime, yield* DateTime.now))
-
-		yield* Effect.annotateCurrentSpan({
-			"cache.fetch_duration_ms": durationMs,
-			"cache.event_tag": node.tag,
-		})
-
-		yield* Effect.logDebug("Cache entry fetched from database", {
-			id,
-			tag: node.tag,
-			durationMs,
-		})
-
-		return node
-	})
-
-	/**
-	 * The cache's misses, batched: the misses requested together (a step's
-	 * concurrent handlers, a lookup resolver's batch) are read by one
-	 * `id = ANY($1)` per {@link BATCHED_LOOKUP_MAX_IDS} ids instead of one
-	 * statement each (2026-11-06: 2.47 M single-id reads in production's
-	 * replay, one per backlinked parent a handler fetched). Each entry
-	 * completes on its own: an id not stored fails as `EventNotFoundError`, a
-	 * row that does not decode dies for that entry only, as the single read.
-	 */
-	const batchedResolver = RequestResolver.make(
-		(entries: Arr.NonEmptyArray<Request.Entry<GetStoredEvent>>) =>
-			Effect.forEach(
-				Arr.chunksOf(entries, BATCHED_LOOKUP_MAX_IDS),
-				(chunk) =>
-					sql
-						.unsafe<Record<string, unknown>>(
-							`SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at
-							 FROM ${quoteIdentifier(table)} WHERE id = ANY($1::text[])`,
-							[Arr.dedupe(Arr.map(chunk, (e) => e.request.id))]
-						)
-						.withoutTransform.pipe(
-							Effect.map((rows) =>
-								HashMap.fromIterable(Arr.map(rows, (row) => [String(row["id"]), row] as const))
-							),
-							Effect.flatMap((found) =>
-								Effect.forEach(
-									chunk,
-									(e) =>
-										Option.match(HashMap.get(found, e.request.id), {
-											onNone: () =>
-												Effect.logWarning("Event not found in database", { id: e.request.id }).pipe(
-													Effect.andThen(
-														Request.fail(e, new EventNotFoundError({ id: e.request.id }))
-													)
-												),
-											onSome: (row) =>
-												Effect.flatMap(
-													Effect.exit(
-														Effect.sync(() =>
-															toLiveEventNode(registry, Schema.decodeUnknownSync(EntrySql)(row))
-														)
-													),
-													(exit) => Request.complete(e, exit)
-												),
-										}),
-									{ discard: true }
-								)
-							),
-							Effect.catchTag("SqlError", (error) =>
-								Effect.forEach(chunk, (e) => Request.fail(e, error), { discard: true })
-							)
+		/** A miss: counted, then read with the misses requested alongside it (in the caller's transaction, if any). */
+		const lookup = (
+			id: string
+		): Effect.Effect<LiveEventNode<SealedEventRegistry, string>, SqlError.SqlError | EventNotFoundError> =>
+			Metric.update(cacheMissesTotal, 1).pipe(
+				Effect.andThen(SqlResolver.request(id, resolver)),
+				Effect.catchTags({
+					NoSuchElementError: () =>
+						Effect.logWarning("Event not found in database", { id }).pipe(
+							Effect.andThen(Effect.fail(new EventNotFoundError({ id })))
 						),
-				{ discard: true }
+					// `Schema.String` ids and `Schema.Unknown` rows: cannot fail.
+					SchemaError: (e) => Effect.die(e),
+				}),
+				Effect.flatMap((row) =>
+					Effect.sync(() => toLiveEventNode(registry, Schema.decodeUnknownSync(EntrySql)(row)))
+				),
+				Effect.withSpan("graph_eventstore.cache_lookup", { attributes: { "cache.key": id } })
 			)
-	)
 
-	/** A cache miss: counted, then read with the misses requested alongside it. */
-	const batchedLookup = (id: string) =>
-		Metric.update(cacheMissesTotal, 1).pipe(
-			Effect.andThen(Effect.request(GetStoredEvent({ id }), batchedResolver))
+		const cache = yield* Cache.makeWith(lookup, {
+			capacity: 10_000,
+			// A failure is not kept: an id not stored yet may be stored a moment later.
+			timeToLive: (exit) => (Exit.isSuccess(exit) ? EVENT_CACHE_TIME_TO_LIVE : Duration.zero),
+		})
+
+		/** Whether the caller is inside a transaction of `sql` that has not ended. */
+		const inLiveTransaction = Effect.flatMap(
+			Effect.serviceOption(sql.transactionService),
+			Option.match({
+				onNone: () => Effect.succeed(false),
+				onSome: (transaction) =>
+					Effect.map(
+						Effect.result(SqlClient.activeTransactionConnection(transaction)),
+						Result.isSuccess
+					),
+			})
 		)
 
-	return Cache.make({
-		capacity: 10_000, // Adjust based on memory
-		timeToLive: "5 minutes",
-		lookup: batchedLookup,
-	}).pipe(
-		Effect.map((cache) => ({
-			cache,
-			/** A read that bypasses the cache, in the caller's fiber (and transaction). */
-			lookup,
-			/**
-			 * A cached event, read in the CALLER's fiber on a miss. `Cache` runs
-			 * its lookup under the context it was built with, so a miss inside
-			 * `append`'s transaction would borrow a second pool connection — two
-			 * per append, and a deadlock once the pool is exhausted. Reading here
-			 * goes through the caller's transaction instead.
-			 */
-			getInFiber: (id: string) =>
-				Cache.getOption(cache, id).pipe(
-					Effect.flatMap(
-						Option.match({
-							onSome: Effect.succeed,
-							onNone: () => lookup(id).pipe(Effect.tap((node) => Cache.set(cache, id, node))),
-						})
-					)
-				),
-		}))
-	)
-}
+		/**
+		 * A cached event, and whether it was a hit. A miss inside a live
+		 * transaction is read on the transaction's connection, so it sees the
+		 * transaction's own events, and is not cached: the transaction may still
+		 * roll back. A miss outside one goes through the cache with no
+		 * transaction in its context: the cache runs a lookup in its first
+		 * caller's context, and a caller in a transaction that ends (rolled back,
+		 * interrupted) would otherwise fail every caller waiting on that id with
+		 * "the transaction has already ended".
+		 */
+		const get = (
+			id: string
+		): Effect.Effect<
+			readonly [LiveEventNode<SealedEventRegistry, string>, hit: boolean],
+			SqlError.SqlError | EventNotFoundError
+		> =>
+			Effect.flatMap(
+				Cache.getOption(cache, id),
+				Option.match({
+					onSome: (node) => Effect.succeed([node, true] as readonly [typeof node, boolean]),
+					onNone: () =>
+						Effect.flatMap(inLiveTransaction, (inTransaction) =>
+							(inTransaction
+								? lookup(id)
+								: Cache.get(cache, id).pipe(
+										Effect.updateContext((context: Context.Context<never>) =>
+											Context.omit(sql.transactionService)(context)
+										)
+									)
+							).pipe(Effect.map((node) => [node, false] as readonly [typeof node, boolean]))
+						),
+				})
+			)
+
+		return { cache, get }
+	})
 
 /** What append reads of an external parent: its tag, ancestor closure and backlink paths. */
 interface ParentMeta {
@@ -537,6 +504,13 @@ export interface PostgresStoreOptions extends LocalOnlyOptions {
 	 * it. Reads derive missing rows lazily either way. Defaults to true.
 	 */
 	readonly backfillBacklinkMigrations?: boolean
+	/**
+	 * Events whose added backlinks the store keeps in memory once loaded or
+	 * derived; the least recently used are dropped past it and read from the
+	 * side table again. Defaults to 10 000
+	 * (`DEFAULT_MIGRATION_CACHE_CAPACITY`).
+	 */
+	readonly backlinkMigrationCacheCapacity?: number
 	/**
 	 * Run the store's background machinery at start (serverless leapfrog §2).
 	 * `true` (the default, the Kubernetes services): the LISTEN connection,
@@ -1445,7 +1419,9 @@ export const make = <Reg extends SealedEventRegistry>(
 						)
 					),
 					Stream.filterMap(Filter.fromPredicateOption(identity)),
-					Stream.mapEffect((node) => migrator.apply(node)),
+					// Concurrent, order kept: the side-table reads of the nodes in
+					// flight are batched (`loadMigrated`).
+					Stream.mapEffect((node) => migrator.apply(node), { concurrency: MIGRATION_CONCURRENCY }),
 					Stream.tap(() =>
 						Effect.sync(() => {
 							resultCount++
@@ -1542,7 +1518,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				})
 
 			// Create the cache once when the store is initialized
-			const { cache, getInFiber, lookup } = yield* makeCachedLookup(
+			const { cache, get: getCached } = yield* makeCachedLookup(
 				eventRegistry,
 				sql,
 				table,
@@ -1561,66 +1537,82 @@ export const make = <Reg extends SealedEventRegistry>(
 					message: describeSqlError(e),
 					cause: e,
 				})
+			/**
+			 * The side table's reads, batched: the events whose derivations are
+			 * read together (a read's concurrent `apply`s) are one statement, not
+			 * one each. No rows for an event means "derive" (`NoSuchElementError`).
+			 */
+			const loadMigrated = SqlResolver.grouped({
+				Request: Schema.String,
+				RequestGroupKey: (eventId) => eventId,
+				Result: MigratedRow,
+				ResultGroupKey: (row) => row.event_id,
+				execute: (eventIds) =>
+					sql.unsafe<Record<string, unknown>>(
+						`SELECT event_id, key, target_id FROM ${quoteIdentifier(migrationsTable)}
+						 WHERE event_id = ANY($1::text[])`,
+						[eventIds]
+					).withoutTransform,
+			}).pipe(RequestResolver.batchN(BATCHED_LOOKUP_MAX_IDS))
+			/** The side table's writes, batched: one multi-row insert per batch. */
+			const saveMigrated = SqlResolver.void({
+				Request: MigratedRow.pipe(Schema.fieldsAssign({ tag: Schema.String })),
+				execute: (rows) =>
+					sql`
+						INSERT INTO ${sql(migrationsTable)}
+						${sql.insert(rows as unknown as Arr.NonEmptyReadonlyArray<Record<string, unknown>>)}
+						ON CONFLICT (event_id, key) DO NOTHING
+					`.withoutTransform,
+			}).pipe(RequestResolver.batchN(BATCHED_LOOKUP_MAX_IDS))
 			const migrator = yield* makeBacklinkMigrator(eventRegistry, {
 				// The cache holds stored (raw) nodes; the migrator migrates ancestors.
 				fetchRaw: (id) =>
-					getInFiber(id).pipe(
+					getCached(id).pipe(
+						Effect.map(([node]) => node),
 						Effect.mapError((e) => (e._tag === "EventNotFoundError" ? e : storageError(e)))
 					),
+				cacheCapacity: options?.backlinkMigrationCacheCapacity,
 				materialisation: {
 					// A failed read (e.g. the owner hasn't created the table yet) only
 					// costs a re-derivation, which is deterministic: debug, not a warning.
 					load: (eventId) =>
-						sql<{ key: string; target_id: string | null }>`
-							SELECT key, target_id FROM ${sql(migrationsTable)}
-							WHERE event_id = ${eventId}
-						`.withoutTransform.pipe(
+						SqlResolver.request(eventId, loadMigrated).pipe(
 							Effect.map((rows) =>
 								HashMap.fromIterable(
 									rows.map((row) => [row.key, Option.fromNullishOr(row.target_id)] as const)
 								)
 							),
 							Effect.catch((e) =>
-								Effect.logDebug(
-									`backlink migration: could not read ${migrationsTable}; deriving`,
-									e
-								).pipe(Effect.as(HashMap.empty<string, Option.Option<string>>()))
+								e._tag === "NoSuchElementError"
+									? // No rows: nothing materialised for this event, derive it.
+										Effect.succeed(HashMap.empty<string, Option.Option<string>>())
+									: Effect.logDebug(
+											`backlink migration: could not read ${migrationsTable}; deriving`,
+											e
+										).pipe(Effect.as(HashMap.empty<string, Option.Option<string>>()))
 							)
 						),
 					// Only the owner writes the side table; readers (projectors,
 					// gql-api) hold SELECT only and just derive what isn't there.
-					save: (eventId, tag, migrated) => {
-						// `sql.insert` requires a statically non-empty array (effect
-						// 4.1.0); `HashMap.entries` → `.map` only produces a plain
-						// `Array`, so narrow with `Arr.isReadonlyArrayNonEmpty` — an
-						// empty `migrated` means nothing to persist anyway.
-						const rows = Arr.map([...HashMap.entries(migrated)], ([key, target]) => ({
-							event_id: eventId,
-							key,
-							tag,
-							target_id: Option.getOrNull(target),
-						}))
-						return !(options?.migrate ?? true) || !Arr.isReadonlyArrayNonEmpty(rows)
+					save: (eventId, tag, migrated) =>
+						!(options?.migrate ?? true)
 							? Effect.void
-							: sql`
-							INSERT INTO ${sql(migrationsTable)}
-							${sql.insert(
-								// `@effect/sql`'s object-literal-gets-an-implicit-index-signature
-								// trick only fires for a literal written inline; routed through
-								// `Arr.map`'s generic return type, the element type loses it, so
-								// `sql.insert`'s `Record<string, unknown>` overload check fails
-								// structurally even though every value is JSON-serialisable.
-								rows as unknown as Arr.NonEmptyReadonlyArray<Record<string, unknown>>
-							)}
-							ON CONFLICT (event_id, key) DO NOTHING
-						`.withoutTransform.pipe(Effect.asVoid, Effect.mapError(storageError))
-					},
+							: Effect.forEach(
+									[...HashMap.entries(migrated)],
+									([key, target]) =>
+										SqlResolver.request(
+											{ event_id: eventId, key, tag, target_id: Option.getOrNull(target) },
+											saveMigrated
+										),
+									{ concurrency: "unbounded", discard: true }
+								).pipe(Effect.mapError(storageError)),
 				},
 			})
 
 			/** getById with added backlinks migrated (and materialised). */
 			const getByIdMigrated = (id: string) =>
-				getInFiber(id).pipe(
+				getCached(id).pipe(
+					Effect.map(([node]) => node),
 					Effect.mapError((e) => (e._tag === "EventNotFoundError" ? e : storageError(e))),
 					Effect.flatMap(migrator.apply)
 				)
@@ -3030,47 +3022,25 @@ export const make = <Reg extends SealedEventRegistry>(
 						})
 
 						// A lookup already in flight for `id` is awaited, and can fail.
-						const cached = yield* Cache.getOption(cache, id).pipe(
+						// The cache holds registry-erased nodes; narrowed to the caller's LiveEventNode<R, T>
+						const [node, hit] = yield* getCached(id).pipe(
 							Effect.mapError(
 								(e): PersistedStorageError | EventNotFoundError =>
 									e._tag === "SqlError" ? storageError(e) : e
 							)
 						)
-						if (Option.isSome(cached)) yield* Metric.update(cacheHitsTotal, 1)
-						// Inside a live transaction a miss is read on the transaction's
-						// connection, so it sees the transaction's own events, and is not
-						// cached: the transaction may still roll back.
-						const transaction = yield* Effect.serviceOption(sql.transactionService)
-						const inTransaction = Option.isSome(transaction)
-							? Result.isSuccess(
-									yield* Effect.result(SqlClient.activeTransactionConnection(transaction.value))
-								)
-							: false
-						// The cache holds registry-erased nodes; narrowed to the caller's LiveEventNode<R, T>
-						const read: Effect.Effect<
-							LiveEventNode<SealedEventRegistry, string>,
-							SqlError.SqlError | EventNotFoundError
-						> = Option.isSome(cached)
-							? Effect.succeed(cached.value)
-							: inTransaction
-								? lookup(id)
-								: Cache.get(cache, id)
-						const result = (yield* read.pipe(
-							Effect.mapError(
-								(e): PersistedStorageError | EventNotFoundError =>
-									e._tag === "SqlError" ? storageError(e) : e
-							)
-						)) as LiveEventNode<R, T>
+						const result = node as LiveEventNode<R, T>
+						if (hit) yield* Metric.update(cacheHitsTotal, 1)
 
 						yield* Effect.annotateCurrentSpan({
-							"cache.operation": Option.isSome(cached) ? "hit" : "miss",
+							"cache.operation": hit ? "hit" : "miss",
 							"cache.event_tag": result.tag,
 						})
 
 						yield* Effect.logDebug("Event retrieved", {
 							id,
 							tag: result.tag,
-							fromCache: Option.isSome(cached),
+							fromCache: hit,
 						})
 
 						return yield* migrator.apply(result)
@@ -3178,7 +3148,9 @@ export const make = <Reg extends SealedEventRegistry>(
 											onSome: (node) => Effect.map(migrator.apply(node), Option.some),
 										})
 									)
-								)
+								),
+								// Order kept; the side-table reads of the rows in flight are batched.
+								{ concurrency: MIGRATION_CONCURRENCY }
 							).pipe(Effect.map(Arr.getSomes))
 
 						const streamEntries: Array<
