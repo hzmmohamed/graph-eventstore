@@ -9,6 +9,7 @@ import { EventStore, StoredPayloadUndecodable } from "../GraphEventStoreClient.j
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { memoryCapabilities, runConformance } from "./conformance/index.js"
+import { positionRegistry } from "./conformance/positionContract.js"
 import { libraryRegistry, seedLibrary } from "./conformance/libraryRegistry.js"
 
 import { stored } from "./registryEvolutionFixtures.js"
@@ -387,6 +388,51 @@ describe("In-Memory Graph Event Store: undecodable stored rows", () => {
 				])
 			})
 		)
+	)
+})
+
+// Two instances, as a store restored from a backup is another instance: a
+// context or position one issued is refused by the other (T27a).
+describe("In-Memory Graph Event Store: positions across instances", () => {
+	const ledger = DraftEventChain.create(positionRegistry).add("ledger", {
+		tag: "Ledger",
+		payload: { name: "main" },
+		backlinks: {},
+	})
+	const instance = Effect.provide(
+		Effect.service(EventStore),
+		InMemoryStoreLayer(positionRegistry)
+	)
+
+	it.effect("a context one instance captured is refused by another", () =>
+		Effect.gen(function* () {
+			const first = yield* instance
+			const second = yield* instance
+			const filters = {
+				ledgers: makeLineageEventFilter(positionRegistry, "Ledger", { tracesTo: {} }),
+			}
+			const context = yield* first.captureContext<typeof positionRegistry, typeof filters>(filters)
+			const refused = yield* second.append(ledger, { validatedAgainst: context }).pipe(Effect.flip)
+			expect(refused._tag).toBe("PositionFromAnotherInstance")
+			expect(yield* second.getLatestSequenceNumber).toBe(0)
+			// The instance that captured it accepts it.
+			const accepted = yield* first.append(ledger, { validatedAgainst: context })
+			expect(accepted.insertedIds).toHaveLength(1)
+		})
+	)
+
+	it.effect("a position one instance issued bounds no read on another", () =>
+		Effect.gen(function* () {
+			const first = yield* instance
+			const second = yield* instance
+			const { position } = yield* first.append(ledger)
+			yield* second.append(ledger)
+			const filter = makeLineageEventFilter(positionRegistry, "Ledger", { tracesTo: {} })
+			expect((yield* second.queryCount(filter, { upTo: position }).pipe(Effect.flip))._tag).toBe(
+				"PositionFromAnotherInstance"
+			)
+			expect(yield* first.queryCount(filter, { upTo: position })).toBe(1)
+		})
 	)
 })
 

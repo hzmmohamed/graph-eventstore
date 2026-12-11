@@ -21,6 +21,7 @@ import { describeIdsReadContract } from "./idsReadContract.js"
 import { describeLocalOnlyContract } from "./localOnlyContract.js"
 import { describeMultiFilterContract } from "./multiFilterContract.js"
 import { describePendingChainsContract } from "./pendingChainsContract.js"
+import { describePositionContract } from "./positionContract.js"
 import { describeQueryContract } from "./queryContract.js"
 import { describeQueryWindowContract } from "./queryWindowContract.js"
 import { describeReadContract } from "./readContract.js"
@@ -92,6 +93,7 @@ export const runConformance = (
 		describeQueryWindowContract(subject)
 		describeSubscribeContract(subject)
 		describeAdvisoryReadContract(subject)
+		describePositionContract(subject)
 		describeIdsReadContract(subject)
 		describeEncodedReadContract(subject)
 		describeLocalOnlyContract(subject)
