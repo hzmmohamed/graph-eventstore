@@ -15,6 +15,16 @@ export {
 	UndeclaredEventEmitted,
 } from "./CommandBuilder.js"
 export { Sequenced } from "./Sequenced.js"
+export { foldKit, type Fold, type FoldKit, type FoldKind } from "./Fold.js"
+export {
+	queryKit,
+	type AnswerOf,
+	type ParamsOf,
+	type Query,
+	type QueryKit,
+	type SourceEvent,
+} from "./Query.js"
+export * as Queries from "./Queries.js"
 // The registry. Helper types and functions only the registry itself reads
 // (the path-builder internals, `WritePayloadSchema`, `DeprecationInfo`,
 // `deprecationOf`, `tagsReaching`) stay inside the module.
