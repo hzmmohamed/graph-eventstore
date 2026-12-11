@@ -1,5 +1,5 @@
 /**
- * The command explorer (V05, first half): every sequence of up to `depth`
+ * The command explorer (V05): every sequence of up to `depth`
  * commands on the memory store, each decided against a snapshot up to
  * `staleness` commands back, with each command's outcome.
  *
@@ -31,9 +31,13 @@
  *   is skipped (sleep sets).
  * - **Bounds.** `budget` caps the sequences explored; `truncated` says it was
  *   reached.
+ * - **Outcomes table.** Per command, each event it declares and each refusal
+ *   its requirements declare, with the shortest sequence that reaches it, so
+ *   an unreachable refusal is visible; {@link report} prints it.
+ * - **Seeded walks.** {@link walk} draws random sequences for depths beyond
+ *   exhaustive search, reproducible from their seed.
  *
- * Out of scope here (PR66): the outcomes table, `Explore.report` and seeded
- * walks; replicas (V07) and rules (V06).
+ * Out of scope: replicas (V07) and rules (V06).
  *
  * @module
  */
@@ -110,6 +114,29 @@ export interface Exploration {
 	readonly independentSkips: number
 	/** Whether `budget` stopped the search before it was exhaustive. */
 	readonly truncated: boolean
+	/** The seed of {@link walk}; `undefined` for an exhaustive {@link run}. */
+	readonly seed: number | undefined
+	/** Per command explored: what it can do, and the shortest sequence that does it (see {@link report}). */
+	readonly outcomes: ReadonlyArray<CommandOutcomes>
+}
+
+/** One row of the outcomes table: an event or a refusal, and the shortest sequence reaching it. */
+export interface Reached {
+	/** The event tag or the refusal's `errorTypeName`. */
+	readonly name: string
+	/** The fewest commands ending in it (the first found among equals); `undefined` when none did. */
+	readonly shortest: ReadonlyArray<Step> | undefined
+}
+
+/** One command's part of the outcomes table. */
+export interface CommandOutcomes {
+	readonly command: string
+	/** Each tag the command declares in `.emits([...])`. */
+	readonly events: ReadonlyArray<Reached>
+	/** Each refusal its requirements declare (`errorTypeName`), in declaration order. */
+	readonly refusals: ReadonlyArray<Reached>
+	/** The shortest sequence ending in this command's `Conflict`, if any. */
+	readonly conflict: ReadonlyArray<Step> | undefined
 }
 
 // ============================================================================
@@ -142,6 +169,16 @@ export interface ExploreOptions {
 	readonly inputs?: Readonly<Record<string, CommandInputs>>
 	/** Runs on the empty store before every sequence (seed events, say). */
 	readonly setup?: Effect.Effect<unknown, unknown, EventStore>
+}
+
+/** Options of {@link walk}: those of {@link run} but the budget, and the seed. */
+export interface WalkOptions extends Omit<ExploreOptions, "budget"> {
+	/** The seed every draw comes from. */
+	readonly seed: number
+	/** How many walks (default 100). */
+	readonly walks?: number
+	/** The most commands in a walk (default 10). */
+	readonly depth?: number
 }
 
 /** What the explorer reads of a command registry. */
@@ -430,15 +467,10 @@ const stateKey = (view: StateView, sequence: ReadonlyArray<Taken>, staleness: nu
 	return JSON.stringify([windows, clocks])
 }
 
-/**
- * Explores every sequence of up to `depth` commands of `registry` on a fresh
- * memory store per sequence (see the module comment).
- */
-export const run = (registry: AnyCommandRegistry, options: ExploreOptions = {}): Effect.Effect<Exploration> =>
+/** The commands of a search, how a sequence is replayed, and the decisions a state offers. */
+const searchSpace = (registry: AnyCommandRegistry, options: ExploreOptions) =>
 	Effect.gen(function* () {
-		const depth = options.depth ?? 3
 		const staleness = options.staleness ?? 1
-		const budget = options.budget ?? 10_000
 		const eventRegistry = registry.eventRegistry
 		const names = options.commands ?? Object.keys(registry.commands)
 		const models = yield* Effect.forEach(names, (name) => {
@@ -448,13 +480,11 @@ export const run = (registry: AnyCommandRegistry, options: ExploreOptions = {}):
 				: modelOf(command, options.inputs?.[name])
 		})
 
-		const sequences: Array<ReadonlyArray<Step>> = []
-		const visited = new Map<string, Array<{ readonly remaining: number; readonly sleep: ReadonlySet<string> }>>()
-		let visitedSkips = 0
-		let independentSkips = 0
-		let truncated = false
-
-		/** Replays `sequence` on a fresh store, then runs `then` on it. */
+		/**
+		 * Replays `sequence` on a fresh store, then runs `then` on it. The setup
+		 * runs at logical time 0, so its events have the same ids on every replay
+		 * and every run.
+		 */
 		const onReplay = <A>(
 			sequence: ReadonlyArray<Taken>,
 			then: (positions: ReadonlyArray<number>) => Effect.Effect<A, never, EventStore>
@@ -462,7 +492,8 @@ export const run = (registry: AnyCommandRegistry, options: ExploreOptions = {}):
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const position = Effect.orDie(store.getLatestSequenceNumber)
-				if (options.setup !== undefined) yield* Effect.orDie(options.setup)
+				if (options.setup !== undefined)
+					yield* Effect.orDie(options.setup).pipe(Effect.provideService(Clock.Clock, fixedClock(0)))
 				const positions = [yield* position]
 				for (const taken of sequence) {
 					yield* runDecision(taken.decision, taken.time)
@@ -470,6 +501,10 @@ export const run = (registry: AnyCommandRegistry, options: ExploreOptions = {}):
 				}
 				return yield* then(positions)
 			}).pipe(Effect.provide(InMemoryStoreLayer(eventRegistry)))
+
+		/** The state after replaying a sequence, as the search sees it. */
+		const viewOf = (positions: ReadonlyArray<number>) =>
+			Effect.map(eventsOf(eventRegistry), (events): StateView => ({ positions, events }))
 
 		/** The decisions a state offers, each plan once per distinct snapshot. */
 		const decisionsAt = (view: StateView): ReadonlyArray<Decision> => {
@@ -511,12 +546,29 @@ export const run = (registry: AnyCommandRegistry, options: ExploreOptions = {}):
 			return decisions
 		}
 
+		return { staleness, eventRegistry, models, onReplay, viewOf, decisionsAt }
+	})
+
+/**
+ * Explores every sequence of up to `depth` commands of `registry` on a fresh
+ * memory store per sequence (see the module comment).
+ */
+export const run = (registry: AnyCommandRegistry, options: ExploreOptions = {}): Effect.Effect<Exploration> =>
+	Effect.gen(function* () {
+		const depth = options.depth ?? 3
+		const budget = options.budget ?? 10_000
+		const { staleness, eventRegistry, models, onReplay, viewOf, decisionsAt } = yield* searchSpace(registry, options)
+
+		const sequences: Array<ReadonlyArray<Step>> = []
+		const visited = new Map<string, Array<{ readonly remaining: number; readonly sleep: ReadonlySet<string> }>>()
+		let visitedSkips = 0
+		let independentSkips = 0
+		let truncated = false
+
 		const explore = (sequence: ReadonlyArray<Taken>, sleep: ReadonlyArray<Done>): Effect.Effect<void> =>
 			Effect.gen(function* () {
 				if (sequence.length >= depth || truncated) return
-				const view = yield* onReplay(sequence, (positions) =>
-					Effect.map(eventsOf(eventRegistry), (events) => ({ positions, events }))
-				)
+				const view = yield* onReplay(sequence, viewOf)
 
 				// A state already explored at least as far, with no more asleep, is skipped.
 				const key = stateKey(view, sequence, staleness)
@@ -566,5 +618,174 @@ export const run = (registry: AnyCommandRegistry, options: ExploreOptions = {}):
 			})
 
 		yield* explore([], [])
-		return { sequences, states: visited.size, visitedSkips, independentSkips, truncated }
+		return {
+			sequences,
+			states: visited.size,
+			visitedSkips,
+			independentSkips,
+			truncated,
+			seed: undefined,
+			outcomes: outcomesOf(models, sequences),
+		}
 	})
+
+// ============================================================================
+// Seeded walks
+// ============================================================================
+
+/** A small seeded generator (mulberry32): the same seed gives the same draws. */
+const generator = (seed: number) => {
+	let state = seed >>> 0
+	return (bound: number): number => {
+		state = (state + 0x6d2b79f5) >>> 0
+		let t = state
+		t = Math.imul(t ^ (t >>> 15), t | 1)
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+		return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4_294_967_296) * bound)
+	}
+}
+
+/**
+ * Random walks for depths beyond exhaustive search: `walks` sequences of up
+ * to `depth` commands, each command drawn uniformly from the decisions its
+ * state offers (every plan, input, id pick and lag, as {@link run} would
+ * try). The draws come from `seed` alone, so a walk is reproducible from its
+ * seed. Each prefix of a walk is a sequence of the result, once; `truncated`
+ * is false, and the outcomes table says what the walks reached, not what is
+ * reachable.
+ */
+export const walk = (
+	registry: AnyCommandRegistry,
+	options: WalkOptions
+): Effect.Effect<Exploration> =>
+	Effect.gen(function* () {
+		const depth = options.depth ?? 10
+		const walks = options.walks ?? 100
+		const { staleness, models, onReplay, viewOf, decisionsAt } = yield* searchSpace(registry, options)
+		const draw = generator(options.seed)
+
+		const sequences: Array<ReadonlyArray<Step>> = []
+		const recorded = new Set<string>()
+		const states = new Set<string>()
+		for (let w = 0; w < walks; w++) {
+			const sequence: Array<Taken> = []
+			while (sequence.length < depth) {
+				const taken = yield* onReplay(sequence, (positions) =>
+					Effect.gen(function* () {
+						const view = yield* viewOf(positions)
+						states.add(stateKey(view, sequence, staleness))
+						const decisions = decisionsAt(view)
+						if (decisions.length === 0) return undefined
+						const decision = decisions[draw(decisions.length)]!
+						const time = timeOf(sequence, decision.key)
+						const { outcome } = yield* runDecision(decision, time)
+						const step: Step = { plan: decision.plan, input: decision.input, snapshot: decision.snapshot, time, outcome }
+						return { decision, time, step } satisfies Taken
+					})
+				)
+				if (taken === undefined) break
+				sequence.push(taken)
+				const steps = sequence.map((t) => t.step)
+				const key = JSON.stringify(steps.map((step) => step.plan))
+				if (!recorded.has(key)) {
+					recorded.add(key)
+					sequences.push(steps)
+				}
+			}
+		}
+		return {
+			sequences,
+			states: states.size,
+			visitedSkips: 0,
+			independentSkips: 0,
+			truncated: false,
+			seed: options.seed,
+			outcomes: outcomesOf(models, sequences),
+		}
+	})
+
+// ============================================================================
+// The outcomes table
+// ============================================================================
+
+/** The fewest commands that end with `reaches` true of their last step, or `undefined`. */
+const shortest = (
+	sequences: ReadonlyArray<ReadonlyArray<Step>>,
+	command: string,
+	reaches: (outcome: Outcome) => boolean
+): ReadonlyArray<Step> | undefined => {
+	let best: ReadonlyArray<Step> | undefined
+	for (const sequence of sequences) {
+		const last = sequence[sequence.length - 1]!
+		if (last.plan.command !== command || !reaches(last.outcome)) continue
+		if (best === undefined || sequence.length < best.length) best = sequence
+	}
+	return best
+}
+
+const outcomesOf = (
+	models: ReadonlyArray<CommandModel>,
+	sequences: ReadonlyArray<ReadonlyArray<Step>>
+): ReadonlyArray<CommandOutcomes> =>
+	models.map(({ command }) => ({
+		command: command.name,
+		events: command.emits.map((tag: string) => ({
+			name: tag,
+			shortest: shortest(
+				sequences,
+				command.name,
+				(outcome) => outcome._tag === "Accepted" && outcome.events.some((event) => event.tag === tag)
+			),
+		})),
+		refusals: [...new Set(command.requirementErrors.map((error: { errorTypeName: string }) => error.errorTypeName))].map(
+			(name) => ({
+				name,
+				shortest: shortest(
+					sequences,
+					command.name,
+					(outcome) =>
+						outcome._tag === "Refused" && outcome.violations.some((violation) => violation.errorTypeName === name)
+				),
+			})
+		),
+		conflict: shortest(sequences, command.name, (outcome) => outcome._tag === "Conflict"),
+	}))
+
+/** One step as the report prints it: the command, its input with event ids as `#pick`, and its lag. */
+const formatStep = (step: Step): string => {
+	const input =
+		typeof step.input === "object" && step.input !== null
+			? `{${Object.entries(step.input)
+					.map(([key, value]) => `${key}: ${key in step.plan.picks ? `#${step.plan.picks[key]}` : JSON.stringify(value)}`)
+					.join(", ")}}`
+			: JSON.stringify(step.input)
+	return `${step.plan.command} ${input}${step.plan.lag > 0 ? ` (stale ${step.plan.lag})` : ""}`
+}
+
+/**
+ * The outcomes table as text: per command, each event it declares and each
+ * refusal it declares, with the shortest sequence reaching it (`→` between
+ * commands, an event-id input as `#n`, the n-th id of its tag in sequence
+ * order), and a conflict when one was reached. A row no sequence reached says
+ * `unreachable` after an exhaustive search, `not reached` after a truncated
+ * one or a walk.
+ */
+export const report = (exploration: Exploration): string => {
+	const complete = !exploration.truncated && exploration.seed === undefined
+	const missing = complete ? "unreachable" : "not reached"
+	const header =
+		exploration.seed === undefined
+			? `Explored ${exploration.sequences.length} sequences, ${exploration.states} states` +
+				(exploration.truncated ? " (truncated at the budget)" : "")
+			: `Walked ${exploration.sequences.length} sequences from seed ${exploration.seed}, ${exploration.states} states`
+	const row = (label: string, reached: ReadonlyArray<Step> | undefined) =>
+		`  ${label}: ${reached === undefined ? missing : reached.map(formatStep).join(" → ")}`
+	const lines = [header]
+	for (const command of exploration.outcomes) {
+		lines.push(command.command)
+		for (const event of command.events) lines.push(row(`emits ${event.name}`, event.shortest))
+		for (const refusal of command.refusals) lines.push(row(`refuses ${refusal.name}`, refusal.shortest))
+		if (command.conflict !== undefined) lines.push(row("conflict", command.conflict))
+	}
+	return lines.join("\n")
+}
