@@ -168,6 +168,11 @@ commit token; `Answer.frontier` is the head as a position (an empty context's `a
 on a `Sequenced` store (the relational projectors, the sync hub) reads by `sequenceRange({ after, upTo })`, so the
 Postgres and SQLite stores read position bounds from PR67; their conflict check moves onto `at` in T27b and T27c.
 
+Decided by read-your-writes on one store (PR70, Q03): the token `run` takes is `{ position }` (`Queries.CommitToken`),
+so a command's result is passed as is; the ids it carries are the replica fast path and unused on one store. The
+unknown-source error is `PositionFromAnotherInstance`, the error a read bounded by another instance's position already
+fails with. `after` and `upTo` are exclusive: an answer as of a frontier before the token could not include its writes.
+
 Callers T27a moves without an exported signature of their own changing: `CommandBuilder.ts` (`atSequence` in the
 span attribute, `lastSequenceNumber` from the append), `InMemoryProjector.ts` (`queryStream(filters, undefined,
 startSeq)`), `SyncServer.ts` (`queryCount` and `queryStream` with `fromSeq`), `RelationalProjector.ts`
