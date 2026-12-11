@@ -8,7 +8,7 @@
  * defect of the decode, carrying the store's error (a schema decode can only
  * fail with a `SchemaIssue`, which has no place for one).
  */
-import { Effect, SchemaGetter, SchemaIssue, Schema as S } from "effect"
+import { Effect, SchemaAST, SchemaGetter, SchemaIssue, Schema as S } from "effect"
 
 import { EventIdString } from "./EventHash.js"
 import { EventStoreReader } from "./GraphEventStoreClient.js"
@@ -64,6 +64,23 @@ export const eventIdSchema = <Reg extends SealedEventRegistry, Tag extends keyof
 			message: `Referenced ${tag} ID does not exist in the Event Store`,
 			identifier: `ExistsInStore(${tag})`,
 		})
+	)
+
+const ID_FIELD = /^ExistsInStore\((.+)\)$/
+
+/**
+ * The fields of a struct schema built with {@link eventIdSchema}, each with
+ * the tag it names, in field order (found by the schema's identifier). Read by
+ * the command explorer and by footprint probing to fill such fields from the
+ * store. Not part of the root's surface.
+ */
+export const eventIdFields = (schema: S.Top): ReadonlyArray<readonly [field: string, tag: string]> =>
+	Object.entries((schema as { readonly fields?: Readonly<Record<string, S.Top>> }).fields ?? {}).flatMap(
+		([key, field]) => {
+			const identifier = SchemaAST.resolve(field.ast)?.identifier
+			const match = typeof identifier === "string" ? ID_FIELD.exec(identifier) : null
+			return match === null ? [] : [[key, match[1]!] as const]
+		}
 	)
 
 /**

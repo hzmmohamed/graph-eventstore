@@ -20,17 +20,40 @@
  *   whose answer satisfies `holds`. None after an exhaustive exploration is
  *   `Unreachable`; none after a truncated one or a walk is `NotReached`.
  *
- * Out of scope here: skipping commands that cannot affect a rule and the
- * unpinned-filter lint (both from `Footprint`, PR71), rules under merge (V07),
- * the model report (V08).
+ * Before any history is generated, the commands' and rules' footprints
+ * (`Footprint.of`, probed over `probeSetup`'s store, by default `setup`'s)
+ * give two static checks:
+ *
+ * - **Skipping.** The cone of influence: the tags the rules read (their
+ *   queries' sources and `forEach` tags), then every command emitting one of
+ *   them, then the tags those commands read (their context filters and their
+ *   event-id inputs), to a fixed point. A command outside the cone emits
+ *   nothing any rule or any command in the cone reads, so it is not explored
+ *   ({@link CheckOptions.skip}); the report names it. A rule whose sources no
+ *   probe reached, or a command no probe reached, keeps every command in.
+ * - **The unpinned-filter lint.** A command that emits a tag an always or
+ *   stable rule's query reads *can break* the rule; if it pins no filter
+ *   over the rule's source tags, two stale runs of it are not ordered by the
+ *   store and the rule is unprotected ({@link Unpinned}). {@link check} fails
+ *   with {@link UnpinnedFilter} before exploring ({@link CheckOptions.lint}).
+ *
+ * Both are tag-level and therefore conservative: a command emitting a source
+ * tag may not reach the rule's instances (another book's loans), and a pin
+ * over a source tag may anchor elsewhere than the rule's parameter. The lint
+ * can fire on a safe command and skipping can keep an irrelevant one; neither
+ * drops a command that can affect a rule.
+ *
+ * Out of scope here: rules under merge (V07), the model report (V08).
  *
  * @module
  */
-import { Data, DateTime, Effect, Stream } from "effect"
+import { Data, DateTime, Effect, Schema, Stream } from "effect"
 
+import * as Footprint from "../Footprint.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { paramsFor } from "../RuleParams.js"
+import { eventIdFields } from "../StoreSchemas.js"
 import * as Explore from "./Explore.js"
 import * as Orders from "./Orders.js"
 
@@ -58,7 +81,60 @@ export interface CheckOptions extends Explore.ExploreOptions {
 	readonly exploration?: Explore.Exploration
 	/** The most down-sets enumerated per history for a stable rule (default 10 000). */
 	readonly downSets?: number
+	/**
+	 * Explore only the commands that can affect a rule (the cone of influence,
+	 * see the module comment); default true. Ignored with `exploration`.
+	 */
+	readonly skip?: boolean
+	/**
+	 * What {@link check} does when the unpinned-filter lint fires: `"fail"`
+	 * (default) fails with {@link UnpinnedFilter} before any history is
+	 * generated; `"warn"` reports the findings and checks the rules anyway.
+	 * {@link evaluate} always reports them.
+	 */
+	readonly lint?: "fail" | "warn"
+	/** Generated inputs per command when probing footprints (`Footprint.DEFAULT_PROBES` by default). */
+	readonly probes?: number
+	/**
+	 * The store footprints are probed over (`Footprint.ProbeOptions.setup`):
+	 * default `setup`. A command whose event-id input names a tag the setup
+	 * holds no event of cannot be probed over it; give a richer store here
+	 * (a loan for a command that takes one) without changing where the
+	 * exploration starts.
+	 */
+	readonly probeSetup?: Effect.Effect<unknown, unknown, EventStore>
 }
+
+/**
+ * The unpinned-filter lint's finding: `command` can break `rule` (it emits
+ * `emits`, tags the rule's query reads) and pins no filter over the rule's
+ * `sources`. `probed` is false when no probe of the command reached
+ * `captureContext`: its pins are then unknown, not absent, and {@link check}
+ * does not fail on it.
+ */
+export interface Unpinned {
+	readonly command: string
+	readonly rule: string
+	readonly emits: ReadonlyArray<string>
+	readonly sources: ReadonlyArray<string>
+	readonly probed: boolean
+}
+
+/** The lint fired (see {@link CheckOptions.lint}); no history was generated. */
+export class UnpinnedFilter extends Data.TaggedError("UnpinnedFilter")<{
+	readonly findings: ReadonlyArray<Unpinned>
+}> {
+	override get message(): string {
+		return this.findings.map(describeUnpinned).join("\n")
+	}
+}
+
+/** One lint finding as a line of text. */
+export const describeUnpinned = (finding: Unpinned): string =>
+	`${finding.command} can break ${finding.rule}: it emits ${finding.emits.join(", ")}, which the rule reads, and ` +
+	(finding.probed
+		? `pins no filter over the rule's sources (${finding.sources.join(", ")})`
+		: `no probe reached its captureContext, so its pins are unknown (a \`probeSetup\` with events its inputs can name lets it be probed)`)
 
 /** Where an always or stable rule fails, in a shortest history. */
 export type Counterexample =
@@ -108,6 +184,10 @@ export interface RuleResult {
 export interface RulesReport {
 	/** One per rule, in the model's order. */
 	readonly results: ReadonlyArray<RuleResult>
+	/** The unpinned-filter lint's findings, by command then rule. */
+	readonly lint: ReadonlyArray<Unpinned>
+	/** Commands not explored because they cannot affect a rule (see {@link CheckOptions.skip}), in registry order. */
+	readonly skipped: ReadonlyArray<string>
 	/** Histories checked: every explored sequence, and the setup alone. */
 	readonly histories: number
 	readonly exploration: Explore.Exploration
@@ -124,6 +204,82 @@ export class RuleBroken extends Data.TaggedError("RuleBroken")<{
 	override get message(): string {
 		return this.report.text
 	}
+}
+
+// ============================================================================
+// Footprints: the lint and the cone of influence
+// ============================================================================
+
+/** What the static checks read: each rule's footprint and each explored command's. */
+interface Footprints {
+	readonly rules: ReadonlyArray<Footprint.RuleFootprint>
+	readonly commands: ReadonlyArray<Footprint.CommandFootprint>
+}
+
+const footprintsOf = (model: RuleModel, options: CheckOptions) =>
+	Effect.gen(function* () {
+		const names = options.commands ?? Object.keys(model.commands.commands)
+		const setup = options.probeSetup ?? options.setup
+		const commands = yield* Effect.forEach(names, (name) => {
+			const command = model.commands.commands[name]
+			return command === undefined
+				? Effect.die(new Error(`Rules: no command "${name}" in the registry`))
+				: Footprint.of(command, model.commands.eventRegistry, {
+						...(options.probes === undefined ? {} : { probes: options.probes }),
+						...(setup === undefined ? {} : { setup }),
+					})
+		})
+		const rules = yield* Effect.forEach(model.rules, (rule) => Footprint.of(rule))
+		return { rules, commands } satisfies Footprints
+	})
+
+const lintOf = (model: RuleModel, footprints: Footprints): ReadonlyArray<Unpinned> =>
+	footprints.commands.flatMap((command) =>
+		model.rules.flatMap((rule, i): ReadonlyArray<Unpinned> => {
+			const sources = footprints.rules[i]!.sources
+			if (rule.kind === "sometimes" || sources === undefined) return []
+			const emits = command.emits.filter((tag) => sources.includes(tag))
+			if (emits.length === 0) return []
+			if (command.pins.some((shape) => sources.includes(shape.tag))) return []
+			return [{ command: command.command, rule: rule.name, emits, sources, probed: command.probes.captured > 0 }]
+		})
+	)
+
+/**
+ * The unpinned-filter lint over `model`'s commands (`options.commands`, or
+ * all) and its always and stable rules, from their footprints alone: no
+ * history is generated. Commands are probed over `options.probeSetup`'s
+ * store (by default `options.setup`'s).
+ */
+export const lint = (model: RuleModel, options: CheckOptions = {}): Effect.Effect<ReadonlyArray<Unpinned>> =>
+	Effect.map(footprintsOf(model, options), (footprints) => lintOf(model, footprints))
+
+/** The commands in the rules' cone of influence (see the module comment), in the order given. */
+const coneOf = (model: RuleModel, footprints: Footprints, options: CheckOptions): ReadonlyArray<string> => {
+	const all = footprints.commands.map((command) => command.command)
+	if (footprints.rules.some((rule) => rule.reads === undefined)) return all
+	const everyTag = Object.keys(model.commands.eventRegistry.events)
+	const read = new Set(footprints.rules.flatMap((rule) => rule.reads!))
+	const inCone = new Set<string>()
+	for (let grew = true; grew; ) {
+		grew = false
+		for (const command of footprints.commands) {
+			if (inCone.has(command.command) || !command.emits.some((tag) => read.has(tag))) continue
+			inCone.add(command.command)
+			grew = true
+			const definition = model.commands.commands[command.command]!
+			const reads =
+				command.probes.captured === 0
+					? everyTag
+					: [
+							...command.reads,
+							...eventIdFields(definition.inputSchema as Schema.Top).map(([, tag]) => tag),
+							...Object.values(options.inputs?.[command.command]?.ids ?? {}),
+						]
+			for (const tag of reads) read.add(tag)
+		}
+	}
+	return all.filter((name) => inCone.has(name))
 }
 
 // ============================================================================
@@ -209,11 +365,25 @@ interface Tracker {
 
 /**
  * Checks every rule of `model` over the explored histories and reports each
- * one's verdict; never fails (see {@link check}).
+ * one's verdict, with the lint's findings and the commands skipped; never
+ * fails (see {@link check}).
  */
 export const evaluate = (model: RuleModel, options: CheckOptions = {}): Effect.Effect<RulesReport> =>
+	Effect.flatMap(footprintsOf(model, options), (footprints) => evaluateWith(model, options, footprints))
+
+const evaluateWith = (model: RuleModel, options: CheckOptions, footprints: Footprints): Effect.Effect<RulesReport> =>
 	Effect.gen(function* () {
-		const exploration = options.exploration ?? (yield* Explore.run(model.commands, options))
+		const findings = lintOf(model, footprints)
+		const explored =
+			options.exploration !== undefined || options.skip === false
+				? footprints.commands.map((command) => command.command)
+				: coneOf(model, footprints, options)
+		const skipped =
+			options.exploration !== undefined
+				? []
+				: footprints.commands.map((command) => command.command).filter((name) => !explored.includes(name))
+		const exploration =
+			options.exploration ?? (yield* Explore.run(model.commands, { ...options, commands: explored }))
 		const registry = model.commands.eventRegistry
 		const limit = options.downSets ?? 10_000
 		// Shortest first, in the order explored among equals.
@@ -319,20 +489,29 @@ export const evaluate = (model: RuleModel, options: CheckOptions = {}): Effect.E
 					(rule.kind === "sometimes" ? { _tag: exhaustive ? "Unreachable" : "NotReached" } : { _tag: "Holds" }),
 			})
 		)
-		const partial = { results, histories: histories.length, exploration }
+		const partial = { results, lint: findings, skipped, histories: histories.length, exploration }
 		return { ...partial, text: describe(partial) }
 	})
 
 /**
- * {@link evaluate}, failing with {@link RuleBroken} (the first rule, in the
- * model's order, that is broken or not reached) when any rule fails.
+ * {@link evaluate}, failing with {@link UnpinnedFilter} before any history is
+ * generated when the lint fires on a probed command (unless `lint: "warn"`),
+ * and with {@link RuleBroken} (the first rule, in the model's order, that is
+ * broken or not reached) when any rule fails.
  */
-export const check = (model: RuleModel, options: CheckOptions = {}): Effect.Effect<RulesReport, RuleBroken> =>
-	Effect.flatMap(evaluate(model, options), (report) => {
+export const check = (
+	model: RuleModel,
+	options: CheckOptions = {}
+): Effect.Effect<RulesReport, RuleBroken | UnpinnedFilter> =>
+	Effect.gen(function* () {
+		const footprints = yield* footprintsOf(model, options)
+		const fatal = lintOf(model, footprints).filter((finding) => finding.probed)
+		if ((options.lint ?? "fail") === "fail" && fatal.length > 0) return yield* new UnpinnedFilter({ findings: fatal })
+		const report = yield* evaluateWith(model, options, footprints)
 		const failed = report.results.find((result) => !passed(result.verdict))
 		return failed === undefined
-			? Effect.succeed(report)
-			: Effect.fail(new RuleBroken({ rule: failed.rule, kind: failed.kind, report }))
+			? report
+			: yield* new RuleBroken({ rule: failed.rule, kind: failed.kind, report })
 	})
 
 const passed = (verdict: Verdict): boolean => verdict._tag === "Holds" || verdict._tag === "Reached"
@@ -359,6 +538,8 @@ export const describe = (report: Omit<RulesReport, "text">): string => {
 			? `${exploration.sequences.length} explored sequences${exploration.truncated ? " (truncated at the budget)" : ""}`
 			: `${exploration.sequences.length} walked sequences (seed ${exploration.seed})`
 	const lines = [`Rules over ${report.histories} histories: the setup and ${covered}`]
+	if (report.skipped.length > 0) lines.push(`  skipped (cannot affect a rule): ${report.skipped.join(", ")}`)
+	for (const finding of report.lint) lines.push(`  ⚠ ${describeUnpinned(finding)}`)
 	const width = Math.max(0, ...report.results.map((result) => result.rule.length))
 	for (const result of report.results) {
 		const name = result.rule.padEnd(width)

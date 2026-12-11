@@ -17,22 +17,34 @@
  * `.resolvedFilters` step whose facts are absent. The record says how many
  * probes reached `captureContext`, and {@link recorder} is the backstop: a
  * layer over a real store that logs the shapes every captured context pins.
+ * A `setup` ({@link ProbeOptions}) seeds each probe's store first, and an
+ * event-id field (`eventIdSchema`) takes an id of its tag from that store, so
+ * a command whose input names stored events can be probed too.
+ *
+ * A rule's footprint ({@link of} given a rule, V06) is what it reads: the tags
+ * its query's sources select (probed as `Model.make` probes them) and its
+ * `forEach` tag. `laws/Rules.ts` reads both kinds to skip commands that cannot
+ * affect a rule and to lint a command that can break one without pinning.
  *
  * Out of scope here (later todos): role paths and refinements of a shape
  * (P02 extends {@link WatchShape}), the placement laws (law:placement-12).
  *
  * @module
  */
-import { Arbitrary, Effect, Exit, Layer, Option, Result, Schema } from "effect"
+import { Arbitrary, Effect, Exit, Layer, Option, Result, Schema, Stream } from "effect"
 
 import { isCanonicalValue } from "./EventHash.js"
 import { EventStore } from "./GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "./GraphEventStoreClientMemory.js"
 import { leavesOf, pinnedPart } from "./FilterLeaves.js"
+import { makeLineageEventFilter } from "./LineageEventFilter.js"
+import { sourceTags } from "./QueryProbe.js"
+import { eventIdFields } from "./StoreSchemas.js"
 
 import type { AnyCommandDefinition } from "./CommandRegistry.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { FilterExpr, LineageEventFilter } from "./LineageEventFilter.js"
+import type { AnyRule } from "./Rule.js"
 
 // ============================================================================
 // Watch shapes
@@ -163,6 +175,13 @@ export interface ProbeOptions {
 	readonly probes?: number
 	/** The first seed; probe `i` draws its input with seed `seed + i` (0 by default). */
 	readonly seed?: number
+	/**
+	 * Runs on each probe's fresh store before the command (seed events, say);
+	 * probe `i` fills each event-id field with the `i`-th id of its tag there,
+	 * cycling. None by default: the store is empty and such a field fails to
+	 * decode.
+	 */
+	readonly setup?: Effect.Effect<unknown, unknown, EventStore>
 }
 
 /**
@@ -239,14 +258,99 @@ const generatedInputs = (command: AnyCommandDefinition, count: number, seed: num
 	})
 
 /**
+ * What a rule reads, with ids abstracted to tags (V06):
+ *
+ * - `sources`: the tags its query's sources select, across generated
+ *   parameters; `undefined` when no parameters reached them (`Model.make`
+ *   warns `RuleSourcesUnprobed`);
+ * - `forEach`: the tag whose events the rule is checked for, if any;
+ * - `reads`: both together, sorted (`undefined` with `sources`).
+ *
+ * Tag-level and therefore conservative: a command emitting a source tag may
+ * affect the rule's answer, never certainly does.
+ */
+export interface RuleFootprint {
+	readonly rule: string
+	readonly sources: ReadonlyArray<string> | undefined
+	readonly forEach: string | undefined
+	readonly reads: ReadonlyArray<string> | undefined
+}
+
+const isRule = (subject: AnyRule | AnyCommandDefinition): subject is AnyRule =>
+	(subject as { readonly _tag?: unknown })._tag === "Rule"
+
+const ruleFootprint = (rule: AnyRule): RuleFootprint => {
+	const sources = Option.getOrUndefined(sourceTags(rule.over))
+	const forEach = rule.forEach as string | undefined
+	return {
+		rule: rule.name,
+		sources,
+		forEach,
+		reads:
+			sources === undefined
+				? undefined
+				: [...new Set([...sources, ...(forEach === undefined ? [] : [forEach])])].sort(),
+	}
+}
+
+/** Fills each event-id field of an encoded input with the `n`-th id of its tag in `pools`, cycling; an empty pool leaves it. */
+const fillIds = (
+	input: unknown,
+	fields: ReadonlyArray<readonly [string, string]>,
+	pools: ReadonlyMap<string, ReadonlyArray<string>>,
+	n: number
+): unknown => {
+	if (fields.length === 0 || typeof input !== "object" || input === null) return input
+	const filled: Record<string, unknown> = { ...(input as Record<string, unknown>) }
+	for (const [field, tag] of fields) {
+		const pool = pools.get(tag) ?? []
+		if (pool.length > 0) filled[field] = pool[n % pool.length]
+	}
+	return filled
+}
+
+/** The ids of each of `tags` in the store, in sequence order. */
+const idPools = (eventRegistry: SealedEventRegistry, tags: ReadonlyArray<string>) =>
+	Effect.gen(function* () {
+		const store = yield* EventStore
+		const pools = new Map<string, ReadonlyArray<string>>()
+		for (const tag of new Set(tags)) {
+			const nodes = yield* Effect.orDie(
+				Effect.flatMap(store.queryStream(makeLineageEventFilter(eventRegistry, tag, {})), Stream.runCollect)
+			)
+			pools.set(
+				tag,
+				Array.from(nodes)
+					.sort((a, b) => a.sequenceNumber - b.sequenceNumber)
+					.map((node) => node.id as string)
+			)
+		}
+		return pools
+	})
+
+/**
  * The footprint of one command, by probing it (see the module comment) over
  * a fresh memory store of `eventRegistry`, the registry its commands are
- * typed by.
+ * typed by; or, given a rule, the rule's footprint ({@link RuleFootprint}).
  */
-export const of = (
+export function of(rule: AnyRule): Effect.Effect<RuleFootprint>
+export function of(
 	command: AnyCommandDefinition,
 	eventRegistry: SealedEventRegistry,
+	options?: ProbeOptions
+): Effect.Effect<CommandFootprint>
+export function of(
+	subject: AnyRule | AnyCommandDefinition,
+	eventRegistry?: SealedEventRegistry,
 	options: ProbeOptions = {}
+): Effect.Effect<RuleFootprint | CommandFootprint> {
+	return isRule(subject) ? Effect.sync(() => ruleFootprint(subject)) : commandFootprint(subject, eventRegistry!, options)
+}
+
+const commandFootprint = (
+	command: AnyCommandDefinition,
+	eventRegistry: SealedEventRegistry,
+	options: ProbeOptions
 ): Effect.Effect<CommandFootprint> =>
 	Effect.gen(function* () {
 		const total = options.probes ?? DEFAULT_PROBES
@@ -259,20 +363,31 @@ export const of = (
 			for (const tag of tagsRead(filters)) reads.add(tag)
 			captured++
 			return Option.some(Effect.die(new ProbeStop()))
-		}).pipe(Layer.provide(InMemoryStoreLayer(eventRegistry)))
+		})
+		const idFields = eventIdFields(command.inputSchema as Schema.Top)
 
 		const inputs = yield* generatedInputs(command, total, options.seed ?? 0)
-		for (const input of inputs) {
+		for (const [n, input] of inputs.entries()) {
 			if (Option.isNone(input)) {
 				missed.add("no input could be generated from the input schema")
 				continue
 			}
 			const before = captured
-			// The command's own services (`.uses`) are only read by its handler,
-			// which a probe never reaches; a probe that gets there dies here.
-			const exit = yield* Effect.exit(
-				command.execute(input.value).pipe(Effect.provide(probeStore)) as Effect.Effect<unknown, unknown>
-			)
+			// Each probe on a fresh store: the setup, then the command with its
+			// event-id fields taken from the store. The command's own services
+			// (`.uses`) are only read by its handler, which a probe never
+			// reaches; a probe that gets there dies here.
+			const probe = Effect.gen(function* () {
+				if (options.setup !== undefined) yield* Effect.orDie(options.setup)
+				const pools = yield* idPools(
+					eventRegistry,
+					idFields.map(([, tag]) => tag)
+				)
+				return yield* (
+					command.execute(fillIds(input.value, idFields, pools, n)) as Effect.Effect<unknown, unknown, EventStore>
+				).pipe(Effect.provide(probeStore))
+			}).pipe(Effect.provide(InMemoryStoreLayer(eventRegistry)))
+			const exit = yield* Effect.exit(probe)
 			if (captured === before) missed.add(missReason(exit))
 		}
 		return {
