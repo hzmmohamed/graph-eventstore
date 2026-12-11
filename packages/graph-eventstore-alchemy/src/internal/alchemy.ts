@@ -21,7 +21,7 @@
  * The weekly canary (`.github/workflows/alchemy-canary.yml`) type-checks this file against `alchemy@latest` and runs
  * `src/test/alchemy.test.ts`, which checks every name in `PINNED` is a value here.
  */
-export { Action, Callbacks, Provider, Resource, RuntimeContext, Stack } from "alchemy"
+export { Action, Callbackz as Callbacks, Provider, Resource, RuntimeContext, Stack } from "alchemy"
 export * as Binding from "alchemy/Binding"
 export * as Output from "alchemy/Output"
 export * as ProviderLayer from "alchemy/Local/ProviderLayer"
