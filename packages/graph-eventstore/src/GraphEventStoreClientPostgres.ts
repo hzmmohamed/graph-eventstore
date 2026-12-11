@@ -35,7 +35,6 @@ import {
 import * as Arr from "effect/Array"
 import * as Clock from "effect/Clock"
 import * as Schema from "effect/Schema"
-import { compileFragment, introspectSchema, jsonLogicToPostgresWhere } from "json-logic-effect"
 
 import { seqCursorFor, sequenceStart } from "./Cursor.js"
 import { hashDdl } from "./DdlHash.js"
@@ -96,7 +95,8 @@ import {
 	pinnedFilters,
 	type TagsOfFilter,
 } from "./LineageEventFilter.js"
-import { leavesOf, lineageIds, unionLeaves } from "./FilterLeaves.js"
+import { leavesOf, lineageIds } from "./FilterLeaves.js"
+import { makePostgresFilterCompiler, TAG_LINEAGE, tagLineageCondition } from "./PostgresFilterSql.js"
 
 import type { SubscribeOptions } from "./Cursor.js"
 import type { DraftEventChain } from "./DraftEventChain.js"
@@ -366,34 +366,6 @@ export const tagLineageIndexOf = (table: string) => `${table}_tag_lineage_idx`
  */
 export const payloadFieldIndexOf = (table: string, tag: string, field: string) =>
 	`${table}_${tag}_${field}_idx`.toLowerCase()
-
-/**
- * The (tag, ancestor) key of a row, `{ "<tag>": flat_ids }`, which the lineage
- * index is built on. GIN `jsonb_path_ops` hashes each path whole, so the index
- * holds one entry per (tag, ancestor) pair: a probe for one tag's events under
- * an ancestor reads exactly those, however many events of other tags the
- * ancestor has (an account is the ancestor of every ping its field researcher
- * sent; chained lineage filters §3c). `jsonb_set` is IMMUTABLE, so it is
- * indexable as is (`jsonb_build_object` is STABLE and is not): no wrapper
- * function, so a query never depends on DDL having run. Queries must spell it
- * exactly so, or the planner won't match the index expression.
- */
-const TAG_LINEAGE = "jsonb_set('{}'::jsonb, ARRAY[tag], flat_ids)"
-
-/**
- * `tag`'s events whose ancestor closure holds every id in `ancestors`, as a
- * probe of the (tag, ancestor) lineage index. Callers keep their own
- * `tag = …`: it is implied, but without it a generic plan (a prepared
- * statement Postgres has stopped re-planning) intersects the probe with the
- * whole sequence index for a `sequence_number` range; with it, with the tag's
- * rows of the (tag, sequence_number) index, as before this index.
- */
-export const tagLineageCondition = (
-	sql: SqlClient.SqlClient,
-	tag: string,
-	/** Ancestor ids; `unknown` because a filter's `tracesTo` values flatten to it. */
-	ancestors: ReadonlyArray<unknown>
-) => sql`${sql.literal(TAG_LINEAGE)} @> ${JSON.stringify({ [tag]: ancestors })}::jsonb`
 
 /**
  * Above this many tags a range read filters the sequence index instead of
@@ -1136,129 +1108,9 @@ export const make = <Reg extends SealedEventRegistry>(
 					Effect.map((rows) => String(rows[0]?.value))
 				)
 
-			/**
-			 * The occurredAt windows, OR-ed per filter so one filter's window never
-			 * restricts another's tag. Empty when no filter has one. Values are
-			 * bound as ISO text with an explicit cast, so the parameter type is
-			 * unambiguous.
-			 */
-			const windowClause = (filters: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>) =>
-				filters.some((f) => f.occurredAt !== undefined)
-					? sql`AND (${filters
-							.map(
-								(f) => sql`(tag = ${f.eventTag}
-									${f.occurredAt?.from === undefined ? sql`` : sql`AND occurred_at >= ${DateTime.formatIso(f.occurredAt.from)}::timestamptz`}
-									${f.occurredAt?.to === undefined ? sql`` : sql`AND occurred_at < ${DateTime.formatIso(f.occurredAt.to)}::timestamptz`})`
-							)
-							.reduce((acc, cond) => sql`${acc} OR ${cond}`, sql`false`)})`
-					: sql``
-
-			/**
-			 * One filter's `ids`: `id IN (…)` (the primary key), nothing for a
-			 * filter without ids, `false` for empty ids (no event).
-			 */
-			const idsCondition = (ids: ReadonlyArray<string> | undefined) =>
-				ids === undefined
-					? sql``
-					: ids.length === 0
-						? sql`AND false`
-						: sql`AND id IN ${sql.in([...ids])}`
-
-			/**
-			 * The `ids` of several filters, OR-ed per filter (as the windows are) so
-			 * one filter's ids never restrict another's tag. Empty when no filter
-			 * has ids.
-			 */
-			const idsClause = (filters: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>) =>
-				filters.some((f) => f.ids !== undefined)
-					? sql`AND (${filters
-							.map((f) => sql`(tag = ${f.eventTag} ${idsCondition(f.ids)})`)
-							.reduce((acc, cond) => sql`${acc} OR ${cond}`, sql`false`)})`
-					: sql``
-
-			/**
-			 * The ancestors of several filters, pooled (as every store pools them
-			 * for a multi-filter read: the TODO in `queryStream`), as one (tag,
-			 * ancestor) probe per tag, OR-ed: the same rows as `tag IN (…) AND
-			 * flat_ids @> $ancestors`, through the lineage index. Empty when no
-			 * filter has ancestors.
-			 */
-			const pooledLineageClause = (
-				tags: ReadonlyArray<string>,
-				ancestors: ReadonlyArray<unknown>
-			) =>
-				ancestors.length === 0
-					? sql``
-					: sql`AND (${Arr.dedupe(tags)
-							.map((tag) => tagLineageCondition(sql, tag, ancestors))
-							.reduce((acc, cond) => sql`${acc} OR ${cond}`, sql`false`)})`
-
-			const buildSingleFilterCondition = <R extends Reg, T extends keyof R["events"] & string>(
-				filter: LineageEventFilter<R, T>,
-				options: {
-					minSequenceNumber?: number
-					maxSequence?: number
-				} = {}
-			) => {
-				// 1. Prepare Payload Logic. The returned Fragment carries its own
-				// bound parameters (field paths and literal values alike) — never
-				// text spliced into the query — so it's interpolated directly
-				// below rather than via `sql.unsafe`.
-				const payloadTypeMap = introspectSchema(eventRegistry["events"][filter.eventTag]["payload"])
-
-				const payloadWhere = jsonLogicToPostgresWhere(
-					filter.payloadPredicate,
-					payloadTypeMap,
-					"payload"
-				)
-
-				// 2. Prepare Lineage Logic (Flattened ancestors): a probe of the
-				// (tag, ancestor) index, `tagLineageCondition` (built outside the
-				// hashed DDL at init). It is containment only: jsonb_path_ops
-				// supports `@>` and nothing else, so a `?` / `?|` filter would
-				// seq-scan. No ancestors: the tag alone.
-				// Role paths are not matched here until T23 (PR40): a superset.
-				const requiredAncestors = lineageIds(filter.tracesTo as never)
-
-				// 3. Construct the SQL fragment
-				return sql`(
-    tag = ${filter.eventTag}
-    AND ${payloadWhere}
-    ${
-			options.minSequenceNumber !== undefined
-				? sql`AND sequence_number >= ${options.minSequenceNumber}`
-				: sql``
-		}
-    ${
-			options.maxSequence !== undefined ? sql`AND sequence_number <= ${options.maxSequence}` : sql``
-		}
-    ${filter.occurredAt?.from === undefined ? sql`` : sql`AND occurred_at >= ${DateTime.formatIso(filter.occurredAt.from)}::timestamptz`}
-    ${filter.occurredAt?.to === undefined ? sql`` : sql`AND occurred_at < ${DateTime.formatIso(filter.occurredAt.to)}::timestamptz`}
-    ${
-			requiredAncestors.length > 0
-				? sql`AND ${tagLineageCondition(sql, filter.eventTag, requiredAncestors)}`
-				: sql``
-		}
-    ${idsCondition(filter.ids)}
-  )`
-			}
-			/**
-			 * An expression from today's single-leaf builder: each leaf on its
-			 * own, `or` as OR, `and` as AND.
-			 */
-			const expressionCondition = (
-				expr: FilterExpr<Reg>,
-				options: { minSequenceNumber?: number; maxSequence?: number } = {}
-			): Statement.Fragment =>
-				expr._tag === "LineageEventFilter"
-					? buildSingleFilterCondition(expr, options)
-					: expr._tag === "FilterOr"
-						? sql`(${expr.filters
-								.map((f) => expressionCondition(f, options))
-								.reduce((acc, cond) => sql`${acc} OR ${cond}`, sql`false`)})`
-						: sql`(${expr.filters
-								.map((f) => expressionCondition(f, options))
-								.reduce((acc, cond) => sql`${acc} AND ${cond}`, sql`true`)})`
+			// One WHERE builder for reads, counts, conflict checks and context
+			// batches (T23): each leaf on its own, `or` as OR, `and` as AND.
+			const { compileFilter } = makePostgresFilterCompiler(sql, eventRegistry)
 
 			const checkConflicts = Effect.fn("graph_eventstore.check_conflicts")(function* <
 				F extends Record<string, FilterExpr<Reg>>,
@@ -1280,38 +1132,33 @@ export const make = <Reg extends SealedEventRegistry>(
 				})
 
 				// Only the pinned filters: an advisory read never conflicts, and a
-				// context that pinned none of its reads has nothing to check.
+				// context that pinned none of its reads, or read nothing at all,
+				// has nothing to be stale about (B4).
 				const pinned = pinnedFilters(context.filters)
-				if (Option.isNone(pinned)) return
-				const filterArray = pinned.value
+				if (Option.isNone(pinned) || pinned.value.length === 0) return
 
-				// We want to know if ANY event matching our filters exists AFTER our snapshot
-				const conflictConditions = filterArray.map((f) => {
-					// Re-use your SQL generation logic but pin to sequence_number > atSequence
-					return expressionCondition(f, {
-						minSequenceNumber: context.atSequence + 1,
-					})
-				})
-
-				yield* Effect.logDebug(conflictConditions)
+				// Any event a pinned filter selects, window included, above the
+				// snapshot: the same WHERE clause as the read (rule 3).
+				const conflict = compileFilter(
+					pinned.value.length === 1
+						? (pinned.value[0] as FilterExpr<SealedEventRegistry, string>)
+						: ({
+								_tag: "FilterOr",
+								filters: pinned.value,
+								eventTags: [],
+							} as unknown as FilterExpr<SealedEventRegistry, string>),
+					{ from: context.atSequence + 1 }
+				)
 
 				const [{ count, max_seq }] = yield* sql`
-        SELECT COUNT(*) as count, MAX(sequence_number) as max_seq
-        FROM ${sql(table)}
-        WHERE ${
-					conflictConditions.length > 0
-						? conflictConditions.reduce((acc, cond) => sql`${acc} OR ${cond}`, sql`false`)
-						: sql`true`
-				}
-				AND sequence_number > ${context.atSequence}
-				${chainIds.length > 0 ? sql`AND id NOT IN ${sql.in([...chainIds])}` : sql``}
-      `.withoutTransform.pipe(
-					Effect.mapError((e) => {
-						return new PersistedStorageError({
-							message: describeSqlError(e),
-							cause: e,
-						})
-					})
+					SELECT COUNT(*) as count, MAX(sequence_number) as max_seq
+					FROM ${sql(table)}
+					WHERE ${conflict}
+					${chainIds.length > 0 ? sql`AND id NOT IN ${sql.in([...chainIds])}` : sql``}
+				`.withoutTransform.pipe(
+					Effect.mapError(
+						(e) => new PersistedStorageError({ message: describeSqlError(e), cause: e })
+					)
 				)
 
 				if (Number(count) > 0) {
@@ -1339,16 +1186,14 @@ export const make = <Reg extends SealedEventRegistry>(
 					"query.at_sequence": maxSequenceNumber,
 				})
 
-				const { where, payloadFilterInfo, payloadWhereFragments } = readWhere(
-					filter as FilterExpr<SealedEventRegistry, string>,
-					maxSequenceNumber,
-					fromSequenceNumber
-				)
 				const query = sql`
 					SELECT COUNT(*)
 					FROM ${sql(table)}
-					WHERE ${where}
-          `
+					WHERE ${compileFilter(filter as FilterExpr<SealedEventRegistry, string>, {
+						from: fromSequenceNumber,
+						to: maxSequenceNumber,
+					})}
+				`
 				const result = yield* query.pipe(
 					Effect.mapError(
 						(e) =>
@@ -1360,9 +1205,8 @@ export const make = <Reg extends SealedEventRegistry>(
 				)
 
 				// The compiled text, not `query.raw`: that would run the statement again.
-				yield* Effect.logDebug("All payload where statements", {
-					filterCount: payloadFilterInfo.length,
-					statements: payloadWhereFragments.map((f) => compileFragment(f, "pg")),
+				yield* Effect.logDebug("queryCount statement", {
+					filterCount: leaves.length,
 					query: query.compile()[0],
 				})
 
@@ -1370,90 +1214,20 @@ export const make = <Reg extends SealedEventRegistry>(
 			})
 
 			/**
-			 * The statement `queryStream` and `queryEncodedStream` run: tag,
-			 * payload predicates, sequence bounds, windows, ids and lineage, in
-			 * sequence order — with the predicate info `queryStream` logs.
-			 */
-			/**
-			 * The WHERE clause of a read, with the predicate info `queryStream`
-			 * logs. A union of leaves (leaves and `or`s) keeps today's
-			 * multi-filter builder, with its pooled lineage and AND-ed predicates
-			 * (B2, B38) until T23 (PR40). An expression with an `and` is built
-			 * leaf by leaf from the single-leaf builder.
-			 */
-			const readWhere = (
-				expr: FilterExpr<SealedEventRegistry, string>,
-				maxSequenceNumber?: number,
-				fromSequenceNumber?: number
-			) => {
-				const filters = Option.getOrElse(unionLeaves(expr), () => leavesOf(expr))
-				// Collect schema and predicate info for logging
-				const payloadFilterInfo = filters.map(({ eventTag, payloadPredicate }) => {
-					const schema = introspectSchema(eventRegistry["events"][eventTag]["payload"])
-					return {
-						eventTag,
-						payloadPredicate,
-						schema,
-					}
-				})
-
-				const payloadWhereFragments = payloadFilterInfo.map(({ payloadPredicate, schema }) =>
-					jsonLogicToPostgresWhere(payloadPredicate, schema, "payload")
-				)
-
-				const bounds = sql`${fromSequenceNumber !== undefined ? sql`AND sequence_number >= ${fromSequenceNumber}` : sql``}
-					${maxSequenceNumber !== undefined ? sql`AND sequence_number <= ${maxSequenceNumber}` : sql``}`
-
-				if (Option.isNone(unionLeaves(expr))) {
-					return {
-						where: sql`${expressionCondition(expr as FilterExpr<Reg>)} ${bounds}`,
-						payloadFilterInfo,
-						payloadWhereFragments,
-					}
-				}
-
-				const allAncestors = filters.flatMap((f) => lineageIds(f.tracesTo as never))
-				const allEventTags = filters.map((f) => f.eventTag)
-
-				// 4. SQL @> operator for high-speed structural filtering. Each
-				// fragment carries its own bound parameters; `sql.and` composes
-				// them (and, like the rest of this template, lets the compiler
-				// number every placeholder once, globally, for the whole query).
-				// TODO(pre-existing): predicates are AND-ed across ALL filters, so a
-				// multi-tag query with non-trivial predicates can drop valid events
-				// (B2, T23). `subscribe` avoids depending on this (see its history query).
-				const where = sql`tag IN ${sql.in(allEventTags)}
-          AND ${sql.and(payloadWhereFragments)}
-					${bounds}
-					${windowClause(filters)}
-					${idsClause(filters)}
-					${pooledLineageClause(allEventTags, allAncestors)}`
-
-				return { where, payloadFilterInfo, payloadWhereFragments }
-			}
-
-			/**
-			 * The statement `queryStream` and `queryEncodedStream` run:
-			 * {@link readWhere}, in sequence order.
+			 * The statement `queryStream` and `queryEncodedStream` run: the
+			 * compiled filter within the sequence bounds, in sequence order.
 			 */
 			const matchingRows = (
 				filter: FilterExpr<SealedEventRegistry, string>,
 				maxSequenceNumber?: number,
 				fromSequenceNumber?: number
 			) => {
-				const { where, payloadFilterInfo, payloadWhereFragments } = readWhere(
-					filter,
-					maxSequenceNumber,
-					fromSequenceNumber
-				)
-				const query = sql`
+				return sql`
 					SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at
 					FROM ${sql(table)}
-					WHERE ${where}
+					WHERE ${compileFilter(filter, { from: fromSequenceNumber, to: maxSequenceNumber })}
 					ORDER BY sequence_number ASC
-          `
-
-				return { query, payloadFilterInfo, payloadWhereFragments }
+				`
 			}
 
 			const queryStream = Effect.fn("queryStream")(function* <
@@ -1478,7 +1252,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					"query.at_sequence": maxSequenceNumber,
 				})
 
-				const { query, payloadFilterInfo, payloadWhereFragments } = matchingRows(
+				const query = matchingRows(
 					filter as FilterExpr<SealedEventRegistry, string>,
 					maxSequenceNumber,
 					fromSequenceNumber
@@ -1489,14 +1263,12 @@ export const make = <Reg extends SealedEventRegistry>(
 				// Logged once per query, before it runs, and only at Debug: the
 				// compiled text, not `query.raw` (which would run the statement
 				// again), and no per-row work.
-				yield* Effect.logDebug("All payload where statements", {
+				yield* Effect.logDebug("queryStream statement", {
 					filterCount: leaves.length,
-					statements: payloadWhereFragments.map((f) => compileFragment(f, "pg")),
 					query: query.compile()[0],
-					payloadFilters: payloadFilterInfo.map((info) => ({
-						eventTag: info.eventTag,
-						payloadPredicate: info.payloadPredicate,
-						introspectedSchema: info.schema,
+					payloadFilters: leaves.map((f) => ({
+						eventTag: f.eventTag,
+						payloadPredicate: f.payloadPredicate,
 					})),
 				})
 				yield* Effect.logDebug("Starting queryStream", {
@@ -1573,7 +1345,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					"query.event_tag": leavesOf(expr).map((f) => f.eventTag),
 					"query.at_sequence": maxSequenceNumber,
 				})
-				const { query } = matchingRows(expr, maxSequenceNumber, fromSequenceNumber)
+				const query = matchingRows(expr, maxSequenceNumber, fromSequenceNumber)
 				return query.stream.pipe(
 					Stream.mapEffect((row) => decodeEntry(row)),
 					Stream.map((row) =>
@@ -3113,13 +2885,35 @@ export const make = <Reg extends SealedEventRegistry>(
 						const markHwm = (seq: number) =>
 							Effect.flatMap(Clock.currentTimeMillis, (at) => Ref.set(hwm, { seq, at }))
 
-						// A row that does not decode is reported and left out when the
+						// A row is matched as stored (its stored payload, ancestors and
+						// backlink paths, T23), before it is decoded: a row the filter
+						// does not select is passed over, the high-water mark with it. A
+						// row that does not decode is reported and left out when the
 						// subscriber asks (`options.onUndecodable`; the high-water mark
-						// still passes it); otherwise the stream fails with the named defect.
+						// still passes it); otherwise the stream fails with the named
+						// defect. A predicate that throws fails the stream.
 						const decodeRow = (row: unknown) =>
 							decodeEntry(row).pipe(
 								Effect.flatMap((e) =>
-									decodeOrReport(eventRegistry, e, options?.onUndecodable).pipe(
+									Effect.try({
+										try: () =>
+											matcher({
+												id: e.id,
+												tag: e.tag,
+												occurredAt: DateTime.toEpochMillis(e.occurred_at),
+												payload: e.payload,
+												ancestors: e.flat_ids,
+												backlinkPaths:
+													((row as { backlink_paths?: Record<string, unknown> | null })
+														.backlink_paths ?? {}),
+											}),
+										catch: (cause) => new PersistedStorageError({ message: String(cause), cause }),
+									}).pipe(
+										Effect.flatMap((selected) =>
+											selected
+												? decodeOrReport(eventRegistry, e, options?.onUndecodable)
+												: Effect.succeed(Option.none())
+										),
 										Effect.tap((node) =>
 											Option.isNone(node) ? markHwm(e.sequence_number) : Effect.void
 										)
@@ -3133,13 +2927,13 @@ export const make = <Reg extends SealedEventRegistry>(
 								)
 							)
 
-						// History by tag and sequence range only, matched in JS. This
-						// avoids the AND-of-predicates issue in queryStream (see its TODO).
+						// History by tag and sequence range, matched in JS by the
+						// reference matcher, as the live reads are.
 						const history =
 							start >= cutoff
 								? Stream.empty
 								: sql`
-										SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at
+										SELECT id, tag, payload, backlinks, flat_ids, backlink_paths, sequence_number, occurred_at, persisted_at, synced_at
 										FROM ${sql(table)}
 										WHERE sequence_number > ${start} AND sequence_number <= ${cutoff}
 										  AND tag IN ${sql.in(tags)}
@@ -3188,7 +2982,7 @@ export const make = <Reg extends SealedEventRegistry>(
 								})
 								if (bound <= state.hwm) return Option.none()
 								const rows = yield* sql<{ sequence_number: string | number }>`
-									SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at
+									SELECT id, tag, payload, backlinks, flat_ids, backlink_paths, sequence_number, occurred_at, persisted_at, synced_at
 									FROM ${sql(table)}
 									WHERE sequence_number > ${state.hwm} AND sequence_number <= ${bound}
 									  AND tag IN ${sql.in(tags)}
@@ -3235,21 +3029,6 @@ export const make = <Reg extends SealedEventRegistry>(
 										message: describeSqlError(e),
 										cause: e,
 									})
-							),
-							// Backlink paths are not read here until T23 (PR40): a role path
-							// matches as path-free lineage. A predicate that throws fails.
-							Stream.filterEffect((n) =>
-								Effect.try({
-									try: () =>
-										matcher({
-											id: n.id,
-											tag: n.tag,
-											occurredAt: DateTime.toEpochMillis(n.occurredAt),
-											payload: n.payload,
-											ancestors: n.ancestorClosure,
-										}),
-									catch: (cause) => new PersistedStorageError({ message: String(cause), cause }),
-								})
 							),
 							Stream.map((event) => ({
 								event,
@@ -3381,15 +3160,12 @@ export const make = <Reg extends SealedEventRegistry>(
 						// solo filter in its own group is read exactly as before — zero
 						// behaviour change for the common (unbatched) case. Semantics
 						// stay exact and per-filter: the combined condition is `cond_1 OR
-						// … OR cond_N`, each `cond_i` the SAME single-filter condition
-						// `buildSingleFilterCondition` builds unbatched, so the fetched
-						// rows are the union, never a pooled intersection (the
-						// `pooledLineageClause` bug `queryStream`'s multi-filter form
-						// still has, left alone here on purpose). Each row is then
-						// re-attributed to every member filter it actually matches, with
-						// the same exact matcher the memory and KV stores use
-						// (`filterMatcher`, one per member filter — never pooled across
-						// the batch). The batch's one query runs at most once: the first
+						// … OR cond_N`, each `cond_i` the SAME condition `compileFilter`
+						// builds for that member unbatched, so the fetched rows are the
+						// union, never a pooled intersection. Each row carries the value of
+						// every `cond_i` (`batch_members`), so it is attributed to exactly
+						// the members whose own read would select it. The batch's one
+						// query runs at most once: the first
 						// member stream consumed triggers it (`Effect.cached`), and every
 						// other member — and a re-run of the same member — reuses the
 						// result, consistent with every other context stream being lazy
@@ -3450,38 +3226,44 @@ export const make = <Reg extends SealedEventRegistry>(
 								streamEntries.push([key, yield* queryStream(filter, maxSeq, 0)])
 								continue
 							}
-							const condition = members
-								.map(([, f]) => expressionCondition(f, { maxSequence: maxSeq }))
-								.reduce((acc, cond) => sql`${acc} OR ${cond}`, sql`false`)
-							const cachedRows = yield* Effect.cached(
-								sql`
-									SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at
-									FROM ${sql(table)}
-									WHERE ${condition}
-									ORDER BY sequence_number ASC
-								`.withoutTransform.pipe(Effect.mapError(storageError), Effect.flatMap(decodeBatchRows))
+							// Each member's own compiled condition, evaluated per row by
+							// Postgres: the row's membership, exactly as each member's
+							// unbatched read would select it.
+							const conditions = members.map(([, f]) =>
+								compileFilter(f as FilterExpr<SealedEventRegistry, string>, { to: maxSeq })
 							)
-							for (const [key, filter] of members) {
-								const matches = filterMatcher(filter)
+							const memberFlags = conditions
+								.slice(1)
+								.reduce((acc, cond) => sql`${acc}, ${cond}`, conditions[0]!)
+							const cachedRows = yield* Effect.cached(
+								sql<{ readonly id: string; readonly batch_members: ReadonlyArray<boolean> }>`
+									SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at,
+										ARRAY[${memberFlags}] AS batch_members
+									FROM ${sql(table)}
+									WHERE ${conditions.slice(1).reduce((acc, cond) => sql`${acc} OR ${cond}`, conditions[0]!)}
+									ORDER BY sequence_number ASC
+								`.withoutTransform.pipe(
+									Effect.mapError(storageError),
+									Effect.flatMap((rows) =>
+										Effect.map(decodeBatchRows(rows), (nodes) => {
+											const byId = new Map(rows.map((r) => [r.id, r.batch_members]))
+											return nodes.map((node) => [node, byId.get(node.id) ?? []] as const)
+										})
+									)
+								)
+							)
+							members.forEach(([key], index) => {
 								streamEntries.push([
 									key,
 									Stream.unwrap(
 										Effect.map(cachedRows, (rows) =>
 											Stream.fromIterable(
-												rows.filter((node) =>
-													matches({
-														id: node.id,
-														tag: node.tag,
-														occurredAt: DateTime.toEpochMillis(node.occurredAt),
-														payload: node.payload,
-														ancestors: node.ancestorClosure,
-													})
-												)
+												rows.flatMap(([node, flags]) => (flags[index] === true ? [node] : []))
 											)
 										)
 									),
 								])
-							}
+							})
 						}
 						const streams = Object.fromEntries(streamEntries)
 

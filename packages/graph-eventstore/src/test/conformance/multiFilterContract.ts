@@ -13,7 +13,7 @@ import { EventRegistry } from "../../EventRegistry.js"
 import { and, or } from "../../Filter.js"
 import { EventStore } from "../../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
-import { itEffectUnless } from "./store.js"
+import { itEffectUnless, itLiveUnless } from "./store.js"
 
 import type { EventIdBrand } from "../../GraphNode.js"
 import type { FilterExpr } from "../../LineageEventFilter.js"
@@ -190,5 +190,59 @@ export const describeMultiFilterContract = (subject: ConformanceStore) =>
 					})
 					expect(yield* read(shiftsOf(courier))).toEqual({ names: ["dispatched"], count: 1 })
 				}).pipe(Effect.provide(subject.layer(multiRegistry)))
+		)
+
+		// Context reads that differ only in lineage are read together on
+		// Postgres (one statement); each must still get only its own events.
+		itEffectUnless(subject, "T23")(
+			"context reads with role paths each get their own events (DR-06)",
+			() =>
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const { dispatcher, courier } = yield* seed
+					const filters = {
+						asCourier: makeLineageEventFilter(multiRegistry, "Shift", {
+							tracesTo: { Account: { ids: [dispatcher], via: "courier" } },
+						}),
+						anyRole: makeLineageEventFilter(multiRegistry, "Shift", {
+							tracesTo: { Account: { ids: [courier], anyRole: true } },
+						}),
+					}
+					const context = yield* store.captureContext<Reg, typeof filters>(filters)
+					const names = (stream: Stream.Stream<unknown, unknown>) =>
+						Effect.map(Stream.runCollect(stream), (events) =>
+							Array.from(events).map((e) => (e as { payload: { name: string } }).payload.name)
+						)
+					expect(yield* names(context.streams.asCourier)).toEqual(["own"])
+					expect(yield* names(context.streams.anyRole)).toEqual(["dispatched"])
+				}).pipe(Effect.provide(subject.layer(multiRegistry)))
+		)
+
+		itLiveUnless(subject, "T23")(
+			"subscribe with a role path delivers only events that reach the ancestor through it (DR-06)",
+			() =>
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const { dispatcher } = yield* seed
+					const stream = yield* store.subscribe(
+						makeLineageEventFilter(multiRegistry, "Shift", {
+							tracesTo: { Account: { ids: [dispatcher], via: "courier" } },
+						})
+					)
+					// A shift the dispatcher works themselves, after the backlog.
+					yield* store.append(
+						DraftEventChain.create(multiRegistry).add({
+							tag: "Shift",
+							payload: { name: "sentinel" },
+							backlinks: { courier: dispatcher, actor: dispatcher },
+						})
+					)
+					const delivered = yield* Stream.runCollect(Stream.take(stream, 2)).pipe(
+						Effect.timeout("3 seconds")
+					)
+					expect(
+						Array.from(delivered).map((d) => (d.event.payload as { name: string }).name)
+					).toEqual(["own", "sentinel"])
+				}).pipe(Effect.scoped, Effect.provide(subject.layer(multiRegistry)))
 		)
 	})
