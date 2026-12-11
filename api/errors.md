@@ -10,7 +10,7 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 - **MCP**: `tool-error` is a tool result with `isError: true` carrying the error's tagged JSON; `internal-error` is a JSON-RPC internal error.
 - **Sync verdict**: what a submitted chain gets when this error refuses it (`—`: sync never returns it).
 
-50 tags.
+51 tags.
 
 ## definition
 
@@ -44,6 +44,7 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 | `EventTagMismatchError` | expected | no | yes | 404 | tool-error | — | The event with the requested id has a different tag than the caller expected. | `src/StoreErrors.ts` (`.`) |
 | `PositionFromAnotherInstance` | expected | no | yes | 409 | tool-error | — | A read or a context's append named a position another store instance issued (or one no store issued); positions compare only within the instance that issued them, and a restore from backup is another instance. | `src/Position.ts` (`.`) |
 | `PredicateEvaluationError` | defect | no | yes | 500 | internal-error | — | A payload predicate threw while it was evaluated: a failure of the read, never "no match". | `src/FilterMatch.ts` (`.`) |
+| `StoreRegistryMismatch` | defect | no | yes | 500 | internal-error | — | `EventStore.for(registry)` was given a registry with an event the store's registry does not declare with the same definition (a wiring bug: the typed store's reads would not match its types). | `src/StoreErrors.ts` (`.`) |
 | `StoredPayloadUndecodable` | defect | no | yes | 500 | internal-error | — | A stored payload no longer decodes with its tag's schema (an in-place edit where a revision was needed). | `src/StoreErrors.ts` (`.`) |
 
 ## command
