@@ -88,9 +88,9 @@ function getBaseType(ast: AST.AST): FieldType | null {
 		}
 	}
 
-	// Handle TupleType for arrays (when used as S.array(T))
-	if (AST.isArrays(ast) && ast.elements.length === 1 && ast.rest.length === 1) {
-		// This pattern often matches S.array(T)
+	// Arrays and tuples (`S.Array(T)` is no elements and one rest type): a
+	// JSON array either way, which `in` can search.
+	if (AST.isArrays(ast)) {
 		return "array"
 	}
 
@@ -357,11 +357,17 @@ interface DialectOps {
 		value: string | number | boolean | null,
 		rule: JsonLogicOperation
 	) => Stmt.Fragment
-	/** `needle IN array field` containment check. */
+	/**
+	 * Text after a string field in an ordering comparison, so strings order
+	 * by code point in every engine (DR-02): Postgres' `COLLATE "C"`;
+	 * nothing in SQLite, whose default BINARY collation already does.
+	 */
+	readonly stringOrdering: string
+	/** `needle IN array field` containment check (a non-null needle). */
 	readonly containment: (
 		path: ReadonlyArray<string>,
 		columnName: string,
-		needle: string | number | boolean | null,
+		needle: string | number | boolean,
 		rule: JsonLogicOperation
 	) => Stmt.Fragment
 }
@@ -416,8 +422,7 @@ const postgresOps = (literalKeys: boolean): DialectOps => ({
 		switch (fieldType) {
 			case "number":
 				return concatFragments([lit("("), raw, lit(")::NUMERIC")])
-			case "date":
-				return concatFragments([lit("("), raw, lit(")::TIMESTAMP")])
+			// A date compares as its encoded ISO string (DR-02), like any string.
 			case "boolean":
 				return concatFragments([lit("("), raw, lit(")::TEXT")])
 			default:
@@ -428,6 +433,7 @@ const postgresOps = (literalKeys: boolean): DialectOps => ({
 		return pgFieldAccess(path, columnName, true, literalKeys)
 	},
 	literalValue: pgLiteralValue,
+	stringOrdering: ' COLLATE "C"',
 	containment(path, columnName, needle, rule) {
 		if (typeof needle === "string") requireNoNulByte(needle, rule)
 		const arrayAccess = pgFieldAccess(path, columnName, false, literalKeys)
@@ -471,14 +477,24 @@ const sqliteOps: DialectOps = {
 		return sqliteFieldAccess(path, columnName)
 	},
 	literalValue: sqliteLiteralValue,
+	stringOrdering: "",
 	containment(path, columnName, needle, rule) {
-		const valueFragment = sqliteLiteralValue(needle, rule)
 		const pathFragment = sqliteFieldAccess(path, columnName)
+		// `json_each` reports a JSON boolean as the integer 1/0: the element's
+		// `type` keeps `true` from matching the number 1 (no coercion, DR-02).
+		const condition =
+			typeof needle === "boolean"
+				? lit(needle ? "type = 'true'" : "type = 'false'")
+				: concatFragments([
+						lit(typeof needle === "string" ? "type = 'text'" : "type IN ('integer', 'real')"),
+						lit(" AND value = "),
+						sqliteLiteralValue(needle, rule),
+					])
 		return concatFragments([
 			lit("EXISTS (SELECT 1 FROM json_each("),
 			pathFragment,
-			lit(") WHERE value = "),
-			valueFragment,
+			lit(") WHERE "),
+			condition,
 			lit(")"),
 		])
 	},
@@ -487,6 +503,45 @@ const sqliteOps: DialectOps = {
 // ====================================================================
 // SECTION 4: The Main Converter Function (shared operator walk)
 // ====================================================================
+
+// --- The predicate semantics (DR-02) -------------------------------------
+//
+// The rules are stated once, in `evaluator.ts` (the in-memory engine); here
+// is how each is rendered:
+//
+// - missing equals null: `->>`/`json_extract` give SQL NULL for both;
+// - a comparison with null never matches: a `null` literal renders FALSE,
+//   and a NULL field makes the comparison unknown, which is "no match" in a
+//   WHERE clause and is collapsed to FALSE under `!`
+//   (`NOT COALESCE(…, FALSE)`), so negation agrees with the in-memory
+//   engine;
+// - no coercion: the schema gives each field's type, so a comparison of
+//   different types is decided here (`==` FALSE, `!=` "both sides are
+//   present", orderings FALSE), never left to the database's own rules;
+// - dates are strings; strings order by code point (`stringOrdering`).
+
+/** What a comparison compares: a scalar type, or something no scalar equals. */
+type ValueKind = "string" | "number" | "boolean" | "other"
+
+function fieldKind(fieldType: FieldType): ValueKind {
+	switch (fieldType) {
+		case "string":
+		case "date":
+			return "string"
+		case "number":
+			return "number"
+		case "boolean":
+			return "boolean"
+		default:
+			return "other"
+	}
+}
+
+function literalKind(value: string | number | boolean): ValueKind {
+	return typeof value === "string" ? "string" : typeof value === "number" ? "number" : "boolean"
+}
+
+const ORDERING_OPERATORS: ReadonlySet<string> = new Set([">", ">=", "<", "<="])
 
 // Returns the path of a `{ var: "a.b" }` rule, or `undefined` if `value`
 // isn't that shape. Centralizes the "is this a var reference" narrowing
@@ -558,7 +613,12 @@ function convert(
 	}
 
 	if (operator === "!") {
-		return concatFragments([lit("NOT ("), convert(args[0], typeMap, columnName, ops), lit(")")])
+		// Unknown (a NULL compared) is "no match" before it is negated.
+		return concatFragments([
+			lit("NOT COALESCE(("),
+			convert(args[0], typeMap, columnName, ops),
+			lit("), FALSE)"),
+		])
 	}
 
 	// ----------------------------------------------------
@@ -580,18 +640,34 @@ function convert(
 		// Validates path segments and schema membership, and gives us the cast type.
 		const fieldType = requireKnownFieldPath(fieldPath, typeMap, logic)
 		const fieldFragment = ops.comparisonField(fieldPath.split("."), columnName, fieldType)
+		const leftKind = fieldKind(fieldType)
+		// The sides that must be present for an inequality across types to hold.
+		const present: Array<Stmt.Fragment> = [
+			concatFragments([ops.fieldRefValue(fieldPath.split("."), columnName), lit(" IS NOT NULL")]),
+		]
 
 		let valueFragment: Stmt.Fragment
+		let rightKind: ValueKind
 
 		// Check if the right side is also a 'var' operator (field-to-field comparison)
 		const rightFieldPath = asVarPath(rightArg)
 		if (rightFieldPath !== undefined) {
 			// Same validation as the left side — checked against the schema, not
-			// rendered unchecked.
-			requireKnownFieldPath(rightFieldPath, typeMap, logic)
-			valueFragment = ops.fieldRefValue(rightFieldPath.split("."), columnName)
+			// rendered unchecked — and the same cast.
+			const rightType = requireKnownFieldPath(rightFieldPath, typeMap, logic)
+			valueFragment = ops.comparisonField(rightFieldPath.split("."), columnName, rightType)
+			rightKind = fieldKind(rightType)
+			present.push(
+				concatFragments([
+					ops.fieldRefValue(rightFieldPath.split("."), columnName),
+					lit(" IS NOT NULL"),
+				])
+			)
 		} else if (isPrimitiveLiteral(rightArg)) {
+			// A comparison with null never matches (DR-02).
+			if (rightArg === null) return FALSE_FRAGMENT
 			valueFragment = ops.literalValue(rightArg, logic)
+			rightKind = literalKind(rightArg)
 		} else {
 			throw new JsonLogicError(
 				"Right side of comparison must be a 'var' operator or a primitive literal.",
@@ -599,7 +675,22 @@ function convert(
 			)
 		}
 
-		return concatFragments([fieldFragment, lit(` ${SQL_OP_MAP[operator]} `), valueFragment])
+		// Different types (or an array): never equal, never ordered, unequal
+		// whenever both sides are present (DR-02, no coercion).
+		if (leftKind === "other" || leftKind !== rightKind) {
+			if (operator === "!=" || operator === "!==") {
+				return concatFragments([lit("("), joinFragments(present, " AND "), lit(")")])
+			}
+			return FALSE_FRAGMENT
+		}
+
+		const collation =
+			leftKind === "string" && ORDERING_OPERATORS.has(operator) ? ops.stringOrdering : ""
+		return concatFragments([
+			fieldFragment,
+			lit(`${collation} ${SQL_OP_MAP[operator]} `),
+			valueFragment,
+		])
 	}
 
 	// ----------------------------------------------------
@@ -620,17 +711,22 @@ function convert(
 			// ordinary input, not a malformed rule.
 			if (secondArg.length === 0) return FALSE_FRAGMENT
 
-			requireKnownFieldPath(firstFieldPath, typeMap, logic)
-			const fieldFragment = ops.fieldRefValue(firstFieldPath.split("."), columnName)
-			const valueFragments = secondArg.map((candidate) => {
+			const fieldType = requireKnownFieldPath(firstFieldPath, typeMap, logic)
+			const kind = fieldKind(fieldType)
+			const fieldFragment = ops.comparisonField(firstFieldPath.split("."), columnName, fieldType)
+			const valueFragments: Array<Stmt.Fragment> = []
+			for (const candidate of secondArg) {
 				if (!isPrimitiveLiteral(candidate)) {
 					throw new JsonLogicError(
 						"'in' candidate list may only contain string, number, boolean, or null values.",
 						logic
 					)
 				}
-				return ops.literalValue(candidate, logic)
-			})
+				// `null` is never a member, nor a value of another type (DR-02).
+				if (candidate === null || kind === "other" || literalKind(candidate) !== kind) continue
+				valueFragments.push(ops.literalValue(candidate, logic))
+			}
+			if (valueFragments.length === 0) return FALSE_FRAGMENT
 			return concatFragments([
 				fieldFragment,
 				lit(" IN ("),
@@ -661,6 +757,8 @@ function convert(
 			)
 		}
 
+		// `null` is never a member (DR-02).
+		if (firstArg === null) return FALSE_FRAGMENT
 		return ops.containment(fieldPath.split("."), columnName, firstArg, logic)
 	}
 

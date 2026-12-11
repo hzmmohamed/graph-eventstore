@@ -56,12 +56,12 @@ describe("evaluateJsonLogic (Effect-TS)", () => {
 			})
 		)
 
-		// A falsy value is expected, so the effect succeeds.
-		it.effect("should return undefined (falsy) for a non-existent path", () =>
+		// A missing field equals null (DR-02), so the effect succeeds.
+		it.effect("should return null for a non-existent path", () =>
 			Effect.gen(function* () {
 				const rule: JsonLogicRule = { var: "nonexistent.field" }
 				const result = yield* evaluateJsonLogic(rule, testData)
-				expect(result).toBeUndefined()
+				expect(result).toBeNull()
 			})
 		)
 
@@ -73,11 +73,11 @@ describe("evaluateJsonLogic (Effect-TS)", () => {
 			})
 		)
 
-		it.effect("should return undefined for an explicitly undefined field", () =>
+		it.effect("should return null for an explicitly undefined field (missing equals null)", () =>
 			Effect.gen(function* () {
 				const rule: JsonLogicRule = { var: "undefined_field" }
 				const result = yield* evaluateJsonLogic(rule, testData)
-				expect(result).toBeUndefined()
+				expect(result).toBeNull()
 			})
 		)
 	})

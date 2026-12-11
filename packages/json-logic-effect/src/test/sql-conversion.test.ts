@@ -83,6 +83,14 @@ describe("Schema Introspection and JSONLogic to SQL Conversion", () => {
 		expect(typeMap.size).toBe(8)
 	})
 
+	test("introspects an unannotated S.Array as an array (so 'in' compiles in SQL as it evaluates in memory)", () => {
+		const map = introspectSchema(
+			S.Struct({ xs: S.Array(S.String), mixed: S.optionalKey(S.Array(S.Union([S.String, S.Number]))) })
+		)
+		expect(map.get("xs")).toBe("array")
+		expect(map.get("mixed")).toBe("array")
+	})
+
 	// 2. Test SQL Generation - Basic Comparison & Casting
 	describe("SQL Generation: Basic Comparisons", () => {
 		beforeAll(() => {
@@ -117,13 +125,13 @@ describe("Schema Introspection and JSONLogic to SQL Conversion", () => {
 			expect(params).toEqual(["true"])
 		})
 
-		test("should generate correct SQL for date comparison (>=) with TIMESTAMP casting", () => {
+		test("should compare a date as its encoded ISO string, by code point (DR-02)", () => {
 			const dateStr = "2024-01-01T00:00:00Z"
 			const logic: TypedRulesLogic<TestData> = {
 				">=": [{ var: "created_at" }, dateStr],
 			}
 			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME, LITERAL_KEYS))
-			expect(sql).toBe(`(${COLUMN_NAME}->>'created_at')::TIMESTAMP >= $1`)
+			expect(sql).toBe(`${COLUMN_NAME}->>'created_at' COLLATE "C" >= $1`)
 			expect(params).toEqual([dateStr])
 		})
 
@@ -195,7 +203,7 @@ describe("Schema Introspection and JSONLogic to SQL Conversion", () => {
 				"!": { "<": [{ var: "details.price" }, 50] },
 			}
 			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME, LITERAL_KEYS))
-			expect(sql).toBe(`NOT ((${COLUMN_NAME}->'details'->>'price')::NUMERIC < $1)`)
+			expect(sql).toBe(`NOT COALESCE(((${COLUMN_NAME}->'details'->>'price')::NUMERIC < $1), FALSE)`)
 			expect(params).toEqual([50])
 		})
 	})
@@ -253,7 +261,7 @@ describe("SQLite JSONLogic to SQL Conversion", () => {
 		const logic: TypedRulesLogic<TestData> = { in: ["Sale", { var: "tags" }] }
 		const { sql, params } = toSqlite(jsonLogicToSqliteWhere(logic, typeMap, COLUMN_NAME))
 		expect(sql).toBe(
-			`EXISTS (SELECT 1 FROM json_each(json_extract(${COLUMN_NAME}, ?)) WHERE value = ?)`
+			`EXISTS (SELECT 1 FROM json_each(json_extract(${COLUMN_NAME}, ?)) WHERE type = 'text' AND value = ?)`
 		)
 		expect(params).toEqual(["$.tags", "Sale"])
 	})
@@ -271,7 +279,7 @@ describe("SQLite JSONLogic to SQL Conversion", () => {
 		}
 		const { sql, params } = toSqlite(jsonLogicToSqliteWhere(logic, typeMap, COLUMN_NAME))
 		expect(sql).toBe(
-			`(json_extract(${COLUMN_NAME}, ?) > ? AND NOT (json_extract(${COLUMN_NAME}, ?) = ?))`
+			`(json_extract(${COLUMN_NAME}, ?) > ? AND NOT COALESCE((json_extract(${COLUMN_NAME}, ?) = ?), FALSE))`
 		)
 		expect(params).toEqual(["$.id", 100, "$.status", "old"])
 	})
