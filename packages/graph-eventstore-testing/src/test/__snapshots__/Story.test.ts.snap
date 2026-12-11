@@ -1,0 +1,28 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Story > each counterexample of Verify.model is printed as a story that, pasted into a test, fails the same way 1`] = `
+"Story.make(Library)
+	.given((chain) => chain
+		.add("ba1", { tag: "BookAdded", payload: { title: "Seeing Like a State", isbn: "978-0300078152" }, backlinks: {} })
+		.add("mr1", { tag: "MemberRegistered", payload: { name: "Mary" }, backlinks: {} })
+		.add("mr2", { tag: "MemberRegistered", payload: { name: "Bob" }, backlinks: {} })
+	)
+	.when("LoanBook", { book: Story.ref("ba1"), member: Story.ref("mr1") })
+	.then({ bl1: "BookLoaned" })"
+`;
+
+exports[`Story > each counterexample of Verify.model is printed as a story that, pasted into a test, fails the same way 2`] = `
+"flowchart BT
+  subgraph given["given"]
+    ba1["ba1 · BookAdded"]
+    mr1["mr1 · MemberRegistered"]
+    mr2["mr2 · MemberRegistered"]
+  end
+  subgraph step1["1. LoanBook {book: #0, member: #0}"]
+    bl1["bl1 · BookLoaned"]
+  end
+  bl1 -->|book| ba1
+  bl1 -->|member| mr1
+  classDef broken stroke:#c00,stroke-width:3px
+  class ba1 broken"
+`;
