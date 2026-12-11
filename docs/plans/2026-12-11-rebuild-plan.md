@@ -698,6 +698,7 @@ flowchart LR
 #### T27c. Positions in the SQLite store
 
 - **Milestone** 0.1 · **size** M · **depends on** T27a, T27b · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (T27)
+- **Done in PR72:** SQLite's conflict check reads the context's `at` (resolved against the instance id already in the layout record, `<table>_schema_meta` key `instance_id`, so no migration), and `append({ validatedAgainst })` with another instance's context fails with `PositionFromAnotherInstance` before anything is read or written; a test rewrites the id (as a restore that changes it would) and the positions issued before are refused. `positionContract.ts` runs on all three stores with no marker (`itEffectUnlessAny` deleted). The old arguments are removed from the contract and every store: `queryStream`, `queryEncodedStream` and `queryCount` take only `QueryBounds` (an unbounded overload beside the bounded one; `ReadOptions` is `queryStream`'s third argument), `ReadContext.atSequence` and `AppendResult.lastSequenceNumber` are gone, and `sequenceBounds` reads only positions. Sequence numbers stay on the store service (`getLatestSequenceNumber`, `sequenceNumber` on events) until T28 moves them to `Sequenced`. T27c is done; with T27a and T27b, T27 is done for 0.1 (the key-value store's part is T27d, 0.2).
 
 #### T28. The store service becomes a core plus capabilities
 
