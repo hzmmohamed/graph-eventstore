@@ -42,6 +42,11 @@ import type {
 	QueryRegistry,
 } from "graph-eventstore"
 
+/** Any query of a model. */
+export type AnyQuery = QueryRegistry.AnyQuery
+type ParamsOf<Q> = QueryRegistry.ParamsOf<Q>
+type AnswerOf<Q> = QueryRegistry.AnswerOf<Q>
+
 // --- Errors of the surface ---
 
 /**
@@ -124,14 +129,11 @@ export type CommandRpc<CR, N extends CommandName<CR>> = Rpc.Rpc<
 	S.Codec<CommandFailure<CR, N>, unknown>
 >
 
-/** The procedure of query `N`: its parameters in, its answer out. */
-export type QueryRpc<
-	QR extends QueryRegistry.QueryRegistry<any, any>,
-	N extends QueryRegistry.QueryName<QR>,
-> = Rpc.Rpc<
-	N,
-	Typed<QueryRegistry.ParamsOf<QueryRegistry.QueryOf<QR, N>>>,
-	S.Codec<Queries.Answer<QueryRegistry.AnswerOf<QueryRegistry.QueryOf<QR, N>>>, unknown>,
+/** The procedure of query `Q`: its parameters in, its answer out. */
+export type QueryRpc<Q extends AnyQuery> = Rpc.Rpc<
+	Q["name"],
+	Typed<ParamsOf<Q>>,
+	S.Codec<Queries.Answer<AnswerOf<Q>>, unknown>,
 	S.Codec<PersistedStorageError, unknown>
 >
 
@@ -160,7 +162,7 @@ export const commandRpc = (definition: AnyCommandDefinition): Rpc.Any =>
 	})
 
 /** The procedure of a query (runtime; `QueryRpc` is its type). */
-export const queryRpc = (query: QueryRegistry.AnyQuery): Rpc.Any =>
+export const queryRpc = (query: AnyQuery): Rpc.Any =>
 	Rpc.make(query.name, {
 		payload: query.params,
 		success: S.Struct({ value: S.Unknown, frontier: Sequenced }),
@@ -206,7 +208,7 @@ export const commandHandler =
 
 /** Answers a query for its procedure. */
 export const queryHandler =
-	(query: QueryRegistry.AnyQuery) =>
+	(query: AnyQuery) =>
 	(params: unknown): Effect.Effect<unknown, PersistedStorageError, EventStoreReader> =>
 		Queries.run(query as never, params as never).pipe(
 			Effect.catchTag("PersistedStorageError", () => Effect.fail(storageUnavailable())),

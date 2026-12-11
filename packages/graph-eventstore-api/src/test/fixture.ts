@@ -10,8 +10,8 @@ import {
 	CommandRegistry,
 	EventRegistry,
 	makeLineageEventFilter,
+	Model,
 	queryKit,
-	QueryRegistry,
 	Requirement,
 } from "graph-eventstore"
 
@@ -116,6 +116,8 @@ const Titles = Query.make("Titles", {
 	fold: (f) => f.list((event) => event.payload.title),
 })
 
-export const queries = QueryRegistry.make(libraryRegistry).add(LoansOf).add(Titles)
-
-export const library = { registry: libraryRegistry, commands, queries }
+export const library = Model.make("Library", {
+	registry: libraryRegistry,
+	commands,
+	queries: [LoansOf, Titles],
+})

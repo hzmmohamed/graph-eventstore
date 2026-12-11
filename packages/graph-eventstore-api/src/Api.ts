@@ -3,10 +3,10 @@
  * reach, and the RPC group that serves them. Nothing is exposed by default
  * (DR-10): a command or query is reachable only when `expose` names it.
  *
- *     const LibraryApi = Api.make(
- *       { registry: libraryRegistry, commands, queries },
- *       { expose: { commands: ["LoanBook"], queries: ["OpenLoans"] } }
- *     )
+ *     const Library = Model.make("Library", { registry, commands, queries: [OpenLoans] })
+ *     const LibraryApi = Api.make(Library, {
+ *       expose: { commands: ["LoanBook"], queries: ["OpenLoans"] },
+ *     })
  *
  *     LibraryApi.group      // an RpcGroup: one procedure per exposed command and query
  *     LibraryApi.handlers   // the layer that runs them against the store
@@ -16,8 +16,8 @@
  *     Api.clientHttp(LibraryApi, { baseUrl })   // a typed client over HTTP
  *     Api.clientInProcess(LibraryApi)           // the same client, calling the handlers
  *
- * The model is `{ registry, commands, queries }` until `Model.make` (MD01)
- * lands. `access` (authorization) comes later.
+ * The model is a `Model` (`Model.make`, MD01). `access` (authorization)
+ * comes later.
  *
  * @module
  */
@@ -31,25 +31,20 @@ import { commandHandler, commandRpc, queryHandler, queryRpc } from "./Rpc.js"
 import type { Handler, Request as RequestInfo, RequestContext } from "./Middleware.js"
 import type { CommandRpc, CommandServices, QueryRpc } from "./Rpc.js"
 import type { Rpc } from "effect/rpc"
-import type {
-	CommandName,
-	CommandRegistry,
-	EventStore,
-	EventStoreReader,
-	QueryRegistry,
-	SealedEventRegistry,
-} from "graph-eventstore"
+import type { AnyQuery } from "./Rpc.js"
+import type { CommandName, EventStore, EventStoreReader, Model } from "graph-eventstore"
 
-/** What an `Api` is made from: a registry with its commands and queries. */
-export interface ModelLike<
-	EReg extends SealedEventRegistry = SealedEventRegistry,
-	CR extends CommandRegistry<EReg, any> = CommandRegistry<EReg, any>,
-	QR extends QueryRegistry.QueryRegistry<EReg, any> = QueryRegistry.QueryRegistry<EReg, any>,
-> {
-	readonly registry: EReg
-	readonly commands: CR
-	readonly queries: QR
-}
+/** What an `Api` is made from: any `Model`. */
+export type AnyModel = Model.Model
+
+/** The names of the queries `Qs` (a model's `queries`). */
+export type QueryName<Qs extends ReadonlyArray<AnyQuery>> = Qs[number]["name"]
+
+/** Query `N` of the queries `Qs`. */
+export type QueryOf<Qs extends ReadonlyArray<AnyQuery>, N extends QueryName<Qs>> = Extract<
+	Qs[number],
+	{ readonly name: N }
+>
 
 /** The names of the commands and queries to expose; each list defaults to none. */
 export interface Expose<CN extends string, QN extends string> {
@@ -57,15 +52,15 @@ export interface Expose<CN extends string, QN extends string> {
 	readonly queries?: ReadonlyArray<QN>
 }
 
-/** The procedures of an `Api` exposing commands `CN` of `CR` and queries `QN` of `QR`. */
+/** The procedures of an `Api` exposing commands `CN` of `CR` and queries `QN` of `Qs`. */
 export type Rpcs<
 	CR,
-	QR extends QueryRegistry.QueryRegistry<any, any>,
+	Qs extends ReadonlyArray<AnyQuery>,
 	CN extends CommandName<CR>,
-	QN extends QueryRegistry.QueryName<QR>,
+	QN extends QueryName<Qs>,
 > =
 	| { readonly [N in CN]: CommandRpc<CR, N> }[CN]
-	| { readonly [N in QN]: QueryRpc<QR, N> }[QN]
+	| { readonly [N in QN]: QueryRpc<QueryOf<Qs, N>> }[QN]
 
 /** The services the handlers of an `Api` need: the store and the exposed commands' own. */
 export type Services<CR, CN extends CommandName<CR>> =
@@ -78,9 +73,9 @@ export type Services<CR, CN extends CommandName<CR>> =
  * request-context middleware provides services `P` and needs services `PR`.
  */
 export interface Api<
-	M extends ModelLike,
+	M extends AnyModel,
 	CN extends CommandName<M["commands"]>,
-	QN extends QueryRegistry.QueryName<M["queries"]>,
+	QN extends QueryName<M["queries"]>,
 	P = never,
 	PR = never,
 > {
@@ -106,7 +101,7 @@ export interface Api<
 /** Any `Api`. */
 export interface Any {
 	readonly _tag: "Api"
-	readonly model: ModelLike
+	readonly model: AnyModel
 	readonly exposed: { readonly commands: ReadonlyArray<string>; readonly queries: ReadonlyArray<string> }
 	readonly group: RpcGroup.RpcGroup<any>
 	readonly handlers: Layer.Layer<any, never, any>
@@ -126,9 +121,9 @@ export type Requirements<A extends Any> =
  * a query of the same name is a construction error.
  */
 export const make = <
-	M extends ModelLike,
+	M extends AnyModel,
 	const CN extends CommandName<M["commands"]> = never,
-	const QN extends QueryRegistry.QueryName<M["queries"]> = never,
+	const QN extends QueryName<M["queries"]> = never,
 >(
 	model: M,
 	options: { readonly expose: Expose<CN, QN> }
@@ -148,7 +143,7 @@ export const make = <
 		return definition
 	})
 	const queries = queryNames.map((name) => {
-		const query = Object.hasOwn(model.queries.queries, name) ? model.queries.queries[name] : undefined
+		const query = model.queries.find((candidate) => candidate.name === name)
 		if (query === undefined) throw new Error(`Api: the model has no query "${name}".`)
 		return query
 	})
