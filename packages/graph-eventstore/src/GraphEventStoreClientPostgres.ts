@@ -35,7 +35,7 @@ import * as Arr from "effect/Array"
 import * as Clock from "effect/Clock"
 import * as Schema from "effect/Schema"
 
-import { positionSequence, seqPositionFor, sequenceBounds, sequenceStart } from "./Position.js"
+import { ownPositions, positionSequence, seqPositionFor, sequenceBounds, sequencePosition, sequenceStart } from "./Position.js"
 import type { PositionFromAnotherInstance, QueryBounds } from "./Position.js"
 import { hashDdl } from "./DdlHash.js"
 import {
@@ -1314,9 +1314,9 @@ export const make = <Reg extends SealedEventRegistry>(
 				R extends Reg,
 				T extends keyof R["events"] & string,
 				F extends FilterExpr<R, T>,
-			>(filter: F, bounds?: number | QueryBounds, fromSequenceArg?: number) {
+			>(filter: F, bounds?: QueryBounds) {
 				const { to: maxSequenceNumber, from: fromSequenceNumber } = yield* Effect.fromResult(
-					sequenceBounds(bounds, fromSequenceArg, instanceId)
+					sequenceBounds(bounds, instanceId)
 				)
 				const leaves = leavesOf(filter as FilterExpr<SealedEventRegistry, string>)
 				const allAncestors = leaves.flatMap((f) => lineageIds(f.tracesTo as never))
@@ -1380,12 +1380,11 @@ export const make = <Reg extends SealedEventRegistry>(
 				F extends FilterExpr<R, T>,
 			>(
 				filter: F,
-				bounds?: number | QueryBounds,
-				fromSequenceArg?: number,
+				bounds?: QueryBounds,
 				readOptions?: ReadOptions
 			) {
 				const { to: maxSequenceNumber, from: fromSequenceNumber } = yield* Effect.fromResult(
-					sequenceBounds(bounds, fromSequenceArg, instanceId)
+					sequenceBounds(bounds, instanceId)
 				)
 				const leaves = leavesOf(filter as FilterExpr<SealedEventRegistry, string>)
 				const allAncestors = leaves.flatMap((f) => lineageIds(f.tracesTo as never))
@@ -1487,9 +1486,9 @@ export const make = <Reg extends SealedEventRegistry>(
 				R extends Reg,
 				T extends keyof R["events"] & string,
 				F extends FilterExpr<R, T>,
-			>(filter: F, bounds?: number | QueryBounds, fromSequenceArg?: number) {
+			>(filter: F, bounds?: QueryBounds) {
 				const { to: maxSequenceNumber, from: fromSequenceNumber } = yield* Effect.fromResult(
-					sequenceBounds(bounds, fromSequenceArg, instanceId)
+					sequenceBounds(bounds, instanceId)
 				)
 				const expr = filter as FilterExpr<SealedEventRegistry, string>
 				yield* Effect.annotateCurrentSpan({
@@ -2673,7 +2672,6 @@ export const make = <Reg extends SealedEventRegistry>(
 							namedIds: namedIds,
 							insertedIds,
 							position: seqPositionFor(instanceId)(lastSequenceNumber),
-							lastSequenceNumber,
 							parentsRead: outermost ? parentsRead : [],
 						}
 					}).pipe(
@@ -3114,7 +3112,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						for (const members of groups.values()) {
 							if (members.length === 1) {
 								const [key, filter] = members[0]!
-								streamEntries.push([key, yield* queryStream(filter, maxSeq, 0)])
+								streamEntries.push([key, yield* ownPositions(queryStream(filter, { upTo: sequencePosition(maxSeq) }))])
 								continue
 							}
 							// Each member's own compiled condition, evaluated per row by
@@ -3174,7 +3172,6 @@ export const make = <Reg extends SealedEventRegistry>(
 						return {
 							streams,
 							at: seqPositionFor(instanceId)(maxSeq),
-							atSequence: maxSeq,
 							filters,
 						}
 					}).pipe(

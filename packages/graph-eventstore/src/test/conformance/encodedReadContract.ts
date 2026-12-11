@@ -7,7 +7,9 @@ import { or } from "../../Filter.js"
 import { EventStore } from "../../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 
+import { sequenceRange } from "../../Position.js"
 import type { EventIdBrand } from "../../GraphNode.js"
+import type { QueryBounds } from "../../Position.js"
 import type { LineageEventFilter } from "../../LineageEventFilter.js"
 import type { ConformanceStore } from "./store.js"
 
@@ -96,20 +98,19 @@ const seed = Effect.gen(function* () {
 /** Both reads of the same filters and bounds. */
 const bothReads = (
 	filters: ReadonlyArray<LineageEventFilter<Reg>>,
-	maxSequenceNumber?: number,
-	fromSequenceNumber?: number
+	bounds?: QueryBounds
 ) =>
 	Effect.gen(function* () {
 		const store = yield* EventStore
 		const live = Array.from(
 			yield* store
-				.queryStream(or(...filters), maxSequenceNumber, fromSequenceNumber)
+				.queryStream(or(...filters), bounds as QueryBounds)
 				.pipe(Effect.flatMap(Stream.runCollect))
 		)
 		const before = decodes.count
 		const encoded = Array.from(
 			yield* store
-				.queryEncodedStream(or(...filters), maxSequenceNumber, fromSequenceNumber)
+				.queryEncodedStream(or(...filters), bounds as QueryBounds)
 				.pipe(Effect.flatMap(Stream.runCollect))
 		)
 		return { live, encoded, decodesDuringEncodedRead: decodes.count - before }
@@ -208,7 +209,8 @@ export const describeEncodedReadContract = (subject: ConformanceStore) =>
 						[undefined, second],
 						[third, second],
 					] as const,
-					([max, from]) => bothReads(all, max, from)
+					([max, from]) =>
+						bothReads(all, sequenceRange({ upTo: max, ...(from === undefined ? {} : { after: from - 1 }) }))
 				)
 				expect(bounded.map((r) => r.encoded.map((e) => e.id))).toEqual(
 					bounded.map((r) => r.live.map((e) => e.id))

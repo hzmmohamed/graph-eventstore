@@ -374,10 +374,8 @@ export const make = <Reg extends SealedEventRegistry>(
 		const positionOf = seqPositionFor(String(instanceId))
 
 		/** A read's bounds as inclusive sequence numbers, either form (see `sequenceBounds`). */
-		const boundsOf = (
-			bounds: number | QueryBounds | undefined,
-			fromSequenceNumber: number | undefined
-		) => Effect.fromResult(sequenceBounds(bounds, fromSequenceNumber, String(instanceId)))
+		const boundsOf = (bounds: QueryBounds | undefined) =>
+			Effect.fromResult(sequenceBounds(bounds, String(instanceId)))
 
 		// ================================================================
 		// Read Methods
@@ -479,21 +477,20 @@ export const make = <Reg extends SealedEventRegistry>(
 				Effect.mapError((e) => new PersistedStorageError({ cause: e }))
 			)
 
-		// One implementation of the position form and the positional numbers
-		// (kept until T27c). TS limitation: an implementation cannot be checked
-		// against an overloaded type, so each is cast to its member's overloads;
-		// only the position form fails with `PositionFromAnotherInstance`.
+		// One implementation of the unbounded and the bounded read. TS
+		// limitation: an implementation cannot be checked against an overloaded
+		// type, so each is cast to its member's overloads; only the bounded read
+		// fails with `PositionFromAnotherInstance`.
 		const queryStream = (<
 			R extends Reg,
 			T extends keyof R["events"] & string,
 			F extends FilterExpr<R, T>,
 		>(
 			filter: F,
-			bounds?: number | QueryBounds,
-			fromSequenceNumber?: number,
+			bounds?: QueryBounds,
 			readOptions?: ReadOptions
 		) =>
-			boundsOf(bounds, fromSequenceNumber).pipe(
+			boundsOf(bounds).pipe(
 				Effect.flatMap(({ to, from }) => queryStreamSeq<R, T, F>(filter, to, from, readOptions))
 			)) as EventStoreService["queryStream"]
 
@@ -504,13 +501,12 @@ export const make = <Reg extends SealedEventRegistry>(
 			F extends FilterExpr<R, T>,
 		>(
 			filter: F,
-			bounds?: number | QueryBounds,
-			fromSequenceNumber?: number
+			bounds?: QueryBounds
 		): Effect.Effect<
 			Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
 			PersistedStorageError | PositionFromAnotherInstance
 		> =>
-			Effect.all([Effect.tx(TxRef.get(stateRef)), boundsOf(bounds, fromSequenceNumber)]).pipe(
+			Effect.all([Effect.tx(TxRef.get(stateRef)), boundsOf(bounds)]).pipe(
 				Effect.flatMap(([state, { to, from }]) => matching(state, filter, to, from)),
 				Effect.map((filtered) =>
 					Stream.fromIterable(filtered).pipe(
@@ -533,10 +529,9 @@ export const make = <Reg extends SealedEventRegistry>(
 			F extends FilterExpr<R, T>,
 		>(
 			filter: F,
-			bounds?: number | QueryBounds,
-			fromSequenceNumber?: number
+			bounds?: QueryBounds
 		): Effect.Effect<number, PersistedStorageError | PositionFromAnotherInstance> =>
-			Effect.all([Effect.tx(TxRef.get(stateRef)), boundsOf(bounds, fromSequenceNumber)]).pipe(
+			Effect.all([Effect.tx(TxRef.get(stateRef)), boundsOf(bounds)]).pipe(
 				Effect.flatMap(([state, { to, from }]) => matching(state, filter, to, from)),
 				Effect.map((filtered) => filtered.length),
 				Effect.mapError((e) =>
@@ -653,7 +648,6 @@ export const make = <Reg extends SealedEventRegistry>(
 				return {
 					streams,
 					at: positionOf(maxSeq),
-					atSequence: maxSeq,
 					filters,
 				}
 			}).pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
@@ -1038,7 +1032,6 @@ export const make = <Reg extends SealedEventRegistry>(
 						EventIdBrand<keyof R["events"] & string>
 					>,
 					position: positionOf(lastSeq),
-					lastSequenceNumber: lastSeq as SequenceNumber,
 				}
 				// TS limitation, re-confirmed after take 4's EventRegistry/
 				// ChainBacklinks tightening (TS2322): append's return type is

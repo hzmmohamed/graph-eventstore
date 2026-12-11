@@ -428,7 +428,7 @@ const readRangeVia =
 			)
 			const undecodable = yield* Ref.make<ReadonlyArray<UndecodableEvent>>([])
 			const events = yield* store
-				.queryStream(or(...filters), sequenceRange({ after: options.after, upTo: options.upTo }), undefined, {
+				.queryStream(or(...filters), sequenceRange({ after: options.after, upTo: options.upTo }), {
 					onUndecodable: (u) => Ref.update(undecodable, Arr.append(u)),
 				})
 				.pipe(ownPositions, Effect.flatMap(Stream.runCollect))

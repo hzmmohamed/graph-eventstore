@@ -776,7 +776,7 @@ export const make = <const Id extends string = string>(
 			const store = yield* EventStoreReader
 			const unreadable = yield* Ref.make<ReadonlyArray<UndecodableEvent>>([])
 			const events = yield* store
-				.queryStream(or(...filters), sequenceRange({ after: from, upTo: to }), undefined, {
+				.queryStream(or(...filters), sequenceRange({ after: from, upTo: to }), {
 					onUndecodable: (undecodable) => Ref.update(unreadable, Arr.append(undecodable)),
 				})
 				.pipe(ownPositions, Effect.flatMap(Stream.runCollect))

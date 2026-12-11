@@ -416,7 +416,7 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 					Effect.gen(function* () {
 						const unreadable = yield* Ref.make<ReadonlyArray<UndecodableEvent>>([])
 						const stream = yield* ownPositions(
-							store.queryStream(or(...filters), sequenceRange({ after, upTo }), undefined, {
+							store.queryStream(or(...filters), sequenceRange({ after, upTo }), {
 								onUndecodable: (u) => Ref.update(unreadable, Arr.append(u)),
 							})
 						)

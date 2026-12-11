@@ -228,7 +228,6 @@ const snapshotStore = (sequence: number, onCapture: (filters: AnyFilters) => voi
 						({
 							streams,
 							at: sequencePosition(sequence),
-							atSequence: sequence,
 							filters,
 						}) as unknown as ReadContext<SealedEventRegistry>
 				)

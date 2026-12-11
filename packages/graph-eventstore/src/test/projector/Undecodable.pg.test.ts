@@ -240,7 +240,7 @@ describePg("unreadable stored rows", () => {
 					// Asked: reported per event, left out, the read goes on.
 					const query = yield* collector
 					const read = yield* Effect.flatMap(
-						store.queryStream(or(...filters), undefined, undefined, {
+						store.queryStream(or(...filters), undefined, {
 							onUndecodable: query.report,
 						}),
 						Stream.runCollect

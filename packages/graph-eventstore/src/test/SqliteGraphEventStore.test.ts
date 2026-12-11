@@ -90,11 +90,11 @@ describe("SQLite store", () => {
 			for (let i = 0; i < 25; i++)
 				chain = chain.add(`t${i}`, { tag: "Thing", payload: { name: `n${i}` }, backlinks: {} })
 			const result = yield* (store.append(chain) as Effect.Effect<
-				{ readonly insertedIds: ReadonlyArray<string>; readonly lastSequenceNumber: number },
+				{ readonly insertedIds: ReadonlyArray<string> },
 				unknown
 			>)
 			expect(result.insertedIds).toHaveLength(25)
-			expect(result.lastSequenceNumber).toBe(25)
+			expect(yield* store.getLatestSequenceNumber).toBe(25)
 			const numbers = Array.from(
 				yield* store
 					.queryEncodedStream(makeLineageEventFilter(registry, "Thing"))

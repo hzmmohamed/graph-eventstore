@@ -14,15 +14,20 @@
  */
 import { SqlClient } from "effect/sql"
 import { expect, it } from "@effect/vitest"
-import { DateTime, Effect, Layer, Tracer } from "effect"
+import { DateTime, Effect, Layer, Option, Tracer } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { PostgresStoreLayer } from "../GraphEventStoreClientPostgres.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
+import { decodePosition } from "../Position.js"
 import type { EventIdBrand } from "../GraphNode.js"
+import type { Position } from "../Position.js"
 import { stressRegistry } from "./fixtures.js"
 import { describePg, TestSqlLayer } from "./postgresFixtures.js"
+
+/** The sequence number inside a position this store issued. */
+const seqOf = (position: Position) => Option.getOrThrow(decodePosition(position)).seq
 
 const TABLE = "append_round_trip_events"
 
@@ -114,8 +119,8 @@ describePg("Postgres append: round trips (T18)", () => {
 			expect({
 				firstInserted: first.insertedIds.length,
 				againInserted: again.insertedIds.length,
-				againSequence: again.lastSequenceNumber === first.lastSequenceNumber,
-				secondAfter: second.lastSequenceNumber > first.lastSequenceNumber,
+				againSequence: again.position === first.position,
+				secondAfter: seqOf(second.position) > seqOf(first.position),
 				pending: Number(pending[0].n),
 			}).toEqual({
 				firstInserted: 2,

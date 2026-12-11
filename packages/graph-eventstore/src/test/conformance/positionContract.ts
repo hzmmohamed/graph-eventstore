@@ -102,15 +102,15 @@ export const describePositionContract = (subject: ConformanceStore) =>
 			}).pipe(Effect.provide(subject.layer(positionRegistry)))
 		)
 
-		it.effect("the conflict check reads `at`, not the numeric view", () =>
+		it.effect("the conflict check reads `at`", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const ledgerId = yield* ledger
 				const filters = { entries: entries(ledgerId) }
 				const context = yield* store.captureContext<Reg, typeof filters>(filters)
 				yield* entry(ledgerId, 1)
-				// The deprecated numeric view says nothing landed since; `at` says it did.
-				const stale: typeof context = { ...context, atSequence: Number.MAX_SAFE_INTEGER }
+				// An entry the pinned read matches landed after `at`.
+				const stale = context
 				const result = yield* store
 					.append(
 						DraftEventChain.create(positionRegistry).add({

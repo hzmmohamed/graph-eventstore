@@ -46,16 +46,16 @@ describe("Position", () => {
 		)
 	})
 
-	it("sequenceBounds: `from` is exclusive, `upTo` inclusive; the numbers pass through", () => {
+	it("sequenceBounds: `from` is exclusive, `upTo` inclusive", () => {
 		const at = (seq: number) => encodePosition({ v: 1, kind: "seq", instance: "i1", seq })
-		expect(sequenceBounds({ from: at(3), upTo: at(8) }, undefined, "i1")).toEqual(
+		expect(sequenceBounds({ from: at(3), upTo: at(8) }, "i1")).toEqual(
 			Result.succeed({ from: 4, to: 8 })
 		)
-		expect(sequenceBounds({}, undefined, "i1")).toEqual(
+		expect(sequenceBounds({}, "i1")).toEqual(
 			Result.succeed({ from: undefined, to: undefined })
 		)
-		expect(sequenceBounds(8, 4, "i1")).toEqual(Result.succeed({ from: 4, to: 8 }))
-		expect(Result.isFailure(sequenceBounds({ upTo: sequencePosition(1), from: Position.make("x") }, undefined, "i1"))).toBe(true)
+		expect(sequenceBounds(undefined, "i1")).toEqual(Result.succeed({}))
+		expect(Result.isFailure(sequenceBounds({ upTo: sequencePosition(1), from: Position.make("x") }, "i1"))).toBe(true)
 	})
 
 	it("sequenceStart resolves every kind of `from`", () => {

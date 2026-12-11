@@ -143,22 +143,15 @@ export interface QueryBounds {
 	readonly upTo?: Position
 }
 
-/** @internal. Whether a read's second argument is the position form. */
-export const isQueryBounds = (bounds: number | QueryBounds | undefined): bounds is QueryBounds =>
-	typeof bounds === "object" && bounds !== null
-
 /**
  * @internal. For sequence stores: a read's bounds as inclusive sequence
- * numbers (`{ to, from }`), from either form of its arguments: the position
- * form, or the old positional numbers (`maxSequenceNumber`,
- * `fromSequenceNumber`, kept until T27c).
+ * numbers (`{ to, from }`).
  */
 export const sequenceBounds = (
-	bounds: number | QueryBounds | undefined,
-	fromSequenceNumber: number | undefined,
+	bounds: QueryBounds | undefined,
 	instanceId: string
 ): Result.Result<{ readonly to?: number; readonly from?: number }, PositionFromAnotherInstance> => {
-	if (!isQueryBounds(bounds)) return Result.succeed({ to: bounds, from: fromSequenceNumber })
+	if (bounds === undefined) return Result.succeed({})
 	const read = (position: Position | undefined) =>
 		position === undefined
 			? Result.succeed(undefined)
