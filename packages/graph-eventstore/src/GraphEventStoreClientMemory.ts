@@ -72,7 +72,8 @@ import {
 	type TagsOfFilter,
 } from "./LineageEventFilter.js"
 import type { FetchEventResponse } from "./SyncPorts.js"
-import { Fetcher } from "./SyncPorts.js"
+import { checkReplicated, replicateFromRemote as replicateShared } from "./Replication.js"
+import type { ReplicatedEventRefused, ReplicatedParent } from "./Replication.js"
 import type { Context } from "effect"
 
 // ============================================================================
@@ -666,83 +667,38 @@ export const make = <Reg extends SealedEventRegistry>(
 		// ================================================================
 
 		/**
-		 * Insert a replicated event, deriving its ancestor closure from the parents
-		 * rather than accepting the sender's.
+		 * Insert a replicated event: `checkReplicated` over the stored parents,
+		 * then the write, unless the event is already held.
 		 *
-		 * Same rule as the KV store, and it matters that the two agree: this is the
-		 * store the tests and training mode run on, so a version that trusted the
-		 * wire here would make the test suite prove something the device does not
-		 * do.
+		 * Same rule as the other stores, and it matters that they agree: this is
+		 * the store the tests and training mode run on, so a version that trusted
+		 * the wire here would make the test suite prove something the device does
+		 * not do.
 		 */
-		/** `insertReplicatedEvent`'s one failure mode, pre-{@link InvalidBacklinkTag}/{@link MissingCausalParent} construction — kept inside the `Effect.tx` below, which must stay pure. */
-		type ParentProblem =
-			| { readonly _tag: "Missing"; readonly id: string }
-			| {
-					readonly _tag: "Mismatch"
-					readonly key: string
-					readonly targetId: string
-					readonly actualTag: string
-					readonly expectedTags: ReadonlyArray<string>
-			  }
-
 		const insertReplicatedEvent = (
 			event: FetchEventResponse
-		): Effect.Effect<void, PersistedStorageError | MissingCausalParent | InvalidBacklinkTag> =>
+		): Effect.Effect<void, PersistedStorageError | ReplicatedEventRefused> =>
 			Effect.gen(function* () {
 				const now = yield* DateTime.now
-				const parentIds = Object.values(event.backlinks as Record<string, string>)
 
-				// Either, not a two-shape union: `"missing" in x` does not narrow an
-				// inferred union of object literals reliably, and a mis-narrowing
-				// here would silently store a partial closure. Existence and tag are
-				// checked together, per parent, since both read the same node.
+				// Checked inside the transaction, before the "already held" shortcut.
 				const derived = yield* Effect.tx(
 					TxRef.get(stateRef).pipe(
-						Effect.map((state): Result.Result<ReadonlyArray<string>, ParentProblem> => {
-							const closure = new Set<string>(parentIds)
-							for (const [key, parentId] of Object.entries(
-								event.backlinks as Record<string, string>
-							)) {
+						Effect.map((state) => {
+							const parents = new Map<string, ReplicatedParent>()
+							for (const parentId of Object.values(event.backlinks as Record<string, string>)) {
 								const index = HashMap.get(state.idToIndex, parentId)
-								if (Option.isNone(index)) return Result.fail({ _tag: "Missing", id: parentId })
+								if (Option.isNone(index)) continue
 								const parent = Graph.getNode(state.graph, index.value)
-								if (Option.isNone(parent)) return Result.fail({ _tag: "Missing", id: parentId })
-								const expectedTags = backlinkTagMismatch(
-									eventRegistry,
-									event.tag,
-									key,
-									parent.value.tag
-								)
-								if (expectedTags !== undefined) {
-									return Result.fail({
-										_tag: "Mismatch",
-										key,
-										targetId: parentId,
-										actualTag: parent.value.tag,
-										expectedTags,
-									})
+								if (Option.isSome(parent)) {
+									parents.set(parentId, { tag: parent.value.tag, flatIds: parent.value.flatIds })
 								}
-								for (const id of parent.value.flatIds) closure.add(id)
 							}
-							return Result.succeed([...closure])
+							return checkReplicated(eventRegistry, event, parents)
 						})
 					)
 				)
-
-				if (Result.isFailure(derived)) {
-					const problem = derived.failure
-					return yield* Effect.fail(
-						problem._tag === "Missing"
-							? new MissingCausalParent({ id: problem.id })
-							: new InvalidBacklinkTag({
-									eventTag: event.tag,
-									backlinkKey: problem.key,
-									targetId: problem.targetId,
-									actualTag: problem.actualTag,
-									expectedTags: problem.expectedTags,
-								})
-					)
-				}
+				if (Result.isFailure(derived)) return yield* Effect.fail(derived.failure)
 				const closure = derived.success
 
 				yield* Effect.tx(
@@ -786,9 +742,8 @@ export const make = <Reg extends SealedEventRegistry>(
 					)
 				)
 				// No blanket `Effect.mapError` here: the gen block's only typed
-				// failures are the explicit `MissingCausalParent`/`InvalidBacklinkTag`
-				// above, and wrapping them in `PersistedStorageError` would hide
-				// both behind one tag.
+				// failures are `checkReplicated`'s refusals, and wrapping them in
+				// `PersistedStorageError` would hide them behind one tag.
 			})
 
 		const markEventsSynced = (
@@ -823,82 +778,32 @@ export const make = <Reg extends SealedEventRegistry>(
 			).pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
 		}
 
-		/** Parents first, so every insert can derive its own closure. */
-		const replicateFromRemote = (
-			eventId: string
-		): Effect.Effect<
-			ReplicationResult,
-			PersistedStorageError | ContentAddressMismatch | MissingCausalParent | InvalidBacklinkTag,
-			Fetcher
-		> =>
-			Effect.gen(function* () {
-				// Check if already exists locally
-				const state = yield* Effect.tx(TxRef.get(stateRef))
-				const existing = HashMap.get(state.idToIndex, eventId)
-
-				if (Option.isSome(existing)) {
-					const nodeOpt = Graph.getNode(state.graph, existing.value)
-					if (Option.isSome(nodeOpt)) {
-						const node = nodeOpt.value
-						return {
-							_tag: "AlreadyExists" as const,
-							event: {
-								id: node.id,
-								tag: node.tag,
-								payload: node.payload,
-								occurredAt: node.occurredAt,
-								persistedAt: node.persistedAt,
-								backlinks: node.backlinks,
-							} as FetchEventResponse,
-						}
-					}
-				}
-
-				// Fetch from remote (untrusted)
-				const fetcher = yield* Fetcher
-				const fetchedEvent = (yield* fetcher.fetchEvent(eventId)) as FetchEventResponse
-
-				// Trust boundary: the remote is untrusted. Recompute the content
-				// address from the received content and require it to equal the
-				// requested id. On mismatch, reject — store nothing. The fetched
-				// payload is already in canonical (Schema-encoded) wire form, so it
-				// hashes identically to how it was minted at the origin.
-				const computed = hashEvent({
-					tag: fetchedEvent.tag,
-					payload: fetchedEvent.payload,
-					occurredAt: fetchedEvent.occurredAt,
-					backlinks: fetchedEvent.backlinks,
-				})
-				if (computed !== eventId) {
-					return yield* Effect.fail(new ContentAddressMismatch({ requested: eventId, computed }))
-				}
-
-				yield* Effect.forEach(
-					Object.values(fetchedEvent.backlinks as Record<string, string>),
-					(parentId) => replicateFromRemote(parentId),
-					{ concurrency: 1, discard: true }
-				)
-
-				yield* insertReplicatedEvent(fetchedEvent)
-
-				return {
-					_tag: "Fetched" as const,
-					event: fetchedEvent,
-				}
-			}).pipe(
-				// Remote-origin fetch errors are wrapped as storage errors. Our own
-				// ContentAddressMismatch and PersistedStorageError pass through untouched.
-				Effect.catchTags({
-					EventNotFoundInRemoteError: (e) => Effect.fail(new PersistedStorageError({ cause: e })),
-					ChainValidationError: (e) => Effect.fail(new PersistedStorageError({ cause: e })),
-					MissingParentError: (e) => Effect.fail(new PersistedStorageError({ cause: e })),
-					PendingDependencyError: (e) => Effect.fail(new PersistedStorageError({ cause: e })),
-					DuplicateChainError: (e) => Effect.fail(new PersistedStorageError({ cause: e })),
-					SyncPersistenceError: (e) => Effect.fail(new PersistedStorageError({ cause: e })),
-					AuthorizationError: (e) => Effect.fail(new PersistedStorageError({ cause: e })),
-					ChainTooLargeError: (e) => Effect.fail(new PersistedStorageError({ cause: e })),
-					BacklinkTagMismatchError: (e) => Effect.fail(new PersistedStorageError({ cause: e })),
-				})
+		const replicateFromRemote = (eventId: string) =>
+			replicateShared(
+				{
+					has: (id) =>
+						Effect.tx(TxRef.get(stateRef)).pipe(
+							Effect.map((state) =>
+								Option.flatMap(HashMap.get(state.idToIndex, id), (index) =>
+									Graph.getNode(state.graph, index)
+								).pipe(
+									Option.map(
+										(node): FetchEventResponse =>
+											({
+												id: node.id,
+												tag: node.tag,
+												payload: node.payload,
+												occurredAt: node.occurredAt,
+												persistedAt: node.persistedAt,
+												backlinks: node.backlinks,
+											}) as FetchEventResponse
+									)
+								)
+							)
+						),
+					insertReplicated: insertReplicatedEvent,
+				},
+				eventId
 			)
 
 		// ================================================================
