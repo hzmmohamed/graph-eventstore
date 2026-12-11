@@ -21,9 +21,9 @@ export type ConformanceLayerFactory = (
 ) => Layer.Layer<EventStore | EventStoreReader, unknown>
 
 /**
- * The store's standalone reader and writer layers, merged: the two views an
- * application builds when it wires reads and writes separately, over the same
- * database (one SQL client), each its own store instance. A fresh store per call.
+ * The reader and writer views an application wires: for memory and SQLite,
+ * the store layer's own (one instance); for Postgres, its standalone reader and
+ * writer layers over one database, each its own instance. A fresh store per call.
  */
 export type ConformanceViewsFactory = (
 	registry: SealedEventRegistry

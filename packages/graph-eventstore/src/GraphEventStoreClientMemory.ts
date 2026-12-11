@@ -47,6 +47,8 @@ import {
 	OptimisticLockError,
 	PersistedStorageError,
 	projectLayer,
+	readerOf,
+	writerOf,
 } from "./GraphEventStoreClient.js"
 import { makeUuid7s } from "./Uuid7.js"
 import { ID_FORMAT_VERSION } from "./Migrations.js"
@@ -1086,71 +1088,13 @@ export const make = <Reg extends SealedEventRegistry>(
 /**
  * Creates a Layer providing EventStore, EventStoreReader, and EventStoreWriter
  * backed by an in-memory graph with transactional (Effect.tx) concurrency.
+ * The reader and writer are views of the one instance (`readerOf`, `writerOf`).
  */
 export const InMemoryStoreLayer = (registry: SealedEventRegistry, options?: LocalOnlyOptions) => {
 	const base = Layer.effect(EventStore, make(registry, options))
-	const reader = projectLayer(base, EventStore, EventStoreReader, (store) => ({
-		registry: store.registry,
-		getLatestSequenceNumber: store.getLatestSequenceNumber,
-		getById: store.getById,
-		queryStream: store.queryStream,
-		queryEncodedStream: store.queryEncodedStream,
-		queryCount: store.queryCount,
-		subscribe: store.subscribe,
-		subscribeToLatestSequence: store.subscribeToLatestSequence,
-		captureContext: store.captureContext,
-		getPendingLocalEvents: store.getPendingLocalEvents,
-		getPendingChains: store.getPendingChains,
-	}))
 	return Layer.mergeAll(
 		base,
-		reader,
-		projectLayer(base, EventStore, EventStoreWriter, (store) => ({
-			registry: store.registry,
-			append: store.append,
-			replicateFromRemote: store.replicateFromRemote,
-			insertReplicatedEvent: store.insertReplicatedEvent,
-			markEventsSynced: store.markEventsSynced,
-		}))
+		projectLayer(base, EventStore, EventStoreReader, readerOf),
+		projectLayer(base, EventStore, EventStoreWriter, writerOf)
 	)
 }
-
-/**
- * Standalone read-side layer backed by in-memory store.
- */
-export const InMemoryReaderLayer = (registry: SealedEventRegistry, options?: LocalOnlyOptions) =>
-	projectLayer(
-		Layer.effect(EventStore, make(registry, options)),
-		EventStore,
-		EventStoreReader,
-		(store) => ({
-			registry: store.registry,
-			getLatestSequenceNumber: store.getLatestSequenceNumber,
-			getById: store.getById,
-			queryStream: store.queryStream,
-			queryEncodedStream: store.queryEncodedStream,
-			queryCount: store.queryCount,
-			subscribe: store.subscribe,
-			subscribeToLatestSequence: store.subscribeToLatestSequence,
-			captureContext: store.captureContext,
-			getPendingLocalEvents: store.getPendingLocalEvents,
-			getPendingChains: store.getPendingChains,
-		})
-	)
-
-/**
- * Standalone write-side layer backed by in-memory store.
- */
-export const InMemoryWriterLayer = (registry: SealedEventRegistry, options?: LocalOnlyOptions) =>
-	projectLayer(
-		Layer.effect(EventStore, make(registry, options)),
-		EventStore,
-		EventStoreWriter,
-		(store) => ({
-			registry: store.registry,
-			append: store.append,
-			replicateFromRemote: store.replicateFromRemote,
-			insertReplicatedEvent: store.insertReplicatedEvent,
-			markEventsSynced: store.markEventsSynced,
-		})
-	)

@@ -53,6 +53,8 @@ import {
 	OptimisticLockError,
 	PersistedStorageError,
 	projectLayer,
+	readerOf,
+	writerOf,
 } from "./GraphEventStoreClient.js"
 import { makeUuid7s } from "./Uuid7.js"
 import {
@@ -1902,38 +1904,8 @@ export const liveNodesCreatedTotal = Metric.counter(
 
 /**
  * Creates a Layer that provides the SQLite implementation of the GraphEventStore,
- * including EventStoreReader and EventStoreWriter.
- */
-export const SqliteStoreLayer = (registry: SealedEventRegistry, options?: SqliteStoreOptions) => {
-	const base = Layer.effect(EventStore, make(registry, options))
-	return Layer.mergeAll(
-		base,
-		projectLayer(base, EventStore, EventStoreReader, (store) => ({
-			registry: store.registry,
-			getLatestSequenceNumber: store.getLatestSequenceNumber,
-			getById: store.getById,
-			queryStream: store.queryStream,
-			queryEncodedStream: store.queryEncodedStream,
-			queryCount: store.queryCount,
-			subscribe: store.subscribe,
-			subscribeToLatestSequence: store.subscribeToLatestSequence,
-			captureContext: store.captureContext,
-			getPendingLocalEvents: store.getPendingLocalEvents,
-			getPendingChains: store.getPendingChains,
-		})),
-		projectLayer(base, EventStore, EventStoreWriter, (store) => ({
-			registry: store.registry,
-			append: store.append,
-			replicateFromRemote: store.replicateFromRemote,
-			insertReplicatedEvent: store.insertReplicatedEvent,
-			markEventsSynced: store.markEventsSynced,
-		}))
-	)
-}
-
-/**
- * Same as SqliteStoreLayer. Kept for callers that composed a random source
- * into it before ids were minted from the fiber's own `Random`.
+ * with EventStoreReader and EventStoreWriter as views of the one instance
+ * (`readerOf`, `writerOf`). Needs a `SqlClient`.
  */
 export const SqliteStoreLayerWith = (
 	registry: SealedEventRegistry,
@@ -1942,76 +1914,10 @@ export const SqliteStoreLayerWith = (
 	const base = Layer.effect(EventStore, make(registry, options))
 	return Layer.mergeAll(
 		base,
-		projectLayer(base, EventStore, EventStoreReader, (store) => ({
-			registry: store.registry,
-			getLatestSequenceNumber: store.getLatestSequenceNumber,
-			getById: store.getById,
-			queryStream: store.queryStream,
-			queryEncodedStream: store.queryEncodedStream,
-			queryCount: store.queryCount,
-			subscribe: store.subscribe,
-			subscribeToLatestSequence: store.subscribeToLatestSequence,
-			captureContext: store.captureContext,
-			getPendingLocalEvents: store.getPendingLocalEvents,
-			getPendingChains: store.getPendingChains,
-		})),
-		projectLayer(base, EventStore, EventStoreWriter, (store) => ({
-			registry: store.registry,
-			append: store.append,
-			replicateFromRemote: store.replicateFromRemote,
-			insertReplicatedEvent: store.insertReplicatedEvent,
-			markEventsSynced: store.markEventsSynced,
-		}))
+		projectLayer(base, EventStore, EventStoreReader, readerOf),
+		projectLayer(base, EventStore, EventStoreWriter, writerOf)
 	)
 }
-
-/**
- * Standalone read-side layer. Creates its own event store instance.
- * Use SqliteStoreLayerWith instead when reads and writes coexist.
- */
-export const SqliteReaderLayerWith = (
-	registry: SealedEventRegistry,
-	options?: SqliteStoreOptions
-) =>
-	projectLayer(
-		Layer.effect(EventStore, make(registry, options)),
-		EventStore,
-		EventStoreReader,
-		(store) => ({
-			registry: store.registry,
-			getLatestSequenceNumber: store.getLatestSequenceNumber,
-			getById: store.getById,
-			queryStream: store.queryStream,
-			queryEncodedStream: store.queryEncodedStream,
-			queryCount: store.queryCount,
-			subscribe: store.subscribe,
-			subscribeToLatestSequence: store.subscribeToLatestSequence,
-			captureContext: store.captureContext,
-			getPendingLocalEvents: store.getPendingLocalEvents,
-			getPendingChains: store.getPendingChains,
-		})
-	)
-
-/**
- * Standalone write-side layer. Creates its own event store instance.
- * Use SqliteStoreLayerWith instead when reads and writes coexist.
- */
-export const SqliteWriterLayerWith = (
-	registry: SealedEventRegistry,
-	options?: SqliteStoreOptions
-) =>
-	projectLayer(
-		Layer.effect(EventStore, make(registry, options)),
-		EventStore,
-		EventStoreWriter,
-		(store) => ({
-			registry: store.registry,
-			append: store.append,
-			replicateFromRemote: store.replicateFromRemote,
-			insertReplicatedEvent: store.insertReplicatedEvent,
-			markEventsSynced: store.markEventsSynced,
-		})
-	)
 
 /**
  * Maps the decoded row to the store-agnostic {@link RawEventRecord} shape

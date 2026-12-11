@@ -4,11 +4,7 @@ import { DateTime, Effect, Layer, Stream } from "effect"
 import { DraftEventChain } from "../DraftEventChain.js"
 import { hashEvent, toWireEventId } from "../EventHash.js"
 import { EventStore } from "../GraphEventStoreClient.js"
-import {
-	InMemoryReaderLayer,
-	InMemoryStoreLayer,
-	InMemoryWriterLayer,
-} from "../GraphEventStoreClientMemory.js"
+import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { memoryCapabilities, runConformance } from "./conformance/index.js"
 import { libraryRegistry, seedLibrary } from "./conformance/libraryRegistry.js"
@@ -269,14 +265,13 @@ describe("In-Memory Graph Event Store", () => {
 	})
 })
 
-/** The standalone reader and writer layers. */
-const memoryViews = (registry: SealedEventRegistry) =>
-	Layer.merge(InMemoryReaderLayer(registry), InMemoryWriterLayer(registry))
+/** The reader and writer views of the store layer: one instance. */
+const memoryViews = (registry: SealedEventRegistry) => InMemoryStoreLayer(registry)
 
 runConformance(
 	"in-memory store",
 	InMemoryStoreLayer,
 	memoryCapabilities,
-	["B3", "B9", "B20", "B39"],
+	["B3", "B20", "B39"],
 	memoryViews
 )

@@ -68,8 +68,9 @@ const describeCapabilities = (subject: ConformanceStore) =>
 	})
 
 /**
- * Runs every contract case on one store. `views` builds the store's standalone
- * reader and writer layers over one database; without it their case is skipped.
+ * Runs every contract case on one store. `views` builds the reader and writer
+ * views an application wires (see `ConformanceViewsFactory`); without it their
+ * case is skipped.
  */
 export const runConformance = (
 	name: string,

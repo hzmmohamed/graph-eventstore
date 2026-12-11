@@ -3,7 +3,7 @@
  * `EventStore` over the library fixture's registry.
  *
  * - memory: `InMemoryStoreLayer`, nothing persisted.
- * - sqlite: `SqliteStoreLayer` over a file in a temporary directory (a file,
+ * - sqlite: `SqliteStoreLayerWith` over a file in a temporary directory (a file,
  *   not `:memory:`, so a second layer can start up over the same events).
  * - postgres: `PostgresStoreLayer` over a database the bench creates on the
  *   server `GES_PG_URL` names (`ges_bench`, dropped and created again for
@@ -18,7 +18,7 @@ import { PgClient } from "@effect/sql-pg"
 import { Layer, Redacted } from "effect"
 import { InMemoryStoreLayer } from "graph-eventstore/memory"
 import { PostgresStoreLayer } from "graph-eventstore/postgres"
-import { SqliteStoreLayer } from "graph-eventstore/sqlite"
+import { SqliteStoreLayerWith } from "graph-eventstore/sqlite"
 import pg from "pg"
 
 import { registry } from "./fixture.ts"
@@ -90,7 +90,7 @@ export const storeLayer = (place: Place) => {
 		case "memory":
 			return InMemoryStoreLayer(registry)
 		case "sqlite":
-			return SqliteStoreLayer(registry).pipe(Layer.provide(SqliteClient.layer({ filename: place.file! })))
+			return SqliteStoreLayerWith(registry).pipe(Layer.provide(SqliteClient.layer({ filename: place.file! })))
 		case "postgres":
 			return PostgresStoreLayer(registry, { tableName: "bench_events" }).pipe(
 				Layer.provide(PgClient.layer({ url: Redacted.make(place.url!) }))
