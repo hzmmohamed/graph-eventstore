@@ -333,19 +333,16 @@ example in `examples/library-loans.ts`).
   npm release, has no independent semver history, and its test suite today
   runs inside RouteLab's monorepo (some integration tests need a real
   Postgres; most do not).
-- **A real dependency is not yet on npm.** `LineageEventFilter`'s
-  JSON-Logic-to-SQL compilation (used by the Postgres and SQLite stores) is
-  implemented in a sibling package, `json-logic-effect`, currently a
-  workspace-only package inside RouteLab's monorepo. This needs to ship to
-  npm (or be vendored) before `graph-eventstore` can be installed outside
-  that monorepo.
+- **`json-logic-effect`** (the predicate engine `LineageEventFilter` and
+  the SQL stores' compilers use) is a sibling package of this repository,
+  published alongside the core.
 - **`effect-wide-event`'s licence should be reconfirmed** before a real
   release — its npm listing shows no licence field, though its README states
   MIT. Only the unpublished projector code depends on it; no published entry
   point loads it.
-- **Peer dependency on `effect`** is pinned to the major version this
-  package was built against (`^4.0.0`); Effect 4 is a recent major and its
-  own API still moves (for instance, a command's error channel is
+- **Peer dependency on `effect`** is `^4.2.1`, the tested floor; it
+  widens only when CI tests a newer minor. Effect 4 is a recent major and
+  its own API still moves (for instance, a command's error channel is
   represented as a `Result` value rather than an `Effect` failure — see
   above).
 - **Not exported at all in 0.1:** the projector builders (relational,
@@ -358,11 +355,9 @@ example in `examples/library-loans.ts`).
   `graph-eventstore-sqlite` and `graph-eventstore-postgres` are the SQL
   stores. The `./internal` entry is the store packages' kit, not public API.
   Sync is rebuilt in 0.2, projections in 0.3.
-- **The package name used in this README** (`graph-eventstore`, unscoped
-  imports) matches the workspace package as it exists in RouteLab's
-  monorepo today. The actual published name (likely `@routelab/graph-
-eventstore` or an unscoped name on npm, once RouteLab's npm org exists)
-  is not yet decided — see the open-source inventory plan for context.
+- **Package names:** the unscoped `graph-eventstore` and
+  `graph-eventstore-*` names of `docs/architecture/release.md` §4; the
+  first npm release is 0.1.
 
 ## Credits
 

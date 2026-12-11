@@ -1,5 +1,5 @@
-import { DraftEventChain, EventRegistry, EventStore, hashEvent, makeLineageEventFilter, Prunable } from "graph-eventstore"
-import { or, SyncQueue } from "../internal/coreSource.js"
+import { DraftEventChain, EventRegistry, EventStore, Filter, hashEvent, makeLineageEventFilter, Prunable } from "graph-eventstore"
+import { SyncQueue } from "../internal/coreSource.js"
 import type { Position } from "graph-eventstore"
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Fiber, Schema as S, Stream } from "effect"
@@ -8,6 +8,8 @@ import { DateTime, Effect, Fiber, Schema as S, Stream } from "effect"
 import type { Scope } from "effect"
 import type { ConformanceStore } from "./store.js"
 import type { Capability } from "./capabilities.js"
+
+const { or } = Filter
 
 /** A login and the location fixes under it: siblings, the widest shape in the real DAG. */
 export const subscribeRegistry = new EventRegistry()

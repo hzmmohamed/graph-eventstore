@@ -1,22 +1,70 @@
 {
 	"name": "graph-eventstore-alchemy",
-	"private": true,
 	"version": "0.1.0",
 	"type": "module",
 	"description": "Alchemy resources and Layers for graph-eventstore: the only package that imports Alchemy (DR-09, DR-16).",
 	"license": "MIT",
+	"author": "Hazem Fahmi",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/hzmmohamed/graph-eventstore.git",
 		"directory": "packages/graph-eventstore-alchemy"
 	},
+	"homepage": "https://github.com/hzmmohamed/graph-eventstore/tree/main/packages/graph-eventstore-alchemy#readme",
 	"bugs": "https://github.com/hzmmohamed/graph-eventstore/issues",
+	"sideEffects": false,
+	"main": "./dist/index.cjs",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.cts",
+	"exports": {
+		".": {
+			"import": {
+				"types": "./dist/index.d.ts",
+				"default": "./dist/index.js"
+			},
+			"require": {
+				"types": "./dist/index.d.cts",
+				"default": "./dist/index.cjs"
+			}
+		},
+		"./Cloudflare": {
+			"import": {
+				"types": "./dist/Cloudflare.d.ts",
+				"default": "./dist/Cloudflare.js"
+			},
+			"require": {
+				"types": "./dist/Cloudflare.d.cts",
+				"default": "./dist/Cloudflare.cjs"
+			}
+		},
+		"./Testing": {
+			"import": {
+				"types": "./dist/Testing.d.ts",
+				"default": "./dist/Testing.js"
+			},
+			"require": {
+				"types": "./dist/Testing.d.cts",
+				"default": "./dist/Testing.cjs"
+			}
+		},
+		"./package.json": "./package.json"
+	},
 	"files": [
 		"dist",
 		"README.md",
-		"COMPATIBILITY.md",
-		"LICENSE"
+		"LICENSE",
+		"COMPATIBILITY.md"
 	],
+	"scripts": {
+		"build": "tsup",
+		"clean": "rm -rf dist node_modules",
+		"lint": "oxlint .",
+		"lint:fix": "oxlint --fix .",
+		"prepack": "pnpm run build",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"typecheck": "tsgo --noEmit --checkers 2 --declaration false --declarationMap false"
+	},
 	"peerDependencies": {
 		"alchemy": ">=2.0.0-beta.88 <2.0.0-beta.89",
 		"effect": "^4.2.1",
@@ -31,35 +79,5 @@
 		"tsup": "^8.5.0",
 		"typescript": "^5.9.3",
 		"vitest": "^5.0.5"
-	},
-	"scripts": {
-		"build": "tsup",
-		"clean": "rm -rf dist node_modules",
-		"lint": "oxlint .",
-		"lint:fix": "oxlint --fix .",
-		"test": "vitest run",
-		"test:watch": "vitest",
-		"typecheck": "tsgo --noEmit --checkers 2 --declaration false --declarationMap false"
-	},
-	"sideEffects": false,
-	"main": "./dist/index.js",
-	"types": "./dist/index.d.ts",
-	"exports": {
-		".": {
-			"types": "./dist/index.d.ts",
-			"import": "./dist/index.js",
-			"require": "./dist/index.cjs"
-		},
-		"./Cloudflare": {
-			"types": "./dist/Cloudflare.d.ts",
-			"import": "./dist/Cloudflare.js",
-			"require": "./dist/Cloudflare.cjs"
-		},
-		"./Testing": {
-			"types": "./dist/Testing.d.ts",
-			"import": "./dist/Testing.js",
-			"require": "./dist/Testing.cjs"
-		},
-		"./package.json": "./package.json"
 	}
 }

@@ -1,50 +1,76 @@
 {
 	"name": "graph-eventstore-testing",
-	"private": true,
 	"version": "0.1.0",
 	"type": "module",
 	"description": "Test kit for graph-eventstore: the store conformance suite as a function of a store layer, the differential test against the memory store, the library fixture, and the laws (histories, orders, the command explorer, rules, replicas, store laws).",
 	"license": "MIT",
+	"author": "Hazem Fahmi",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/hzmmohamed/graph-eventstore.git",
 		"directory": "packages/graph-eventstore-testing"
 	},
+	"homepage": "https://github.com/hzmmohamed/graph-eventstore/tree/main/packages/graph-eventstore-testing#readme",
 	"bugs": "https://github.com/hzmmohamed/graph-eventstore/issues",
+	"sideEffects": false,
+	"main": "./dist/index.cjs",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.cts",
+	"exports": {
+		".": {
+			"import": {
+				"types": "./dist/index.d.ts",
+				"default": "./dist/index.js"
+			},
+			"require": {
+				"types": "./dist/index.d.cts",
+				"default": "./dist/index.cjs"
+			}
+		},
+		"./laws": {
+			"import": {
+				"types": "./dist/laws/index.d.ts",
+				"default": "./dist/laws/index.js"
+			},
+			"require": {
+				"types": "./dist/laws/index.d.cts",
+				"default": "./dist/laws/index.cjs"
+			}
+		},
+		"./package.json": "./package.json"
+	},
 	"files": [
-		"src",
+		"dist",
 		"README.md",
 		"LICENSE"
 	],
+	"scripts": {
+		"build": "tsup",
+		"clean": "rm -rf dist node_modules",
+		"lint": "oxlint .",
+		"lint:fix": "oxlint --fix .",
+		"prepack": "pnpm run build",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"typecheck": "tsgo --noEmit --checkers 2 --declaration false --declarationMap false"
+	},
 	"peerDependencies": {
-		"@effect/vitest": "4.2.1",
-		"effect": "^4.0.0",
+		"@effect/vitest": "^4.2.1",
+		"effect": "^4.2.1",
+		"graph-eventstore": "workspace:^",
 		"vitest": "^5.0.5"
 	},
 	"dependencies": {
-		"fast-check": "^4.3.0",
-		"graph-eventstore": "workspace:*"
+		"fast-check": "^4.3.0"
 	},
 	"devDependencies": {
 		"@effect/language-service": "0.87.5",
 		"@effect/vitest": "4.2.1",
 		"@types/node": "^24.0.0",
 		"effect": "4.2.1",
+		"graph-eventstore": "workspace:*",
+		"tsup": "^8.5.0",
 		"typescript": "^5.9.3",
 		"vitest": "^5.0.5"
-	},
-	"scripts": {
-		"clean": "rm -rf node_modules",
-		"lint": "oxlint .",
-		"lint:fix": "oxlint --fix .",
-		"test": "vitest run",
-		"test:watch": "vitest",
-		"typecheck": "tsgo --noEmit --checkers 2 --declaration false --declarationMap false"
-	},
-	"sideEffects": false,
-	"exports": {
-		".": "./src/index.ts",
-		"./laws": "./src/laws/index.ts",
-		"./package.json": "./package.json"
 	}
 }

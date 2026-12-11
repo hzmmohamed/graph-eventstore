@@ -7,13 +7,15 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Cause, DateTime, Effect, Exit, Schema as S, Stream } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, makeLineageEventFilter, StoredPayloadUndecodable } from "graph-eventstore"
-import { or, stored, SyncInbox } from "../internal/coreSource.js"
+import { DraftEventChain, EventRegistry, EventStore, Filter, makeLineageEventFilter, StoredPayloadUndecodable } from "graph-eventstore"
+import { stored, SyncInbox } from "../internal/coreSource.js"
 import type { UndecodableEvent } from "graph-eventstore"
 import { BOOK, libraryRegistry, MARY } from "../libraryRegistry.js"
 import { itEffectUnless } from "./store.js"
 
 import type { ConformanceStore } from "./store.js"
+
+const { or } = Filter
 
 const T0 = 1_700_000_000_000
 const at = (ms: number) => DateTime.makeUnsafe(ms)

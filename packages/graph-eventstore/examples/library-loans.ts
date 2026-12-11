@@ -1,9 +1,10 @@
 /**
  * A tiny, runnable walkthrough of this package: a library-loans domain.
  *
- * Run it with `pnpm exec tsx examples/library-loans.ts` from
- * `packages/graph-eventstore`. It uses the in-memory store, so there is
- * nothing to set up.
+ * Run it with `pnpm example` from `packages/graph-eventstore` (`tsx`, a dev
+ * dependency, runs it from source). It uses the in-memory store, so there is
+ * nothing to set up. `scripts/pack-smoke.ts` runs the same file against the
+ * packed tarballs, with its imports rewritten to the package's entries.
  *
  * It imports directly from `../src` (not the published package) so the
  * example always exercises the current source. If you're reading this from

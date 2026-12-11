@@ -10,7 +10,6 @@
  * The in-memory projector the local-only case used is gone from the suite: the case reads the events instead.
  * Nothing here is exported by the package's entries.
  */
-import { Filter } from "graph-eventstore"
 import type { Rule } from "graph-eventstore"
 
 
@@ -27,10 +26,6 @@ export {
 	toWireEventId,
 } from "graph-eventstore/internal"
 export type { FetchEventResponse, FoldKind, ParamsOf, ResolvedEvent } from "graph-eventstore/internal"
-
-export const and = Filter.and
-export const or = Filter.or
-export const tag = Filter.tag
 
 export type AnyRule = Rule.AnyRule
 export type Kind = Rule.Kind

@@ -54,7 +54,6 @@ export { allSyncPorts, sequencedOf, storeLayer } from "../StoreCapabilities.js"
 export type { SequencedPrunableServices, StoreInstance, SyncedStoreServices } from "../StoreCapabilities.js"
 export { eventIdFields } from "../StoreSchemas.js"
 export type {
-	EventNotFoundInRemoteError,
 	FetchEventResponse,
 	Fetcher,
 	LocalTagStats,
