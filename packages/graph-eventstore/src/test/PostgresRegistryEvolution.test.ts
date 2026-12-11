@@ -25,6 +25,7 @@ const table = "evolution_events"
 
 const clean = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
+	// A view an older build left on the table.
 	yield* sql`DROP VIEW IF EXISTS ${sql(`${table}_effective_backlinks`)}`
 	yield* sql`DROP TABLE IF EXISTS ${sql(`${table}_backlink_migrations`)}`
 	yield* sql`DROP TABLE IF EXISTS ${sql(`${table}_sync_status`)}`
@@ -73,16 +74,11 @@ describePg("Postgres: addBacklink migrations", () => {
 				`
 				expect(row?.backlinks).toEqual({ route: route.id })
 
-				// The view merges migrated keys for SQL consumers.
-				const [effective] = yield* sql<{ backlinks: unknown }>`
-					SELECT backlinks FROM ${sql(`${table}_effective_backlinks`)}
-					WHERE id = ${oldTrip.id}
+				// No view merges them for SQL consumers any more (T06: never read).
+				const [view] = yield* sql<{ view: string | null }>`
+					SELECT to_regclass(${`${table}_effective_backlinks`})::text AS view
 				`
-				expect(effective?.backlinks).toEqual({
-					route: route.id,
-					network: network.id,
-					originRoute: route.id,
-				})
+				expect(view?.view).toBeNull()
 
 				// Lineage through the migrated key: already in flat_ids.
 				expect(
