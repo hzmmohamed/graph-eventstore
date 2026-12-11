@@ -58,12 +58,13 @@ The package layout's one picture is [`../architecture/module-restructure.html`](
 Each milestone ends with a tag, a changelog and the decisions it needed cleared. No RouteLab step gates a library
 milestone. Within a milestone the tables list todos in an order that respects every dependency (computed from the
 "Depends on" column; a todo may start as soon as its dependencies are merged, so many run in parallel). **Gates**
-are todos that are not agent threads in this repository: owner acceptances (Q01, PD01), owner actions (REL02), and
-the RouteLab milestone's steps (RouteLab's repository).
+are todos that are not agent threads in this repository: owner actions (REL02) and the RouteLab milestone's steps
+(RouteLab's repository). Q01 and PD01 were owner acceptances; the owner accepted both on 2026-12-11 (DR-07, DR-08),
+and PR02 writes what they still call for.
 
 ## Milestone 0.1: the case, on one machine
 
-Decisions to clear at the start: DR-01 to DR-05, DR-07 to DR-11, DR-14, DR-19 and DR-29 (`../decisions/README.md`; DR-06, DR-12, DR-15 to DR-18 are decided). Owner actions: OA-5 before RD01, OA-1 after it, OA-2 and OA-3 before REL03, OA-4 before DEP01. The first threads: RD01, then (once it is merged) KV00, T02, T04 with R05, T05, T08, T10, T11, T16, T32, T49 and the owner session (Q01, PD01, L01).
+Decisions: all decided on 2026-12-11 (DR-01 to DR-05, DR-07 to DR-11, DR-14, DR-19 and DR-29, with DR-06, DR-12 and DR-15 to DR-18 earlier; `../decisions/README.md`), so the milestone needs no owner session. Owner actions: OA-5 is done (the plan is on `main`); OA-1 after RD01, OA-2 and OA-3 before REL03, OA-4 before DEP01. The first threads: RD01 and PR02 (the decision notes Q01, PD01 and L01 still call for), then (once RD01 is merged) KV00, T02, T04 with R05, T05, T08, T10, T11, T16, T32 and T49. Each PR of the sequence below has a thread brief in [`threads/0.1/`](threads/0.1/README.md), which also holds the launch waves and the progress table.
 
 ### Index
 
@@ -338,12 +339,14 @@ flowchart LR
 - **Milestone** 0.1 · **size** S · **depends on** T01; DR-07 · **detail** [`architecture/queries.md`](../architecture/queries.md)
 - **Review round 1:** Writing it was done in review round 1; what remains is acceptance and listing every signature T27 changes.
 - **Review round 2:** An owner acceptance (a gate, not an agent thread), though an agent writes its PR: the list of every signature T27 changes is written in that PR (R2C-21).
+- **Accepted 2026-12-11 (DR-07).** What remains, the list of signatures T27 changes and the accepted status on `queries.md`, is PR02.
 
 #### PD01. Owner accepts the personal-data design
 
 - **Milestone** 0.1 · **size** S · **depends on** DR-08 · **detail** [`architecture/personal-data.md`](../architecture/personal-data.md)
 - **Review round 1:** Written in review round 1.
 - **Review round 2:** An owner acceptance (gate). The design as amended in round 2 (erasure ledger, separate key-store database, writers encrypt to the hub, opaque `Personal<A>`).
+- **Accepted 2026-12-11 (DR-08).** PR02 records the status on `personal-data.md`.
 
 #### T02. Make `pnpm test` self-contained (`GES_PG_URL`)
 
@@ -569,6 +572,7 @@ flowchart LR
 #### L01. Decision note: ports and a manifest, never Alchemy in the core
 
 - **Milestone** 0.1 · **size** S · **depends on** DR-09 · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
+- **Accepted 2026-12-11 (DR-09);** PR02 writes the note.
 
 #### ID01. The event id format v1 as a normative spec with test vectors
 
@@ -722,7 +726,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** M · **depends on** L04, T05–T08; DR-19 · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md) (L05)
 - **Review round 1:** Split from L05 (wake half is L05b).
-- **Review round 2:** Retargeted by the owner (round-2 item 3): the 0.1 host is a Cloudflare Worker over Neon. Builds the path DR-19 recommends (Hyperdrive, so `@effect/sql-pg` runs unchanged); DEP01 confirms it by measurement. The AWS store Layer moves to L05b (0.3). No RouteLab source is needed (R2C-28).
+- **Review round 2:** Retargeted by the owner (round-2 item 3): the 0.1 host is a Cloudflare Worker over Neon. Builds the path DR-19 decides (Hyperdrive, so `@effect/sql-pg` runs unchanged); DEP01 confirms it by measurement. The AWS store Layer moves to L05b (0.3). No RouteLab source is needed (R2C-28).
 - **Done when (0.1):** under `alchemy dev`, the Worker appends and queries through the Layer against a local Postgres, and the Postgres contract tests pass through it; no environment variable is written by hand.
 
 #### L13. `serve`: one `fetch` for HTTP, RPC and MCP
@@ -783,8 +787,8 @@ flowchart LR
 #### DEP01. The 0.1 deploy: one Cloudflare Worker over Neon, deployed once, smoke-tested over HTTP and MCP, destroyed
 
 - **Milestone** 0.1 · **size** M · **depends on** L05a, L07, L13; DR-18, DR-19 (OA-4) · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md) §3.4 and DEP01
-- **Review round 2:** New (R2C-06; owner, round-2 item 3). Its first step **decides DR-19** (Hyperdrive or Neon's serverless driver), recording round trips per command for both against a Neon branch. Then a `workflow_dispatch` workflow deploys the 0.1 stack with `alchemy deploy` to the owner's Cloudflare and Neon accounts (credentials from GitHub secrets, DR-18), smoke-tests a command and a query through the generated HTTP client and an MCP client, and runs `alchemy destroy` always, even on failure.
-- **Done when (0.1):** the workflow's log, linked from the PR, shows deploy, both smoke paths green and destroy; the accounts hold nothing afterwards; DR-19 is recorded as decided.
+- **Review round 2:** New (R2C-06; owner, round-2 item 3). Its first step **confirms DR-19** (decided 2026-12-11: Hyperdrive) by recording round trips per command for Hyperdrive and Neon's serverless driver against a Neon branch. Then a `workflow_dispatch` workflow deploys the 0.1 stack with `alchemy deploy` to the owner's Cloudflare and Neon accounts (credentials from GitHub secrets, DR-18), smoke-tests a command and a query through the generated HTTP client and an MCP client, and runs `alchemy destroy` always, even on failure.
+- **Done when (0.1):** the workflow's log, linked from the PR, shows deploy, both smoke paths green and destroy; the accounts hold nothing afterwards; DR-19 is recorded as confirmed by measurement.
 
 #### DOC03. Getting started, one tested page per step, and the `create-graph-eventstore` template
 
@@ -801,15 +805,16 @@ about a day; ½ d is the smallest, nothing is over 2 d, and the 2 d rows are pur
 can run in parallel. Groups are computed from "Depends on", which carries every todo dependency of the index above.
 `scripts/plan-graph.ts` recomputes both.
 
-- **99 PRs** in this repository, covering every 0.1 todo except the gate REL02 (owner action OA-2). Q01, PD01 and L01 are one owner-session PR.
+- **99 PRs** in this repository, covering every 0.1 todo except the gate REL02 (owner action OA-2). Q01, PD01 and L01 are one decision-notes PR (PR02): the owner accepted their designs on 2026-12-11, and the PR writes what they still call for.
+- **Thread briefs:** one per row in [`threads/0.1/`](threads/0.1/README.md), with the launch waves and the progress table.
 - **Critical path:** 29 PRs, about 33.5 agent-days end to end, not counting review and rebase waits: PR01 → PR04 → PR19 → PR24 → PR35 → PR38 → PR44 → PR50 → PR56 → PR60 → PR63 → PR65 → PR67 → PR69 → PR72 → PR75 → PR77 → PR78 → PR80 → PR82 → PR84 → PR86 → PR88 → PR91 → PR94 → PR96 → PR97 → PR98 → PR99.
 - **Total work:** about 103 agent-days. **Parallelism:** group 3 has 12 PRs ready at once and groups 2–8 have 6–12 each; the store track (T18 → T19 → T20 → T21 → T24 → T27 → T28 → T29) is strictly sequential.
-- **Owner gates on the way:** OA-5 before PR01; the owner session (PR02) before the PRs that cite its decisions; OA-4 and DR-19 before DEP01; OA-2 and OA-3 before REL03.
+- **Owner gates on the way:** OA-5 is done and every 0.1 decision is decided (2026-12-11); OA-1 once PR01 is green; OA-4 (credentials, requested by PR97's thread) before DEP01; OA-2 and OA-3 before REL03.
 
 | PR | What | Todos | Depends on | Group | Blocking decisions | Size |
 |---|---|---|---|---|---|---|
-| PR01 | Repo readiness: CI (Node 22/24, Postgres 16/17 service), lint fix, toolchain pins, compose.yaml, changesets init, plan-graph check, PR template | RD01 | — | 1 | OA-5 (plan merged to main); OA-1 after | M (1 d) |
-| PR02 | Owner session: accept the query and personal-data designs; deployment-boundary note; clear the 0.1 decisions | Q01, PD01, L01 | — | 1 | DR-01–05, 07–11, 14, 19, 29 | S (½ d) |
+| PR01 | Repo readiness: CI (Node 22/24, Postgres 16/17 service), lint fix, toolchain pins, compose.yaml, changesets init, plan-graph check, PR template | RD01 | — | 1 | — (OA-5 done); OA-1 after | M (1 d) |
+| PR02 | Decision notes: deployment-boundary note (L01), the signatures T27 changes (Q01), designs marked accepted (PD01) | Q01, PD01, L01 | — | 1 | — (DR-07, 08, 09 decided) | S (½ d) |
 | PR03 | The key-value store leaves the build | KV00 | PR01 | 2 | — | S (½ d) |
 | PR04 | Self-contained tests; the Postgres CI job becomes required | T02 | PR01 | 2 | — | S (½ d) |
 | PR05 | API report per package and its CI check | T49 | PR01 | 2 | — | S (½ d) |
@@ -818,30 +823,30 @@ can run in parallel. Groups are computed from "Depends on", which carries every 
 | PR08 | Registry: refusals, real seal, deletions | T11 (first half) | PR01 | 2 | — | M (1 d) |
 | PR09 | A command returns what it created; emits checked (sequence-number token until T27a) | T32 | PR01 | 2 | — | M (1 d) |
 | PR10 | Type-cost benchmark on a scaled synthetic model, with composition and the API-shape candidates | T04, R05 | PR01 | 2 | — | M+ (1½ d) |
-| PR11 | Release policy; changeset check wired to the API report | REL01 | PR05 | 3 | DR-11 | S (½ d) |
+| PR11 | Release policy; changeset check wired to the API report | REL01 | PR05 | 3 | — (DR-11 decided) | S (½ d) |
 | PR12 | Postgres: run every query once | T05 | PR04 | 3 | — | S (½ d) |
 | PR13 | Postgres: smaller defects (causes, schema option, transaction getById, dead code) | T08 (first half) | PR04 | 3 | — | M (1 d) |
 | PR14 | Chains: one add, one concat (`concatAllIndexed`), un-exports, README | T10 (second half) | PR07 | 3 | — | S (½ d) |
 | PR15 | Registry: group → domain, `Registry.fingerprint`, un-exports | T11 (second half) | PR08 | 3 | — | S (½ d) |
-| PR16 | Event id v1 test vectors (the amended spec) | ID01 | PR02, PR04 | 3 | DR-04, DR-05 | S (½ d) |
+| PR16 | Event id v1 test vectors (the amended spec) | ID01 | PR04 | 3 | — (DR-04, DR-05 decided) | S (½ d) |
 | PR17 | Layout version per store and one migration runner | MG01 | PR04 | 3 | — | M (1 d) |
 | PR18 | Benchmarks: append, query, start-up, bundle on three stores | PF01 | PR04 | 3 | — | M (1 d) |
 | PR19 | Conformance harness, capabilities, library fixture; nine contract files moved; today's behaviour pinned | T03 (first half) | PR03, PR04 | 3 | — | M+ (1½ d) |
-| PR20 | Request context replaces userData; `.uses`; the Actor service | T33 | PR02, PR09 | 3 | DR-29 | M (1 d) |
-| PR21 | Error catalogue, generated, with wire mappings | ER01 | PR02, PR05 | 3 | DR-14 | S (½ d) |
+| PR20 | Request context replaces userData; `.uses`; the Actor service | T33 | PR09 | 3 | — (DR-29 decided) | M (1 d) |
+| PR21 | Error catalogue, generated, with wire mappings | ER01 | PR05 | 3 | — (DR-14 decided) | S (½ d) |
 | PR22 | Docs site skeleton | DOC01 | PR05 | 3 | — | M (1 d) |
 | PR23 | Postgres: event cache as SqlResolver; batched migration side table; bounded cache | T08 (second half), E01 | PR13 | 4 | — | M (1 d) |
 | PR24 | Conformance: new cases pinned with bug ids (B1–B4, B8–B10, B20, order, idempotence) | T03 (second half) | PR19 | 4 | — | M (1 d) |
 | PR25 | Registry stops importing a service | T17 | PR15 | 4 | — | M (1 d) |
 | PR26 | Domain map and domain lint with baseline | R01, R02 | PR15 | 4 | — | M (1 d) |
 | PR27 | Command execution: all violations, reads in context, retryOnConflict | T34 | PR20 | 4 | — | M (1 d) |
-| PR28 | Canonical form v1 in EventHash; rev, reserved members, receiver checks; golden vectors | ID02 | PR16 | 4 | DR-04, DR-08 | M (1 d) |
+| PR28 | Canonical form v1 in EventHash; rev, reserved members, receiver checks; golden vectors | ID02 | PR16 | 4 | — (DR-04, DR-08 decided) | M (1 d) |
 | PR29 | Postgres: per-table object names, payload indexes option, migration | T06 | PR17 | 4 | — | M (1 d) |
 | PR30 | Guide: one file per domain | R03 | PR26 | 5 | — | S (½ d) |
 | PR31 | Postgres: sync side table opt-in | T07 | PR17, PR29 | 5 | — | M (1 d) |
 | PR32 | SQLite: delivery, counter sequence, cache, bound parameters, insert chunking | T09 | PR17, PR24 | 5 | — | M+ (1½ d) |
-| PR33 | Filter combinators, role paths, reference matcher; signatures in the three stores | T22 | PR02, PR24 | 5 | DR-01, DR-06 | M+ (1½ d) |
-| PR34 | Identity modes per tag and the seal() lint | ID03 | PR08, PR15, PR28 | 5 | DR-05 | S (½ d) |
+| PR33 | Filter combinators, role paths, reference matcher; signatures in the three stores | T22 | PR24 | 5 | — (DR-01, DR-06 decided) | M+ (1½ d) |
+| PR34 | Identity modes per tag and the seal() lint | ID03 | PR08, PR15, PR28 | 5 | — (DR-05 decided) | S (½ d) |
 | PR35 | One append plan shared by the three stores, no behaviour change (property test) | T18 (first half) | PR03, PR07, PR14, PR18, PR24, PR25 | 5 | — | L (2 d) |
 | PR36 | Immutable, typed, registry-bound command registry; `.require` across registries | T35 (first half), R04 | PR10, PR27 | 5 | — | M+ (1½ d) |
 | PR37 | History generator: the plan | V01 (first half) | PR08, PR15, PR24 | 5 | — | M (1 d) |
@@ -849,7 +854,7 @@ can run in parallel. Groups are computed from "Depends on", which carries every 
 | PR39 | "Requirement" everywhere (Requirement.ts, RequirementFailed) | T35 (second half) | PR36 | 6 | — | S (½ d) |
 | PR40 | Postgres filter compiler (one WHERE builder, windows in conflicts) | T23 (Postgres half) | PR12, PR32, PR33 | 6 | — | M+ (1½ d) |
 | PR41 | SQLite filter compiler and backlink_paths (numbered migration) | T23 (SQLite half) | PR12, PR17, PR32, PR33 | 6 | — | M+ (1½ d) |
-| PR42 | Query, Fold (kit form) and the one-shot reference engine | Q02 | PR02, PR33 | 6 | DR-07 | M+ (1½ d) |
+| PR42 | Query, Fold (kit form) and the one-shot reference engine | Q02 | PR02, PR33 | 6 | — (DR-07 decided) | M+ (1½ d) |
 | PR43 | History generator: realise, path agreement, discard rate, shrinking | V01 (second half) | PR37 | 6 | — | M (1 d) |
 | PR44 | Shared replicateFromRemote and checkReplicated (Postgres gains it) | T19 (first half) | PR06, PR38 | 7 | — | M+ (1½ d) |
 | PR45 | json-logic-effect: operator set = compiler set, typed errors | T25 (first half) | PR40, PR41 | 7 | — | M (1 d) |
@@ -858,21 +863,21 @@ can run in parallel. Groups are computed from "Depends on", which carries every 
 | PR48 | Linear extensions: all, sample, singleSwap, downSets | V02 | PR43 | 7 | — | M (1 d) |
 | PR49 | Footprint from the command registry (own watch-shape type) | P03 | PR36, PR39, PR43 | 7 | — | M (1 d) |
 | PR50 | Shared pending-chain builder and isPending | T19 (second half) | PR44 | 8 | — | M (1 d) |
-| PR51 | One predicate semantics in three engines, with the table test | T25 (second half) | PR02, PR45 | 8 | DR-02 | M (1 d) |
+| PR51 | One predicate semantics in three engines, with the table test | T25 (second half) | PR45 | 8 | — (DR-02 decided) | M (1 d) |
 | PR52 | Model.make and Model.kit | MD01 | PR36, PR39, PR47 | 8 | — | M (1 d) |
 | PR53 | Store laws: idempotence, order, missing parent | V03 (part 1) | PR38, PR48 | 8 | — | M (1 d) |
 | PR54 | Order-independence for query folds | V04 | PR42, PR48 | 8 | — | M (1 d) |
-| PR55 | Api declaration and RPC group (commands and queries); the -api package | U01 (first half) | PR02, PR21, PR36, PR39, PR47 | 8 | DR-10 | M+ (1½ d) |
+| PR55 | Api declaration and RPC group (commands and queries); the -api package | U01 (first half) | PR21, PR36, PR39, PR47 | 8 | — (DR-10 decided) | M+ (1½ d) |
 | PR56 | Reader and writer derived from one instance | T20 | PR50 | 9 | — | M (1 d) |
 | PR57 | Store laws: filter algebra and SQL agreement | V03 (part 2) | PR40, PR41, PR53 | 9 | — | M (1 d) |
 | PR58 | Typed clients (HTTP, in-process) and request-context middleware | U01 (second half) | PR20, PR55 | 9 | — | M (1 d) |
-| PR59 | Deployment.manifest(model), 0.1 fields | L02 | PR02, PR17, PR29, PR52 | 9 | DR-09 | M (1 d) |
+| PR59 | Deployment.manifest(model), 0.1 fields | L02 | PR02, PR17, PR29, PR52 | 9 | — (DR-09 decided) | M (1 d) |
 | PR60 | Memory store strict and simple inside | T21 | PR56 | 10 | — | M (1 d) |
 | PR61 | HTTP with OpenAPI | U02 (first half) | PR21, PR58 | 10 | — | M (1 d) |
 | PR62 | MCP tools (McpServer; tested with McpClient and McpTest) | U02 (second half) | PR58 | 10 | — | M (1 d) |
 | PR63 | SQLite decodes; one undecodable-row report on every store | T24 | PR32, PR60 | 11 | — | M (1 d) |
 | PR64 | Command explorer: plans, staleness, outcomes | V05 (first half) | PR09, PR27, PR36, PR39, PR60 | 11 | — | M+ (1½ d) |
-| PR65 | Positions: the type, the contract and the memory store | T27a (first half) | PR02, PR40, PR41, PR60, PR63 | 12 | DR-07 | M+ (1½ d) |
+| PR65 | Positions: the type, the contract and the memory store | T27a (first half) | PR02, PR40, PR41, PR60, PR63 | 12 | — (DR-07 decided) | M+ (1½ d) |
 | PR66 | Command explorer: outcomes table and seeded walks | V05 (second half) | PR64 | 12 | — | M (1 d) |
 | PR67 | Positions: callers (commands, contexts, in-memory projector, sync cursors, projector reads) | T27a (second half) | PR65 | 13 | — | M (1 d) |
 | PR68 | Rules: always, stable, sometimes over explored histories | V06 (first half) | PR42, PR49, PR52, PR66 | 13 | — | M+ (1½ d) |
@@ -890,31 +895,32 @@ can run in parallel. Groups are computed from "Depends on", which carries every 
 | PR80 | Published root entry exports the core only; legacy code unexported (DR-15) | T43 | PR06, PR25, PR78 | 19 | — | M (1 d) |
 | PR81 | Ghosts opt-in: withAncestors; projector handler contexts | T29 (second half) | PR79 | 20 | — | M (1 d) |
 | PR82 | Split the Postgres and SQLite store files in place | T44a (first half) | PR40, PR41, PR78, PR80 | 20 | — | M (1 d) |
-| PR83 | A store typed by its registry once | T30 | PR02, PR10, PR81 | 21 | DR-03 | L (2 d) |
+| PR83 | A store typed by its registry once | T30 | PR10, PR81 | 21 | — (DR-03 decided) | L (2 d) |
 | PR84 | Workspace packages -postgres and -sqlite; layout picture | T44a (second half) | PR80, PR82 | 21 | — | M+ (1½ d) |
 | PR85 | Leftover sweep: no application names in source | T48a | PR84 | 22 | — | S (½ d) |
 | PR86 | The testing package (laws move from src/laws/) | T46 | PR24, PR84 | 22 | — | M (1 d) |
 | PR87 | Alchemy package skeleton (., ./Cloudflare, ./Testing), import lint, weekly canary | L04 | PR02, PR84 | 22 | — | S (½ d) |
 | PR88 | Verify.model: composition, report, snapshot test | V08 (first half) | PR52, PR54, PR74, PR76, PR86 | 23 | — | M+ (1½ d) |
-| PR89 | The Postgres store as a Layer in a Cloudflare Worker (Hyperdrive path) | L05a | PR12, PR23, PR29, PR31, PR87 | 23 | DR-19 (recommended) | M (1 d) |
-| PR90 | Publishable packages (core, -postgres, -sqlite, -api, -testing, -alchemy, json-logic-effect) | T47 | PR02, PR51, PR58, PR84, PR86, PR87 | 23 | DR-12 | M (1 d) |
+| PR89 | The Postgres store as a Layer in a Cloudflare Worker (Hyperdrive path) | L05a | PR12, PR23, PR29, PR31, PR87 | 23 | — (DR-19 decided) | M (1 d) |
+| PR90 | Publishable packages (core, -postgres, -sqlite, -api, -testing, -alchemy, json-logic-effect) | T47 | PR51, PR58, PR84, PR86, PR87 | 23 | — (DR-12 decided) | M (1 d) |
 | PR91 | Shrinking, Story, Mermaid counterexample | V08 (second half) | PR88 | 24 | — | M (1 d) |
 | PR92 | serve: one fetch for HTTP, RPC and MCP on a Worker | L13 | PR20, PR61, PR62, PR89 | 24 | — | M (1 d) |
 | PR93 | Release workflow with provenance and licence check | REL03 | PR11, PR90 | 24 | OA-2 (REL02), OA-3 | M (1 d) |
 | PR94 | Rule lock and require | V09 | PR91 | 25 | — | S (½ d) |
-| PR95 | The same domain in Alchemy's package and here, side by side | DOC02 | PR61, PR62, PR91 | 25 | DR-16 (decided) | M+ (1½ d) |
+| PR95 | The same domain in Alchemy's package and here, side by side | DOC02 | PR61, PR62, PR91 | 25 | — (DR-16 decided) | M+ (1½ d) |
 | PR96 | Graph.StoreSchema and Graph.gate (lock, domain lint, evolution) | L07 | PR26, PR59, PR87, PR94 | 26 | — | M+ (1½ d) |
-| PR97 | Decide the driver (DR-19), deploy the 0.1 stack once to Cloudflare and Neon, smoke-test over HTTP and MCP, destroy | DEP01 | PR92, PR96 | 27 | DR-18, DR-19; OA-4 | M (1 d) |
+| PR97 | Confirm the driver by measurement (DR-19), deploy the 0.1 stack once to Cloudflare and Neon, smoke-test over HTTP and MCP, destroy | DEP01 | PR92, PR96 | 27 | OA-4 (DR-18, DR-19 decided) | M (1 d) |
 | PR98 | Getting started: one tested page per step, "Deploying" included | DOC03 (first half) | PR22, PR61, PR90, PR91, PR97 | 28 | — | M (1 d) |
 | PR99 | The create-graph-eventstore template | DOC03 (second half) | PR90, PR98 | 29 | — | M (1 d) |
 
 **Gates outside the PR table:** REL02 (OA-2, the owner's npm account) before the release PR; branch protection
 (OA-1) once PR01 is green. RouteLab's steps are not in 0.1 at all.
 
-**What each PR still needs before it starts without asking** is in its todo's notes above (signatures for U01,
-tools for U02, `Actor`'s shape for T33, the parts rule for T22/T23 and T27, the stand-in for positions in T32 and
-Q02, where `laws/` live before T46, the manifest's 0.1 fields for L02, DR-03 for T30 after T04's numbers, DR-19 for
-L05a and DEP01). A thread that still finds a gap asks with the question tool, citing the PR row.
+**What each PR still needs before it starts without asking** is in its thread brief (`threads/0.1/`), which copies
+the todo's notes (signatures for U01, tools for U02, `Actor`'s shape for T33, the parts rule for T22/T23 and T27, the
+stand-in for positions in T32 and Q02, where `laws/` live before T46, the manifest's 0.1 fields for L02) and gives a
+default for each open detail; every decision they cite is decided. A thread that still finds a gap asks with the
+question tool, citing the PR row.
 
 
 ## Milestone 0.2: sync and phones
