@@ -1,5 +1,5 @@
 import { SqlClient } from "effect/sql"
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
@@ -7,7 +7,7 @@ import { hashEvent } from "../EventHash.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { PostgresStoreLayer } from "../GraphEventStoreClientPostgres.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
-import { TestSqlLayer } from "./fixtures.js"
+import { describePg, TestSqlLayer } from "./postgresFixtures.js"
 import { subscribeRegistry } from "./subscribeContract.js"
 
 import type { Duration, Scope } from "effect"
@@ -123,7 +123,7 @@ const run = <A, E>(
 	self: Effect.Effect<A, E, EventStore | SqlClient.SqlClient | Scope.Scope>
 ) => self.pipe(Effect.provide(storeLayer(options)))
 
-describe("Postgres store: live delivery", () => {
+describePg("Postgres store: live delivery", () => {
 	it.live(
 		"an event whose NOTIFY is lost is delivered by the poll, and nothing after it is skipped",
 		() =>

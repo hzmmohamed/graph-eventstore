@@ -1,7 +1,6 @@
 import { SqlClient } from "effect/sql"
-import { describe, expect, it } from "@effect/vitest"
-import { PgClient } from "@effect/sql-pg"
-import { Context, DateTime, Effect, Exit, Result, Layer, Redacted, Stream } from "effect"
+import { expect, it } from "@effect/vitest"
+import { Context, DateTime, Effect, Exit, Result, Layer, Stream } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventStore, UndecodableEvent } from "../GraphEventStoreClient.js"
@@ -12,7 +11,8 @@ import {
 	tagLineageIndexOf,
 } from "../GraphEventStoreClientPostgres.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
-import { MainTestLayer, stressRegistry, TestSqlLayer, truncate } from "./fixtures.js"
+import { stressRegistry } from "./fixtures.js"
+import { describePg, MainTestLayer, pgLayer, TestSqlLayer, truncate } from "./postgresFixtures.js"
 import { describeAdvisoryReadContract } from "./advisoryReadContract.js"
 import { describeEncodedReadContract } from "./encodedReadContract.js"
 import { describeIdsReadContract } from "./idsReadContract.js"
@@ -50,7 +50,7 @@ const postgresLocalOnlyLayer =
 		return layer
 	}
 
-describe("PostgresGraphEventStore Integration Tests", () => {
+describePg("PostgresGraphEventStore Integration Tests", () => {
 	// Use it.layer to automatically inject the store service
 	it.layer(MainTestLayer)("test layer", (it) =>
 		it.effect("should persist and query lineage using Postgres JSONB", () =>
@@ -85,7 +85,7 @@ describe("PostgresGraphEventStore Integration Tests", () => {
 	)
 })
 
-describe("PostgresGraphEventStore Performance", () => {
+describePg("PostgresGraphEventStore Performance", () => {
 	it.layer(MainTestLayer)((it) =>
 		it.skip("should handle 1,000 concurrent 5-level chains (High Pressure Write)", () =>
 			Effect.gen(function* () {
@@ -142,7 +142,7 @@ describe("PostgresGraphEventStore Performance", () => {
 	)
 })
 
-describe("Graph Polymorphism", () => {
+describePg("Graph Polymorphism", () => {
 	it.layer(MainTestLayer)((it) =>
 		it.effect("should traverse through a polymorphic ghost to a grandparent", () =>
 			Effect.gen(function* () {
@@ -198,7 +198,7 @@ describe("Graph Polymorphism", () => {
 	)
 })
 
-describe("PostgresGraphEventStore concurrency", () => {
+describePg("PostgresGraphEventStore concurrency", () => {
 	it.layer(MainTestLayer)("advisory append lock", (it) =>
 		it.effect("two appends validated against one context cannot both commit", () =>
 			Effect.gen(function* () {
@@ -243,40 +243,35 @@ describe("PostgresGraphEventStore concurrency", () => {
 	)
 })
 
-describeQueryWindowContract("Postgres store", postgresTestLayer("window_contract_events"))
+describePg("Postgres store contracts", () => {
+	describeQueryWindowContract("Postgres store", postgresTestLayer("window_contract_events"))
 
-describeSubscribeContract("Postgres store", postgresTestLayer("subscribe_contract_events"))
+	describeSubscribeContract("Postgres store", postgresTestLayer("subscribe_contract_events"))
 
-describeUnionCommutativityContract(
-	"Postgres store",
-	postgresTestLayer("union_commutativity_events")
-)
-
-// The same contract on a pool of ONE connection: rule checking reads stored
-// events (cache misses included) through append's own transaction, so an
-// append never waits on a second connection.
-describeUnionCommutativityContract(
-	"Postgres store, one pooled connection",
-	postgresTestLayer(
-		"union_commutativity_events",
-		PgClient.layer({
-			host: "localhost",
-			port: 5432,
-			database: "routelab",
-			username: "postgres",
-			password: Redacted.make("password"),
-			maxConnections: 1,
-		})
+	describeUnionCommutativityContract(
+		"Postgres store",
+		postgresTestLayer("union_commutativity_events")
 	)
-)
 
-describeBacklinkTagContract("Postgres store", postgresTestLayer("backlink_tag_events"))
+	// The same contract on a pool of ONE connection: rule checking reads stored
+	// events (cache misses included) through append's own transaction, so an
+	// append never waits on a second connection.
+	describeUnionCommutativityContract(
+		"Postgres store, one pooled connection",
+		postgresTestLayer(
+			"union_commutativity_events",
+			pgLayer({ maxConnections: 1 })
+		)
+	)
+
+	describeBacklinkTagContract("Postgres store", postgresTestLayer("backlink_tag_events"))
+})
 
 // Chained lineage filters §5 step 4: the lineage index is GIN on the (tag,
 // ancestor) key with jsonb_path_ops and fastupdate = off, built outside the
 // hashed DDL, and the indexes on bare `flat_ids` (the hashed DDL's
 // `idx_lineage`, the path-ops index of Q1) go once it is valid.
-describe("lineage index (tag, ancestor)", () => {
+describePg("lineage index (tag, ancestor)", () => {
 	const table = "lineage_index_events"
 	const lineageIndex = tagLineageIndexOf(table)
 	const pathOpsIndex = `${table}_lineage_pathops_idx`
@@ -377,7 +372,7 @@ describe("lineage index (tag, ancestor)", () => {
 // authSystemId or email), gets its own partial expression index so it never
 // scans the tag. The key must be inlined as literal SQL (json-logic-effect's
 // `pgFieldAccess`) for the planner to match it under a generic plan.
-describe("payload field index (decode-time lookups)", () => {
+describePg("payload field index (decode-time lookups)", () => {
 	const table = "payload_field_index_events"
 	const authIdIndex = payloadFieldIndexOf(table, "UserAccountCreated", "authSystemId")
 	const emailIndex = payloadFieldIndexOf(table, "UserAccountCreated", "email")
@@ -460,7 +455,7 @@ describe("payload field index (decode-time lookups)", () => {
 
 // Serverless leapfrog §2: `live: false` builds a store with none of the live
 // machinery — no LISTEN session, no frontier poll, no schema step, no backfill.
-describe("live: false", () => {
+describePg("live: false", () => {
 	const table = "live_false_events"
 	const listenSessions = Effect.flatMap(SqlClient.SqlClient, (sql) =>
 		sql<{ n: number }>`
@@ -522,7 +517,7 @@ describe("live: false", () => {
 // The projectors' range read (analytics projector performance §4): with the
 // (tag, sequence_number) index the migrating store builds, one read per tag,
 // merged.
-describe("readRange per tag", () => {
+describePg("readRange per tag", () => {
 	const table = "tag_range_events"
 
 	it.layer(TestSqlLayer)((it) => {
@@ -590,18 +585,20 @@ describe("readRange per tag", () => {
 	})
 })
 
-describeAdvisoryReadContract("Postgres store", postgresTestLayer("advisory_contract_events"))
+describePg("Postgres store read and delete contracts", () => {
+	describeAdvisoryReadContract("Postgres store", postgresTestLayer("advisory_contract_events"))
 
-describeIdsReadContract("Postgres store", postgresTestLayer("ids_contract_events"), {
-	contexts: true,
+	describeIdsReadContract("Postgres store", postgresTestLayer("ids_contract_events"), {
+		contexts: true,
+	})
+
+	describeEncodedReadContract("Postgres store", postgresTestLayer("encoded_contract_events"), {
+		sequences: true,
+	})
+
+	describeLocalOnlyContract("Postgres store", postgresLocalOnlyLayer("local_only_contract_events"), {
+		parking: false,
+	})
+
+	describeDeleteContract("Postgres store", postgresLocalOnlyLayer("delete_contract_events"))
 })
-
-describeEncodedReadContract("Postgres store", postgresTestLayer("encoded_contract_events"), {
-	sequences: true,
-})
-
-describeLocalOnlyContract("Postgres store", postgresLocalOnlyLayer("local_only_contract_events"), {
-	parking: false,
-})
-
-describeDeleteContract("Postgres store", postgresLocalOnlyLayer("delete_contract_events"))
