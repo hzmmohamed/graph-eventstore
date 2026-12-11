@@ -33,6 +33,10 @@ has used in production since 2026. Not yet published to npm — see README
 - Replication primitives (`ReplicationStream`, `Replicator`, `StreamState`,
   sync protocol/server/client, `PushScheduler`) supporting offline-first,
   opportunistic sync between a local event store and a server.
+- `Registry.fingerprint(registry)`: an order-independent hash of a registry's
+  tags, their current payload revision, backlinks and deprecation, for the
+  deployment manifest and the sync handshake (T11). Each definition records
+  its payload revision index (`revision`: 0, one more per `revisePayload`).
 
 ### Removed
 
@@ -59,8 +63,19 @@ has used in production since 2026. Not yet published to npm — see README
 - `EventRegistry.add` throws on a tag already registered; `addBacklink` throws
   when the target is the tag itself, a tag registered after it, or no
   registered tag (T11).
-- `seal()` returns a frozen object with only `groups`, `events`, `eventId` and
-  `liveEventNode`; its `groups`, `events` and definitions are frozen (T11).
+- `seal()` returns a frozen object with only `events`, `eventId` and
+  `liveEventNode`; its `events` and definitions are frozen (T11).
+- **Breaking:** a tag's `group` is renamed `domain`, an optional label on
+  `.add` (`domain: "HR"`) that nothing reads at run time (T11, DR-C).
+  `defineGroups`, `GroupMetadata`, the registry's `groups` and its first type
+  parameter are removed: `EventRegistry<Groups, Events>` is now
+  `EventRegistry<Events>`, and `new EventRegistry().defineGroups({...}).add(t,
+  { group: "X", ... })` becomes `new EventRegistry().add(t, { domain: "X", ... })`.
+  No alias is kept.
+- No longer exported from the package entry (still used inside the registry):
+  `WritePayloadSchema`, `PathTerminal`, `AnyPathTerminal`, `RuleFn`,
+  `CommutesOption`, `DeprecationInfo`, `deprecationOf`, `createPathBuilder`,
+  `extractPathSteps`, `tagsReaching` (T11).
 - `eventId`'s span is named `EventRegistry.eventId` (was
   `CommandRegistry.validateEventId`); it and `liveEventNode`'s span drop the
   `domain.entity` attribute (`event.tag` carries the tag).
