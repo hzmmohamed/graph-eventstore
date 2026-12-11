@@ -112,23 +112,6 @@ export const resolve = (registry: SealedEventRegistry, plan: History.HistoryPlan
 	return { plan, chains, events, ancestors }
 }
 
-/** U+0000, or a surrogate code unit without its pair. */
-// oxlint-disable-next-line no-control-regex -- U+0000 is what it looks for
-const REFUSED = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
-
-/**
- * Does a realised payload of `plan` hold a string with U+0000 or an unpaired
- * surrogate? Canonical form v1 refuses both on every store (ID02, DR-04,
- * `spec/event-id.md`); until it lands the stores disagree on them (B41).
- */
-export const hasRefusedString = (registry: SealedEventRegistry, plan: History.HistoryPlan): boolean => {
-	const holds = (value: unknown): boolean =>
-		typeof value === "string"
-			? REFUSED.test(value)
-			: value !== null && typeof value === "object" && Object.values(value).some(holds)
-	return resolve(registry, plan).events.some((event) => holds(event.encodedPayload))
-}
-
 /** Canonical JSON: object keys sorted at every depth. */
 const canonical = (value: unknown): string =>
 	JSON.stringify(value, (_, v: unknown) =>

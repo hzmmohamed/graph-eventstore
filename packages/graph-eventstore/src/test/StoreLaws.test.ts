@@ -30,7 +30,7 @@ import type { KnownGap } from "./conformance/index.js"
 /** Histories per law per store (the V03 "Done when"). */
 const HISTORIES = 200
 
-type Law = "idempotence" | "order" | "missingParent" | "missingParentInChain" | "idempotenceRefusedString"
+type Law = "idempotence" | "order" | "missingParent" | "missingParentInChain"
 
 interface LawConfig<R> {
 	readonly name: string
@@ -47,12 +47,7 @@ interface LawConfig<R> {
 }
 
 const runStoreLaws = <R>(config: LawConfig<R>): void => {
-	const generated = History.accepted(libraryRegistry, { maxEvents: config.maxEvents }).arbitrary
-	// Canonical form v1 refuses U+0000 and unpaired surrogates on every store
-	// (ID02); until then the stores disagree on them (B41, the last law below),
-	// so the laws run over histories without them.
-	const histories = generated.filter((plan) => !StoreLaws.hasRefusedString(libraryRegistry, plan))
-	const withRefusedString = generated.filter((plan) => StoreLaws.hasRefusedString(libraryRegistry, plan))
+	const histories = History.accepted(libraryRegistry, { maxEvents: config.maxEvents }).arbitrary
 	// The missing-parent laws need a backlink to break: histories of roots only say nothing there.
 	const withBacklink = histories.filter((plan) => plan.events.some((event) => Object.keys(event.parents).length > 0))
 
@@ -105,9 +100,6 @@ const runStoreLaws = <R>(config: LawConfig<R>): void => {
 		StoreLaws.missingParent(libraryRegistry, config.layer, plan, { ...config.missing, delivery: "chain" }).pipe(
 			Effect.map((tried) => ({ tried }))
 		)
-	)
-	law("idempotenceRefusedString", "appending a history with U+0000 or an unpaired surrogate in a payload twice changes nothing", withRefusedString, (plan) =>
-		StoreLaws.idempotence(libraryRegistry, config.layer, plan).pipe(Effect.as({}))
 	)
 }
 
@@ -164,7 +156,7 @@ describePg("store laws: Postgres (V03)", () => {
 		maxEvents: 8,
 		choose: PG_CHOOSE,
 		missing: MISSING,
-		knownBugs: { missingParentInChain: "B42", idempotenceRefusedString: "B41" },
+		knownBugs: { missingParentInChain: "B42" },
 		timeout: 300_000,
 	})
 })
