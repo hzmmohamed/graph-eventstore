@@ -35,7 +35,8 @@ import * as fc from "fast-check"
 
 import { backlinkTargets, deprecationOf, isOptionalBacklink } from "../EventRegistry.js"
 
-import type { CommutativityRule, PathStep, SealedEventRegistry } from "../EventRegistry.js"
+import type { CommutativityRule, PathStep } from "../CommutativityPath.js"
+import type { SealedEventRegistry } from "../EventRegistry.js"
 
 // ============================================================================
 // Plan

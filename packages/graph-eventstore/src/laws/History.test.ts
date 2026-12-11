@@ -12,7 +12,7 @@ import { libraryRegistry } from "../test/conformance/libraryRegistry.js"
 import { registry as unionRegistry } from "../test/conformance/unionCommutativityContract.js"
 import * as History from "./History.js"
 
-import type { CommutativityRule, PathStep } from "../EventRegistry.js"
+import type { CommutativityRule, PathStep } from "../CommutativityPath.js"
 
 /** Runs per property and fixture. */
 const RUNS = 500
