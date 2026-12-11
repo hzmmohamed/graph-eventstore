@@ -197,7 +197,7 @@ runConformance(
 	"SQLite store",
 	sqliteTestLayer,
 	sqliteCapabilities,
-	// Positions on SQLite: T27c (PR72).
-	["T27c"],
+	// SQLite's divergences from the contract (`docs/architecture/module-analysis.md` §2): none.
+	[],
 	sqliteViews
 )
