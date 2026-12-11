@@ -1,14 +1,17 @@
 # Authentication: who is acting, in a store where identity is events
 
-**Status:** design study, 2026-12-11. Nothing here is built. It defines the `Actor` service that the target API
-reads in command handlers (`docs/architecture/target-api.md` §4, branch `docs/target-api`) and that the
-authorization study consumes (`docs/architecture/authorization.md` §5.2, branch `docs/authorization`, read while
-it was being written), and it answers whether the library should ship an authentication framework. It ends with
-todos in the rebuild-todo format.
+**Status:** design study, 2026-12-11, revised after review round 1. Nothing here is built. It defines the `Actor`
+service of the target API ([`target-api.md`](target-api.md) §4), which the authorization study consumes
+([`authorization.md`](authorization.md) §5.2); its §2.2 is the canonical actor shape
+(`../decisions/2026-12-identity-and-access.md` item 6). It answers whether the library should ship an
+authentication framework and ends with todos (milestones 0.2 and 0.4 of
+[`../plans/2026-12-11-rebuild-plan.md`](../plans/2026-12-11-rebuild-plan.md), which governs ids, order and
+dependencies).
 
-**Read with:** the target API sketch; the contract rules (`docs/decisions/2026-12-contract-rules.md`); domains and
-vocabulary (branch `docs/composable-registries`); dynamic placement (branch `docs/dynamic-placement`, §6 closure
-horizons); the authorization study (branch `docs/authorization`). The library's own history of the subject:
+**Read with:** the target API sketch; the contract rules (`../decisions/2026-12-contract-rules.md`); domains and
+vocabulary (`../decisions/2026-12-domains-and-vocabulary.md`); dynamic placement ([`dynamic-placement.md`](dynamic-placement.md),
+§6 closure horizons); the authorization study; the threat model ([`threat-model.md`](threat-model.md)); personal
+data ([`personal-data.md`](personal-data.md)). The library's own history of the subject:
 `packages/graph-eventstore/docs/history/2026-08-06-identity-authz-pii-seams.md` (called "the seams note" below) and
 `history/2026-08-06-ditto-comparison-and-hardening-roadmap.md` §4 ("the Ditto note").
 
@@ -106,12 +109,12 @@ export class CompanyActor extends Actor.Class<CompanyActor>()("CompanyActor", {
 |---|---|---|---|
 | principal ids (declared above) | *Who*: ids the holder legs of relations end at | `Principals.resolve` | every relation check and the standing (authorization §5.3, §5.4) |
 | `authentication` | *How it was proved*: `{ method, strength, at, session?, key? }` | the provider | step-up conditions ("a passkey within five minutes") |
-| `presented` | Digests of bearer tokens sent with this request | the transport | link shares and invitations (its C06, C07) |
+| `presented` | Digests of bearer tokens sent with this request | the transport | link shares and invitations (its AC06, C07) |
 | `identity` | Identity facts about the principal, as a lazily evaluated query result | `Principals`, at the check's position | conditions such as `actor.identity.verified` |
-| `actingFor` | A second set of principal ids, when one principal acts as another | `Principals`, from a session that says so | impersonation (its C24) |
+| `actingFor` | A second set of principal ids, when one principal acts as another | `Principals`, from a session that says so | impersonation (its AC24) |
 
-This extends the authorization study's `Actor` (its §5.2 and todo A02) with `authentication` and `identity`; the
-rest is the same value. One difference is proposed: `emails` stays on the actor only for providers that keep
+This is the one actor shape: the authorization study's sketch follows it (identity-and-access item 6), and todo
+A02 is merged into I02. One difference is proposed: `emails` stays on the actor only for providers that keep
 addresses outside the store. With the library's own identity facts, "verified address" is an event and is read
 through `identity`.
 
@@ -156,7 +159,7 @@ Permission.of(depotLead).where((_, actor) =>
 |---|---|---|
 | `Api.http`, `Api.client` over HTTP | session cookie or bearer token | middleware generated from `Api.make(..., { authenticate, actor })` |
 | `Api.mcp` | an OAuth access token or a service key | the same middleware |
-| `Sync.hub` | a signed challenge from the device key (stage 3); a bearer token until then | `Sync.hub({ authenticate, actor, authorize })` |
+| `Sync.hub` | a signed challenge from the device key (stage 3); a bearer token until then | `Sync.hub({ authenticate, actor, admit, receive })` |
 | `Api.cli` | a stored session or a service key | the same middleware as HTTP |
 | A phone running a command offline | the unlocked device key | `Actor.local`: resolved from the local store's own identity cone |
 | A job, a projector, a migration | none | `Actor.system("name")`, provided in process |
@@ -170,10 +173,15 @@ export const CompanyApi = Api.make(Company, {
   ),
   presented: LinkToken.fromQuery("t"),         // digests only; a link token alone is strength BEARER
   actor: CompanyActor.resolve,                 // section 2.5
-  authorize: policy,
+  access: policy,                              // authorization: its own stage, at command time
 })
 
-const hub = Sync.hub({ authenticate: DeviceKey.challenge(), actor: CompanyActor.resolve, authorize: policy })
+const hub = Sync.hub({
+  authenticate: DeviceKey.challenge(),
+  actor: CompanyActor.resolve,
+  admit: Admission.byAuthoringClass(registry),   // class, author, standing, budgets (threat-model.md §3)
+  receive: Access.receiveGate(policy),           // what this device may hold
+})
 
 // In process:
 yield* Commands.run(OpenCase, input).pipe(Actor.provide(actor))
@@ -239,14 +247,17 @@ API's terms and marks what is new.
   847-855). What a self-asserted session may do is a policy condition on `authentication`, not a special state.
 - **Who recorded these events.** Content addressing gives integrity, not authenticity (the seams note, lines
   226-230). The id proves the bytes; it does not prove who wrote them. Three stages, each additive:
-  1. *Binding by the hub (works today).* The session's actor must equal the actor reachable from each submitted
-     event. RouteLab's sync server added this by hand after its write-authorization gap; the authorization
-     study's `authorizeChain` generalises it (its §5.7).
-  2. *Attestation.* The device signs the head of each chain it submits, with its key. The signature is detached:
-     stored beside the event, sent on the wire, **not** in the hash preimage (`EventHash.ts:163-168` stays
-     `tag, payload, occurredAt, backlinks`). The hub verifies it against the pairing that was live at the event's
-     occurrence time. Now a stolen session cannot submit events as another device, and an auditor can check who
-     recorded what without trusting the relay.
+  1. *Binding by the hub (works today).* The session's actor must equal each submitted act's actor backlink.
+     RouteLab's sync server added this by hand after its write-authorization gap; **admission** generalises it
+     (`threat-model.md` §3), together with the tag's authoring class and the author's standing.
+  2. *Attestation.* The device signs a **digest over every event id in the submission** (not the chain head: a
+     head's id commits only to its ancestors, so siblings such as a run of pings would be unsigned; finding
+     B-12). The signature is detached: stored beside each event (several attestations per event are allowed, since
+     two devices can record the same content), sent on the wire, **not** in the hash preimage. The hub verifies it
+     against the pairing as the hub knows it **at receipt**, never at the claimed `occurredAt`, which the device
+     chooses (finding B-11). After an unpairing, the hub accepts from that key only events at or below the last
+     head it acknowledged from the device before the unpairing. Now a stolen session cannot submit events as
+     another device, and an auditor can check who recorded what without trusting the relay.
   3. *Witness.* The hub signs the ids of pairings and grants it authored. A laptop in the field can then verify a
      phone's pairing offline against the hub's public key (the seams note §10.3). Deferred until a verifier
      exists that is not the hub.
@@ -268,7 +279,7 @@ recorded", distinct from the actor backlink (section 3.4). Effect 4 ships Ed2551
   then starts a session *as* another account: `SessionStarted { method: "IMPERSONATION" }` with backlinks
   `account` (the agent) and `as` (the target). The actor carries both (`account`, `actingFor`), every appended
   actor backlink names the agent, and the events record the pair. Whether the agent may do so is the
-  authorization study's support relation (its C24 and §5.8). Authentication's only job is to never let the two
+  authorization study's support relation (its AC24 and §5.8). Authentication's only job is to never let the two
   identities collapse into one.
 - **Delegation to a machine** (an MCP client acting for a user) is the same shape: the OAuth token names the
   client and the user; the actor is the client's service principal `actingFor` the user's account.
@@ -501,8 +512,13 @@ reconcile and nothing to look up. Compare RouteLab: a payload scan for `authSyst
 are best effort (`RL:docs/plans/2026-03-24-auth-reconciliation-worker-design.md`).
 
 What the pinned time costs: the root does not say when the account was opened. The first `IdentifierClaimed` or
-`SessionStarted` does. What the payload reveals: the provider's opaque user id, never an address. A deployment
-that does not want the id computable outside the hub uses `Access.digest(issuer, id)` as the subject.
+`SessionStarted` does. What the payload reveals: by default nothing linkable. The subject in the payload is the
+keyed digest `Access.digest(issuer, id)` = `HMAC(deploymentKey, issuer ‖ id)`, so nobody outside the hub can
+compute an account id from a known provider subject and match it across exports or after erasure (finding B-22;
+decision register DR-41). The raw subject is an option for deployments that want ids computable elsewhere.
+**Changing provider** (an issuer renamed, a move to another identity provider) would give a new root; instead the
+new subject is linked to the existing account by `PrincipalAliased { account, issuer, subjectDigest }`, appended by
+a hub command after the person proves both, and `Principals.resolve` follows aliases.
 
 ### 4.3 Verifying an address
 
@@ -922,18 +938,22 @@ the phone as part of its identity cone.
 1. The hub challenges; the phone signs with its device key. `Authenticated { subject, method: "DEVICE_KEY", key }`.
 2. `Principals.resolve`: the key's announcement id is computed, the live `DevicePaired` is found by one lineage
    probe, the account follows, the person follows by `accountOfPerson`.
-3. The hub verifies the attestation on the chain's head against the same key (stage 3 of the path).
-4. `authorizeChain`: the tag's `append` permission is evaluated against the event's parents. `scan.shift.courier.person`
-   is the actor's `person` (the upward leg), and `IdentityFacts` holds `verified`. The scan is *theirs* by path:
-   there is no actor backlink on `PackageScanned` and none is needed.
-5. The domain's own rule still applies, and is not about the actor at all: `commutes` checks that the package's
-   courier and the shift's courier are the same (target API §1).
+3. The hub verifies the attestation, a signature over the digest of every id in the submission, against the same
+   key as the hub knows it now (stage 2 of the path).
+4. **Admission** (`threat-model.md` §3), not re-authorization: `PackageScanned` is of authoring class `device`;
+   its actor backlink `scannedBy` (an act, decision 4) is the authenticated account; the package's assignment lies
+   in the courier's standing. The `append` permission (`courierOfShift` and `verified`) is **not** evaluated again:
+   the phone evaluated it at command time in step 6's tunnel, and the event is a fact (identity-and-access item 1).
+5. The domain's path agreement is checked on append, as for any chain, and is not about the actor at all: the
+   package's courier and the shift's courier are the same (target API §1).
 6. The chain is appended. A scan submitted by another phone with the same session token, were there one, would
-   fail step 3; a scan naming someone else's shift would fail step 4.
+   fail step 3; a scan naming someone else's assignment would fail step 4's standing check; a grant in the same
+   chain would fail step 4's class check.
 
 What each concern did: **authentication** proved possession of a key and named an account; **identity facts**
-said the account's address was verified; **authorization** connected the scan to the actor and applied the
-condition; **requirements** checked the device was still held. None of the four read another's inputs.
+said the account's address was verified; **authorization** ran on the phone at command time and applied the
+condition; **admission** on the hub checked the class, the author and the standing; **requirements** checked the
+device was still held. None read another's inputs.
 
 ---
 
@@ -944,7 +964,7 @@ condition; **requirements** checked the device was still held. None of the four 
 | Stage | What exists at the end | Todos | Needs |
 |---|---|---|---|
 | 0. Decide | Vocabulary and the boundary, written down | I01 | The owner |
-| 1. The seam | A typed `Actor` with authentication context on every surface; the `Authentication` port; computed principal roots; actor-marked backlinks. RouteLab can drop its sweep and hooks for accounts | I02, I03, I04, I05, I06 | T33 (request context); aligns with A02, A06 |
+| 1. The seam | A typed `Actor` with authentication context on every surface; the `Authentication` port; computed principal roots; actor-marked backlinks. RouteLab can drop its sweep and hooks for accounts | I02, I03, I04, I05, I06 | T33 (request context); I02 absorbs A02; admission (SEC02) uses I05 |
 | 2. Identity facts | The identity package: facts, the credential store, link tokens, invitations by copied link, verification as a fact, the `Secret` guard | I07, I08, I09, I10 | Stage 1; domain modules (R06) for the final form, a plain registry fragment before |
 | 3. Devices | Device keys, pairing, challenge-response on the sync hub, the offline actor, attestations | I11, I12, I13 | Stage 2; the sync protocol todos; `effect/crypto` |
 | 4. Providers and ceremonies | The Yielded adapter (after a spike), emailed code and link sign-in, sessions and revocation | I14, I15, I16 | Stage 2; a maturity gate for I14 |
@@ -956,10 +976,14 @@ small.
 
 ### 9.2 Todos
 
-Format and conventions as in `docs/plans/2026-12-10-rebuild-todos.md` ("For every todo" applies). New package:
-`packages/graph-eventstore-identity`. Sizes: S under a day, M one to three days, L three to five, XL more.
+The bodies below are the detail; ids, milestones, dependencies and sizes are governed by
+[`../plans/2026-12-11-rebuild-plan.md`](../plans/2026-12-11-rebuild-plan.md), which wins where they differ. Its
+"For every todo" block applies. New package: `packages/graph-eventstore-identity`. Sizes: S under a day, M one to
+three days, L three to five, XL more. After review round 1: **I01 is folded into the identity-and-access record**;
+**I02 absorbs A02** and, with I03, I05 and I06, moves to milestone 0.2 because sync needs an authenticated author;
+the rest is milestone 0.4.
 
-#### I01. Record the authentication decisions
+#### I01. Record the authentication decisions (folded into `2026-12-identity-and-access.md`)
 
 - **Goal:** the vocabulary and the boundary, citable by every later todo.
 - **Files:** new `docs/decisions/2026-12-authentication.md`.
@@ -970,9 +994,11 @@ Format and conventions as in `docs/plans/2026-12-10-rebuild-todos.md` ("For ever
 - **Out of scope:** any code.
 - **Depends on:** the authorization decision (A01), so the two documents use one `Actor`.
 - **Done when:** the owner has accepted or changed each item.
+- **Review round 1:** no separate file; the decided items are in `../decisions/2026-12-identity-and-access.md`
+  (items 1–10), the open ones in the decision register (DR-40 to DR-44, DR-48).
 - **Size:** S. **Risk:** low.
 
-#### I02. `Actor`: authentication context, presented digests, identity
+#### I02. `Actor` value: authentication context, presented digests, identity (absorbs A02)
 
 - **Goal:** the value of section 2.2, shared with authorization.
 - **Files:** `src/Actor.ts` (new; the same file as A02, so do them as one change or in sequence),
@@ -981,7 +1007,9 @@ Format and conventions as in `docs/plans/2026-12-10-rebuild-todos.md` ("For ever
   `Actor.within`; `Actor.provide`, `Actor.asSystem`, `Actor.anonymous`; `identity` as a lazy effect, evaluated at
   most once per request; `Actor.system` not constructible from a decoded value.
 - **Out of scope:** the policy (A-todos); providers.
-- **Depends on:** T33 for the service to be ambient in commands; A02.
+- **Also (from A02):** the interface the policy is typed by (`src/access/Subject.ts`), the actor kinds (person,
+  system, break-glass, anonymous), `Access.allowAll` and a test actor for fixtures.
+- **Depends on:** T33 for the service to be ambient in commands.
 - **Done when:** a command reads `actor.authentication.strength`; a type test shows `Commands.run` without an
   actor does not compile; decoding a system actor from JSON fails.
 - **Size:** S. **Risk:** low.
@@ -1009,7 +1037,8 @@ Format and conventions as in `docs/plans/2026-12-10-rebuild-todos.md` ("For ever
   stores (an already-stored timeless root is success, not `AlreadyExists` as an error), new `src/Principals.ts`,
   contract tests.
 - **In scope:** `Principals.rootOf`, `accountOf`, `ensure`, `newLocalSubject`; `Principals.make` (the resolver of
-  section 2.5); the keyed-digest option for subjects.
+  section 2.5); the keyed digest as the **default** subject encoding (`HMAC(deploymentKey, issuer ‖ subject)`), raw
+  subjects as an option; `PrincipalAliased` and alias resolution for a change of provider (finding B-22).
 - **Out of scope:** device keys (I11); identity facts.
 - **Depends on:** I02; T17 (the registry is pure, so `idOf` needs no store).
 - **Done when:** on each store, `ensure` called twice concurrently yields one event and the same id; two stores
@@ -1019,15 +1048,17 @@ Format and conventions as in `docs/plans/2026-12-10-rebuild-todos.md` ("For ever
 #### I05. Actor-marked backlinks
 
 - **Goal:** authorship is declared in the registry, filled by the pipeline, checked at the gate.
-- **Files:** `src/EventRegistry.ts` (`actor("Tag")` in a backlink declaration), `src/CommandBuilder.ts` (fill
-  from the `Actor`; a handler that sets it to anything else is a defect), `src/DraftEventChain.ts` (the slot is
-  pre-filled), `src/SyncServer.ts` (chain check; shared with A06), tests.
+- **Files:** `src/EventRegistry.ts` (`actor("Tag")` in a backlink declaration; `authoring: "device" | "hub"`
+  per tag, default `hub`), `src/CommandBuilder.ts` (fill from the `Actor`; a handler that sets it to anything else
+  is a defect), `src/DraftEventChain.ts` (the slot is pre-filled), `src/SyncServer.ts` (the author check, an
+  **authentication** check: "who recorded it", which decision 1 allows; admission as a whole is SEC02), tests.
 - **In scope:** at most one actor backlink per tag per principal kind; `Registry.actorBacklinks(registry)`
   exported for the policy; a lint that warns when an observation (a terminal tag, or one of authoring class `device` with no act semantics) declares one.
 - **Out of scope:** attestations (I13).
 - **Depends on:** I02; T33.
 - **Done when:** the example's `OpenCase` no longer mentions the actor in its handler; a sync submission whose
-  actor backlink is not the caller is refused with `Forbidden`.
+  actor backlink is not the caller is refused with `Forbidden`; a `hub`-class tag in a device's chain is refused
+  with `AuthoringClassRefused`.
 - **Size:** M. **Risk:** medium.
 
 #### I06. OIDC and bearer-token provider adapter
@@ -1095,7 +1126,7 @@ Format and conventions as in `docs/plans/2026-12-10-rebuild-todos.md` ("For ever
 - **Files:** `src/EventRegistry.ts` (reject a schema branded `Secret` or `Redacted` in a payload), the domain
   lint (R02) for suspicious field names, tests.
 - **In scope:** the brand; the registry check; the lint rule with an allowlist.
-- **Out of scope:** shreddable personal-data fields (deferred; the seams note §2).
+- **Out of scope:** personal fields (PD02; the `Secret` guard and the personal-field lint share the allowlist).
 - **Depends on:** nothing; the lint half needs R02.
 - **Done when:** a registry with `payload: S.Struct({ token: Secret })` does not build; RouteLab's registry
   reports the legacy join-link token field.
@@ -1112,7 +1143,8 @@ Format and conventions as in `docs/plans/2026-12-10-rebuild-todos.md` ("For ever
 - **Out of scope:** the sync handshake (I12); attestations (I13).
 - **Depends on:** I04, I07.
 - **Done when:** phone and hub each append the announcement and converge; an unpaired key resolves to no account;
-  a pairing unpaired at time T does not resolve for an event that occurred after T and does for one before.
+  after an unpairing the hub accepts from that key only events at or below the head it last acknowledged before
+  the unpairing, whatever `occurredAt` they claim (finding B-11).
 - **Size:** M. **Risk:** medium.
 
 #### I12. Device-key authentication on the sync hub, and the offline actor
@@ -1132,14 +1164,16 @@ Format and conventions as in `docs/plans/2026-12-10-rebuild-todos.md` ("For ever
 #### I13. Attestations: who recorded this
 
 - **Goal:** a detached signature per submitted chain, stored and verified, outside the content address.
-- **Files:** new `src/Attestation.ts`; the four stores (a sidecar keyed by event id, local, recomputed never,
-  carried on the wire); `src/SyncServer.ts` (verify before `authorizeChain`); tests.
-- **In scope:** signing the head of a chain; verification against the pairing live at the head's occurrence
-  time; a reader that returns `{ key, pairing }` for an event; rejecting a chain whose attestation fails.
+- **Files:** new `src/Attestation.ts`; the four stores (a sidecar keyed by `(event id, key)`, several per event,
+  local, recomputed never, carried on the wire); `src/SyncServer.ts` (verify before admission); tests.
+- **In scope:** signing a digest over every event id in the submission (finding B-12; the columnar batch's digest
+  of ids when storage classes exist); verification against the pairing as the hub knows it at receipt (finding
+  B-11); a reader that returns `{ key, pairing }` for an event; rejecting a submission whose attestation fails.
 - **Out of scope:** hub witnesses; per-event signatures; signature schemes other than Ed25519.
 - **Depends on:** I11, I12.
 - **Done when:** the id of every event is unchanged with and without attestations (a test compares); a chain
-  submitted over an authenticated session but signed by another key is refused.
+  submitted over an authenticated session but signed by another key is refused; an event added to a signed
+  submission of sibling pings is refused.
 - **Size:** L. **Risk:** high.
 
 #### I14. Yielded Auth adapter (after a spike)
@@ -1179,7 +1213,7 @@ Format and conventions as in `docs/plans/2026-12-10-rebuild-todos.md` ("For ever
   the `sessions: "EVENTS" | "STORE_ONLY"` option, tests.
 - **In scope:** session events appended by provider adapters; impersonation sessions with `as`; ending every
   other session on password reset; `actingFor` on the resolved actor.
-- **Out of scope:** the policy for who may impersonate (authorization, its C24).
+- **Out of scope:** the policy for who may impersonate (authorization, its AC24).
 - **Depends on:** I07; I14 or I15 for something that starts sessions.
 - **Done when:** an ended session is refused online at once and, on a second store, after the event syncs; an
   impersonated command's actor backlinks name the agent.
@@ -1195,7 +1229,7 @@ Format and conventions as in `docs/plans/2026-12-10-rebuild-todos.md` ("For ever
   order-independent and its "as of" answers are monotone except across declared revocations; N5: after
   `eraseAccount`, no store holds an address or a verifier for the account; the example running on the memory
   and SQLite stores.
-- **Out of scope:** shredding of application payloads.
+- **Out of scope:** erasure of application payloads (PD03's law).
 - **Depends on:** V01; I09, I11; the authorization laws (A11) for shared generators.
 - **Done when:** the five laws run in CI and the example's test tells the story of section 8, including the
   refused scan.
@@ -1210,24 +1244,24 @@ Format and conventions as in `docs/plans/2026-12-10-rebuild-todos.md` ("For ever
 > re-authorizes stored events: authorization is at command time, and offline acts needing approval are recorded as
 > request events. Step 6 of the example (section 8) is superseded on that point.
 
-1. **Names.** `Authentication`, `Principals`, `CredentialStore`, `Identity`; "principal" for the root event,
+1. **Recommended, decision register DR-40.** **Names.** `Authentication`, `Principals`, `CredentialStore`, `Identity`; "principal" for the root event,
    "actor" for the request's value. Is "account" the right word for the default principal, or "subject"
    (Yielded's term)?
-2. **Does the library ship stage 4's basic sign-in (I15)?** It makes single-node self-hosting complete with no
+2. **Decided (identity-and-access item 2).** **Does the library ship stage 4's basic sign-in (I15)?** It makes single-node self-hosting complete with no
    second service, and it is the first code here that can be wrong in a way that matters. The recommendation is
    yes, limited to codes and links, with an outside review; the alternative is to require a provider always.
-3. **The Yielded gate (I14).** Wait for a compatibility promise, or pin a beta in an optional adapter now?
-4. **Is the provider's subject id acceptable in a payload**, or should the default be the keyed digest (not
+3. **Decided (identity-and-access item 3); timing is DR-48.** **The Yielded gate (I14).** Wait for a compatibility promise, or pin a beta in an optional adapter now?
+4. **Recommended: the keyed digest by default (DR-41, finding B-22).** **Is the provider's subject id acceptable in a payload**, or should the default be the keyed digest (not
    computable outside the hub, at the cost of a configured key that can never change)?
-5. **Sessions as events by default?** Proposed: yes for device sessions, a choice for browser sessions.
-6. **Identity facts "as of" what, for events recorded offline?** Receipt or occurrence. This is the
+5. **Recommended (DR-42).** **Sessions as events by default?** Proposed: yes for device sessions, a choice for browser sessions.
+6. **Decided (identity-and-access items 1 and 5): no "as of" at the hub; admission instead.** **Identity facts "as of" what, for events recorded offline?** Receipt or occurrence. This is the
    authorization study's open question 6; the answer should be one answer for grants and identity facts. For
    "verified", receipt is the friendlier default (section 8, step 4 would otherwise strand a scan made before
    verification), but the example avoids the case by refusing on the phone.
-7. **Dropping blanket actor backlinks from observation tags** changes those tags' ids. For RouteLab this is a
+7. **Decided (identity-and-access item 4); RouteLab's per-tag answer is DR-R2.** **Dropping blanket actor backlinks from observation tags** changes those tags' ids. For RouteLab this is a
    modelling decision per tag, to take before more production data exists.
-8. **Redisplaying a link** (a sealed secret kept until redemption) or always reissue?
-9. **Where does `Access.digest`'s key live on an actor host**, where several units must compute the same digest?
+8. **Recommended: always reissue (DR-43).** **Redisplaying a link** (a sealed secret kept until redemption) or always reissue?
+9. **Open (DR-44).** **Where does `Access.digest`'s key live on an actor host**, where several units must compute the same digest?
 
 ## 11. Sources and what was not verified
 
