@@ -440,7 +440,9 @@ in two stores).
   `CommandExecutionError`, `CommandMetadata.deprecated`, `PreconditionViolationError.description` and `.context`,
   the unused `reg` fields and `_EReg`, the `inv_<key>_<name>` string-prefix lookup (key preconditions by a
   structured key and drop the two apologetic casts).
-- **One word.** "Precondition" everywhere; "invariant" is reserved for the law of section 5.3 of the evaluation.
+- **One word.** ~~"Precondition" everywhere~~ **Superseded by `../decisions/2026-12-domains-and-vocabulary.md` item 4:**
+  "requirement" everywhere (`Requirement.ts`, `RequirementFailed`, `Requirement.make`); "invariant" and
+  "precondition" are both retired, and the rule kind is `Rule.always`.
 - **Tests that do not exist and must:** a precondition rejection through `execute`; `PreconditionViolated`;
   `alsoRefusesWith`; `.queryById`; a conflict producing `OptimisticLockError`; each defect mapping.
 - **`ContextReads.ts` stays**, loses the "3 GB Lambda" sizing comment, and takes its row budget as an option.

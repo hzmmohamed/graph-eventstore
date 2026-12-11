@@ -1,5 +1,13 @@
 # Composable registries: one company's domains, defined apart and joined
 
+
+> **Words after the decisions of 2026-12-11** (`../decisions/2026-12-domains-and-vocabulary.md`): `group` is now
+> `domain`; command "invariants" and "preconditions" are **requirements**; the structural check written `commutes`
+> below is a **path agreement** (`agree: (path, same) => [same(a, b)]`), and the owner's courier example is written
+> in the target API's form (`target-api.md` §1, through `shift`); the code below keeps the shape that was measured.
+> The type-cost measurements of section 4 leave out the features the rebuild adds (finding B-16); R05 now measures
+> them. Todo ids, milestones and dependencies: [`../plans/2026-12-11-rebuild-plan.md`](../plans/2026-12-11-rebuild-plan.md).
+
 **Date:** 2026-12-11. **Status:** research for the owner. A recommendation to decide from. No library code was
 changed.
 
@@ -710,7 +718,7 @@ Same format as [`docs/plans/2026-12-10-rebuild-todos.md`](../plans/2026-12-10-re
 - **Done when:** the split example type-checks and runs; the guide is linked from the README.
 - **Size:** S. **Risk:** low.
 
-### R04. `.require` accepts a precondition of another registry
+### R04. `.require` accepts a requirement of another registry
 
 - **Goal:** a rule defined by the domain that owns the tags can be used by a command of another domain.
 - **Read first:** this document, section 3.2 (the refused case); module-map `02`, sections `CommandBuilder.ts`,
@@ -736,7 +744,11 @@ Same format as [`docs/plans/2026-12-10-rebuild-todos.md`](../plans/2026-12-10-re
 - **Files:** `bench/types/` (T04's folder): add `compose.ts` and the generator from the harness document as the
   `composition` fixture; extend `RESULTS.md`.
 - **In scope:** for each definition style T04 measures (chained, object literal, class per event): whole-program
-  and one-domain check time at 100, 300 and 600 events as one registry and as modules with per-tag imports; the
+  and one-domain check time at 100, 300 and 600 events as one registry and as modules with per-tag imports, with
+  realistic payloads (the consumer canary's, RL01) and revisions, not one three-field struct (finding B-16);
+  the features the target API adds: a multi-tag leaf over 5 tags with its common narrowing, a relation with a
+  two-hop leg, a `Path` of depth 4, horizon-aware ghosts; a budget (under 2× the baseline per command file) and,
+  for each feature that exceeds it, the fallback (runtime-checked instead of typed); the
   merge step alone; declaration emit size and time for one module and for the merged registry; one commutativity
   rule and one lineage filter across an import; the parametrised module of section 3.3; a domain graph with a
   cycle resolved by a seam module.
