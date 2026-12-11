@@ -8,6 +8,7 @@
  * - The library fixture (`libraryRegistry`, `seedLibrary`).
  * - The laws, from `graph-eventstore-testing/laws`.
  * - {@link Verify}: `Verify.model(model, options)`, every law over one model, with the report.
+ * - {@link Story}: given a chain, when a command, then events or a refusal; every counterexample is printed as one.
  *
  * The suite imports nothing Node-only, so it also runs where vitest runs in a Worker.
  */
@@ -35,4 +36,5 @@ export {
 	type DifferentialOptions,
 } from "./differential.js"
 export { BOOK, libraryRegistry, MARY, seedLibrary, type LibraryRegistry } from "./libraryRegistry.js"
+export * as Story from "./Story.js"
 export * as Verify from "./Verify.js"

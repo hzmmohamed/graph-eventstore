@@ -45,7 +45,12 @@
  * The report is on the success and on the failure, as text and as a
  * {@link Report.Summary} (a `Schema` value, the gate's input).
  *
- * Shrinking, stories and the Mermaid rendering are PR91; the rule lock is V09.
+ * Every broken rule's counterexample (in *Checked* and in *Sampled*) is
+ * shrunk (`laws/Shrink.ts`) and printed under its line as a story
+ * (`Story.ts`) to paste into a test; {@link ModelReport.counterexamples}
+ * also holds its DAG in Mermaid. An under-merge counterexample is not a
+ * story: it holds on one store, and its line says what one store does
+ * instead. The rule lock is V09.
  *
  * @module
  */
@@ -60,7 +65,9 @@ import * as OrderIndependence from "./laws/OrderIndependence.js"
 import * as Replicas from "./laws/Replicas.js"
 import * as Report from "./laws/Report.js"
 import * as Rules from "./laws/Rules.js"
+import * as Shrink from "./laws/Shrink.js"
 import * as StoreLaws from "./laws/StoreLaws.js"
+import * as Story from "./Story.js"
 
 import type { EventStore, Model, Query } from "graph-eventstore"
 import type { AnyRule, FoldKind } from "./internal/coreSource.js"
@@ -138,6 +145,20 @@ export interface ModelOptions {
 // Results
 // ============================================================================
 
+/** A broken rule's counterexample, shrunk, as a story and as a DAG. */
+export interface Counterexample {
+	readonly section: "Checked" | "Sampled"
+	readonly rule: string
+	/** The shrunk counterexample. */
+	readonly counterexample: Rules.Counterexample
+	/** Commands in the history before shrinking. */
+	readonly from: number
+	/** The story's source text (`Story.render`): pasted into a test, it fails the same way. */
+	readonly story: string
+	/** The counterexample's DAG as a Mermaid flowchart (`Story.mermaid`). */
+	readonly mermaid: string
+}
+
 /** What `Verify.model` returns: the report as data, text and summary, and what each law returned. */
 export interface ModelReport {
 	readonly report: Report.Report
@@ -147,6 +168,8 @@ export interface ModelReport {
 	readonly merge: Replicas.MergeReport | undefined
 	readonly walks: Rules.RulesReport
 	readonly queries: ReadonlyArray<OrderIndependence.QueryLawReport>
+	/** Every broken rule's counterexample, shrunk, with its story, in report order. */
+	readonly counterexamples: ReadonlyArray<Counterexample>
 }
 
 /** `Verify.model` found a line that fails: the report says which. */
@@ -183,17 +206,61 @@ const counterexampleLines = (example: Rules.Counterexample): ReadonlyArray<strin
 				`after   sources ${show(example.after.sources)}: ${show(example.after.answer)}`,
 			]
 
-/** The always and stable rules' lines of a rules report. */
-const ruleLines = (report: Rules.RulesReport, where: string): ReadonlyArray<Report.Line> =>
+/**
+ * Each broken always or stable rule's counterexample of a rules report,
+ * shrunk and written as a story.
+ */
+const counterexamplesOf = (
+	model: Model.Model,
+	report: Rules.RulesReport,
+	section: Counterexample["section"],
+	options: ModelOptions
+): Effect.Effect<ReadonlyArray<Counterexample>> =>
+	Effect.forEach(
+		report.results.flatMap((result) => (result.verdict._tag === "Broken" ? [{ rule: result.rule, example: result.verdict.counterexample }] : [])),
+		({ rule, example }) =>
+			Effect.gen(function* () {
+				const common = {
+					...(options.setup === undefined ? {} : { setup: options.setup }),
+					...(options.commands?.downSets === undefined ? {} : { downSets: options.commands.downSets }),
+				}
+				const shrunk = yield* Shrink.counterexample(model, rule, example, {
+					...common,
+					...(options.inputs === undefined ? {} : { inputs: options.inputs }),
+				})
+				const story = yield* Story.fromCounterexample(model, shrunk.counterexample.history, common)
+				return {
+					section,
+					rule,
+					counterexample: shrunk.counterexample,
+					from: shrunk.from,
+					story: story.text,
+					mermaid: story.mermaid,
+				} satisfies Counterexample
+			})
+	)
+
+/** The always and stable rules' lines of a rules report, a broken one with its shrunk counterexample and story. */
+const ruleLines = (report: Rules.RulesReport, where: string, examples: ReadonlyArray<Counterexample>): ReadonlyArray<Report.Line> =>
 	report.results.flatMap((result): ReadonlyArray<Report.Line> => {
 		const { verdict } = result
 		if (result.kind === "sometimes") return []
-		if (verdict._tag === "Broken")
+		const shrunk = examples.find((example) => example.rule === result.rule)
+		if (verdict._tag === "Broken") {
+			const example = shrunk?.counterexample ?? verdict.counterexample
+			const length = example.history.length
 			return [
-				Report.line("✗", result.rule, `${result.kind}: broken by ${showHistory(verdict.counterexample.history)}`, {
-					more: counterexampleLines(verdict.counterexample),
+				Report.line("✗", result.rule, `${result.kind}: broken by ${showHistory(example.history)}`, {
+					more: [
+						...counterexampleLines(example),
+						...(shrunk !== undefined && shrunk.from > length
+							? [`shrunk from ${plural(shrunk.from, "command")} to ${plural(length, "command")}`]
+							: []),
+						...(shrunk === undefined ? [] : ["story:", ...shrunk.story.split("\n").map((l) => `  ${l.replaceAll("\t", "  ")}`)]),
+					],
 				}),
 			]
+		}
 		return [
 			Report.line(
 				"✓",
@@ -300,7 +367,8 @@ export const model = (model: Model.Model, options: ModelOptions = {}): Effect.Ef
 		scopes.Checked =
 			`every history of up to ${plural(depth, "command")} from the setup, each snapshot up to ${plural(staleness, "command")} stale ` +
 			`(${plural(exploration.sequences.length, "sequence")}, ${plural(exploration.states, "distinct state")})`
-		sections.Checked.push(...ruleLines(rules, "on one store"))
+		const checkedExamples = yield* counterexamplesOf(model, rules, "Checked", options)
+		sections.Checked.push(...ruleLines(rules, "on one store", checkedExamples))
 		for (const finding of rules.lint) {
 			if (finding.probed)
 				sections.Checked.push(
@@ -516,7 +584,8 @@ export const model = (model: Model.Model, options: ModelOptions = {}): Effect.Ef
 		scopes.Sampled =
 			`${plural(walkOptions.count ?? 50, "walk")} of up to ${plural(walkOptions.length ?? 8, "command")}, each snapshot up to ` +
 			`${plural(staleness, "command")} stale (seed ${walkOptions.seed ?? 1}; ${plural(walked.sequences.length, "sequence")})`
-		sections.Sampled.push(...ruleLines(walks, "in every walk"))
+		const sampledExamples = yield* counterexamplesOf(model, walks, "Sampled", options)
+		sections.Sampled.push(...ruleLines(walks, "in every walk", sampledExamples))
 
 		// What the run takes for granted.
 		sections.Assumed.unshift(
@@ -558,6 +627,7 @@ export const model = (model: Model.Model, options: ModelOptions = {}): Effect.Ef
 			merge,
 			walks,
 			queries: queryReports,
+			counterexamples: [...checkedExamples, ...sampledExamples],
 		}
 		return report.passed ? result : yield* new VerifyFailed({ model: model.name, report: result })
 	}).pipe(Effect.withSpan("Verify.model", { attributes: { "model.name": model.name } }))

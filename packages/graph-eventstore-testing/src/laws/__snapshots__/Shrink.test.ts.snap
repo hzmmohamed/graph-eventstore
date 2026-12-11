@@ -1,0 +1,19 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Shrink.counterexample > a seeded walk of 8 commands that breaks a rule shrinks to the one loan that breaks it 1`] = `
+{
+  "from": [
+    "RegisterMember {name: ""}",
+    "LoanBook {book: #0, member: #0}",
+    "LoanBook {book: #0, member: #1} (stale 1)",
+    "LoanBook {book: #0, member: #0}",
+    "ReturnBook {loan: #0}",
+    "LoanBook {book: #0, member: #1} (stale 1)",
+    "LoanBook {book: #0, member: #2}",
+    "LoanBook {book: #0, member: #0}",
+  ],
+  "to": [
+    "LoanBook {book: #0, member: #0}",
+  ],
+}
+`;
