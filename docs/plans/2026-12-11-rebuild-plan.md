@@ -668,6 +668,7 @@ flowchart LR
 - **Milestone** 0.1 · **size** M · **depends on** T18, T20 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Also (second-pass scope note):** The fix for `B3` is to call `checkConflicts` on the state read inside the existing `Effect.tx`; no new primitive
 - **Review round 2:** Three stores in 0.1 (KV00).
+- **Done in PR60:** the memory store holds each event by id, the ids in sequence order and a per-tag index of them (the `Graph` and its unread edges are gone); reads walk the lists of the tags their filter can select. `append` runs `checkConflicts` again on the state read inside its write `Effect.tx` (the early check stays, so a stale context is still reported before the chain's other faults); the check evaluates each pinned expression as a read does, windows included, and a context that pins nothing conflicts with nothing. A stored payload that does not decode, or a tag the registry does not know, is an `UndecodableEvent` reported to `onUndecodable` on `queryStream` and `subscribe`, else the read (and `getById`) dies with `StoredPayloadUndecodable`. Memory's B3, B20 and B39 markers are gone; a test runs 50 concurrent appends against one pinned context and exactly one succeeds. `localStats` unchanged. T21 is done.
 
 #### T24. SQLite decodes; every store reports undecodable rows the same way
 

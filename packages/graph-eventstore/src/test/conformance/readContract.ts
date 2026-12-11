@@ -103,8 +103,8 @@ const describeStoredRows = (subject: ConformanceStore) =>
 				}).pipe(Effect.provide(subject.layer(revisedRegistry)))
 		)
 
-		// One report per undecodable row, the read going on. Memory throws a raw
-		// schema error; SQLite cannot tell (it does not decode, B10).
+		// One report per undecodable row, the read going on. SQLite cannot
+		// tell (it does not decode, B10).
 		itEffectUnless(subject, "B20")(
 			"a stored row whose payload does not decode is reported to a caller that asks, and skipped (B20)",
 			() =>

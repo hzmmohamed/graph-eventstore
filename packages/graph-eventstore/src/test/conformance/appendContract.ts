@@ -92,8 +92,8 @@ export const describeAppendContract = (subject: ConformanceStore) =>
 		)
 
 		// Two appends validated against one context, each invalidating the other:
-		// exactly one wins. Memory checks the context outside its write, so both
-		// can win.
+		// exactly one wins. A store that checked the context outside its write
+		// would let both win (memory did, B3).
 		itEffectUnless(subject, "B3")(
 			"of two concurrent appends against one context, each invalidating the other, exactly one wins (B3)",
 			() =>
@@ -136,7 +136,7 @@ export const describeAppendContract = (subject: ConformanceStore) =>
 		)
 
 		// Rule 3: reads and conflict checks evaluate the same filter, window
-		// included. SQLite and memory ignore the window in the check (the
+		// included. SQLite and memory ignored the window in the check (the
 		// window half of B4, split out as B39).
 		itEffectUnless(subject, "B39")(
 			"a context pinned to an occurredAt window ignores a later event outside it (B39)",

@@ -1,15 +1,22 @@
 import { describe, expect, it } from "@effect/vitest"
-import { DateTime, Effect, Layer, Stream } from "effect"
+import { Cause, DateTime, Effect, Exit, Layer, Result, Scheduler, Schema as S, Stream } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { hashEvent, toWireEventId } from "../EventHash.js"
-import { EventStore } from "../GraphEventStoreClient.js"
+import { EventRegistry } from "../EventRegistry.js"
+import { and, or } from "../Filter.js"
+import { EventStore, StoredPayloadUndecodable } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { memoryCapabilities, runConformance } from "./conformance/index.js"
 import { libraryRegistry, seedLibrary } from "./conformance/libraryRegistry.js"
 
+import { stored } from "./registryEvolutionFixtures.js"
+
+import type { Scope } from "effect"
+
 import type { SealedEventRegistry } from "../EventRegistry.js"
+import type { UndecodableEvent } from "../GraphEventStoreClient.js"
 import type { FetchEventResponse } from "../SyncPorts.js"
 
 // ============================================================================
@@ -46,6 +53,26 @@ describe("In-Memory Graph Event Store", () => {
 				const stream = yield* store.queryStream(filter)
 				const results = yield* stream.pipe(Stream.runCollect)
 				expect(results.length).toBe(1)
+			})
+		)
+
+		// The per-tag index bounds a read by the tags it can select; an empty
+		// `and` matches every event, so an `or` holding one is not bounded.
+		storeTest(
+			"an or holding an empty and reads every event",
+			Effect.gen(function* () {
+				yield* seedLibrary
+				const store = yield* EventStore
+				const everything = or(makeLineageEventFilter(libraryRegistry, "BookAdded"), and())
+				const tags = yield* store
+					.queryStream(everything)
+					.pipe(Effect.flatMap(Stream.runCollect))
+				expect(Array.from(tags).map((e) => e.tag).sort()).toEqual([
+					"BookAdded",
+					"BookLoaned",
+					"MemberRegistered",
+				])
+				expect(yield* store.queryCount(everything)).toBe(3)
 			})
 		)
 
@@ -262,7 +289,105 @@ describe("In-Memory Graph Event Store", () => {
 				}
 			})
 		)
+
+		// The check runs inside the write's transaction (B3): of many appends
+		// validated against one context, each invalidating the others, one wins.
+		storeTest(
+			"of 50 concurrent appends against one pinned context they all match, exactly one succeeds",
+			Effect.gen(function* () {
+				const store = yield* EventStore
+				const filters = { members: makeLineageEventFilter(libraryRegistry, "MemberRegistered") }
+				const context = yield* store.captureContext<typeof libraryRegistry, typeof filters>(
+					filters
+				)
+				const results = yield* Effect.forEach(
+					Array.from({ length: 50 }, (_, n) => n),
+					(n) =>
+						store
+							.append(
+								DraftEventChain.create(libraryRegistry).add("member", {
+									tag: "MemberRegistered",
+									payload: { name: `Member ${n}` },
+									backlinks: {},
+								}),
+								{ validatedAgainst: context }
+							)
+							.pipe(Effect.result),
+					{ concurrency: "unbounded" }
+				).pipe(Effect.provideService(Scheduler.MaxOpsBeforeYield, 1))
+				const outcomes = results.map((r) => (Result.isFailure(r) ? r.failure._tag : "Success"))
+				expect({
+					succeeded: outcomes.filter((o) => o === "Success").length,
+					refused: outcomes.filter((o) => o === "OptimisticLockError").length,
+					stored: yield* store.queryCount(filters.members),
+				}).toEqual({ succeeded: 1, refused: 49, stored: 1 })
+			})
+		)
 	})
+})
+
+// ─── Undecodable stored rows ───────────────────────────────────────
+
+/** A thing whose payload a replica may hold in a shape this build cannot read. */
+const thingRegistry = new EventRegistry().add("Thing", {
+	domain: "Test",
+	payload: S.Struct({ name: S.String }),
+	backlinks: {},
+})
+
+describe("In-Memory Graph Event Store: undecodable stored rows", () => {
+	const bad = stored("Thing", { name: 42 }, {})
+	const good = stored("Thing", { name: "fine" }, {})
+	const things = makeLineageEventFilter(thingRegistry, "Thing")
+	const seedThings = Effect.gen(function* () {
+		const store = yield* EventStore
+		yield* store.insertReplicatedEvent(bad)
+		yield* store.insertReplicatedEvent(good)
+		return store
+	})
+	const withThings = <A, E>(self: Effect.Effect<A, E, EventStore | Scope.Scope>) =>
+		self.pipe(Effect.scoped, Effect.provide(InMemoryStoreLayer(thingRegistry)))
+
+	it.effect("subscribe reports a row that does not decode to a caller that asks, and skips it", () =>
+		withThings(
+			Effect.gen(function* () {
+				const store = yield* seedThings
+				const reports: Array<UndecodableEvent> = []
+				const delivered = yield* store
+					.subscribe(things, {
+						until: good.id,
+						onUndecodable: (e) => Effect.sync(() => void reports.push(e)),
+					})
+					.pipe(Effect.flatMap(Stream.runCollect))
+				expect({
+					read: Array.from(delivered).map((d) => d.event.id),
+					reports: reports.map((r) => [r.eventId, r.reason]),
+				}).toEqual({ read: [good.id], reports: [[bad.id, "PAYLOAD"]] })
+			})
+		)
+	)
+
+	it.effect("a read that does not ask dies with StoredPayloadUndecodable", () =>
+		withThings(
+			Effect.gen(function* () {
+				const store = yield* seedThings
+				const read = yield* store
+					.queryStream(things)
+					.pipe(Effect.flatMap(Stream.runCollect), Effect.exit)
+				const byId = yield* store.getById(bad.id).pipe(Effect.exit)
+				const defectTag = (exit: Exit.Exit<unknown, unknown>) =>
+					Exit.isFailure(exit)
+						? Cause.squash(exit.cause) instanceof StoredPayloadUndecodable
+							? "StoredPayloadUndecodable"
+							: String(Cause.squash(exit.cause))
+						: "Success"
+				expect([defectTag(read), defectTag(byId)]).toEqual([
+					"StoredPayloadUndecodable",
+					"StoredPayloadUndecodable",
+				])
+			})
+		)
+	)
 })
 
 /** The reader and writer views of the store layer: one instance. */
@@ -272,6 +397,6 @@ runConformance(
 	"in-memory store",
 	InMemoryStoreLayer,
 	memoryCapabilities,
-	["B3", "B20", "B39"],
+	[],
 	memoryViews
 )

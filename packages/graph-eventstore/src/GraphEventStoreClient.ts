@@ -301,7 +301,7 @@ export type OnUndecodable = (event: UndecodableEvent) => Effect.Effect<void>
 
 /** Options of the reads that materialise nodes (`queryStream`). */
 export interface ReadOptions {
-	/** Report and skip rows that do not decode instead of failing the read. Postgres only: the other stores ignore it. */
+	/** Report and skip rows that do not decode instead of failing the read. Postgres and memory; SQLite ignores it (T24). */
 	readonly onUndecodable?: OnUndecodable
 }
 
