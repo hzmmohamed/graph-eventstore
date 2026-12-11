@@ -43,7 +43,7 @@ pins (section 5), the selection a device or replica syncs, and, later, a materia
 | `count()` | `number` | yes |
 | `list(f)` | `ReadonlyArray<A>` in `(occurredAt, id)` order | yes (the order is part of the answer) |
 | `reduce(init, step)` | `S` folded in `(occurredAt, id)` order | no: checked by `Verify.orderIndependent` (V04) |
-| `rows(handlers)` | a `ModelTable` built through the intent algebra | yes, when the creating-event rule holds (T36, finding B-09) |
+| `rows(handlers)` | a `ModelTable` built through the intent algebra | yes, when the creating-event rule holds (T36a, finding B-09) |
 
 `(occurredAt, id)` is a total order every store can produce, so a `reduce` gives the same answer everywhere even
 when it is not order-independent; what V04 checks is that it does not depend on *arrival* order.

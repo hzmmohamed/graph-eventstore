@@ -50,9 +50,9 @@ documentation page was read on 2026-12-11, and **(unverified)** when they are fr
 4. **A storage class is a declared physical policy for a tag, interpreted by each store as far as it can.** One
    invariant: a class may change where bytes live, how they are indexed and how they travel; it never changes
    what any API returns. A store that does not know a class stores the tag the default way, so the memory store
-   is the reference and every class is opt-in. Two narrowings are allowed, both declared as traits in the
-   registry and checked when it is sealed: `leaf` (nothing may backlink the tag) and `contexts: "never"` (no
-   command reads or pins it).
+   is the reference and every class is opt-in. Two narrowings are allowed, both **required by the class
+   and derived** from the registry and the command footprints, never declared: terminal (nothing may backlink the
+   tag) and free (no command reads or pins it); `seal()` refuses a class whose requirement does not hold.
 5. **One layout, three uses.** A columnar layout derived from the tag's schema (the 2026-09-13 batch codec,
    generalised) is the columnar batch for sync, the typed-column row for a SQL store, and the segment format for an
    archive tier. Ids are never stored redundantly where they can be recomputed, and never sent.
@@ -280,7 +280,7 @@ and the lock.
 | **Content addressing** | holds | holds: the class must reproduce the canonical payload bit for bit (round-trip law, 4.3) | can hold if the external store keeps canonical content; in practice lost (floats re-rounded, no ids) | holds: a segment's key is the hash of its event ids | holds, but the id is of a batch; a re-flush with different boundaries is a different event, so duplicates unless boundaries are deterministic |
 | **`getById`** | index probe | index probe in the class table; a filter with no tag probes each class | not possible through the store | hot as (b); cold through a per-segment id filter, slower | per batch only |
 | **Lineage (`tracesTo`)** | GIN over a stored closure | same answers; the closure is derived through the parent, and the compiler rewrites the probe (4.6) | lost: a second query language | as (b); cold segments pruned by an ancestor summary | holds per batch |
-| **Command contexts** | possible, never used for pings | declared: `contexts: "never"` makes pinning a type error; without it, as today | impossible | never cold (contexts read recent positions) | possible |
+| **Command contexts** | possible, never used for pings | required by the class, derived from the footprints: a command that pins the tag fails `seal()`; without the class, as today | impossible | never cold (contexts read recent positions) | possible |
 | **Sync convergence** | holds | holds: same ids, so same convergence | a second pipe on the phone: its own queue, retry, dedupe and auth. This is the parallel subsystem | holds; segments double as bulk catch-up units | holds |
 | **Projector feed order** | one sequence | one sequence shared by the class tables, same commit lock; the feed merges by position | projectors need a second source and a second checkpoint; replay across both is unordered | hot as (b); replays stream cold segments first | one sequence |
 | **Contract rule 1** (missing parent refused) | holds | holds: checked once per parent per batch | not applicable; the episode reference can dangle | holds | holds |
@@ -489,7 +489,6 @@ year; they are read by package (a short list), by courier and day, and by depot 
 
 ```ts
 .add("PackageScanned", {
-  group: "Tracking",
   payload: S.Struct({
     depot: DepotCode,
     kind: S.Literals(["PICKUP", "IN", "OUT", "DELIVERY", "EXCEPTION"]),
@@ -604,7 +603,8 @@ in the key-value store): old partitions keep their layout and are upcast on read
 partitions use the new one. Rewriting old partitions is optional and uses the same mover.
 
 Losing a trait is the hard direction. A tag that stops being a leaf must leave any class that requires `leaf`
-first; `seal()` says so. This is why the todos ship the traits before the classes.
+first; `seal()` says so. This is why the derivations (terminal and free tags, P03's footprint) land before the
+classes.
 
 ### 4.9 Adding a class
 
@@ -959,7 +959,7 @@ with the surface todos). The table below is the original placement against the w
 | A tag starts to backlink pings (a flag on a specific fix) | Pings lose `leaf`. Prefer modelling the flag against the login and a time; otherwise the class keeps a lineage-capable id index and the archive tier gets harder |
 | Real pings are far from a grid even after quantising (many optional fields absent, irregular timing) and columnar batches exceed about 40 bytes an event | Keep `payload: "document"` (488 bytes measured) and the generic wire with compression; SC03's value drops |
 | Analytics over all pings becomes a product need at 100× (scans over billions of rows) | Add a Parquet projection read with a columnar engine. Still not (c): the source stays in the store |
-| The hub's append rate passes a few thousand events a second sustained, after SC01 | Build the lane (SC11) |
+| The hub's append rate passes a few thousand events a second sustained, after SC01 | Revisit P14 with SC11's measurement |
 | Measured phone storage or memory is a problem before SC08 | Bring SC08's key-value part forward; it depends only on SC03 and T31 |
 
 The numbers to collect from production before SC05 starts: pings a month per organisation; the events table's

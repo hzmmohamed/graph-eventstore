@@ -83,7 +83,7 @@ keys and purge instructions) and today no schema has a version field (module-map
 Each store has a **layout version** (Postgres and SQLite: a row in a meta table; key-value: a meta key), and one
 **migration runner** shared by the stores: numbered steps, run under the store's setup lock, re-runnable, each
 recorded. A store refuses to open a layout newer than its code knows (`StoreLayoutTooNew`), naming both versions.
-Every todo that changes stored structure (T06, T07, T09, T36, T40, the storage-class and relation-index todos)
+Every todo that changes stored structure (T06, T07, T09, T36b, T40, the storage-class and relation-index todos)
 adds a numbered step instead of an ad hoc migration (MG01). The layout record also holds the id format version.
 
 **Phones holding unsynced events** (MG02). An app update can change the key-value layout while events wait to

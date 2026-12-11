@@ -25,7 +25,7 @@ section 14 is cited from memory unless marked ✓.
 ## 1. Summary
 
 1. **The unit of consistency is a conflict key, not a scope.** A filter leaf (`tag`, `tracesTo`, predicate) watches
-   one key, `(tag, ancestor id)`. An event touches one key per ancestor in its closure. If a filter can match an
+   one key, `(tag, role path, anchor)`, the anchor being an ancestor's id. An event touches one key per ancestor in its closure. If a filter can match an
    event, they share a key. The Postgres store already indexes exactly this pair (`TAG_LINEAGE`, PG:368). Nothing
    is declared: keys fall out of the filters commands already write.
 2. **Authority is ownership of keys, and it is tiny.** A conflict check looks only forward ("anything matching
@@ -616,14 +616,18 @@ the direct parents.
 | Level | Fields | Enough for |
 |---|---|---|
 | **Present** | The event | Everything |
-| **Stub** | `id`, `tag`, closure ids, backlink paths: `ParentMeta` plus the id | Appending or inserting a child under it; commutativity; the tag check |
+| **Stub** | `id`, `tag`, closure ids, backlink paths: `ParentMeta` plus the id; optionally the stored payload (commitments, no sidecar), which makes it re-hashable | Appending or inserting a child under it; path agreement; the tag check |
 | **Known id** | `id`, `tag` | Lineage filters, keys and shapes, the gate |
 
-**Rule 1′ (proposed restatement).** *Every direct parent of a held event is present or a stub. Every other ancestor
+**Rule 1′ (decided 2026-12-11; these levels are its round-2 amendment, `../decisions/2026-12-contract-rules.md`
+§1′, DR-28).** *Every direct parent of a held event is present or a stub. Every other ancestor
 is at least a known id. An append or insert whose backlink names an id that is neither present, nor a stub, nor
 earlier in the same chain fails with `MissingCausalParent`, as today. A read that needs the body of a stub or a
 known id fails with `BeyondHorizon { id, tag }`, which a host may answer by fetching from a unit that has it. It is
-never "not found" and never an empty result.*
+never "not found" and never an empty result: a query whose leaf can select a tag the copy holds only as stubs
+fails with `BeyondHorizon` too (warned at `Model.make`). A stub's body that arrives later must re-hash to its id
+and match its tag and backlink paths, and gets a position like any insert. A device, which both authors and
+copies, treats a stub as stored for rule 1.*
 
 The reason rule 1 gives for itself is "every lineage query, scope and conflict check relies on the ancestor closure
 being complete". Rule 1′ keeps that: the closure's ids are complete on every unit. It relaxes only the presence of
@@ -865,7 +869,7 @@ Stated so that a test can fail them.
 | law:placement-3 | Conditional safety | If an append with read set `{(k, F_k)}` is accepted, no event matching the pinned leaf of any `k` was registered after `F_k` and before the append, across any number of handovers |
 | law:placement-4 | Placement transparency | For every history and every two placements, a query's answer after quiescence equals the reference fold over the history. During a move, an answer is the fold over a parent-closed subset and never goes backward for one reader |
 | law:placement-5 | Replica completeness | A unit advertising position `P` for key `k` from source `S` holds every event `S` registered under `k` at or before `P`; equal digests imply equal sets |
-| law:placement-6 | Closure (rule 1′) | On every unit, each direct parent of a held event is present or a stub, every other ancestor is a known id, and the closure ids on each event's row are complete |
+| law:placement-6 | Closure (rule 1′) | On every unit, each direct parent of a held event is present or a stub, every other ancestor is a known id, and the closure ids on each event's row are complete; every query answers as on the full store or fails with `BeyondHorizon` (R2B-09) |
 | law:placement-7 | Convergence | Any multiset of deliveries in any parents-first order yields the same held set and the same fold answers |
 | law:placement-8 | Read-your-writes | A read carrying a commit token, at any replica serving the query, includes every token event whose keys meet the query's |
 | law:placement-9 | Durability | Every acknowledged event is held by at least one keeper at all times; eviction removes only what a keeper holds |
@@ -1043,7 +1047,7 @@ The bodies below are the detail; ids, milestones, dependencies and sizes are gov
 "For every todo" block applies). Prefix P. Sizes: S under a day, M one to three days, L three to five days, XL more
 than a week.
 
-### P01. Record the decision and the vocabulary
+### P01. Record the placement decision
 
 - **Goal:** the owner's choice on dynamic placement written down, with the terms of section 2.1, so later todos cite it.
 - **Files:** new `docs/decisions/2026-12-dynamic-placement.md`. (Marking C01, C06, C07, C17, C20 superseded was done

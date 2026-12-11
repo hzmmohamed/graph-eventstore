@@ -4,8 +4,10 @@
 changed in any repository. The consolidated plan
 ([`../plans/2026-12-11-rebuild-plan.md`](../plans/2026-12-11-rebuild-plan.md)) governs ids, milestones and
 dependencies, and has **folded the amendments of section 5 into the todos they amend**; section 5 stays as the
-record of why. One deploy target ships in 0.1: AWS Postgres and a function (L01, L02, L04, L05a, L07, L13); the drain
-and wake (L03, L05b, L06, L08, L15, L16) come with materialisation in 0.3; object hosts (L09) in 0.3; L10 with
+record of why. One deploy target ships in 0.1: **a Cloudflare Worker serving the generated API over Neon
+Postgres** (owner, `../decisions/2026-12-review-round-2.md` item 3; L01, L02, L04, L05a, L07, L13, DEP01; section
+3.4's first stack); AWS (RDS and a function) moves to 0.3 with the drain and wake (L03, L05b, L06, L08, L15,
+L16); object hosts (L09) in 0.3; L10 with
 placement, later. One successor statement for the scope todos: **C01 and C20 are withdrawn (P01 records the
 decision); C06–C07 become the unit store and router under P11 and P16; C17 is merged into L10 and C18 into L09; C19
 is split into L05 and L06.**
@@ -36,8 +38,8 @@ become, what happens at deploy time, and what does the same module look like wit
 - RouteLab's stack, read only: `infra/stack` (Alchemy 2.0.0-beta.85, `effect` 4.1.1) and the two Lambda hosts it
   bundles. Paths starting `RL:` are relative to the RouteLab monorepo.
 
-**Not available.** The blob-storage study (`docs/architecture/blob-storage.md`) was not committed when this was
-written. Blobs are included as a module from first principles; align the names once that study lands.
+**Blobs.** The blob-storage study ([`blob-storage.md`](blob-storage.md)) has landed since this was written; its
+names win, and its Alchemy bindings are todo L11 (which absorbed BL14).
 
 **Marks.** ✓ read in the cited source. † inferred from a signature or a manual page, not run. ‡ from memory,
 unverified. Nothing was installed, deployed or executed for this document.
@@ -475,6 +477,38 @@ when a handler is missing or extra, so the model and the stack cannot drift.
 
 ### 3.4 The shipping company on Cloudflare
 
+**The 0.1 stack: one Worker over Neon** (todo DEP01). The first deploy is deliberately small: no units, no
+queues, no materialisation. One Worker serves `CompanyApi` (HTTP, RPC and MCP through `serve`, L13); the store is
+the Postgres store over Neon, reached through Hyperdrive or Neon's serverless driver (decision register DR-19,
+decided inside DEP01; recommended: Hyperdrive, because `@effect/sql-pg` then runs unchanged); `Graph.gate` and
+`Graph.StoreSchema` apply the schema before the Worker is replaced.
+
+```ts
+// alchemy.run.ts (0.1)
+export default Alchemy.Stack("Company",
+  { providers: Layer.mergeAll(Cloudflare.providers(), GraphCloudflare.providers()), state: Cloudflare.state() },
+  Effect.gen(function* () {
+    yield* Graph.gate(Company, { lock: "./Company.lock.json" })
+    const db     = yield* Neon.database("company")                               // † a Neon resource, or the owner's
+                                                                                 //   connection string as a secret
+    const pg     = yield* Cloudflare.Hyperdrive("company-pg", { origin: db.connectionString })
+    yield* Graph.StoreSchema("events", { model: Company, database: db })
+    const worker = yield* Cloudflare.Worker("Company", { main: import.meta.url },
+      GraphCloudflare.serve(CompanyApi, { mcp: "/mcp" }).pipe(
+        Effect.provide(GraphCloudflare.postgres(pg, { registry }))))             // L05a
+    return { url: worker.url }
+  }))
+// $ alchemy dev     (workerd and a local Postgres)     $ alchemy deploy     $ alchemy destroy
+```
+
+DEP01 deploys this once from CI to the owner's accounts (credentials from GitHub secrets, DR-18), runs the
+smoke test (a command and a query through the generated HTTP client, the same through an MCP client), records
+the output in its pull request, and destroys the stack. Whether Alchemy ships a Neon resource at the pinned beta
+is checked there (†); without one, the Neon database is created through Neon's API by a small custom resource, or
+supplied by the owner as a secret.
+
+**The full Cloudflare shape** (0.3 and later):
+
 Units are Durable Objects with SQLite; projections that need read-your-writes step inside the unit's commit;
 cross-unit read models are fed through a queue into D1 (topology A of `cloudflare.md`, with units in place of
 scopes as dynamic-placement §10.2 says).
@@ -664,12 +698,12 @@ One line each: what the todo should also say so the Alchemy package can be built
 | C08 | Sockets come from `ObjectState.sockets` (`accept`, `all`, attachments), which is already host-neutral |
 | C09 | Compare with `Alchemy.Callbacks` (`DurableObjectCallbacks` keeps jobs in storage and fires them from the alarm): adopt it on Alchemy hosts, keep the table for hosts without it |
 | C10 | The SQLite projection target's tables are part of the unit layout version; a changed target DDL is a `Graph.Materialisation` replay per unit |
-| C11 | The hub's route is mounted by `GraphCloudflare.serve`; the Worker's split by home unit uses the placement router |
+| C11 | The hub's route is mounted by `GraphCloudflare.serve` (one unit; no split) |
 | C12 | Run it as `GraphTest.conformance` under `Test.make({ dev: true })`, which already boots workerd |
 | C13 | Use `Cloudflare.Hyperdrive.Connect` and `SQL.PostgresLayer` (per-execution pool); the consumer is `consumeQueueMessages`; this is the AWS drain's body unchanged |
 | C14 | One segment format with SC09, written through the `SegmentArchive` port bound to R2 |
 | C15 | The bundle check also runs on the Alchemy package's runtime entries with `__ALCHEMY_RUNTIME__` defined, to prove no provider code is bundled |
-| C16 | Keep the `wrangler` example as the "without Alchemy" path; the Alchemy half moved to C18 |
+| C16 | Keep the `wrangler` example as the "without Alchemy" path; the Alchemy half moved to L09 (which absorbed C18) |
 | C17 | The adapter from `ObjectStorage` (Effects) to `ListenableKV` (synchronous) is a write-through mirror: loaded on activation, written in `storage.transaction`. Measure activation time, not only memory |
 | C18 | Declare the class with `declareHostClass`; `providers()` registers `UnitLayout` and `Materialisation` with `ProviderLayer.dual`; replays report through `session.note` |
 | C19 | Split into L05 (store and wake Layers) and L06 (drain and schedules); the source is the five RouteLab files of section 4.3 |
@@ -792,11 +826,12 @@ Same format as `docs/plans/2026-12-10-rebuild-todos.md`; its "For every todo" bl
 - **Goal:** `packages/graph-eventstore-alchemy` exists, builds, and tells us within a week when Alchemy breaks it.
 - **Files:** the package; `internal/alchemy.ts` (the only file importing Alchemy: `Binding`, `Resource`, `Action`,
   `Provider`, `ProviderLayer`, `Stack`, `Output`, `ObjectHost`, `Callbacks`, `RuntimeContext`); a CI workflow.
-- **In scope:** entries `.`, `./Aws`, `./Cloudflare`, `./Objects`, `./Testing`; optional peers; the import lint on
-  every other package; a weekly job on `alchemy@latest` running type-check and the dev-mode smoke; a
-  `COMPATIBILITY.md` table of tested versions.
+- **In scope:** entries `.`, `./Cloudflare` (in 0.1: the Worker's Postgres Layer and `serve` only), `./Testing`;
+  `./Aws` and `./Objects` arrive with their 0.3 todos; optional peers; the import lint on every other package; a
+  weekly job on `alchemy@latest` running type-check and the dev-mode smoke; a `COMPATIBILITY.md` table of tested
+  versions.
 - **Out of scope:** any construct.
-- **Depends on:** L01, T44; the 4.2.1 upgrade merged; the owner's agreement to add `alchemy` as a dev dependency.
+- **Depends on:** L01, T44a; the 4.2.1 upgrade merged. `alchemy` as a dev dependency is decided (DR-16).
 - **Done when:** the canary is green on beta.88 and fails visibly when the pinned symbol list changes.
 - **Size:** S. **Risk:** medium (the dependency itself).
 
@@ -808,9 +843,12 @@ Same format as `docs/plans/2026-12-10-rebuild-todos.md`; its "For every todo" bl
 - **In scope:** `RDS.Connect` by secret and by IAM token; `SQL.PostgresLayer`; `live: false`, `migrate: false`
   enforced in types; queues and dead-letter queues per wake class with stable logical ids; `QueueSink`.
 - **Out of scope:** the drain (L06); schema (L07).
-- **Split in the plan:** **L05a** (the Postgres store Layer, `RDS.Connect`, `SQL.PostgresLayer`, `live: false`,
-  `migrate: false`; milestone 0.1, depends on L04 and T05–T08) and **L05b** (the wake: queues and dead-letter
-  queues per wake class, `QueueSink`; milestone 0.3, depends on L03).
+- **Split in the plan:** **L05a** (milestone 0.1, retargeted by round-2 decision 3: the Postgres store as a Layer
+  in a Cloudflare Worker, over Hyperdrive or Neon's serverless driver per DR-19, `live: false`, `migrate: false`;
+  done when under `alchemy dev` the Worker appends and queries through the Layer against a local Postgres and the
+  Postgres contract tests pass through it) and **L05b** (milestone 0.3: the AWS half, `RDS.Connect`,
+  `SQL.PostgresLayer` on a function, and the wake's queues and dead-letter queues per wake class, `QueueSink`;
+  depends on L03).
 - **Depends on:** L03, L04, T05–T08. **Takes over** the first half of C19.
 - **Done when:** in `alchemy dev`, a function appends through the Layer and a message appears on the emulated
   queue; no environment variable is written by hand in the example.
@@ -910,8 +948,26 @@ Same format as `docs/plans/2026-12-10-rebuild-todos.md`; its "For every todo" bl
 - **In scope:** request context from each host; the commit-token header; in-account typed clients over a service
   binding or function invoke.
 - **Depends on:** U01, U02, T33.
-- **Done when:** the example's CLI, an MCP client and a device all reach the same deployed function.
+- **Done when (0.1):** under `alchemy dev`, the generated HTTP client and an MCP client (`effect`'s `McpClient`)
+  reach the same Worker and run the same command and query. The CLI (U03) and a device (sync) join in 0.2; the
+  Lambda host in 0.3.
 - **Size:** M. **Risk:** low.
+
+### DEP01. The 0.1 deploy: one Worker over Neon, deployed once, smoke-tested, destroyed (review round 2)
+
+- **Goal:** prove the 0.1 path end to end on real infrastructure, once (owner, round-2 decision 3).
+- **Files:** `examples/company/alchemy.run.ts` (section 3.4's 0.1 stack), `examples/company/smoke.test.ts`, a
+  `workflow_dispatch` CI workflow `deploy-smoke.yml`.
+- **In scope:** first, **decide the Workers ↔ Postgres driver** (DR-19: Hyperdrive or Neon's serverless driver),
+  recording round trips per command for both against a Neon branch; then `alchemy deploy` from CI with the
+  owner's Cloudflare and Neon credentials from GitHub secrets (DR-18, owner action OA-4); the smoke test runs a
+  command and a query through the generated HTTP client and through an MCP client; `alchemy destroy` in the same
+  workflow, always, even on failure.
+- **Out of scope:** AWS (L05b, L06); units; materialisation; a standing environment.
+- **Depends on:** L05a, L07, L13; DR-18, DR-19; OA-4.
+- **Done when:** the workflow's log, linked from the PR, shows deploy, both smoke paths green, and destroy; the
+  accounts hold nothing afterwards.
+- **Size:** M. **Risk:** medium (first real deploy; credentials).
 
 ### L14. `GraphTest`: conformance and stacks under the test harness
 
@@ -972,4 +1028,4 @@ Same format as `docs/plans/2026-12-10-rebuild-todos.md`; its "For every todo" bl
 - **Cloudflare platform limits** (rate-limit periods aside, which are in the source) keep `cloudflare.md`'s caveat.
 - **The line counts in 4.3** are whole-file counts; the share that is generic is an estimate from reading the
   files, not a diff.
-- **The blob-storage study** was not available; section 2.6's blob row is a placeholder to reconcile.
+- **The blob-storage study** has landed (`blob-storage.md`); section 2.6's blob row follows its names, and L11 holds its Layers.

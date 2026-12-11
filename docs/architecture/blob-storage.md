@@ -363,7 +363,7 @@ Prefetch failures do not fail the query: the answer arrives, and the reference r
 | Requests | Reads of the same hash issued together are one read (`effect/Request`, `RequestResolver`) | the key is the content |
 | Process | An in-memory cache bounded **by bytes** (`effect/Cache`), default 64 MB, skipped for blobs over 4 MB | immutable content |
 | Device or node | The local `BlobStore` in front of the remote one (`BlobStore.layered`); eviction by the field's `device.retain` | verified on arrival |
-| HTTP | Bytes served by the hub: `ETag` = the hash, `Cache-Control: private, immutable, max-age=31536000` | a URL that names an event and a field always yields the same bytes |
+| HTTP | Bytes served by the hub: `ETag` = the hash, `Cache-Control: private, immutable, max-age=31536000` for plain blobs; sealed (personal) blobs `no-store`, or short-lived URLs never `immutable`, so erasure reaches browser caches (`personal-data.md` §6) | a URL that names an event and a field always yields the same bytes |
 | Signed URLs | Minted per request and short-lived, so a browser cannot cache across them; cached for their lifetime in the client. Section 8.2 gives the two ways to get stable URLs | |
 
 A cache never needs invalidation, because a hash never changes meaning. The one exception is erasure, which
@@ -453,7 +453,7 @@ column, because every reader of the feed would pay for them.
 const blobs = BlobStore.tiered({ upTo: Blob.kB(256), use: Postgres.blobs(), otherwise: BlobStore.s3(bucket) })
 
 // A local cache in front of a remote store: the phone, a single node reading from a hub, a regional unit.
-const onDevice = BlobStore.layered({ local: ExpoBlobs.layer, remote: Sync.blobs(hub), keep: "by-field-policy" })
+const onDevice = BlobStore.layered({ local: ExpoBlobs.layer, remote: Sync.blobs(hub), retain: "by-field-policy" })
 ```
 
 `tiered` needs no lookup to route a read, because the size is in the reference. The threshold can change at any
@@ -587,7 +587,9 @@ cost:
    Costs: the bucket cannot serve a sealed blob to a browser directly, so reads go through the hub, which
    decrypts for an authorised reader (or the client receives a wrapped key, later); ranged reads need a chunked
    authenticated format (64 kB segments); and a phone capturing offline needs a key it can use offline (a
-   per-blob key wrapped to the hub's public key, the seams note's `{k}→hub-pub`).
+   per-blob key wrapped to the hub's public key, the seams note's `{k}→hub-pub`). That is the one key model for
+   personal fields too (`personal-data.md` §5): the writer's data key is wrapped to the hub, which re-encrypts
+   under the subject's key on admission, so erasing the subject reaches the blob.
 3. **Events that should disappear too** are event deletion, outside this document.
 
 Secrets never go into payloads (`authentication.md` §3.2), and the same holds here: no key, signed URL or upload
@@ -686,8 +688,9 @@ oversized object).
 no separate blob permission to declare, forget or let drift. In terms of `authorization.md`:
 
 - The check is the event's tag read permission (a read by id, §5.6, answered as not found when refused) plus
-  field-level visibility for that payload path (its catalogue item AC26, todo A13). A reviewer who may read an
-  answer but not its photo field cannot read the photo.
+  field-level visibility for that payload path (its catalogue item AC26, todo A13), which exists only for
+  personal fields (`authorization.md` §5.6). A reviewer who may read an answer but not its photo field, a sealed
+  blob field of the respondent (BL15), cannot read the photo.
 - **The hub never serves a bare hash.** The address of a blob is `(event id, field path)`:
   `GET /blobs/<eventId>/<path>`. The hub checks the permission on the event, takes the hash from the payload,
   and only then serves or redirects. So a hash copied from one tenant's payload is useless to another tenant,
@@ -695,9 +698,10 @@ no separate blob permission to declare, forget or let drift. In terms of `author
 - **Writes are authorised at command time** (decision 1 of the identity record): staging bytes grants nothing; the
   command that references them is what is checked. **A reference must carry proof of possession** (finding B-05):
   knowing a hash is not enough, since a command's permission is about the act, not about the bytes. A blob
-  reference is accepted in a command, or in a synced event at admission, only if the actor or device **staged
-  that hash** (the stager is recorded in the staging record and copied into the reference index), or **can read
-  an existing event that references it**, at that moment. Otherwise it fails as `BlobMissing`, exactly as an
+  reference is accepted in a command only if the actor **staged that hash** (the stager is recorded in the
+  staging record and copied into the reference index) or **can read an existing event that references it**, at
+  that moment; in a synced event at admission, only if this device staged it, because admission evaluates no
+  read permission (`threat-model.md` §3). Otherwise it fails as `BlobMissing`, exactly as an
   unheld hash, so the check is no existence oracle. Issuing an upload ticket is bound to the actor, the command,
   the field, the hash, the size and the type, and is rate-limited and counted against a quota (the rate-limit
   port of todo I15 serves here too), because staging is the one thing an authenticated actor can do without a
@@ -982,7 +986,7 @@ The bodies below are the detail; ids, milestones, dependencies and sizes are gov
 - **Goal:** the single-node profile has a blob store; mixed and cached setups compose.
 - **Files:** new `src/blob/Directory.ts` (over `effect/FileSystem` and `Path`), `Tiered.ts`, `Layered.ts`; tests.
 - **In scope:** temporary file, sync, rename; fan-out directories; `tiered` routing by the reference's size with
-  a fallback read of the other tier; `layered` read-through with verification and a keep policy.
+  a fallback read of the other tier; `layered` read-through with verification and a retain policy.
 - **Out of scope:** the mover between tiers (a follow-up); remote fetch over the network (BL09 supplies the
   remote).
 - **Depends on:** BL03.
@@ -998,7 +1002,7 @@ The bodies below are the detail; ids, milestones, dependencies and sizes are gov
   `@distilled.cloud/aws/s3`; the driver; tests against a local S3 emulator already used for development.
 - **In scope:** keys `blobs/<hash>` and `uploads/<id>`; the SHA-256 supplied on single-part puts; hashing on
   multipart completion; the `Presign` and `Resumable` capabilities; a documented lifecycle rule for `uploads/`.
-- **Out of scope:** the hub's endpoints (BL08); storage tiers (BL16); Alchemy bindings (BL14).
+- **Out of scope:** the hub's endpoints (BL08); storage tiers (BL16); Alchemy bindings (L11, which absorbed BL14).
 - **Depends on:** BL03.
 - **Done when:** conformance passes against the emulator; an object uploaded with wrong bytes through a
   presigned PUT is refused or removed on completion; an abandoned multipart upload is aborted by the driver's

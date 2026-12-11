@@ -108,7 +108,7 @@ network it surveys; 13 of RouteLab's read models need the network cone and 11 th
 |---|---|
 | Home is a pure function of the event | Given a root kind, an event's home is the root of that kind in its closure, known at append time from the event alone. No hash ring, no lookup, for *writes that carry their parents* |
 | Copies are idempotent and verifiable | Moving, replicating or re-delivering an event cannot fork identity; the receiver re-hashes. At-least-once delivery needs no dedupe table: the id is the dedupe key |
-| An exact independence relation | Two appends are independent when neither's filters match the other's events. That is derivable from declarations, so "which commands can run in different partitions" is a static question (spike S1) |
+| An exact independence relation | Two appends are independent when neither's filters match the other's events. That is derivable from declarations, so "which commands can run in different partitions" is a static question (spike-1) |
 | Conflict checks look only forward | "Anything matching since position P" touches the recent tail. Old events can be sealed, archived or moved without affecting checks; only parent-existence and lineage reads still need them |
 | Parents before children | A sealed prefix of a cone is self-contained (a down-set). A split or an archive segment never dangles |
 
