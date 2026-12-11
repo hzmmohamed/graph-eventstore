@@ -1,6 +1,14 @@
 # Alchemy integration: how a deployment feeds every module
 
-**Date:** 2026-12-11. **Status:** research for the owner. Documents only; no code was changed in any repository.
+**Date:** 2026-12-11. **Status:** research for the owner, revised after review round 1. Documents only; no code was
+changed in any repository. The consolidated plan
+([`../plans/2026-12-11-rebuild-plan.md`](../plans/2026-12-11-rebuild-plan.md)) governs ids, milestones and
+dependencies, and has **folded the amendments of section 5 into the todos they amend**; section 5 stays as the
+record of why. One deploy target ships in 0.1: AWS Postgres and a function (L01, L02, L04, L05a, L07, L13); the drain
+and wake (L03, L05b, L06, L08, L15, L16) come with materialisation in 0.3; object hosts (L09) in 0.3; L10 with
+placement, later. One successor statement for the scope todos: **C01 and C20 are withdrawn (P01 records the
+decision); C06–C07 become the unit store and router under P11 and P16; C17 is merged into L10 and C18 into L09; C19
+is split into L05 and L06.**
 
 **Question.** Alchemy provisions cloud resources in effectful TypeScript and hands their bindings to application
 code, so a queue arrives as a `Stream` and a bucket as a typed client, with no environment variables in between.
@@ -73,7 +81,8 @@ unverified. Nothing was installed, deployed or executed for this document.
    contract. It is not in the type: `ObjectStorage` has no `sql`. On Cloudflare the class can be declared with
    `declareHostClass` (`AL:packages/cloudflare/src/Workers/ObjectHost.ts:63-69`), whose instance has
    `DurableObjectState` with `storage.sql` (`AL:packages/alchemy/src/Workers/Workerd/DurableObjectStorage.ts:454`,
-   `:556`). So the fast path (C18) and the neutral path (C17) are two declarations of the same unit code, as planned.
+   `:556`). So the fast path (L09, which absorbed C18) and the neutral path (L10, which absorbed C17) are two declarations of
+the same unit code, as planned.
 7. **Version pressure is real.** `alchemy` beta.88 peers on `effect ~4.2.0` (npm, checked); the library's `main`
    is on 4.1.1 and the 4.2.1 upgrade is a branch. Six betas shipped between 2026-10-12 and 2026-12-03. The Alchemy
    package must be the only place that names Alchemy, with a tested range and a weekly canary.
@@ -215,9 +224,9 @@ that reads them from `Config`. The Alchemy package provides a third Layer that t
 
 | Module | Resources | Binding | Becomes | Deploy time | Runtime | Without Alchemy |
 |---|---|---|---|---|---|---|
-| **Sync hub** (`SyncServer.ts`, `SyncRpcServer.ts`) | a function or Worker with an HTTP route; on object hosts, the unit class | the store's binding; `Wake` sink | `Sync.hub({ authorize })` served at `/rpc` on the host's `fetch` | route, custom domain, the JWKS address as an Output of the auth function | `SubmitBatch` appends in one transaction per chain (S01), then wakes | `HttpRouter` on a Node server |
+| **Sync hub** (`SyncServer.ts`, `SyncRpcServer.ts`) | a function or Worker with an HTTP route; on object hosts, the unit class | the store's binding; `Wake` sink | `Sync.hub({ authorize })` served at `/rpc` on the host's `fetch` | route, custom domain, the JWKS address as an Output of the auth function | `SubmitBatch` appends in one transaction per chain (SC01), then wakes | `HttpRouter` on a Node server |
 | **Device** (`SyncClient.ts`, `PushScheduler.ts`) | none: a phone | none | `Sync.device({ hub: Sync.http(url) })` | the hub's URL is a stack Output; an app build reads it from the stack's outputs file | pushes and pulls | the URL in the app's config |
-| **Live reads** (C08; S03) | hibernating sockets on a Durable Object; none on Lambda | `ObjectState.sockets` | `Queries.watch` over a socket | none | the unit pushes after each commit | Server-Sent Events from a Node server |
+| **Live reads** (C08; U03) | hibernating sockets on a Durable Object; none on Lambda | `ObjectState.sockets` | `Queries.watch` over a socket | none | the unit pushes after each commit | Server-Sent Events from a Node server |
 
 ### 2.5 Placement
 
@@ -232,10 +241,10 @@ that reads them from `Config`. The Alchemy package provides a third Layer that t
 
 | Module | Resources | Binding | Becomes | Deploy time | Runtime | Without Alchemy |
 |---|---|---|---|---|---|---|
-| **`series` driver on Postgres** (S05, S06) | the events database | as the store | `Postgres.series` in `drivers` | **`Graph.StorageClassLayout`** per classed tag: partitioned table, indexes, partitions created ahead, the row in `LayoutMeta`; on a layout-hash change it runs the mover in batches and waits | `maintain` on a daily schedule creates partitions ahead | `graph-eventstore storage migrate`; `maintain` from the runner |
-| **Archive tier** (S09 `SegmentArchive`) | `R2.Bucket` · `S3.Bucket` | `R2.ReadWriteBucket` · `S3.GetObject` + `PutObject` | `SegmentArchive.layerR2` / `layerS3` | bucket, lifecycle rule, the function's permission | an hourly schedule seals windows: idempotent put, then archive-and-delete in one transaction; cold reads fetch by key | a directory, or no archive (`ColdRangeUnavailable`) |
+| **`series` driver on Postgres** (SC05, SC06) | the events database | as the store | `Postgres.series` in `drivers` | **`Graph.StorageClassLayout`** per classed tag: partitioned table, indexes, partitions created ahead, the row in `LayoutMeta`; on a layout-hash change it runs the mover in batches and waits | `maintain` on a daily schedule creates partitions ahead | `graph-eventstore storage migrate`; `maintain` from the runner |
+| **Archive tier** (SC09 `SegmentArchive`) | `R2.Bucket` · `S3.Bucket` | `R2.ReadWriteBucket` · `S3.GetObject` + `PutObject` | `SegmentArchive.layerR2` / `layerS3` | bucket, lifecycle rule, the function's permission | an hourly schedule seals windows: idempotent put, then archive-and-delete in one transaction; cold reads fetch by key | a directory, or no archive (`ColdRangeUnavailable`) |
 | **Scope export** (C14) | the same bucket | the same | the same port, one segment format | none | from the unit's alarm | a file |
-| **Blobs** (study pending) | `R2.Bucket` · `S3.Bucket`; optionally a bucket event to confirm uploads | `ReadWriteBucket`, `R2.PresignPutObject` · `S3.PresignPutObject`, `S3.consumeBucketEvents` | new port `BlobStore` (`put`, `get`, `presignPut`, `presignGet`, `head`); an event carries the blob's digest, never its bytes | bucket, CORS for direct uploads, lifecycle for unreferenced objects | the device uploads to a presigned URL, then appends the event that names the digest | a directory and a signed route on the same server |
+| **Blobs** ([`blob-storage.md`](blob-storage.md)) | `R2.Bucket` · `S3.Bucket`; optionally a bucket event to confirm uploads | `ReadWriteBucket`, `R2.PresignPutObject` · `S3.PresignPutObject`, `S3.consumeBucketEvents` | new port `BlobStore` (`put`, `get`, `presignPut`, `presignGet`, `head`); an event carries the blob's digest, never its bytes | bucket, CORS for direct uploads, lifecycle for unreferenced objects | the device uploads to a presigned URL, then appends the event that names the digest | a directory and a signed route on the same server |
 
 ### 2.7 Authorization and authentication
 
@@ -255,9 +264,9 @@ that reads them from `Config`. The Alchemy package provides a third Layer that t
 
 | Module | Resources | Binding | Becomes | Deploy time | Runtime | Without Alchemy |
 |---|---|---|---|---|---|---|
-| **HTTP + OpenAPI, RPC** (S01, S02) | a Worker route · a Lambda function URL or API Gateway | none of its own | `Api.http(api)` → an Effect `HttpApi` → the host's `fetch` | route and domain; `openapi.json` as a stack Output | per request, `Actor` from middleware | `NodeHttpServer` |
-| **MCP** (S02) | the same host | none | `Api.mcp(api)` mounted at `/mcp` | none | Effect `McpServer` | stdio or HTTP on a laptop |
-| **CLI** (S03) | none | none | `Api.cli(api)` over `Api.client(api)` | the API URL from the stack's outputs | on a laptop | `--url` |
+| **HTTP + OpenAPI, RPC** (U01, U02) | a Worker route · a Lambda function URL or API Gateway | none of its own | `Api.http(api)` → an Effect `HttpApi` → the host's `fetch` | route and domain; `openapi.json` as a stack Output | per request, `Actor` from middleware | `NodeHttpServer` |
+| **MCP** (U02) | the same host | none | `Api.mcp(api)` mounted at `/mcp` | none | Effect `McpServer` | stdio or HTTP on a laptop |
+| **CLI** (U03) | none | none | `Api.cli(api)` over `Api.client(api)` | the API URL from the stack's outputs | on a laptop | `--url` |
 | **Typed client in another function** | a service binding · a function invoke | `Cloudflare.Workers` service binding · `Lambda.InvokeFunction` | `Api.client(api)` over the binding instead of HTTP | the permission | in-account calls with no public hop | HTTP |
 | **`Verify` in CI** (V08, V09) | none | none | memory, SQLite and key-value stores in process | none | `pnpm test`; the lock file fails a weakened rule | the same |
 | **`Verify.contract` against real substrates** (V03, C12) | the stack in dev mode, or a scratch stage | the real bindings | the store Layers under test | `Test.make({ dev: true }).deploy(Stack)` | the conformance suite runs inside the Worker or against the emulator's Postgres | `docker compose` and `pnpm test` |
@@ -280,7 +289,7 @@ Two additions to the core make everything else an adapter.
 | `UnitStorage` | sync or transactional key-value storage for a unit | P16, C02 | named here |
 | `Wake` | `notify(appended): Effect<void>`; `Wake.Signal = { position, tags }`; never fails the append | RouteLab only (`RL:apps/event-sync-server/src/ProjectorWake.ts`, `RL:apps/gql-api/src/write/projector-wake.ts`) | **yes** |
 | `Budget` | `remaining: Effect<Duration>` for the current invocation | `DrainOptions.budget` | **yes**, small |
-| `SegmentArchive` | put, get, list by tag and range | S09 | no |
+| `SegmentArchive` | put, get, list by tag and range | SC09 | no |
 | `BlobStore` | put, get, head, presign | blob study | pending |
 | `Delivery`, `RateLimit`, `DigestKey`, `CredentialStore` | as in authentication §3.3, I09, I15 | I08, I09, I15 | `DigestKey` named here |
 | `UnitHost`, `PlacementMap`, `FeedTransport` | P16, P11, P08 | placement | `FeedTransport` named here |
@@ -366,7 +375,7 @@ event source name the same queue without either exporting a URL (`layers.mdx:144
 | Construct | Kind | Props (from the manifest) | Reconcile | Delete |
 |---|---|---|---|---|
 | `Graph.StoreSchema` | Resource | `ddlHash`, `layout`, `registry.fingerprint`, credential-store tables on or off | reads the stored layout; **fails if it is newer**; applies DDL through the migration connection; stamps | retain (never drops events) |
-| `Graph.StorageClassLayout` | Resource, one per classed tag | `tag`, `driver`, `layoutHash`, indexes, window | creates the partitioned table and indexes; on a changed hash runs the mover (S06) in batches, resumable, with progress notes | moves the tag back to the default class, then drops |
+| `Graph.StorageClassLayout` | Resource, one per classed tag | `tag`, `driver`, `layoutHash`, indexes, window | creates the partitioned table and indexes; on a changed hash runs the mover (SC06) in batches, resumable, with progress notes | moves the tag back to the default class, then drops |
 | `Graph.Materialisation` | Resource, one per `alwaysWarm` or accelerated query | `name`, `version`, `sourcesHash`, `target.ddlHash` | setup, replay to the head, wait with a timeout (default 30 minutes, as `Backfill.ts:31-36`), progress per projector; the replay itself runs on the platform (a drain invocation chain, or a task), so a failed deploy resumes | drops the target tables |
 | `Graph.UnitLayout` | Resource | `className`, `layout` | refuses a newer layout; records the version units upgrade to on activation; optional sweep | none |
 | `Graph.AccessPolicies` | Resource | `policiesHash`, mode | PLAN shows the statements; APPLY reconciles hash-named policies (ported from RouteLab's `packages/projections/src/access/reconcile.ts` by A10) | DISABLE |
@@ -426,8 +435,8 @@ export default AWS.Lambda.Function("Drain", { main: import.meta.url, timeout: "4
     // Every schedule the manifest names, gated on "anything appended since my last complete run".
     yield* GraphAws.schedules(Company, {
       "drain:ANALYTIC":   () => drain.run({ classes: ["ANALYTIC"], gated: true }),
-      "storage:maintain": () => Storage.maintain(Company),           // partitions ahead (S06)
-      "archive:seal":     () => Archive.sealDue(Company),            // windows older than `hot` to S3 (S09)
+      "storage:maintain": () => Storage.maintain(Company),           // partitions ahead (SC06)
+      "archive:seal":     () => Archive.sealDue(Company),            // windows older than `hot` to S3 (SC09)
     })                                                               // → AWS.Scheduler.consumeSchedule per entry
   }).pipe(Effect.provide(CompanyAws)))
 ```
@@ -646,7 +655,7 @@ One line each: what the todo should also say so the Alchemy package can be built
 
 | Todo | Add |
 |---|---|
-| C01 | Superseded in substance by P16 (units, not scopes); keep the note as the record and point it at `Graph.UnitLayout` for the layout version |
+| C01 | **Withdrawn** (declared scopes were rejected); the decision is recorded by P01; the layout version is `Graph.UnitLayout`'s |
 | C02 | The SQL port's Node shim is also what `alchemy dev` needs when a unit runs outside workerd: one shim, two uses |
 | C03 | Reach the SQL handle through `Cloudflare.DurableObjectState` (`storage.sql`), not through `ObjectState.storage`, whose type has no `sql` |
 | C04 | The synchronous commit is required only on the SQL path; on the neutral path `ObjectStorage.transaction(effect)` is the commit |
@@ -658,27 +667,27 @@ One line each: what the todo should also say so the Alchemy package can be built
 | C11 | The hub's route is mounted by `GraphCloudflare.serve`; the Worker's split by home unit uses the placement router |
 | C12 | Run it as `GraphTest.conformance` under `Test.make({ dev: true })`, which already boots workerd |
 | C13 | Use `Cloudflare.Hyperdrive.Connect` and `SQL.PostgresLayer` (per-execution pool); the consumer is `consumeQueueMessages`; this is the AWS drain's body unchanged |
-| C14 | One segment format with S09, written through the `SegmentArchive` port bound to R2 |
+| C14 | One segment format with SC09, written through the `SegmentArchive` port bound to R2 |
 | C15 | The bundle check also runs on the Alchemy package's runtime entries with `__ALCHEMY_RUNTIME__` defined, to prove no provider code is bundled |
 | C16 | Keep the `wrangler` example as the "without Alchemy" path; the Alchemy half moved to C18 |
 | C17 | The adapter from `ObjectStorage` (Effects) to `ListenableKV` (synchronous) is a write-through mirror: loaded on activation, written in `storage.transaction`. Measure activation time, not only memory |
 | C18 | Declare the class with `declareHostClass`; `providers()` registers `UnitLayout` and `Materialisation` with `ProviderLayer.dual`; replays report through `session.note` |
 | C19 | Split into L05 (store and wake Layers) and L06 (drain and schedules); the source is the five RouteLab files of section 4.3 |
-| C20 | Unchanged; the home-rule law becomes a `Graph.gate` check when C01's successor (P01) lands |
+| C20 | **Withdrawn** with C01: there is no home rule (`dynamic-placement.md`) |
 
-### Storage classes (S00–S11)
+### Storage classes (SC00–SC11)
 
 | Todo | Add |
 |---|---|
-| S01 | One transaction per chain on a per-execution pool: state the pool size a hub function needs |
-| S02 | The contract note lists what a class contributes to the manifest: layout hash, indexes, window, retention, schedules |
-| S04 | The `storage` slot's declaration is serialisable, since the manifest carries it |
-| S05 | `LayoutMeta` is what `Graph.StorageClassLayout` reads back; expose `Layout.plan(from, to)` as a pure function |
-| S06 | `maintain` and the mover are core functions with a budget and a checkpoint, callable from a schedule and from a resource; partitions ahead is a manifest schedule |
-| S08 | `device.keepSynced` pruning runs on the phone; on a unit it is a `Callbacks` job |
-| S09 | `SegmentArchive` Layers for R2 and S3 live in the Alchemy package; sealing is a manifest schedule; the bucket's lifecycle rule comes from `retain` |
-| S10 | "A missing index is a registration error" is also a `Graph.gate` check against the deployed layout |
-| S11 | A lane per class is a second `StoreSchema` and a second wake queue: note that the manifest already has the shape |
+| SC01 | One transaction per chain on a per-execution pool: state the pool size a hub function needs |
+| SC02 | The contract note lists what a class contributes to the manifest: layout hash, indexes, window, retention, schedules |
+| SC04 | The `storage` slot's declaration is serialisable, since the manifest carries it |
+| SC05 | `LayoutMeta` is what `Graph.StorageClassLayout` reads back; expose `Layout.plan(from, to)` as a pure function |
+| SC06 | `maintain` and the mover are core functions with a budget and a checkpoint, callable from a schedule and from a resource; partitions ahead is a manifest schedule |
+| SC08 | `device.retain` pruning runs on the phone; on a unit it is a `Callbacks` job |
+| SC09 | `SegmentArchive` Layers for R2 and S3 live in the Alchemy package; sealing is a manifest schedule; the bucket's lifecycle rule comes from `retain` |
+| SC10 | "A missing index is a registration error" is also a `Graph.gate` check against the deployed layout |
+| SC11 | Reduced to a measurement (lanes are not a library concept, `storage-classes.md` §4.11); no manifest change |
 
 ### Placement (P)
 
@@ -714,16 +723,16 @@ One line each: what the todo should also say so the Alchemy package can be built
 | I15 | `RateLimit` fails closed; the Cloudflare binding only offers 10 and 60 second periods, so it serves per-network limits and the SQL driver serves per-identifier limits |
 | I16 | Session revocation reaches other units by feed; no resource |
 
-### Verification and surfaces (V, S01–S03)
+### Verification and surfaces (V, U01–U03)
 
 | Todo | Add |
 |---|---|
 | V03 | The store laws take a Layer, so they run against deployed substrates through `GraphTest.conformance` |
 | V08 | `Verify.model` emits a machine-readable summary the gate reads |
 | V09 | The rule lock's hash is a `Graph.gate` input; `UPDATE_VERIFY_LOCK` is refused when `ALCHEMY_PHASE` is set by CI |
-| S01 (surfaces) | `Api` exposes a single `fetch` (Effect `HttpApp`) so one host mounts HTTP, RPC, MCP and sync |
-| S02 (surfaces) | `openapi.json` is a stack Output; MCP is mounted at a path on the same host |
-| S03 (surfaces) | `watch` over `ObjectState.sockets` on object hosts, Server-Sent Events on functions; the CLI reads the URL from the stack's outputs |
+| U01 | `Api` exposes a single `fetch` (Effect `HttpApp`) so one host mounts HTTP, RPC, MCP and sync |
+| U02 | `openapi.json` is a stack Output; MCP is mounted at a path on the same host |
+| U03 | `watch` over `ObjectState.sockets` on object hosts, Server-Sent Events on functions; the CLI reads the URL from the stack's outputs |
 
 Count: 75 rows naming 76 existing todos (T44 and T45 share a row): 17 rows for T and E, 19 for C, 9 for storage
 classes, 11 for placement, 13 for registries, authorization and authentication, 6 for verification and surfaces.
@@ -752,12 +761,12 @@ Same format as `docs/plans/2026-12-10-rebuild-todos.md`; its "For every todo" bl
 
 - **Goal:** pure data describing what a model needs deployed, with stable hashes.
 - **Files:** new `src/Deployment.ts`, `src/test/Deployment.test.ts`; reads `DdlHash.ts`, `EventRegistry.ts`,
-  `projector/Freshness.ts`, `projector/Catalog.ts`; later the storage-class `Layout` (S03) and the access
+  `projector/Freshness.ts`, `projector/Catalog.ts`; later the storage-class `Layout` (SC03) and the access
   declaration hash (A07).
 - **In scope:** registry fingerprint (order-independent); store DDL hash and layout version; wake classes and
   schedules from `.freshness()`; materialised projectors with version and target DDL hash; a `Schema` for the
   manifest so it serialises; `Deployment.diff(a, b)` naming what a deploy would do.
-- **Out of scope:** classes, units and access until S04, P16 and A07 exist (their fields are added by those
+- **Out of scope:** classes, units and access until SC04, P16 and A07 exist (their fields are added by those
   todos); any provisioning.
 - **Depends on:** T39 (options as values). Parallel with everything else.
 - **Done when:** the library fixture's manifest is snapshot-tested; adding a projector, bumping a version and
@@ -799,6 +808,9 @@ Same format as `docs/plans/2026-12-10-rebuild-todos.md`; its "For every todo" bl
 - **In scope:** `RDS.Connect` by secret and by IAM token; `SQL.PostgresLayer`; `live: false`, `migrate: false`
   enforced in types; queues and dead-letter queues per wake class with stable logical ids; `QueueSink`.
 - **Out of scope:** the drain (L06); schema (L07).
+- **Split in the plan:** **L05a** (the Postgres store Layer, `RDS.Connect`, `SQL.PostgresLayer`, `live: false`,
+  `migrate: false`; milestone 0.1, depends on L04 and T05–T08) and **L05b** (the wake: queues and dead-letter
+  queues per wake class, `QueueSink`; milestone 0.3, depends on L03).
 - **Depends on:** L03, L04, T05–T08. **Takes over** the first half of C19.
 - **Done when:** in `alchemy dev`, a function appends through the Layer and a message appears on the emulated
   queue; no environment variable is written by hand in the example.
@@ -835,12 +847,12 @@ Same format as `docs/plans/2026-12-10-rebuild-todos.md`; its "For every todo" bl
 
 - **Goal:** a new or changed materialised query, and a class's layout, are in place before the deploy returns.
 - **Files:** `Materialisation.ts`, `StorageClassLayout.ts`; core `Materialiser.backfill` (from
-  `projector/Setup.ts`, `CatchUp.ts`) and the mover (S06).
+  `projector/Setup.ts`, `CatchUp.ts`) and the mover (SC06).
 - **In scope:** one run per query generation, started idempotently, living on the platform; `runOn` a function
   (chained, checkpointed) or a task; progress notes; a timeout that fails the deploy and leaves the run going;
   version bump replays; removing the query drops its tables.
 - **Out of scope:** per-unit replays on object hosts (L09).
-- **Depends on:** L06, L07; `StorageClassLayout` on S05 and S06.
+- **Depends on:** L06, L07; `StorageClassLayout` on SC05 and SC06.
 - **Done when:** adding a projector to the example and deploying fills it from 100,000 events with progress
   printed; interrupting and re-running the deploy waits on the same run.
 - **Size:** L. **Risk:** medium.
@@ -852,7 +864,7 @@ Same format as `docs/plans/2026-12-10-rebuild-todos.md`; its "For every todo" bl
 - **In scope:** the class through `declareHostClass` with SQL storage; jurisdiction and location hint; the feed
   queue as source and sink; D1 as a replica target; layout refusal and lazy upgrade.
 - **Out of scope:** Rivet and Effect Cluster (L10).
-- **Depends on:** P16's Durable Object binding (or C06–C08 if that lands first), L04. **Makes C18 concrete.**
+- **Depends on:** C06 and C08 (one unit, milestone 0.3; P16's port later for several), L04. **Absorbs C18.**
 - **Done when:** section 3.4's two files deploy in `alchemy dev` and to an account.
 - **Size:** L. **Risk:** high (rests on wave 6 and placement).
 
@@ -863,7 +875,8 @@ Same format as `docs/plans/2026-12-10-rebuild-todos.md`; its "For every todo" bl
 - **In scope:** the write-through mirror of finding 6a with its commit rule; activation cost measured at 1,000,
   10,000 and 50,000 events; `Callbacks` for timers.
 - **Out of scope:** SQL storage.
-- **Depends on:** T31, L09's unit code. **Makes C17 concrete.**
+- **Depends on:** T31, L09's unit code, P16. **Absorbs C17** (its write-through mirror and activation measurements).
+  Milestone: later, with placement.
 - **Done when:** the conformance suite passes on Alchemy's memory host; the measurements are recorded with a
   recommended ceiling per unit.
 - **Size:** L. **Risk:** medium.
@@ -873,7 +886,9 @@ Same format as `docs/plans/2026-12-10-rebuild-todos.md`; its "For every todo" bl
 - **Goal:** `SegmentArchive` and `BlobStore` over R2 and S3.
 - **Files:** `Aws.ts`, `Cloudflare.ts`; the ports' conformance suites in the testing package.
 - **In scope:** idempotent put keyed by digest; presigned upload and download; lifecycle from `retain`.
-- **Depends on:** S09 for the archive port; the blob study for `BlobStore`.
+- **Depends on:** SC09 for the archive port; BL07 and L04 for `BlobStore`. **Absorbs BL14** (the `blobs` option of
+  `GraphEventStore`, presign bindings, lifecycle and CORS properties). Milestone: later, with storage classes and
+  blobs.
 - **Done when:** export, wipe and import through each binding yields the same ids.
 - **Size:** M. **Risk:** low.
 
@@ -891,10 +906,10 @@ Same format as `docs/plans/2026-12-10-rebuild-todos.md`; its "For every todo" bl
 ### L13. `serve`: one `fetch` for HTTP, RPC, MCP and sync
 
 - **Goal:** the generated surfaces mounted on a Worker or a Lambda function with one call.
-- **Files:** `Aws.ts`, `Cloudflare.ts`; uses S01–S03.
+- **Files:** `Aws.ts`, `Cloudflare.ts`; uses U01–U03.
 - **In scope:** request context from each host; the commit-token header; in-account typed clients over a service
   binding or function invoke.
-- **Depends on:** S01, S02, T33.
+- **Depends on:** U01, U02, T33.
 - **Done when:** the example's CLI, an MCP client and a device all reach the same deployed function.
 - **Size:** M. **Risk:** low.
 
@@ -926,8 +941,10 @@ Same format as `docs/plans/2026-12-10-rebuild-todos.md`; its "For every todo" bl
 - **Done when:** the example deploys to a plain Postgres with four commands and no Alchemy installed.
 - **Size:** M. **Risk:** low.
 
-### L17. RouteLab migration note
+### L17. RouteLab migration note (merged into RL03, checkpoint F)
 
+- **Review round 1:** the migration has its own plan (`../plans/routelab-migration.md`); this list is checkpoint F
+  there.
 - **Goal:** the list of section 4.3 as an ordered plan in RouteLab's repository.
 - **Files:** a note in RouteLab `docs/plans/` (written there, by its owner's thread).
 - **Depends on:** L05–L08 published.
