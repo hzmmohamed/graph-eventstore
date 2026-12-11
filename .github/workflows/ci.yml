@@ -28,6 +28,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
+          # v5 caches by packageManager automatically, before corepack has installed pnpm.
+          package-manager-cache: false
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       # build before typecheck: graph-eventstore type-checks against json-logic-effect's dist.
@@ -75,6 +77,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
@@ -87,4 +90,5 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
       - run: node scripts/plan-graph.ts
