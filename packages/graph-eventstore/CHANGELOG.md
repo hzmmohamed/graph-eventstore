@@ -21,10 +21,8 @@ has used in production since 2026. Not yet published to npm — see README
 - `DraftEventChain`: a composable, type-safe builder for appending sequences of
   related events in one call, with named refs, input slots, `compose`,
   `provide`, and `concat`/`concatAll`.
-- Four store backends behind one `GraphEventStoreClient` interface: in-memory
-  (`./memory`), SQLite (`./sqlite`), Postgres (`./postgres`), and a key-value
-  store over any `ListenableKeyValueStore` (`./kv`, used by the mobile app over
-  MMKV).
+- Three store backends behind one `GraphEventStoreClient` interface: in-memory
+  (`./memory`), SQLite (`./sqlite`) and Postgres (`./postgres`).
 - `LineageEventFilter` / `FilterMatch`: query events by DAG lineage
   (`tracesTo`), with JSON-Logic predicates compiled to SQL where supported.
 - `DisplayAlias`: short, deterministic, content-derived display handles for
@@ -35,6 +33,13 @@ has used in production since 2026. Not yet published to npm — see README
 - Replication primitives (`ReplicationStream`, `Replicator`, `StreamState`,
   sync protocol/server/client, `PushScheduler`) supporting offline-first,
   opportunistic sync between a local event store and a server.
+
+### Removed
+
+- The key-value store (`./kv`: `KVStoreLayer`, `ListenableKeyValueStore`,
+  `makeMemoryListenableKV`, the KV store metrics) is removed until 0.2, which
+  rebuilds it on the 0.1 store contract (KV00). `makeKVStreamStateStore` stays;
+  it now takes a `StreamStateKV`, the four methods it used of `ListenableKV`.
 
 ### Known gaps before a real release
 

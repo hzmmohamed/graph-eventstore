@@ -9,7 +9,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Option } from "effect"
 
-import { makeMemoryListenableKV } from "../ListenableKeyValueStoreMemory.js"
 import {
 	deriveSeedKey,
 	deriveStreamKey,
@@ -26,7 +25,7 @@ import {
 	unconfirmedSeeds,
 } from "../StreamState.js"
 
-import type { ListenableKV } from "../ListenableKeyValueStore.js"
+import type { StreamStateKV } from "../StreamState.js"
 import type { StreamSeed } from "../ReplicationStream.js"
 import type { RunStats } from "../Replicator.js"
 
@@ -62,10 +61,21 @@ const runStats = (over: Partial<RunStats> = {}): RunStats => ({
 	...over,
 })
 
+/** A Map-backed {@link StreamStateKV}. */
+const makeMemoryKV = (): StreamStateKV => {
+	const data = new Map<string, string>()
+	return {
+		getString: (key) => Option.fromNullishOr(data.get(key)),
+		set: (key, value) => void data.set(key, value),
+		remove: (key) => data.delete(key),
+		getAllKeys: () => [...data.keys()],
+	}
+}
+
 describe("makeKVStreamStateStore", () => {
 	it.effect("a watermark survives the store being rebuilt", () =>
 		Effect.gen(function* () {
-			const kv: ListenableKV = makeMemoryListenableKV()
+			const kv: StreamStateKV = makeMemoryKV()
 
 			const first = yield* makeKVStreamStateStore(kv)
 			yield* first.recordRun(runStats())
@@ -89,7 +99,7 @@ describe("makeKVStreamStateStore", () => {
 
 	it.effect("a seed added to a converged scope leaves the others converged", () =>
 		Effect.gen(function* () {
-			const store = yield* makeKVStreamStateStore(makeMemoryListenableKV())
+			const store = yield* makeKVStreamStateStore(makeMemoryKV())
 			yield* store.recordRun(runStats())
 
 			// The same scope with one more seed — a new key, as any definition
@@ -111,7 +121,7 @@ describe("makeKVStreamStateStore", () => {
 
 	it.effect("an unknown scope reads as cold, with nothing to probe against", () =>
 		Effect.gen(function* () {
-			const store = yield* makeKVStreamStateStore(makeMemoryListenableKV())
+			const store = yield* makeKVStreamStateStore(makeMemoryKV())
 			const state = yield* store.get(SCOPE)
 			// Cold has to stay distinguishable from "converged with no counts": the
 			// probe treats no recorded counts as stale, so a store that
@@ -124,7 +134,7 @@ describe("makeKVStreamStateStore", () => {
 
 	it.effect("a record it cannot parse is treated as absent, not as fatal", () =>
 		Effect.gen(function* () {
-			const kv = makeMemoryListenableKV()
+			const kv = makeMemoryKV()
 			kv.set(`ges:sw:${deriveSeedKey(A)}`, "{ not json at all")
 
 			const store = yield* makeKVStreamStateStore(kv)
@@ -136,7 +146,7 @@ describe("makeKVStreamStateStore", () => {
 
 	it.effect("carries a scope-keyed watermark over to its seeds", () =>
 		Effect.gen(function* () {
-			const kv = makeMemoryListenableKV()
+			const kv = makeMemoryKV()
 			// What a device holds from before watermarks moved per seed.
 			kv.set(
 				"ges:ss:legacy",
@@ -165,7 +175,7 @@ describe("makeKVStreamStateStore", () => {
 
 	it.effect("the run ring is capped and newest-first", () =>
 		Effect.gen(function* () {
-			const store = yield* makeKVStreamStateStore(makeMemoryListenableKV())
+			const store = yield* makeKVStreamStateStore(makeMemoryKV())
 
 			for (let i = 0; i < RUN_HISTORY_LIMIT + 5; i++) {
 				yield* store.recordRun(
@@ -184,7 +194,7 @@ describe("makeKVStreamStateStore", () => {
 
 	it.effect("a run that moved nothing leaves no ring entry", () =>
 		Effect.gen(function* () {
-			const store = yield* makeKVStreamStateStore(makeMemoryListenableKV())
+			const store = yield* makeKVStreamStateStore(makeMemoryKV())
 			yield* store.recordRun(runStats({ fetched: 0 }))
 
 			const state = yield* store.get(SCOPE)
@@ -198,7 +208,7 @@ describe("makeKVStreamStateStore", () => {
 
 	it.effect("clear drops stream state and nothing else", () =>
 		Effect.gen(function* () {
-			const kv = makeMemoryListenableKV()
+			const kv = makeMemoryKV()
 			kv.set("ges:m:some-event", '{"tag":"X"}')
 
 			const store = yield* makeKVStreamStateStore(kv)

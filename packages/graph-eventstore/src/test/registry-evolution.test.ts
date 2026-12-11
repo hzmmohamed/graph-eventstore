@@ -15,11 +15,9 @@ import { CommandRegistry } from "../CmdRegistry.js"
 import { DraftEventChain } from "../DraftEventChain.js"
 import { hashEvent } from "../EventHash.js"
 import { EventStoreReader } from "../GraphEventStoreClient.js"
-import { KVStoreLayer } from "../GraphEventStoreClientKV.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { SqliteStoreLayerWith } from "../GraphEventStoreClientSqlite.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
-import { makeMemoryListenableKV } from "../ListenableKeyValueStoreMemory.js"
 import { SyncServer, SyncServerLive } from "../SyncServer.js"
 import {
 	base,
@@ -42,13 +40,11 @@ import type { Trip } from "./registryEvolutionFixtures.js"
 // ============================================================================
 
 const memoryLayer = (reg: SealedEventRegistry) => InMemoryStoreLayer(reg)
-const kvLayer = (reg: SealedEventRegistry) => KVStoreLayer(reg, { kv: makeMemoryListenableKV() })
 const sqliteLayer = (reg: SealedEventRegistry) =>
 	SqliteStoreLayerWith(reg).pipe(Layer.provide(SqliteClient.layer({ filename: ":memory:" })))
 
 const stores = [
 	["memory", memoryLayer],
-	["KV", kvLayer],
 	["SQLite", sqliteLayer],
 ] as const
 

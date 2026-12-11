@@ -3,7 +3,7 @@
 	"private": true,
 	"version": "0.1.0",
 	"type": "module",
-	"description": "Entity-less event sourcing over a graph event store: content-addressed events, DAG backlinks, declarative commands with payload invariants, and Postgres/SQLite/KV/memory backends. Built with Effect-TS.",
+	"description": "Entity-less event sourcing over a graph event store: content-addressed events, DAG backlinks, declarative commands with payload invariants, and Postgres/SQLite/memory backends. Built with Effect-TS.",
 	"license": "MIT",
 	"repository": {
 		"type": "git",
@@ -87,11 +87,6 @@
 			"types": "./dist/postgres.d.ts",
 			"import": "./dist/postgres.js",
 			"require": "./dist/postgres.cjs"
-		},
-		"./kv": {
-			"types": "./dist/kv.d.ts",
-			"import": "./dist/kv.js",
-			"require": "./dist/kv.cjs"
 		},
 		"./display-alias": {
 			"types": "./dist/display-alias.d.ts",

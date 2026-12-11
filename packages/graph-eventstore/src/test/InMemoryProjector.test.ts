@@ -4,9 +4,8 @@ import { Effect, Layer, Schema as S, SubscriptionRef } from "effect"
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventRegistry } from "../EventRegistry.js"
 import { EventStore } from "../GraphEventStoreClient.js"
-import { KVStoreLayer } from "../GraphEventStoreClientKV.js"
+import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { InMemoryProjector } from "../InMemoryProjector.js"
-import { makeMemoryListenableKV } from "../ListenableKeyValueStoreMemory.js"
 
 const registry = new EventRegistry()
 	.defineGroups({ Identity: { label: "Identity", description: "" } })
@@ -33,9 +32,9 @@ const appendUser = (name: string) =>
 		)
 	)
 
-const storeLayer = () => KVStoreLayer(registry, { kv: makeMemoryListenableKV() })
+const storeLayer = () => InMemoryStoreLayer(registry)
 
-describe("InMemoryProjector over the KV store", () => {
+describe("InMemoryProjector over the memory store", () => {
 	it.live("execute folds history without sequence bounds", () =>
 		Effect.gen(function* () {
 			yield* appendUser("Alice")

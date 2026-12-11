@@ -6,7 +6,6 @@ export default defineConfig((options: Options) => ({
 		"./src/memory.ts",
 		"./src/sqlite.ts",
 		"./src/postgres.ts",
-		"./src/kv.ts",
 		"./src/display-alias.ts",
 		"./src/projector.ts",
 		"./src/projector/testing.ts",

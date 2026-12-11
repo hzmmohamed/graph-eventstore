@@ -334,6 +334,7 @@ flowchart LR
 - **Milestone** 0.1 · **size** S · **depends on** RD01 · **detail** decision register DR-15
 - **Review round 2:** New (R2C-04, DR-15). Delete `GraphEventStoreClientKV.ts`, `kv.ts`, `KVStoreMetrics.ts`, `ListenableKeyValueStore*.ts` and `KVGraphEventStore.test.ts`, and the `./kv` entry; keep `PendingChains.ts` (sync uses it). Git history keeps the code for T31. From here "every store" in 0.1 means memory, SQLite and Postgres.
 - **Done when (0.1):** the package builds and tests with no key-value store; no 0.1 todo body's "four stores" applies to it.
+- **Done in PR03:** the store, its port and in-memory port, its metrics, the `./kv` entry and their tests are deleted. `StreamState.ts` keeps `makeKVStreamStateStore` over an inlined `StreamStateKV` (the four `ListenableKV` methods it used); the tests that ran the KV store as one more store now run the memory store (`InMemoryProjector`, `PushScheduler`) or drop the KV case (`backlinkTag`, `unionCommutativity`, `registry-evolution`). `Cursor.ts` keeps its `kv` envelope kind for T31.
 
 #### Q01. Owner accepts the query design, which also settles positions (absorbs T26)
 

@@ -84,6 +84,7 @@ export {
 	isCold,
 	isFresh,
 	makeKVStreamStateStore,
+	type StreamStateKV,
 	makeMemoryStreamStateStore,
 	oldestSeedConvergedAt,
 	recordedCounts,
