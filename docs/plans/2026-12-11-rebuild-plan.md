@@ -752,6 +752,7 @@ flowchart LR
 - **Also (Alchemy amendment):** The store laws take a Layer, so they run against deployed substrates through `GraphTest.conformance`
 - **Done when (0.1):** convergence through `insertReplicatedEvent` only; the sync-path variant is V11 (0.2).
 - **Review round 2:** Lands as three PRs: idempotence, order and missing parent; filter algebra and SQL agreement; positions and evolution.
+- **Part 1 done in PR53:** `src/laws/StoreLaws.ts`: `idempotence`, `order` and `missingParent` take a registry, a store Layer (`StoreLayer<R>`: an empty store per build, so a deployed substrate can stand in) and a history plan, and fail with `StoreLawViolation` naming the law, the order and what differed. Expected events come from the plan alone (ids by `resolveChain`, closures from the plan's parents). `order` runs `Orders.choose`'s orders one event per append; `missingParent` moves a child before a parent (`nonExtensions`) and delivers the order one event per append or as one chain. `Tally`/`describeTally` print what was covered (B-17). `src/test/StoreLaws.test.ts` runs each law at 200 histories of the library fixture on memory, SQLite and Postgres. Found: B42 (a chain with a child before its in-chain parent is accepted, closure shortened; `it.fails` on all three); B41 (U+0000 and unpaired surrogates stored by memory and SQLite, refused by Postgres) was fixed by ID02 (PR28) before this merged. Still open: parts 2 (PR57) and 3 (PR74).
 
 #### V05. Command explorer with stale snapshots
 
