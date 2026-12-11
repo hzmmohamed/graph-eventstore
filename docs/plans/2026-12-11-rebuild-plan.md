@@ -491,6 +491,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** S · **depends on** — · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Also (Alchemy amendment):** An API report for the Alchemy package too: a beta bump that changes its surface is then visible in review
+- **Done in PR05:** `scripts/api-report.ts` (`pnpm api-report`, `pnpm api-report:check`, run by CI's `check` job), reports `api/graph-eventstore.api.md` and `api/json-logic-effect.api.md` with an error-catalogue section, budgets in `api/budget.json` (518 and 11: distinct declarations reachable from `exports`; the body's 709 counted every `export` in source). Packages come from `pnpm-workspace.yaml`, so the Alchemy package gets its report when it exists.
 
 #### Q02. `Query` and `Fold`, and the reference engine (one-shot)
 
