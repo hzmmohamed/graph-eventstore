@@ -1,9 +1,9 @@
 // Prototype composition helpers over today's EventRegistry (types are the point; runtime is minimal).
 // From docs/architecture/composable-registries/type-cost-harness.md, with three additions for the benchmark:
-// the helper types are exported for styles.ts, and EventModule gains `revisePayload` and `addRules`.
+// the helper types are exported for styles.ts, EventModule gains `revisePayload` and `addRules`, and `rebuild` no
+// longer builds a schema graph (T11 removed it from the registry).
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { Graph } from "effect"
-import { EventRegistry, backlinkTargets } from "../../src/EventRegistry.js"
+import { EventRegistry } from "../../src/EventRegistry.js"
 import type { GroupMetadata } from "../../src/EventRegistry.js"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -16,20 +16,9 @@ export type OrEmpty<T> = [T] extends [never] ? {} : unknown extends T ? {} : T
 export type EventsC = EventRegistry extends EventRegistry<any, infer E> ? E : never
 export type Cast<T, C> = T extends C ? T : C
 
-export const rebuild = (groups: Record<string, GroupMetadata>, events: Record<string, any>): AnyReg => {
-	const tx = Graph.beginMutation(Graph.directed<string, string>())
-	const index = new Map<string, Graph.NodeIndex>()
-	Object.keys(events).forEach((tag) => index.set(tag, Graph.addNode(tx, tag)))
-	Object.entries(events).forEach(([tag, def]) =>
-		Object.entries(def.backlinks as Record<string, unknown>).forEach(([key, target]) =>
-			backlinkTargets(target).forEach((t) => {
-				const to = index.get(t)
-				if (to !== undefined) Graph.addEdge(tx, index.get(tag)!, to, key)
-			})
-		)
-	)
-	return new EventRegistry(groups, events, Graph.endMutation(tx))
-}
+// Today's registry holds no schema graph (T11 removed it): the groups and the events are the whole state.
+export const rebuild = (groups: Record<string, GroupMetadata>, events: Record<string, any>): AnyReg =>
+	new EventRegistry(groups, events)
 
 /** Import surface: only the named tags of another module. */
 export const pick = <R extends AnyReg, const K extends keyof EventsOf<R> & string>(
