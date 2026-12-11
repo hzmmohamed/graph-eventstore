@@ -156,7 +156,6 @@ describePg("store laws: Postgres (V03)", () => {
 				Layer.tap((context) =>
 					Effect.gen(function* () {
 						const sql = yield* SqlClient.SqlClient
-						yield* sql`DELETE FROM ${sql(`${tableName}_sync_status`)}`
 						yield* sql`DELETE FROM ${sql(tableName)}`
 					}).pipe(Effect.provide(context), Effect.orDie)
 				)
