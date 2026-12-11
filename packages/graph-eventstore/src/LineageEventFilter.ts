@@ -4,6 +4,7 @@ import type { OptionalBacklink, SealedEventRegistry } from "./EventRegistry.js"
 import type { EventIdBrand } from "./GraphNode.js"
 import { Option } from "effect"
 import type { DateTime, Schema } from "effect"
+import { validateJsonLogic } from "json-logic-effect"
 import type { TypedRulesLogic } from "json-logic-effect"
 
 /**
@@ -244,6 +245,9 @@ export const makeLineageEventFilter = <
 > => {
 	const tracesTo = options?.tracesTo ?? {}
 	checkRolePaths(registry, tag, tracesTo)
+	// The predicate's operators are the SQL compilers' set (T25): another
+	// operator in untyped input is a `JsonLogicError` here, not at the read.
+	if (options?.payload !== undefined) validateJsonLogic(options.payload)
 	return {
 		_tag: "LineageEventFilter",
 		eventTag: tag,

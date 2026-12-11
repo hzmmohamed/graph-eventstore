@@ -10,7 +10,7 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 - **MCP**: `tool-error` is a tool result with `isError: true` carrying the error's tagged JSON; `internal-error` is a JSON-RPC internal error.
 - **Sync verdict**: what a submitted chain gets when this error refuses it (`—`: sync never returns it).
 
-46 tags.
+47 tags.
 
 ## definition
 
@@ -18,6 +18,7 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 |---|---|---|---|---|---|---|---|---|
 | `CycleDetected` | defect | no | yes | 500 | internal-error | — | A chain's events reference each other in a cycle. | `src/GraphEventStoreClient.ts` (`.`) |
 | `EventStoreSchemaPendingError` | expected | yes | yes | 503 | tool-error | — | A store opened with `migrate: false` found its layout missing or older than its code's, and no owner migrated it in time. | `src/GraphEventStoreClient.ts` (`.`) |
+| `JsonLogicError` | expected | no | yes | 400 | tool-error | — | A payload predicate uses an operator or a shape outside the SQL compilers' set, or a field its payload schema does not declare (`json-logic-effect`; raised when the filter is built or compiled). | `src/errors.ts` (`.`) |
 | `StoreLayoutTooNew` | defect | no | yes | 500 | internal-error | — | The store's recorded layout is newer than this build knows: a newer build migrated it. | `src/Migrations.ts` (`.`) |
 
 ## append

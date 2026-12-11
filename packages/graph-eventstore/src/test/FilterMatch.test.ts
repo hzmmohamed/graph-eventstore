@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { DateTime, Schema as S } from "effect"
+import { JsonLogicError } from "json-logic-effect"
 
 import { EventRegistry } from "../EventRegistry.js"
 import { and, or, tag } from "../Filter.js"
@@ -214,9 +215,30 @@ describe("filterMatcher: the reference semantics (contract rule 3)", () => {
 	})
 
 	it("a predicate that throws is a failure, not a non-match", () => {
-		// `nonsense` is not an operator: json-logic throws.
-		const matches = filterMatcher(leafWith({ payload: { nonsense: [1] } as never }))
+		// `nonsense` is not an operator: json-logic throws. Built past
+		// `makeLineageEventFilter`, which refuses it (below), as a predicate
+		// decoded from the wire would be.
+		const matches = filterMatcher({ ...leafWith({}), payloadPredicate: { nonsense: [1] } as never })
 		expect(() => matches(leaf(1, 0))).toThrow(PredicateEvaluationError)
+	})
+
+	it("an operator outside the compilers' set is refused when the filter is built (T25)", () => {
+		expect(() => leafWith({ payload: { nonsense: [1] } as never })).toThrow(JsonLogicError)
+		expect(() => leafWith({ payload: { "<": [{ var: "n" }, 1, 3] } as never })).toThrow(
+			JsonLogicError
+		)
+		expect(() => leafWith({ payload: { "!!": { var: "n" } } as never })).toThrow(
+			/Unsupported JSON Logic operator '!!'/
+		)
+		expect(leafWith({ payload: n(1) }).payloadPredicate).toEqual({ "==": [{ var: "n" }, 1] })
+	})
+
+	it("an operator outside the set is a type error in a typed predicate", () => {
+		// @ts-expect-error: `+` is not an operator the SQL compilers accept
+		expect(() => leafWith({ payload: { "+": [{ var: "n" }, 1] } })).toThrow(JsonLogicError)
+		// @ts-expect-error: the left side of a comparison is a field
+		expect(() => leafWith({ payload: { "==": [1, { var: "n" }] } })).toThrow(JsonLogicError)
+		expect(leafWith({ payload: { ">=": [{ var: "n" }, 1] } }).eventTag).toBe("Leaf")
 	})
 
 	it("admitsWithoutPayload takes every predicate as true", () => {
