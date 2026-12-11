@@ -20,7 +20,7 @@ import type { DistributedEventIdBrand, EventIdBrand } from "../../GraphNode.js"
 import type { StoredEventSingle } from "../../Event.js"
 import type { ConformanceStore } from "./store.js"
 import type { Capability } from "./capabilities.js"
-import { ghostsOf } from "../../GraphNode.js"
+import { withAncestors } from "../../Ancestors.js"
 import { storedFormOf } from "../storedForm.js"
 
 // ============================================================================
@@ -284,7 +284,7 @@ export const describeUnionCommutativityContract = (subject: ConformanceStore) =>
 						expect(node.parents.previousDirection).toBe(ids.r1)
 						expect((yield* storedFormOf(old.id)).parents).toEqual({ route: ids.r1 })
 
-						const ghosts = ghostsOf(store.registry as typeof registry, node)
+						const ghosts = withAncestors(store.registry as typeof registry, node).backlinks
 						const branch = yield* ghosts.direction.match({
 							RouteDocumented: (route) => Effect.succeed<string>(route.tag),
 							RouteReturnDirectionDocumented: (direction) => Effect.succeed(direction.tag),

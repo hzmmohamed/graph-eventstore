@@ -128,6 +128,13 @@ export {
 export { resolveLocalOnlyTags, type LocalOnlyOptions } from "./LocalOnly.js"
 export { type DistributedEventIdBrand, type EventIdBrand } from "./GraphNode.js"
 export type { Parents, StoredAt, StoredEvent, StoredEventSingle } from "./Event.js"
+export {
+	withAncestors,
+	type AncestorError,
+	type Ancestors,
+	type GhostNode,
+	type WithAncestors,
+} from "./Ancestors.js"
 
 // Not exported by any entry point (DR-15, T43): sync and its ports, the
 // replicator, the push scheduler, leases, and the relational and in-memory
