@@ -13,6 +13,7 @@
 import { Effect, Schema as S, Stream } from "effect"
 
 import { CommandRegistry } from "../src/CommandRegistry.js"
+import * as Requirement from "../src/Requirement.js"
 import { DraftEventChain } from "../src/DraftEventChain.js"
 import { EventStore } from "../src/GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../src/GraphEventStoreClientMemory.js"
@@ -35,7 +36,7 @@ const registry = libraryRegistry
 
 // ---------------------------------------------------------------------------
 // 2. Commands: one invariant ("a book can have at most one open loan"),
-//    expressed as a payload-based precondition, not as aggregate state.
+//    expressed as a payload-based requirement, not as aggregate state.
 // ---------------------------------------------------------------------------
 
 const cmdRegistry = new CommandRegistry(registry)
@@ -45,8 +46,7 @@ const openLoansForBook = (book: string) =>
 		tracesTo: { BookAdded: [book as EventIdBrand<"BookAdded">] },
 	})
 
-const BookIsAvailable = cmdRegistry
-	.definePrecondition({
+const BookIsAvailable = Requirement.make(cmdRegistry, {
 		name: "Book is available",
 		description: "The book has no open loan (a BookLoaned with no matching BookReturned).",
 		errorTypeName: "BookAlreadyLoaned",
@@ -118,7 +118,7 @@ const program = Effect.gen(function* () {
 
 	// Tom tries to borrow the same (still out) book — a genuinely different
 	// fact (a different member), so it is not deduplicated by content address;
-	// the "Book is available" precondition rejects it instead.
+	// the "Book is available" requirement rejects it instead.
 	const secondAttempt = yield* commands.commands.LoanBook
 		.execute({ book: namedIds.book, member: namedIds.tom })
 		.pipe(Effect.provideService(EventStore, store))

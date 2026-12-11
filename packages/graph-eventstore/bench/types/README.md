@@ -5,7 +5,7 @@
 Cases, then Fleet, Depots, Billing, Customs, Routing…) scaled to N tags in D domains with RouteLab's counts (6% of
 tags in a root domain, 80% of events with an `actor` backlink to it, 2.1 backlinks a tag, a quarter of the rest
 crossing domains, one union in ten, 3–8 payload fields of ten kinds, a revision on one tag in 50, commutativity rules
-on about 17% of tags, three commands per four tags with a lineage precondition on one in five; RouteLab's registry
+on about 17% of tags, three commands per four tags with a lineage requirement on one in five; RouteLab's registry
 itself stays out, DR-17), in one of three definition styles (`chained`: today's `.add`; `literal`:
 `defineEvents({...})`; `classes`: a class per event, prototypes in `styles.ts`) and two forms (`one` registry, or
 `modules` per domain with per-tag imports, `compose.ts` from

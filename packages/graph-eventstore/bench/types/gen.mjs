@@ -166,6 +166,7 @@ export function generate({ style, form, N, D, out, features = [] }) {
 		const lines = [
 			`import { Effect, Schema as S, Stream } from "effect"`,
 			`import { CommandRegistry } from "${LIB}/CommandRegistry.js"`,
+			`import * as Requirement from "${LIB}/Requirement.js"`,
 			`import type { EventIdBrand } from "${LIB}/GraphNode.js"`,
 			`import { makeLineageEventFilter } from "${LIB}/LineageEventFilter.js"`,
 			regImport,
@@ -179,12 +180,12 @@ export function generate({ style, form, N, D, out, features = [] }) {
 			const keys = Object.keys(e.links)
 			let req = ""
 			if (i % 5 === 1 && keys.length > 0) {
-				// A lineage precondition on every fifth command (RouteLab: 114 for 243). Its key is the parent's
+				// A lineage requirement on every fifth command (RouteLab: 114 for 243). Its key is the parent's
 				// tag, or an imported tag when the parent crosses a domain.
 				const k = keys[0]
 				const parent = first(e.links[k])
 				lines.push(
-					`const pre${dom.d}_${i} = cmd${dom.d}\n\t.definePrecondition({ name: "unique ${e.tag}", description: "no other ${e.tag} under the same parent", errorTypeName: "Duplicate${e.tag}", defaultMessage: "exists" })\n\t.input(S.Struct({ parent: S.String, name: S.String }))\n\t.filters(({ parent }) => ({ siblings: makeLineageEventFilter(${regName}, "${e.tag}", { tracesTo: { ${parent}: [parent as EventIdBrand<"${parent}">] } }) }))\n\t.validate((input, context) => Effect.map(Stream.runCollect(context.siblings), (rows) => rows.every((row) => row.payload !== undefined && input.name !== "")))`
+					`const pre${dom.d}_${i} = Requirement.make(cmd${dom.d}, { name: "unique ${e.tag}", description: "no other ${e.tag} under the same parent", errorTypeName: "Duplicate${e.tag}", defaultMessage: "exists" })\n\t.input(S.Struct({ parent: S.String, name: S.String }))\n\t.filters(({ parent }) => ({ siblings: makeLineageEventFilter(${regName}, "${e.tag}", { tracesTo: { ${parent}: [parent as EventIdBrand<"${parent}">] } }) }))\n\t.validate((input, context) => Effect.map(Stream.runCollect(context.siblings), (rows) => rows.every((row) => row.payload !== undefined && input.name !== "")))`
 				)
 				req = `\n\t.require("unique", pre${dom.d}_${i}, (p) => ({ parent: p.${k}, name: p.name }))`
 			}

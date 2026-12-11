@@ -1,8 +1,7 @@
 import { CommandBuilder } from "./CommandBuilder.js"
-import { PreconditionBuilder } from "./DomainPrecondition.js"
 
 import type { CommandDefinition, CommandMetadata, NoHandler } from "./CommandBuilder.js"
-import type { PreconditionOutcome } from "./DomainPrecondition.js"
+import type * as Requirement from "./Requirement.js"
 import type { EmittableTag, SealedEventRegistry } from "./EventRegistry.js"
 import type {
 	EventNotFoundError,
@@ -21,15 +20,15 @@ import type { Effect, Option, Schema as S, Stream } from "effect"
 
 // --- Types & Metadata ---
 
-export interface PreconditionMetadata {
+export interface RequirementMetadata {
 	readonly name: string
 	readonly description: string
 	readonly errorTypeName: string
 	readonly defaultMessage: string
 	/**
-	 * More errors the rule refuses with, for a precondition that checks several
+	 * More errors the rule refuses with, for a requirement that checks several
 	 * rules over one read (each keeps its own error type and message). A
-	 * `PreconditionViolated` names one by its `errorTypeName`; unnamed, the
+	 * `Requirement.Refused` names one by its `errorTypeName`; unnamed, the
 	 * refusal is `errorTypeName` above.
 	 */
 	readonly alsoRefusesWith?: ReadonlyArray<{
@@ -76,11 +75,11 @@ export interface FactReader<EReg extends SealedEventRegistry> {
  * of another registry may `.require` it (R04): at run time it is filters and
  * a function evaluated by the one store.
  */
-export interface PreconditionDescription<
+export interface RequirementDescription<
 	I,
 	EReg extends SealedEventRegistry,
 	Filters extends Record<string, FilterExpr<EReg>>,
-	Metadata extends PreconditionMetadata = PreconditionMetadata,
+	Metadata extends RequirementMetadata = RequirementMetadata,
 > {
 	readonly _tag: "Global"
 	readonly metadata: Metadata
@@ -100,7 +99,7 @@ export interface PreconditionDescription<
 			readonly validate: (
 				input: I,
 				context: MaterializedContext<EReg, Filters>
-			) => Effect.Effect<PreconditionOutcome>
+			) => Effect.Effect<Requirement.Outcome>
 		},
 		never,
 		never
@@ -109,32 +108,32 @@ export interface PreconditionDescription<
 
 /**
  * LAYER 2: The Binding
- * Made by a command's `.require(key, precondition, map)`. Allows static
- * introspection. `EReg` is the precondition's registry, which need not be
+ * Made by a command's `.require(key, requirement, map)`. Allows static
+ * introspection. `EReg` is the requirement's registry, which need not be
  * the command's (R04).
  */
-export interface BoundPrecondition<
+export interface BoundRequirement<
 	Payload,
 	I,
 	EReg extends SealedEventRegistry,
 	Filters extends Record<string, FilterExpr<EReg>>,
-	Metadata extends PreconditionMetadata = PreconditionMetadata,
+	Metadata extends RequirementMetadata = RequirementMetadata,
 > {
-	readonly description: PreconditionDescription<I, EReg, Filters, Metadata>
+	readonly description: RequirementDescription<I, EReg, Filters, Metadata>
 	readonly map: (payload: Payload) => I
 }
 
 /** A bound requirement of any registry, for use in Requirements constraints. */
-export type AnyBoundPrecondition = BoundPrecondition<
+export type AnyBoundRequirement = BoundRequirement<
 	unknown,
 	unknown,
 	any,
 	any,
-	PreconditionMetadata
+	RequirementMetadata
 >
 
-/** The error type names a precondition's metadata declares: its own and `alsoRefusesWith`'s. */
-export type ErrorTypeNamesOf<M extends PreconditionMetadata> =
+/** The error type names a requirement's metadata declares: its own and `alsoRefusesWith`'s. */
+export type ErrorTypeNamesOf<M extends RequirementMetadata> =
 	| M["errorTypeName"]
 	| (M extends {
 			readonly alsoRefusesWith: ReadonlyArray<{ readonly errorTypeName: infer E extends string }>
@@ -143,7 +142,7 @@ export type ErrorTypeNamesOf<M extends PreconditionMetadata> =
 			: never)
 
 /** The error type names every bound requirement of a command may refuse with. */
-export type RequirementErrors<Bound extends Record<string, AnyBoundPrecondition>> = {
+export type RequirementErrors<Bound extends Record<string, AnyBoundRequirement>> = {
 	[K in keyof Bound]: ErrorTypeNamesOf<Bound[K]["description"]["metadata"]>
 }[keyof Bound]
 
@@ -166,8 +165,8 @@ export type MaterializedContext<
  * The contexts of a command's requirements, one per requirement key, each
  * typed by its requirement's own registry (R04), not the command's.
  */
-export type CombinedContext<Bound extends Record<string, AnyBoundPrecondition>> = {
-	readonly [Name in keyof Bound]: Bound[Name] extends BoundPrecondition<
+export type CombinedContext<Bound extends Record<string, AnyBoundRequirement>> = {
+	readonly [Name in keyof Bound]: Bound[Name] extends BoundRequirement<
 		any,
 		any,
 		infer PReg,
@@ -216,14 +215,6 @@ export class CommandRegistry<
 		commands: Commands = {} as Commands
 	) {
 		this.commands = Object.freeze({ ...commands })
-	}
-
-	/**
-	 * Starts a precondition typed by this registry. A command of another
-	 * registry may `.require` it (R04).
-	 */
-	definePrecondition<const M extends PreconditionMetadata>(metadata: M) {
-		return new PreconditionBuilder<unknown, EReg, {}, M>(metadata)
 	}
 
 	/**
@@ -298,13 +289,13 @@ export type InputEncodedOf<R, N extends CommandName<R>> = S.Codec.Encoded<
 
 /**
  * The error type names command `N`'s requirements may refuse it with (each
- * a `PreconditionViolationError`'s `errorTypeName`, or a violation's); `never`
+ * a `RequirementFailed`'s `errorTypeName`, or a violation's); `never`
  * for a command without requirements.
  */
 export type ErrorsOf<R, N extends CommandName<R>> = DefinitionOf<
 	R,
 	N
->["preconditionErrors"][number]["errorTypeName"]
+>["requirementErrors"][number]["errorTypeName"]
 
 /** The tags command `N` declares in `.emits([...])`. */
 export type EmitsOf<R, N extends CommandName<R>> = DefinitionOf<R, N>["emits"][number]

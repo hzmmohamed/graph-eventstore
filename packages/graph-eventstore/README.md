@@ -226,16 +226,15 @@ it on the 0.1 store contract.
 
 A `CommandRegistry` wraps an `EventRegistry` and gives you declarative
 commands: an input schema, named `.require(...)` invariants (reusable
-preconditions, each its own lineage-filtered read), and a handler that
+requirements, each its own lineage-filtered read), and a handler that
 builds a `DraftEventChain`.
 
 ```ts
-import { CommandRegistry, type ErrorsOf, type InputOf } from "graph-eventstore"
+import { CommandRegistry, Requirement, type ErrorsOf, type InputOf } from "graph-eventstore"
 
 const cmdRegistry = new CommandRegistry(registry)
 
-const BookIsAvailable = cmdRegistry
-	.definePrecondition({
+const BookIsAvailable = Requirement.make(cmdRegistry, {
 		name: "Book is available",
 		description: "The book has no open loan.",
 		errorTypeName: "BookAlreadyLoaned",
@@ -246,7 +245,7 @@ const BookIsAvailable = cmdRegistry
 	.validate((_input, context) =>
 		Effect.gen(function* () {
 			const rows = yield* Stream.runCollect(context.loans)
-			return rows.length === 0 // true passes, false (or a PreconditionViolated) rejects
+			return rows.length === 0 // true passes, false (or a Requirement.Refused) rejects
 		})
 	)
 
@@ -272,12 +271,12 @@ type LoanErrors = ErrorsOf<typeof commands, "LoanBook"> // "BookAlreadyLoaned"
 // EmitsOf<…> is "BookLoaned"; ReplyOf<…> is the `.reply(schema)` type, `undefined` here.
 ```
 
-A command may `.require` a precondition defined against another registry
+A command may `.require` a requirement defined against another registry
 (a rule one domain owns over its own tags): it runs over the one store, and
-its context in the handler is typed by the precondition's registry.
+its context in the handler is typed by the requirement's registry.
 
-A precondition's filtered reads are **deduplicated and memoized** within one
-command execution: two preconditions (or a precondition and a `.query()`)
+A requirement's filtered reads are **deduplicated and memoized** within one
+command execution: two requirements (or a requirement and a `.query()`)
 that read the same lineage filter read it once, not twice. Invariants only
 ever see the command's **payload** plus whatever their filters pull from the
 store — this is the rule of thumb for the whole library: _if it's about
@@ -351,7 +350,7 @@ its own additions: content-addressed ids, typed backlinks, a transitive lineage
 index). Read these first:
 
 - [True Agility Requires Event Sourcing](https://ralfwestphal.substack.com/p/true-agility-requires-event-sourcing): why aggregates and a single model block incremental development, and why events don't.
-- [Command Context Consistency](https://ralfwestphal.substack.com/p/command-context-consistency): each command defines the slice of history it must be consistent with, instead of an aggregate boundary. This is the model behind the command registry and its preconditions.
+- [Command Context Consistency](https://ralfwestphal.substack.com/p/command-context-consistency): each command defines the slice of history it must be consistent with, instead of an aggregate boundary. This is the model behind the command registry and its requirements.
 - [Slice me nice](https://ralfwestphal.substack.com/p/slice-me-nice): features as command and query slices that share only the event stream.
 - [Scoping Events](https://ralfwestphal.substack.com/p/scoping-events): hierarchical chains of events instead of domain models. Events reference the events that scope them, which became this library's backlinks and its event DAG.
 

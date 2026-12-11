@@ -109,15 +109,15 @@ Every event (except root events) has backlinks to parent events:
 - ✅ Scope — lineage traces to creation events, and `commutes` rules keep linked parents in one scope
 - ✅ Chain order — a chain's events reference events earlier in it
 
-**Preconditions enforce (via CommandRegistry):**
-- ✅ Negatives and current state — "still in the network", "this assertion stands", "the project is paused", "its current name". Each is defined **once**, in `packages/commands/src/lineage.ts` (a `{ filters, fold }` pair: `inNetwork`, `directionInNetwork`, `assertionStands` / `standing`, `projectStanding`, `latestAttribute`, `currentTrace`); a precondition or handler uses the fold, never re-derives the fact
+**Requirements enforce (via CommandRegistry):**
+- ✅ Negatives and current state — "still in the network", "this assertion stands", "the project is paused", "its current name". Each is defined **once**, in `packages/commands/src/lineage.ts` (a `{ filters, fold }` pair: `inNetwork`, `directionInNetwork`, `assertionStands` / `standing`, `projectStanding`, `latestAttribute`, `currentTrace`); a requirement or handler uses the fold, never re-derives the fact
 - ✅ Uniqueness — Segment names unique within a zone
 - ✅ Cardinality — Min/max constraints on collections
 - ✅ Payload validation — Business rules on field values
 
-**Observations pass no preconditions.** A device's observation is scoped by its backlinks, never checked against the plan, so read models are total over any well-formed DAG: projectors treat double starts and double departures as expected input.
+**Observations pass no requirements.** A device's observation is scoped by its backlinks, never checked against the plan, so read models are total over any well-formed DAG: projectors treat double starts and double departures as expected input.
 
-**Rule of thumb:** If it's about which events exist and how they link → the DAG enforces it. If it's about what has happened since (an ending, a retraction, a later correction) or about payload contents → a precondition enforces it, through the shared fold.
+**Rule of thumb:** If it's about which events exist and how they link → the DAG enforces it. If it's about what has happened since (an ending, a retraction, a later correction) or about payload contents → a requirement enforces it, through the shared fold.
 
 ### The Why-Field: `reason` or `note`
 

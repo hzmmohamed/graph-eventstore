@@ -40,7 +40,7 @@ often it is passed. The store's own types were not prototyped here; T30 should r
 ## Per feature
 
 The budget: a command file using the feature costs under twice the same file without it (instantiations; the
-fixtures use the feature once per command, about five times RouteLab's density of preconditions, so it is an upper
+fixtures use the feature once per command, about five times RouteLab's density of requirements, so it is an upper
 bound). Where today's chain is over budget, the cause is the chain's registry type (an intersection of one member
 per `.add`): any type that maps over the events (lineage, event unions) pays about 2.2 million instantiations there
 and under 0.1 million on the literal's flat mapped type. The fallback for each feature is therefore "change the

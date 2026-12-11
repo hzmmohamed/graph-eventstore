@@ -260,9 +260,9 @@ export type UndecodableReason = "UNKNOWN_TAG" | "PAYLOAD" | "READ"
  *
  * A read reports it only to a caller that asks (`ReadOptions.onUndecodable`,
  * `SubscribeOptions.onUndecodable`): the projector runtimes, which record it,
- * skip it and continue. Every other read (commands' precondition reads,
+ * skip it and continue. Every other read (commands' requirement reads,
  * `getById`, a ghost `fetch`) still fails, with the named defect
- * {@link StoredPayloadUndecodable}: a precondition read over a history with a
+ * {@link StoredPayloadUndecodable}: a requirement read over a history with a
  * hole could pass an invariant it should fail.
  */
 export class UndecodableEvent extends Data.TaggedClass("UndecodableEvent")<{
