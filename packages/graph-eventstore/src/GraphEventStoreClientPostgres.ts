@@ -1355,10 +1355,11 @@ export const make = <Reg extends SealedEventRegistry>(
 					)
 				)
 
+				// The compiled text, not `query.raw`: that would run the statement again.
 				yield* Effect.logDebug("All payload where statements", {
 					filterCount: filters.length,
 					statements: payloadWhereFragments.map((f) => compileFragment(f, "pg")),
-					query: yield* query.raw.pipe(Effect.catch(() => Effect.void)),
+					query: query.compile()[0],
 				})
 
 				return Number(result[0]["count"])
@@ -1443,32 +1444,27 @@ export const make = <Reg extends SealedEventRegistry>(
 
 				let resultCount = 0
 
+				// Logged once per query, before it runs, and only at Debug: the
+				// compiled text, not `query.raw` (which would run the statement
+				// again), and no per-row work.
 				yield* Effect.logDebug("All payload where statements", {
 					filterCount: filters.length,
 					statements: payloadWhereFragments.map((f) => compileFragment(f, "pg")),
-					query: yield* query.raw.pipe(Effect.catch(() => Effect.void)),
+					query: query.compile()[0],
+					payloadFilters: payloadFilterInfo.map((info) => ({
+						eventTag: info.eventTag,
+						payloadPredicate: info.payloadPredicate,
+						introspectedSchema: info.schema,
+					})),
+				})
+				yield* Effect.logDebug("Starting queryStream", {
+					eventTag: allEventTags,
+					hasLineageFilter: allAncestors.length > 0,
+					ancestorCount: allAncestors.length,
+					atSequence: maxSequenceNumber,
 				})
 
 				return query.stream.pipe(
-					Stream.tap(() =>
-						Effect.gen(function* () {
-							// Log payload filter composition details
-							for (const info of payloadFilterInfo) {
-								yield* Effect.logDebug("Composed payload where clause", {
-									eventTag: info.eventTag,
-									payloadPredicate: JSON.stringify(info.payloadPredicate),
-									introspectedSchema: JSON.stringify(info.schema),
-								})
-							}
-
-							yield* Effect.logDebug("Starting queryStream", {
-								eventTag: allEventTags,
-								hasLineageFilter: allAncestors.length > 0,
-								ancestorCount: allAncestors.length,
-								atSequence: maxSequenceNumber,
-							})
-						})
-					),
 					Stream.mapEffect((row) => decodeEntry(row)),
 					// A row that does not decode is reported and left out when the
 					// caller asks (`readOptions.onUndecodable`); otherwise the read
