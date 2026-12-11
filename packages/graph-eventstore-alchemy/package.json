@@ -71,6 +71,7 @@
 		"alchemy": ">=2.0.0-beta.88 <2.0.0-beta.89",
 		"effect": "^4.2.1",
 		"graph-eventstore": "workspace:^",
+		"graph-eventstore-api": "workspace:^",
 		"graph-eventstore-postgres": "workspace:^",
 		"graph-eventstore-testing": "workspace:^",
 		"pg": "^8.16.3"
@@ -91,6 +92,7 @@
 		"alchemy": "2.0.0-beta.88",
 		"effect": "4.2.1",
 		"graph-eventstore": "workspace:*",
+		"graph-eventstore-api": "workspace:*",
 		"graph-eventstore-postgres": "workspace:*",
 		"graph-eventstore-testing": "workspace:*",
 		"pg": "^8.16.3",

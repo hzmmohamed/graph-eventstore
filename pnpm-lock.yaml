@@ -230,6 +230,9 @@ importers:
       graph-eventstore-alchemy:
         specifier: workspace:*
         version: link:../../packages/graph-eventstore-alchemy
+      graph-eventstore-api:
+        specifier: workspace:*
+        version: link:../../packages/graph-eventstore-api
       graph-eventstore-postgres:
         specifier: workspace:*
         version: link:../../packages/graph-eventstore-postgres
@@ -382,6 +385,9 @@ importers:
       graph-eventstore:
         specifier: workspace:*
         version: link:../graph-eventstore
+      graph-eventstore-api:
+        specifier: workspace:*
+        version: link:../graph-eventstore-api
       graph-eventstore-postgres:
         specifier: workspace:*
         version: link:../graph-eventstore-postgres
