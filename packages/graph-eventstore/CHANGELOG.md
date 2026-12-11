@@ -88,6 +88,13 @@ has used in production since 2026. Not yet published to npm — see README
   - `concat` refuses chains built on different registry types at compile time,
     as `concatAll` did.
 
+### Fixed
+
+- The Postgres store's `queryStream` and `queryCount` run their statement once
+  (B5, T05): a debug log evaluated `query.raw`, which ran it a second time. The
+  log now carries the compiled SQL text, and `queryStream` logs its predicate
+  details once per query instead of stringifying them for every row.
+
 ### Known gaps before a real release
 
 See the README's "Status" section for the full list (workspace-only
