@@ -817,6 +817,9 @@ R01, R02, R03 and R04 can start today.
 
 ## 11. Open questions for the owner
 
+> **Decided 2026-12-11** (questions 1–3, and "requirements" for invariants): see
+> [`../decisions/2026-12-domains-and-vocabulary.md`](../decisions/2026-12-domains-and-vocabulary.md). Question 4 stays open.
+
 1. **Keep `group` or rename it `domain`?** T11 already makes it an optional label. R01 works with either name.
    Renaming is free now and awkward after publication.
 2. **Should a module be able to hide tags** (an `internal` mark that `use` refuses)? The proposal says no for now:
