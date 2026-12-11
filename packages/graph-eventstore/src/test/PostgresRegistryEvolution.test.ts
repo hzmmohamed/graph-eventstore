@@ -218,7 +218,7 @@ describePg("Postgres: addBacklink migrations", () => {
 			expect(Arr.map(first.result, (t) => view(t as unknown as Trip))).toEqual(expected)
 			expect(Arr.map(second.result, (t) => view(t as unknown as Trip))).toEqual(expected)
 			expect(expected[0]?.network).toBe(network.id)
-			expect(expected[0]?.originRoute).toEqual(Option.some(route.id))
+			expect(expected[0]?.originRoute).toBe(route.id)
 
 			// The migration cache: kept within a store, up to its capacity.
 			const twice = (capacity?: number) =>
