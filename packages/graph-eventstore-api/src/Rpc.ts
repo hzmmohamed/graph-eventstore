@@ -139,7 +139,8 @@ export type QueryRpc<Q extends AnyQuery> = Rpc.Rpc<
 
 // --- Procedures ---
 
-const commandFailure = S.Union([
+/** How a command fails on the wire: the catalogue's tags it can answer with. */
+export const commandFailure = S.Union([
 	RequirementFailed,
 	InvalidInput,
 	ConflictRetryExhausted,
