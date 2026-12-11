@@ -526,6 +526,7 @@ flowchart LR
 #### V01. History generator from the registry
 
 - **Milestone** 0.1 · **size** L · **depends on** T03, T11 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **First half done in PR37:** `src/laws/History.ts` (internal; no entry exports `laws/` until T46): the `HistoryPlan` type (tags, parents as indices of earlier events, payload seeds, logical times) and `arbitrary(registry, { maxEvents, maxRootsPerTag, sharing })`, interpreting raw fast-check choices so every shrink is still a well-formed plan. Deprecated tags never appear; optional and union backlinks; `{ pathA, pathB }` and `{ convergesTo, via }` rules hold by choosing the meeting ancestor (or a way to skip the rule) first. Optional keys `addBacklink` added are always filled when they can be, since the plan cannot run `migrate` to see what readers derive. `src/laws/History.test.ts`: 500 runs per fixture (library, `unionCommutativityContract.ts`'s registry, library with a deprecated tag).
 
 #### V02. Linear extensions: enumerate, sample, reduce to one swap
 
