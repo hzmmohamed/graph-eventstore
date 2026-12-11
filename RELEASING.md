@@ -53,7 +53,29 @@ against the base branch and no new `.changeset/*.md` was added, it fails and nam
 - A CI check compares the licences of the dependency tree with an allowlist: MIT, Apache-2.0, ISC, BSD.
   `effect-wide-event` is the known open question (DR-31).
 
-The release workflow that does this is REL03; package names are REL02 (owner action).
+The release workflow ([`.github/workflows/release.yml`](.github/workflows/release.yml), REL03) does this:
+
+- **Every pull request** runs the licence check and a dry run: the versions `changeset version` would write, which
+  of them are not on npm yet, and what `pnpm publish` would upload (the job summary).
+- **On `main`**, once the repository variable `RELEASE_ENABLED` is `true`, changesets opens or updates a
+  "chore: version packages" pull request while changesets are pending. Merging it is the release: the next run
+  publishes every package whose version is not on npm (`pnpm release`: `pnpm -r publish --provenance`, then
+  `changeset tag`), through npm trusted publishing (GitHub OIDC, no token). Until `RELEASE_ENABLED` is set, `main`
+  runs the dry run.
+- **By hand** (`workflow_dispatch`): the dry run, and a check that npm accepts this workflow as each package's
+  trusted publisher (the OIDC exchange `npm publish` makes, without publishing).
+
+The packages stay at version `0.0.0` in the repository until the first version pull request, so its `minor`
+changesets make the first release `0.1.0`.
+
+The licence check is [`scripts/licence-check.ts`](scripts/licence-check.ts) (`pnpm licence-check`, which also runs
+its test): the production dependency tree, each package's own licence and its direct peers against the allow-list
+(MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0; an `OR` expression passes when one side does). A package that
+fails is replaced, or added to `EXCEPTIONS` in the script with the decision that allows it.
+
+Before the first release the owner: reserves the package names (REL02, OA-2); adds `release.yml` as each package's
+trusted publisher on npmjs.com (OA-3), then runs the workflow by hand to see npm accept it; allows GitHub Actions to
+create pull requests (Settings → Actions → General); and sets `RELEASE_ENABLED` to `true`.
 
 ## Supported runtimes
 
