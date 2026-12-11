@@ -10,7 +10,7 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 - **MCP**: `tool-error` is a tool result with `isError: true` carrying the error's tagged JSON; `internal-error` is a JSON-RPC internal error.
 - **Sync verdict**: what a submitted chain gets when this error refuses it (`—`: sync never returns it).
 
-50 tags.
+51 tags.
 
 ## definition
 
@@ -55,6 +55,12 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 | `ConflictRetryExhausted` | expected | yes | yes | 409 | tool-error | — | A command's append conflicted with a concurrent one more often than its retries allow (the public name of `OptimisticLockError`). | `src/Rpc.ts` (`.`) |
 | `RequirementFailed` | expected | no | yes | 409 | tool-error | — | The command's requirements refused it; `violations` lists each failed requirement. | `src/CommandBuilder.ts` (`.`) |
 | `UndeclaredEventEmitted` | defect | no | yes | 500 | internal-error | — | A handler's chain holds a tag its command does not declare in `.emits([...])`. | `src/CommandBuilder.ts` (`.`) |
+
+## query
+
+| Tag | Kind | Retryable | Public | HTTP | MCP | Sync verdict | Meaning | Source (entry points) |
+|---|---|---|---|---|---|---|---|---|
+| `PositionAhead` | expected | no | yes | 409 | tool-error | — | A read-your-writes token (`Queries.run(…, { after })`) names a position past the store's head: not one this store issued, so it is refused at once rather than waited on. | `src/Position.ts` (`.`) |
 
 ## sync
 

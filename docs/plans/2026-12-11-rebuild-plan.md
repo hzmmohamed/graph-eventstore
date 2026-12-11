@@ -749,6 +749,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** S · **depends on** Q02, T32, T27a · **detail** [`architecture/queries.md`](../architecture/queries.md) §3–4
 - **Review round 2:** Trimmed (R2C-18): on one store `run(q, p, { after: token })` needs no waiting. The live engine (`Queries.watch`) moves to U03 in 0.2 with its first consumers.
+- **Done in PR70:** `Queries.run(q, p, { after: token })` takes a `CommitToken` (`{ position }`: a command's `CommandSuccess` or an append's result is one), checks the token's position against the head with `positionAtOrBefore` (`@internal`, `Position.ts`) and reads at the head. A token past the head fails with `PositionAhead` (new, in the error catalogue, layer `query`); one naming another store instance, or not decoding, with `PositionFromAnotherInstance` (the unknown-source error); both before any read. `after` and `upTo` are exclusive (`RunAfter` / `RunUpTo`), and only the `after` overload carries `PositionAhead`. `queryContract.ts` runs the three cases on memory, SQLite and Postgres. Q03 is done.
 
 #### V03. Store laws: convergence, conformance, contract, evolution
 

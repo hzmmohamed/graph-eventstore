@@ -65,6 +65,42 @@ export class PositionFromAnotherInstance extends Schema.TaggedError<PositionFrom
 }
 
 /**
+ * A read-your-writes token naming a position past the store's head
+ * (`docs/architecture/queries.md` §4): a position this store has not reached,
+ * so not one it issued (a forged token, or one from a store restored to an
+ * earlier point). Refused at once, never waited on.
+ */
+export class PositionAhead extends Schema.TaggedError<PositionAhead>()("PositionAhead", {
+	/** The position the token names. */
+	position: Position,
+	/** The store's head when the token was refused. */
+	head: Position,
+}) {
+	get message() {
+		return "a read-your-writes token names a position past this store's head"
+	}
+}
+
+/**
+ * @internal. Whether `position` is at or before `head`, a position the store
+ * just issued for its head: fails with {@link PositionAhead} when it is past
+ * it, and with {@link PositionFromAnotherInstance} when it names another
+ * store instance or does not decode (a source this store does not know). A
+ * position without an instance (`sequencePosition`) is read as the head's own.
+ */
+export const positionAtOrBefore = (
+	position: Position,
+	head: Position
+): Result.Result<void, PositionAhead | PositionFromAnotherInstance> => {
+	const own = decodePosition(head)
+	if (Option.isNone(own)) throw new Error(`a store issued a head position it cannot read: ${head}`)
+	const storeInstance = own.value.instance ?? ""
+	return Result.flatMap(positionSequence(position, storeInstance), (seq) =>
+		seq <= own.value.seq ? Result.void : Result.fail(new PositionAhead({ position, head }))
+	)
+}
+
+/**
  * A sequence store's position AFTER `seq`: the `Sequenced` capability's way
  * back from a number to a position. Exported only from the Postgres, SQLite
  * and memory entry points, so that store-specific code can build its own

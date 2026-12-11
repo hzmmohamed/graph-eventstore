@@ -11,7 +11,7 @@ import { libraryRegistry } from "./conformance/libraryRegistry.js"
 
 import type { EventStoreReader, PersistedStorageError } from "../GraphEventStoreClient.js"
 import type { EventIdBrand } from "../GraphNode.js"
-import type { Position, PositionFromAnotherInstance } from "../Position.js"
+import type { Position, PositionAhead, PositionFromAnotherInstance } from "../Position.js"
 import type { Answer } from "../Queries.js"
 import type { AnswerOf, ParamsOf } from "../Query.js"
 
@@ -102,6 +102,17 @@ const run: Effect.Effect<
 const frontier: Position = null as unknown as Answer<number>["frontier"]
 void frontier
 void run
+
+// Read-your-writes (Q03): a command's result is a token; only `after` can fail with `PositionAhead`.
+declare const token: { readonly position: Position; readonly ids: ReadonlyArray<string> }
+const afterRun: Effect.Effect<
+	Answer<number>,
+	PersistedStorageError | PositionFromAnotherInstance | PositionAhead,
+	EventStoreReader
+> = Queries.run(OpenCount, { book }, { after: token })
+void afterRun
+// @ts-expect-error -- `after` and `upTo` are exclusive: an answer as of a frontier may miss the write
+Queries.run(OpenCount, { book }, { after: token, upTo: frontier })
 
 // @ts-expect-error -- the parameter is a book id, not a loan id
 Queries.run(OpenCount, { book: null as unknown as EventIdBrand<"BookLoaned"> })
