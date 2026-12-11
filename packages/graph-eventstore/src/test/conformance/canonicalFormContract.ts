@@ -117,7 +117,6 @@ export const describeCanonicalFormContract = (subject: ConformanceStore) =>
 			it.effect("refuses an NFD string with PayloadNotCanonical although its id matches, and stores nothing", () =>
 				run(
 					Effect.gen(function* () {
-						const store = yield* EventStore
 						const inbox = yield* SyncInbox
 						const event = sent({ name: NFD })
 						const error = yield* inbox.insertReplicatedEvent(event).pipe(Effect.flip)
@@ -130,7 +129,6 @@ export const describeCanonicalFormContract = (subject: ConformanceStore) =>
 			it.effect("refuses U+0000, a lone surrogate and a rev that is not a revision, before hashing", () =>
 				run(
 					Effect.gen(function* () {
-						const store = yield* EventStore
 						const inbox = yield* SyncInbox
 						const intact = sent({ name: "x" })
 						const cases: ReadonlyArray<readonly [FetchEventResponse, string, string]> = [
@@ -167,7 +165,6 @@ export const describeCanonicalFormContract = (subject: ConformanceStore) =>
 			it.effect("replicateFromRemote refuses a remote's non-canonical event", () =>
 				run(
 					Effect.gen(function* () {
-						const store = yield* EventStore
 						const inbox = yield* SyncInbox
 						const event = sent({ name: NFD })
 						const error = yield* inbox.replicateFromRemote(event.id).pipe(

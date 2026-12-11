@@ -163,7 +163,6 @@ describe("SQLite filter compiler (T23)", () => {
 				return { ids, events }
 			}).pipe(Effect.provide(sqliteLayer()))
 			const reads = yield* Effect.gen(function* () {
-				const store = yield* EventStore
 				const inbox = yield* SyncInbox
 				for (const event of source.events)
 					yield* inbox.insertReplicatedEvent({

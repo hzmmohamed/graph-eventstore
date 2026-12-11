@@ -159,7 +159,6 @@ export const describeDeleteContract = (subject: ConformanceStore) =>
 
 		it.effect.skipIf(unable)("refuses an event with a stored descendant, unless the descendant goes too", () =>
 			Effect.gen(function* () {
-				const store = yield* EventStore
 				const queue = yield* SyncQueue
 				const prunable = yield* Prunable
 				const { network, item, fix1, fix2, draft } = yield* seed

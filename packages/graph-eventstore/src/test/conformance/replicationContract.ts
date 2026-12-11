@@ -96,7 +96,6 @@ export const describeReplicationContract = (subject: ConformanceStore) =>
 			it.effect("re-hashes before the already-held shortcut", () =>
 				run(
 					Effect.gen(function* () {
-						const store = yield* EventStore
 						const inbox = yield* SyncInbox
 						yield* inbox.insertReplicatedEvent(root)
 						const error = yield* (yield* SyncInbox)
@@ -112,7 +111,6 @@ export const describeReplicationContract = (subject: ConformanceStore) =>
 			it.effect("refuses an event whose tag the registry does not declare", () =>
 				run(
 					Effect.gen(function* () {
-						const store = yield* EventStore
 						const inbox = yield* SyncInbox
 						const unknown = remoteEvent("Unknown", { name: "u" }, {})
 						const error = yield* inbox.insertReplicatedEvent(unknown).pipe(Effect.flip)
@@ -177,7 +175,6 @@ export const describeReplicationContract = (subject: ConformanceStore) =>
 			it.effect("fetches only what the store does not hold", () =>
 				run(
 					Effect.gen(function* () {
-						const store = yield* EventStore
 						const inbox = yield* SyncInbox
 						yield* inbox.insertReplicatedEvent(root)
 						const { fetcher, fetched } = yield* remote([root, child])
@@ -210,7 +207,6 @@ export const describeReplicationContract = (subject: ConformanceStore) =>
 			it.effect("reports a failed fetch as PersistedStorageError with the remote's error as cause", () =>
 				run(
 					Effect.gen(function* () {
-						const store = yield* EventStore
 						const { fetcher } = yield* remote([])
 						const error = yield* (yield* SyncInbox)
 							.replicateFromRemote(root.id)

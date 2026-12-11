@@ -155,7 +155,6 @@ describePg("Postgres: addBacklink migrations", () => {
 			)
 			// An older build stored them: nothing materialised.
 			yield* Effect.gen(function* () {
-				const store = yield* EventStore
 				const inbox = yield* SyncInbox
 				yield* Effect.forEach([network, route, ...trips], (e) => inbox.insertReplicatedEvent(e), {
 					discard: true,

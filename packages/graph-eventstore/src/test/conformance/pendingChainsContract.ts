@@ -94,7 +94,6 @@ export const describePendingChainsContract = (subject: ConformanceStore) =>
 		it.effect("each chain carries its events as stored, a fresh id and the device", () =>
 			run(
 				Effect.gen(function* () {
-					const store = yield* EventStore
 					const queue = yield* SyncQueue
 					const root = yield* appendRoot("r")
 					const child = yield* appendChild(root, "c")
@@ -162,7 +161,6 @@ export const describePendingChainsContract = (subject: ConformanceStore) =>
 		it.effect("a pending event under a synced parent roots its own chain", () =>
 			run(
 				Effect.gen(function* () {
-					const store = yield* EventStore
 					const queue = yield* SyncQueue
 					const root = yield* appendRoot("r")
 					yield* queue.recordSyncOutcome([root], { _tag: "Synced" })
@@ -179,7 +177,6 @@ export const describePendingChainsContract = (subject: ConformanceStore) =>
 			() =>
 				run(
 					Effect.gen(function* () {
-						const store = yield* EventStore
 						const inbox = yield* SyncInbox
 						const content = { tag: "Root", payload: { name: "remote" }, occurredAt: T0, backlinks: {} }
 						const id = toWireEventId(hashEvent(content))

@@ -75,7 +75,6 @@ describe("Distributed Sync — In-Memory Stores", () => {
 		nodeTest(
 			"should track pending local events",
 			Effect.gen(function* () {
-				const store = yield* EventStore
 				const pendingBefore = yield* pendingEvents
 				yield* seedLibrary
 
@@ -88,7 +87,6 @@ describe("Distributed Sync — In-Memory Stores", () => {
 		nodeTest(
 			"should mark events as synced",
 			Effect.gen(function* () {
-				const store = yield* EventStore
 				const queue = yield* SyncQueue
 				const pendingBefore = yield* pendingEvents
 				const ids = yield* seedLibrary
@@ -314,7 +312,6 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				}).pipe(Effect.provide(storeALayer))
 
 				yield* Effect.gen(function* () {
-					const store = yield* EventStore
 					const inbox = yield* SyncInbox
 					for (const resp of storeAResponses) {
 						yield* inbox.insertReplicatedEvent(resp)
@@ -681,7 +678,6 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				}).pipe(Effect.provide(edgeALayer))
 
 				yield* Effect.gen(function* () {
-					const store = yield* EventStore
 					const inbox = yield* SyncInbox
 					const sequenced = yield* Sequenced
 					for (const resp of edgeAResponses) {

@@ -188,7 +188,6 @@ describe("In-Memory Graph Event Store", () => {
 		storeTest(
 			"should track pending local events",
 			Effect.gen(function* () {
-				const store = yield* EventStore
 				const pendingBefore = yield* pendingEvents
 				yield* seedLibrary
 
@@ -200,7 +199,6 @@ describe("In-Memory Graph Event Store", () => {
 		storeTest(
 			"should mark events as synced",
 			Effect.gen(function* () {
-				const store = yield* EventStore
 				const queue = yield* SyncQueue
 				const pendingBefore = yield* pendingEvents
 				const ids = yield* seedLibrary
