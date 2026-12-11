@@ -12,19 +12,24 @@ What a store needs to prove itself, and what an application's tests can reuse:
 - **The library fixture**: `libraryRegistry` (books, members, loans, returns), `seedLibrary`, `MARY`, `BOOK`.
 - **The laws**, from `graph-eventstore-testing/laws`: `History` (generated histories), `Orders`,
   `OrderIndependence`, `Explore` (the command explorer), `Rules`, `Replicas` (rules under merge) and
-  `StoreLaws`, `Report` (the model report's sections and summary) and `Shrink` (a counterexample made
-  smaller: commands dropped with what depends on them, staleness, payloads).
+  `StoreLaws`, `Report` (the model report's sections and summary), `Shrink` (a counterexample made
+  smaller: commands dropped with what depends on them, staleness, payloads) and `Lock` (the rule lock).
 - **`Verify.model(model, options)`**: every law over one model in one call (the rules on one store, the
   queries' order-independence, the store laws on each store, the rules under merge, seeded walks), with
   the report: *By construction*, *Checked*, *Under merge*, *Reached*, *Sampled*, *Left out*, *Assumed*,
   *Not done*, as text and as a `Schema`-typed summary a gate can read. A pass means the whole check was
   done: a search cut short at its budget fails unless `allow: { truncated: true }`.
   Each broken rule's counterexample is shrunk and printed as a story, with its DAG in Mermaid.
+  With `lock: "./Model.lock.json"` every rule is checked against the model's lock file (name, kind,
+  footprint, merge class, source text): a rule deleted, weakened or downgraded fails with its name.
+  `UPDATE_VERIFY_LOCK=1` rewrites the lock, never under `CI` or `ALCHEMY_PHASE`; the report carries the
+  lock's hash for `Graph.gate`. `require: { byConstruction, underMerge }` pins what must hold.
 - **`Story`**: given a chain, when a command, then the events it appends or its refusal, on a fresh memory
   store, strict about what is not asserted; the model's rules are checked after the last step. A
   counterexample's story, pasted into a test, fails the same way.
 
-The suite runs under vitest with `@effect/vitest` (peer dependencies) and imports nothing Node-only.
+The suite runs under vitest with `@effect/vitest` (peer dependencies) and imports nothing Node-only (the rule lock imports `node:fs` when
+it checks a lock file).
 
 ## Running the suite against a new store
 

@@ -1,0 +1,49 @@
+{
+  "model": "Library",
+  "rules": [
+    {
+      "name": "ABookCanBeLoaned",
+      "kind": "sometimes",
+      "over": "OpenLoans",
+      "forEach": "BookAdded",
+      "param": null,
+      "footprint": [
+        "BookAdded",
+        "BookLoaned",
+        "BookReturned"
+      ],
+      "merge": null,
+      "underMerge": null,
+      "source": "(open) => open === 1"
+    },
+    {
+      "name": "AReturnedLoanStaysReturned",
+      "kind": "stable",
+      "over": "LoanStatus",
+      "forEach": "BookLoaned",
+      "param": null,
+      "footprint": [
+        "BookLoaned",
+        "BookReturned"
+      ],
+      "merge": "required",
+      "underMerge": "holds",
+      "source": "({ before, after }) => before !== \"Returned\" || after === \"Returned\""
+    },
+    {
+      "name": "OneOpenLoanPerBook",
+      "kind": "always",
+      "over": "OpenLoans",
+      "forEach": "BookAdded",
+      "param": null,
+      "footprint": [
+        "BookAdded",
+        "BookLoaned",
+        "BookReturned"
+      ],
+      "merge": "coordinated",
+      "underMerge": "needs-coordination",
+      "source": "(open) => open <= 1"
+    }
+  ]
+}

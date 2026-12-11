@@ -10,10 +10,12 @@
  * - `StoreLaws`: idempotence, order, missing parents, filters, convergence, positions and evolution on a
  *   store layer.
  * - `Report`: the model report's sections and its machine-readable summary (`Verify.model`, V08).
+ * - `Lock`: the rule lock (V09): each rule's name, kind, footprint, merge class and source, compared with a lock file.
  * - `Shrink`: a rule's counterexample made smaller: commands dropped with their dependents, staleness, payloads.
  */
 export * as Explore from "./Explore.js"
 export * as History from "./History.js"
+export * as Lock from "./Lock.js"
 export * as OrderIndependence from "./OrderIndependence.js"
 export * as Orders from "./Orders.js"
 export * as Replicas from "./Replicas.js"

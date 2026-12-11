@@ -4,6 +4,6 @@
 	"graph-eventstore-api": 12,
 	"graph-eventstore-postgres": 8,
 	"graph-eventstore-sqlite": 2,
-	"graph-eventstore-testing": 35,
+	"graph-eventstore-testing": 36,
 	"json-logic-effect": 16
 }

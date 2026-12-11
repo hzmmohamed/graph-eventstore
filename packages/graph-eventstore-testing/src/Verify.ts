@@ -50,7 +50,17 @@
  * (`Story.ts`) to paste into a test; {@link ModelReport.counterexamples}
  * also holds its DAG in Mermaid. An under-merge counterexample is not a
  * story: it holds on one store, and its line says what one store does
- * instead. The rule lock is V09.
+ * instead.
+ *
+ * **The rule lock and `require`** (V09, `laws/Lock.ts`). With `lock: path`,
+ * after the run under merge, every rule is compared with the model's lock
+ * file: a rule deleted, a kind changed, a narrower footprint, a changed merge
+ * class or changed source text fails, under *Checked*, with the rule named.
+ * `UPDATE_VERIFY_LOCK=1` rewrites the file instead, and is refused when `CI`
+ * or `ALCHEMY_PHASE` is set. {@link ModelReport.lock} carries the lock's
+ * hash, a `Graph.gate` input. `require: { byConstruction, underMerge }` pins
+ * expectations: each query named must be order-independent by construction,
+ * each rule named must hold under merge, or the run fails.
  *
  * @module
  */
@@ -61,6 +71,7 @@ import { InMemoryStoreLayer } from "graph-eventstore/memory"
 import { paramsFor } from "./internal/coreSource.js"
 import * as Explore from "./laws/Explore.js"
 import * as History from "./laws/History.js"
+import * as Lock from "./laws/Lock.js"
 import * as OrderIndependence from "./laws/OrderIndependence.js"
 import * as Replicas from "./laws/Replicas.js"
 import * as Report from "./laws/Report.js"
@@ -73,7 +84,7 @@ import type { EventStore, Model, Query } from "graph-eventstore"
 import type { AnyRule, FoldKind } from "./internal/coreSource.js"
 import type * as Orders from "./laws/Orders.js"
 
-export { Report }
+export { Lock, Report }
 
 // ============================================================================
 // Options
@@ -139,6 +150,17 @@ export interface ModelOptions {
 	readonly storeLaws?: { readonly histories?: number; readonly maxEvents?: number; readonly seed?: number }
 	/** What may be left unfinished and still pass: `truncated`, a search the budget cut short. */
 	readonly allow?: { readonly truncated?: boolean }
+	/** The model's rule lock file (`Lock.check`): its path, or its path and the environment to read. */
+	readonly lock?: string | Lock.Options
+	/**
+	 * Expectations pinned: the queries that must be order-independent by
+	 * construction, and the always or stable rules that must hold under merge.
+	 * A name that does not get there (or is not in the model) fails the run.
+	 */
+	readonly require?: {
+		readonly byConstruction?: ReadonlyArray<string>
+		readonly underMerge?: ReadonlyArray<string>
+	}
 }
 
 // ============================================================================
@@ -170,6 +192,8 @@ export interface ModelReport {
 	readonly queries: ReadonlyArray<OrderIndependence.QueryLawReport>
 	/** Every broken rule's counterexample, shrunk, with its story, in report order. */
 	readonly counterexamples: ReadonlyArray<Counterexample>
+	/** The rule lock's check (with `lock`): the lock now, the lock checked against and its hash, the gate's input. */
+	readonly lock: Lock.Outcome | undefined
 }
 
 /** `Verify.model` found a line that fails: the report says which. */
@@ -492,6 +516,14 @@ export const model = (model: Model.Model, options: ModelOptions = {}): Effect.Ef
 		sections["By construction"].push(
 			Report.line("✓", "event sets converge", "ids are content hashes; append is idempotent (checked on each store below)")
 		)
+		for (const name of options.require?.byConstruction ?? []) {
+			const query = queriesOf(model).find((q) => q.name === name)
+			if (query === undefined) sections["By construction"].push(Report.line("✗", name, "required by construction: no such query in the model"))
+			else if (!OrderIndependence.byConstruction.has(query.fold.kind as FoldKind))
+				sections["By construction"].push(
+					Report.line("✗", name, `required by construction: a ${query.fold.kind} fold is only checked, not order-independent by construction`)
+				)
+		}
 
 		// 3. The store laws on each store.
 		const stores = options.stores ?? [{ name: "memory", layer: InMemoryStoreLayer }]
@@ -564,6 +596,25 @@ export const model = (model: Model.Model, options: ModelOptions = {}): Effect.Ef
 			}
 		}
 
+		for (const name of options.require?.underMerge ?? []) {
+			const rule = model.rules.find((r) => r.name === name)
+			const result = merge?.results.find((r) => r.rule === name)
+			if (rule === undefined) sections["Under merge"].push(Report.line("✗", name, "required under merge: no such rule in the model"))
+			else if (rule.kind === "sometimes")
+				sections["Under merge"].push(Report.line("✗", name, "required under merge: a sometimes rule is not checked under merge"))
+			else if (result === undefined)
+				sections["Under merge"].push(Report.line("✗", name, "required under merge: the replicas did not classify it"))
+			else if (result.classification !== "holds")
+				sections["Under merge"].push(Report.line("✗", name, "required under merge, but needs coordination"))
+		}
+
+		// The rule lock.
+		let lock: Lock.Outcome | undefined
+		if (options.lock !== undefined) {
+			lock = yield* Lock.check(model, merge, typeof options.lock === "string" ? { path: options.lock } : options.lock)
+			sections.Checked.push(...lock.lines)
+		}
+
 		// 5. Walks.
 		const walkOptions = options.walks ?? {}
 		const walked = yield* Explore.walk(model.commands, {
@@ -628,6 +679,7 @@ export const model = (model: Model.Model, options: ModelOptions = {}): Effect.Ef
 			walks,
 			queries: queryReports,
 			counterexamples: [...checkedExamples, ...sampledExamples],
+			lock,
 		}
 		return report.passed ? result : yield* new VerifyFailed({ model: model.name, report: result })
 	}).pipe(Effect.withSpan("Verify.model", { attributes: { "model.name": model.name } }))
