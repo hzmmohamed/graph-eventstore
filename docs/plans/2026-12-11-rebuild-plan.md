@@ -530,6 +530,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** M · **depends on** Q02, T35 · **detail** [`architecture/queries.md`](../architecture/queries.md) §10
 - **Review round 2:** A typed registry only in 0.1; merging with modules is R07, later (R2C-20).
+- **Done in PR47:** `src/QueryRegistry.ts`, exported as the `QueryRegistry` namespace (one export, within the API budget): `QueryRegistry.make(registry).add(q)` returns a new immutable registry typed by one event registry whose type records each query under its name (`QueriesOf`, `QueryName`, `QueryOf`); a duplicate name, a name that is not a literal or a query of another event registry does not compile, and a duplicate also throws when the registry is built. `ParamsOf` and `AnswerOf` (`src/Query.ts`, re-exported by the namespace) also take a registry and a name: `ParamsOf<typeof queries, "OpenLoans">`. `AnswerOf` of a single query was `never` (a query's contravariant `sources` never matched `unknown` parameters) and is fixed; `src/test/QueryRegistry.test.types.ts` compares exactly. The machinery repeats `CommandRegistry`'s pattern rather than sharing it (the shared part is one conditional type and one `hasOwn`).
 
 #### V01. History generator from the registry
 
