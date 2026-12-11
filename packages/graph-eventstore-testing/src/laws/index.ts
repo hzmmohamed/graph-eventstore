@@ -9,11 +9,13 @@
  * - `Replicas`: replicas of the memory store exchanging events; rules under merge.
  * - `StoreLaws`: idempotence, order, missing parents, filters, convergence, positions and evolution on a
  *   store layer.
+ * - `Report`: the model report's sections and its machine-readable summary (`Verify.model`, V08).
  */
 export * as Explore from "./Explore.js"
 export * as History from "./History.js"
 export * as OrderIndependence from "./OrderIndependence.js"
 export * as Orders from "./Orders.js"
 export * as Replicas from "./Replicas.js"
+export * as Report from "./Report.js"
 export * as Rules from "./Rules.js"
 export * as StoreLaws from "./StoreLaws.js"
