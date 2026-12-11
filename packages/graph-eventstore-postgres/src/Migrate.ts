@@ -2,7 +2,7 @@
 import { Effect, Option, Schedule } from "effect"
 import * as Arr from "effect/Array"
 import { ensureMetaTable, hashDdl, knownLayoutVersion, readLayoutVersion, runMigrations } from "graph-eventstore/internal"
-import type { MigrationStep } from "graph-eventstore/internal"
+import type { MigrationRun, MigrationStep } from "graph-eventstore/internal"
 import { EventStoreSchemaPendingError, StoreLayoutTooNew } from "graph-eventstore"
 import type { SealedEventRegistry } from "graph-eventstore"
 import { TAG_LINEAGE } from "./FilterSql.js"
@@ -20,7 +20,13 @@ import {
 } from "./Schema.js"
 import type { PgStoreConfig } from "./Config.js"
 
-export const makeMigrations = <Reg extends SealedEventRegistry>(config: PgStoreConfig<Reg>) => {
+/** What the schema migration reads of a store's config: its client, table names and DDL options. */
+export type MigrationConfig = Pick<
+	PgStoreConfig<SealedEventRegistry>,
+	"sql" | "table" | "schemaLiteral" | "syncStatusTable" | "trackPending" | "migrationsTable" | "payloadIndexes"
+>
+
+export const makeMigrations = (config: MigrationConfig) => {
 	const {
 		sql,
 		table,
@@ -302,7 +308,7 @@ export const makeMigrations = <Reg extends SealedEventRegistry>(config: PgStoreC
 				`.withoutTransform.pipe(Effect.map((rows) => Option.map(Arr.head(rows), (r) => r.valid)))
 
 	// Owner services migrate; readers (migrate: false) wait for them.
-	const migrateSchema = Effect.gen(function* () {
+	const migrateSchema: Effect.Effect<MigrationRun, SqlError.SqlError | StoreLayoutTooNew> = Effect.gen(function* () {
 		yield* ensureMetaTable(sql, schemaMetaTable).pipe(
 			Effect.withSpan("graph_eventstore.init.create_schema_meta_table", {
 				attributes: { "db.table": schemaMetaTable },
@@ -563,6 +569,7 @@ export const makeMigrations = <Reg extends SealedEventRegistry>(config: PgStoreC
 		// from them, undoing `recordSyncOutcome` (B7). Each such store has
 		// booted through builds that copied them into the sidecar, and no
 		// compatibility with them is kept (DR-15); the columns stay, unread.
+		return run
 	})
 
 	const awaitMigrated = readLayoutVersion(sql, schemaMetaTable).pipe(
