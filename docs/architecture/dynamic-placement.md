@@ -137,7 +137,7 @@ A command's filters are functions of its input (`src/DomainPrecondition.ts:56-79
 Two ways to obtain `WatchShapes`, both without the user declaring anything:
 
 - **Derived ahead of time.** Probe each command's filter functions with generated inputs and collect shapes. Wave 7
-  already plans `Footprint.of(command)` (V06 in `origin/docs/alchemy-comparison:docs/plans/2026-12-10-rebuild-todos.md`).
+  already plans `Footprint.of(command)` (V06 in `../plans/2026-12-10-rebuild-todos.md`).
 - **Learned at run time.** The first context that pins an unknown shape *activates* it behind a barrier
   (section 3.6). A new command with a new shape needs no migration: it activates its shape and carries on.
 
@@ -241,7 +241,7 @@ Properties:
 
 - **One decision point.** The compare-and-set in step 4 decides. Before it, the Placer can abort by a
   compare-and-set back to `{owner U, epoch n+1}` and `U` unseals. No timeout decides an outcome (the rule Alchemy's
-  `Decision` uses, `origin/docs/alchemy-comparison:docs/evaluation/2026-12-10-alchemy-domain-comparison.md` §4.1).
+  `Decision` uses, `../evaluation/2026-12-10-alchemy-domain-comparison.md` §4.1).
 - **Contexts survive.** A context captured at `U` holds `(U, n, F_k)`. `V` accepts it if `F_k` equals the inherited
   final frontier and `V` has registered nothing for `k` since opening. A handover of a quiet family aborts nothing.
 - **Fencing.** Every registration names the epoch. A unit acting on a stale epoch is refused by its own check of the
@@ -1344,8 +1344,8 @@ URLs are from memory unless marked ✓; none of the papers was re-read for this 
 
 **This repository.** `docs/decisions/2026-12-contract-rules.md`; `docs/architecture/module-map/README.md` and
 `06-sync.md`; `docs/architecture/cloudflare.md`; `docs/plans/2026-12-10-rebuild-todos.md`;
-`origin/docs/deployment-design-space:docs/architecture/deployment-design-space.md`;
-`origin/docs/alchemy-comparison:docs/evaluation/2026-12-10-alchemy-domain-comparison.md` (§3.1–3.2, §4) and that
+`deployment-design-space.md`;
+`../evaluation/2026-12-10-alchemy-domain-comparison.md` (§3.1–3.2, §4) and that
 branch's `docs/plans/2026-12-10-rebuild-todos.md` (wave 7, V01–V10); under `packages/graph-eventstore/docs/`:
 `concepts/architecture-roadmap-2026-10.md`, `history/2026-08-03-p2p-replication-streams-design.md` (§2, §4, §11),
 `history/2026-09-14-replication-streams-over-rpc-design.md` (§3), `history/2026-09-26-subscription-conflation-design.md`,

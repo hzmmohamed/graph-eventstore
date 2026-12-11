@@ -278,7 +278,7 @@ and single-writer mailboxes only; storage is yours), Restate virtual objects ‡
   project scope reads a copy of network events. (b) Commands whose filters span scopes need the parent to
   write (X3) or a prepare/commit protocol (X4). Alchemy shipped X4 and measured it: a few calls per instance,
   the instance's other commands wait while it is held, timeouts of 13 to 20 seconds in the bad cases
-  (`origin/docs/alchemy-comparison:docs/evaluation/2026-12-10-alchemy-domain-comparison.md` §4.1). Here the
+  (`../evaluation/2026-12-10-alchemy-domain-comparison.md` §4.1). Here the
   hold can be narrower: only appends matching the pinned filters. (c) X3 is not free either: if the parent
   scope orders events that live in children, there are two authorities over the same events. Either the event
   is *homed* in the parent (then the parent is the hot spot), or the parent locks the children (which is X4).
@@ -698,7 +698,7 @@ caches; the Postgres profile stays.
 **This repository.** `docs/decisions/2026-12-contract-rules.md`; `docs/architecture/cloudflare.md`;
 `docs/plans/2026-12-10-rebuild-todos.md` (wave 6, C01–C16; consolidated into `docs/plans/2026-12-11-rebuild-plan.md`);
 `origin/chore/effect-4.2.1:docs/architecture/effect-features.md` and `…/effect-4.2-changelog.md`;
-`origin/docs/alchemy-comparison:docs/evaluation/2026-12-10-alchemy-domain-comparison.md` (§1.5, §4, C17–C20);
+`../evaluation/2026-12-10-alchemy-domain-comparison.md` (§1.5, §4, C17–C20);
 under `packages/graph-eventstore/docs/`: `concepts/architecture-roadmap-2026-10.md`,
 `history/2026-10-15-sharded-projectors-and-projector-api-findings.md` (§1–3),
 `history/2026-10-28-alchemy-domain-serverless-mechanics.md`, `history/2026-10-28-tiered-event-storage.md`,

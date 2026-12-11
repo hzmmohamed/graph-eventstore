@@ -1,4 +1,11 @@
-# graph-eventstore: rebuild todos
+# graph-eventstore: rebuild todos (detailed bodies)
+
+> **The plan is now [`2026-12-11-rebuild-plan.md`](2026-12-11-rebuild-plan.md)** (review round 1). It holds every
+> todo of every set with its id, milestone, dependencies and size, and folds in the scope notes below and the
+> Alchemy study's amendments. This file keeps the **detailed bodies** of the T, E, C, V and U todos (files, scope,
+> "done when"); where it and the plan differ, the plan wins. The waves, the scope-note tables and the dependency
+> picture below are kept as the record of how the plan was first ordered, and are superseded. Todos withdrawn or
+> merged in review round 1 are marked at their heading.
 
 **Date:** 2026-12-10. **Status:** proposed. Nothing here is started.
 
@@ -52,7 +59,7 @@ The Alchemy comparison adds three more (details at the end of this file):
 |---|---|---|---|
 | 6+ | The Alchemy host and deploy experience | C17–C20 | C20 with C01; C17–C19 after C01 |
 | 7 | Verified rules over the DAG: generators, laws, explorer, `Verify.model` | V01–V10 | V01–V04 before the query registry; V10 is a boxed spike |
-| 8 | Generated surfaces: `Api`, RPC client, HTTP/OpenAPI, MCP, CLI | S01–S03 | After T35 |
+| 8 | Generated surfaces: `Api`, RPC client, HTTP/OpenAPI, MCP, CLI | U01–U03 (were S01–S03) | After T35 |
 
 ---
 
@@ -526,7 +533,7 @@ the same four store files: run one todo of each at a time and rebase. T17 is ind
 
 ## Wave 3: the store contract
 
-### T26. Design note: positions
+### T26. Design note: positions (withdrawn: absorbed by Q01, `docs/architecture/queries.md` §4)
 
 - **Goal:** a short design, agreed before code, for the largest contract change.
 - **Files:** new `docs/decisions/2026-12-positions.md`.
@@ -650,12 +657,13 @@ T37 → T38; T39 and T40 independent.
   mapping near 883-892), `DomainPrecondition.ts` (delete `defineUserScopedPrecondition`,
   `UserScopedPreconditionBuilder`, `UserScopedPreconditionDescription`, `BoundUserScopedPrecondition`),
   `CmdRegistry.ts`, `index.ts`, tests.
-- **In scope:** `.requires(Tag)` adds a service to the command's requirement channel; the handler and
-  preconditions read it with `yield* Tag`. `execute(input)` has one argument. Provide a migration note for a
+- **In scope:** `.uses(Tag)` adds a service to the command's environment (review round 1, A-05: `require` and
+  "requirement" mean domain rules only); the handler reads it with `yield* Tag`; requirements never read the
+  `Actor`. `execute(input)` has one argument. Provide a migration note for a
   consumer: `withUserData(schema)` becomes a `Context.Service` the host provides per request.
 - **Depends on:** T32 (same file).
-- **Done when:** no `userData` identifier remains in `src`; a test command requires a `CurrentActor` service and
-  fails to compile when it is not provided.
+- **Done when:** no `userData` identifier remains in `src`; a test command uses the `Actor` service and fails to
+  compile when it is not provided.
 - **Size:** M. **Risk:** medium (every RouteLab command changes; the note must be exact).
 
 ### T34. Command execution: all violations, reads in the context, optional retry
@@ -679,17 +687,19 @@ T37 → T38; T39 and T40 independent.
 ### T35. An immutable, typed command registry
 
 - **Goal:** the command registry can be used to derive a typed client later.
-- **Files:** `CmdRegistry.ts` → `CommandRegistry.ts`; `DomainPrecondition.ts` → `Precondition.ts`;
+- **Files:** `CmdRegistry.ts` → `CommandRegistry.ts`; `DomainPrecondition.ts` → `Requirement.ts` (review round 1,
+  A-04: "requirement", decided, not "precondition");
   `CommandBuilder.ts`; `index.ts`; tests; `README.md`.
 - **In scope:** `commands.add(definition)` returns a registry whose type records the command's name, input,
   errors, emitted tags and reply; no `MutableHashMap`, no throw on duplicate at run time (a duplicate name is a
   type error and a construction error). Delete `materializeStreamContext`, `PreconditionsBinder`,
   `PreconditionDescription.bindToCommand`, `CommandExecutionError`, `CommandMetadata.deprecated`,
-  `PreconditionViolationError.description`/`.context`, the unread `reg` fields. "Precondition" replaces
-  "invariant" in every identifier, comment and README line.
+  `PreconditionViolationError.description`/`.context`, the unread `reg` fields. "Requirement" replaces both
+  "invariant" and "precondition" in every identifier, comment and README line (`PreconditionViolationError` →
+  `RequirementFailed`, `definePrecondition` → `Requirement.make`).
 - **Depends on:** T34; T04 for the cost of the accumulated type.
-- **Done when:** a type test extracts `InputOf<typeof commands, "LoanBook">` and `ErrorsOf<…>`; `grep -ri
-  invariant src README.md` finds only the sentence that distinguishes the two words.
+- **Done when:** a type test extracts `InputOf<typeof commands, "LoanBook">` and `ErrorsOf<…>`; `grep -riE
+  "invariant|precondition" src README.md` finds nothing (the rule kind is `Rule.always`).
 - **Size:** L. **Risk:** medium.
 
 ### T36. Close the intent algebra: stamped deletes, a reference applier, the permutation law
@@ -793,7 +803,7 @@ T37 → T38; T39 and T40 independent.
 
 ## Wave 5: files, packages, publishing
 
-### T41. Split the Postgres store file
+### T41. Split the Postgres store file (withdrawn: merged into T44a)
 
 - **Goal:** `EventStorePostgres.ts` (3,677 lines when this was written) becomes the nine files of analysis 3.7.
 - **Files:** new folder `src/store-postgres/`: `Schema.ts`, `FilterSql.ts`, `Decode.ts`, `Caches.ts`, `Append.ts`,
@@ -808,7 +818,7 @@ T37 → T38; T39 and T40 independent.
   `postgres.ts` are the layers, the options type and `describeSqlError`.
 - **Size:** M. **Risk:** low.
 
-### T42. Split the SQLite and key-value store files
+### T42. Split the SQLite and key-value store files (withdrawn: merged into T44a and T44b)
 
 - **Goal:** the same for `EventStoreSqlite.ts` and `EventStoreKV.ts`.
 - **Files:** `src/store-sqlite/` (`Schema.ts`, `FilterSql.ts`, `Append.ts`, `Read.ts`, `Subscribe.ts`,
@@ -920,6 +930,9 @@ They add two independent todos, one wave, and scope notes to existing todos.
 
 ### Scope notes for existing todos
 
+> Folded into the plan's entries (each row appears under its todo as "Also (second-pass scope note)"). Kept here as
+> the record.
+
 | Todo | Add to its scope | Source |
 |---|---|---|
 | T08 | Replace the hand-written event-cache resolver (PG:173-329) with `SqlResolver.findById` + `RequestResolver.batchN(1000)`; first write a test with two concurrent transactions calling `getById` (a batch must not run on another transaction's connection). Decode per entry; map `NoSuchElementError` to `EventNotFoundError` | effect-features 1.1 |
@@ -939,7 +952,7 @@ They add two independent todos, one wave, and scope notes to existing todos.
 ### Scope notes from the Effect 4.2.1 upgrade (2026-12-10)
 
 Source for every row: [`effect-4.2-changelog.md`](../architecture/effect-4.2-changelog.md). Two new todos follow
-(E02, E03).
+(E02, E03). Folded into the plan's entries ("Also (Effect 4.2.1 note)").
 
 | Todo | Add to its scope | Changelog section |
 |---|---|---|
@@ -1048,7 +1061,10 @@ coming from memory; **each todo here starts by checking the limits it relies on 
 documentation** and correcting the document. Installing `wrangler`, Miniflare or `@cloudflare/vitest-pool-workers`
 needs the owner's agreement (network).
 
-### C01. Design note: scopes and the home rule
+### C01. Design note: scopes and the home rule (withdrawn)
+
+> Withdrawn in review round 1 (A-01): the owner rejected declared scope roots and the home rule. The decision is
+> recorded by P01 (`docs/architecture/dynamic-placement.md`). Kept as the record of what was proposed.
 
 - **Goal:** settle what a scope is, which scope an event lives in, what is copied across, and how positions and
   cursors are scoped.
@@ -1106,25 +1122,31 @@ needs the owner's agreement (network).
   (`EXPLAIN QUERY PLAN` or the port's row counter) and shows the table probing an index.
 - **Size:** M. **Risk:** medium.
 
-### C06. `graph-eventstore-do`: the scope store
+### C06. `graph-eventstore-do`: the unit store (reworded)
 
-- **Goal:** a store layer for one Durable Object.
-- **Files:** new package `packages/graph-eventstore-do/`: `ScopeStoreLayer(registry, ctx)`, building one store
-  instance in the object's constructor on C03 and C04; capabilities `Sequenced`, `Frontier` (frontier = head),
-  `Prunable`, `SyncInbox`; a post-commit hook; a restore epoch in the cursor's instance id; cache sizes as options
+- **Goal:** a store layer for one Durable Object: one unit holding everything in 0.3 (review round 1, A-01; there
+  are no scopes).
+- **Files:** new package `packages/graph-eventstore-do/`: `UnitStoreLayer(registry, ctx)`, building one store
+  instance in the object's constructor on C03 and C04; capabilities `Sequenced` (with `head`), `Prunable`,
+  `SyncInbox`; a post-commit hook; a restore epoch in the cursor's instance id; cache sizes as options
   with small defaults; the synchronous Effect scheduler.
-- **Depends on:** T24, T28, C03, C04, C05.
+- **Depends on:** T24, T28, C03, C04 (C05 is an option, not a dependency).
 - **Done when:** the conformance suite passes on the shim with no skip beyond the capability types.
 - **Size:** L. **Risk:** medium.
 
-### C07. Scope router and the `ScopeObject` class
+### C07. The unit router and outbox (reworded; later, under P11 and P16)
+
+> Reworded in review round 1 (A-01): routing comes from the placement map (P11), not from a home declaration in
+> the registry; copies follow contract rule 1′ (stubs), not "copy the closure in after `MissingCausalParent` and
+> retry". Split into router and outbox when started (C-19). The body below is the original, kept for its parts that
+> still apply (the outbox, the object-stub `Fetcher`).
 
 - **Goal:** commands reach the right object; ancestors from other scopes are copied in.
 - **Files:** `packages/graph-eventstore-do/src/Router.ts` (home scope from the registry declaration and a
   command's input ids), `ScopeObject.ts` (runs `CommandBuilder.execute`; exposes reads), `Fetcher` over object
   stubs that returns a whole closure in one call, `Outbox.ts` (rows written in the commit; delivered after it to
   other scopes or a Queue; retried from an alarm).
-- **Depends on:** C01, C06, T19, T32, T33. Split into router and outbox if it grows.
+- **Depends on:** C06, P11, P16a (was C01, withdrawn).
 - **Done when:** a two-scope example (a library and a member registry) runs a command whose parent lives in the
   other scope: the first attempt fails with `MissingCausalParent`, the router copies the closure in, the retry
   succeeds, and the copied events re-hash to their ids.
@@ -1228,7 +1250,7 @@ needs the owner's agreement (network).
 
 ## From the Alchemy comparison (2026-12-10): waves 7 and 8, wave 6 additions
 
-Source: `docs/evaluation/2026-12-10-alchemy-domain-comparison.md` (section 5; the reasoning is in sections 3 and 4). V01–V04 need no query registry; S01–S03 come after T35.
+Source: `docs/evaluation/2026-12-10-alchemy-domain-comparison.md` (section 5; the reasoning is in sections 3 and 4). V01–V04 need no query registry; U01–U03 (were S01–S03) come after T35.
 
 ## Wave 7: rules
 
@@ -1270,7 +1292,7 @@ V09`, `V06 → V10`.
 
 ### V03. Store laws: convergence, conformance, contract, evolution
 
-- **Goal:** rules R6 and R7 over generated histories, on all four stores.
+- **Goal:** the convergence and contract rules over generated histories, on every store.
 - **Read first:** `docs/decisions/2026-12-contract-rules.md`; module-map `11`; analysis 3.17.
 - **Files:** new `laws/StoreLaws.ts`; the four store test files call it; reads `FilterMatch.ts`,
   `EventHash.ts`, `test/registryEvolutionFixtures.ts`.
@@ -1309,7 +1331,7 @@ V09`, `V06 → V10`.
 ### V05. Command explorer with stale snapshots
 
 - **Goal:** every sequence of up to `depth` commands, each decided against a snapshot up to `staleness` back, on
-  the memory store; the reachable histories for rules R1–R3.
+  the memory store; the reachable histories for the always, stable and sometimes rules.
 - **Read first:** this document 3.3 (G2), 3.4; module-map `02`.
 - **Files:** new `laws/Explore.ts`; reads `CommandBuilder.ts` (execution pipeline), `ContextReads.ts`,
   `FineGrainedContext.ts`, `GraphEventStoreClientMemory.ts`, `FilterMatch.ts`.
@@ -1326,26 +1348,27 @@ V09`, `V06 → V10`.
   one `Accepted` and one `Conflict`; removing the pinned filter from the precondition yields two `Accepted`.
 - **Size:** L. **Risk:** medium.
 
-### V06. Rules: invariant, stable, sometimes; the static checks
+### V06. Rules: always, stable, sometimes; the static checks
 
 - **Goal:** the declarations of 3.7 and their checking over V05's histories; the static cone of influence and
   the unpinned-filter lint.
-- **Files:** new `Rule.ts` in the core package (declarations are pure data), `laws/Rules.ts`,
-  `laws/Footprint.ts`.
-- **In scope:** `Rule.invariant`, `Rule.stable`, `Rule.sometimes` over a fold (`InMemoryProjector` now, a query
-  later) with `forEach: <tag>`; checking R1 at every reachable history, R2 across `Orders.downSets` pairs, R3 by
-  first hit; `Footprint.of(rule)` and `Footprint.of(command)` (source tags, emitted tags, pinned-filter tags)
-  from the registries; skip commands that cannot affect a rule; lint "command C can break rule R and pins no
-  filter over R's sources"; the home-rule check (every tag has exactly one home path) once C01 lands.
+- **Files:** new `Rule.ts` in the core package (declarations are pure data), `laws/Rules.ts`. `Footprint` comes
+  from P03 (review round 1, A-20), not a `laws/Footprint.ts` of its own.
+- **In scope:** `Rule.always`, `Rule.stable`, `Rule.sometimes` over a fold (a query, Q02) with `forEach: <tag>`;
+  checking "always" at every reachable history, "stable" across `Orders.downSets` pairs, "sometimes" by first hit;
+  `Footprint.of(rule)` and P03's `Footprint.of(command)` (source tags, emitted tags, pinned-filter tags); skip
+  commands that cannot affect a rule; lint "command C can break rule R and pins no filter over R's sources". (The
+  home-rule check is dropped with C01.)
 - **Out of scope:** merge (V07); reporting (V08).
-- **Depends on:** V05. The query form depends on the query registry.
+- **Depends on:** V05, P03, Q02.
 - **Done when:** the fixture's three rules are checked; the lint fires on the fixture with the pin removed,
   before any history is generated.
 - **Size:** L. **Risk:** medium (the footprint is tag-level and therefore conservative; say so in the report).
 
 ### V07. Replicas and rules under merge
 
-- **Goal:** R4 and the replica half of R6: classify each rule as *holds under merge* or *needs coordination*.
+- **Goal:** the under-merge rule and the replica half of convergence: classify each rule as *holds under merge* or
+  *needs coordination*.
 - **Files:** new `laws/Replicas.ts`; reads `SyncServer.ts` (`insertReplicatedEvent` path near 363),
   `Replicator.ts`, `PendingChains.ts`.
 - **In scope:** `k` memory stores; commands placed on replicas; sync steps moving downward-closed sets; one
@@ -1355,7 +1378,8 @@ V09`, `V06 → V10`.
   broken, or a `coordinated` rule breakable by commands that are all `offline: true`); the two-branch
   counterexample.
 - **Out of scope:** clock skew; more than one partition by default; the real transport.
-- **Depends on:** V06, T12 (hub result order and duplicates, or the sync path cannot be trusted), T19.
+- **Depends on:** V06, T19 (in-memory replicas through `insertReplicatedEvent`; review round 1, C-05). The variant
+  through the real sync path is V11 (0.2, after T12).
 - **Done when:** on the fixture, `OneOpenLoanPerBook` is reported as needing coordination with the counterexample
   of 3.5, and `AReturnedLoanStaysReturned` as holding under merge.
 - **Size:** L. **Risk:** medium.
@@ -1371,8 +1395,8 @@ V09`, `V06 → V10`.
   every counterexample rendered as one; a Mermaid rendering of the counterexample DAG.
 - **Out of scope:** clocks, stubs and the rest of Alchemy's `Story`.
 - **Depends on:** V07.
-- **Done when:** the fixture's run prints the report of 3.5; a counterexample's story, pasted into a test, fails
-  the same way.
+- **Done when:** a snapshot test of the report on the fixture passes (review round 1, C-19); a counterexample's
+  story, pasted into a test, fails the same way.
 - **Size:** L. **Risk:** low.
 
 ### V09. Rule lock and `require`
@@ -1403,7 +1427,11 @@ V09`, `V06 → V10`.
 
 ## Wave 6 additions: the Alchemy host and the deploy experience
 
-### C17. Scope object on `alchemy/Workers/ObjectHost`
+### C17. Scope object on `alchemy/Workers/ObjectHost` (withdrawn: merged into L10)
+
+> Merged into L10 in review round 1 (A-16), with the Alchemy study's corrections: the adapter from `ObjectStorage`
+> to the key-value port is a write-through mirror with its own commit rule, and the neutral host is a second
+> declaration, not the foundation.
 
 - **Goal:** one scope-object implementation that runs on Cloudflare, Rivet, Effect Cluster and memory.
 - **Read first:** this document 4.2 (I1); `alchemy/src/Workers/ObjectHost.ts` at the pinned tag; module-map `03`.
@@ -1419,7 +1447,10 @@ V09`, `V06 → V10`.
   start is measured for a 10,000-event scope and recorded.
 - **Size:** L. **Risk:** medium (Alchemy's contract is a fortnightly beta; the key-value store's start-up index).
 
-### C18. `GraphCloudflare.layerScopes()` and `providers()`
+### C18. `GraphCloudflare.layerScopes()` and `providers()` (withdrawn: merged into L09)
+
+> Merged into L09 in review round 1 (A-16): declared with `declareHostClass`, providers registered with
+> `ProviderLayer.dual`, one unit in 0.3.
 
 - **Goal:** the SQLite scope store of C06–C08 declared through `@alchemy.run/cloudflare`, with no `wrangler` file.
 - **Files:** `packages/graph-eventstore-alchemy/Cloudflare.ts`; `examples/cloudflare/alchemy.run.ts`.
@@ -1432,7 +1463,7 @@ V09`, `V06 → V10`.
   fills it from history.
 - **Size:** L. **Risk:** medium.
 
-### C19. Function and Postgres constructs, extracted from RouteLab's stack
+### C19. Function and Postgres constructs, extracted from RouteLab's stack (withdrawn: split into L05 and L06)
 
 - **Goal:** a second one-command target: a stateless function, a Postgres store with `live: false`, the drain
   behind a queue.
@@ -1442,7 +1473,7 @@ V09`, `V06 → V10`.
 - **Done when:** the example deploys to an AWS account and to the local emulator with one command.
 - **Size:** M. **Risk:** low.
 
-### C20. Add to C01: the cross-scope protocol and the home-rule law
+### C20. Add to C01: the cross-scope protocol and the home-rule law (withdrawn with C01)
 
 - **Goal:** C01's note takes a position on cross-scope commands and states the checks.
 - **Files:** `docs/decisions/2026-12-scopes.md` (C01's file).
@@ -1452,9 +1483,9 @@ V09`, `V06 → V10`.
   check of V06; the mapping table of 4.1.
 - **Depends on:** C01. **Size:** S. **Risk:** low; needs the owner.
 
-## Wave 8: surfaces (after T35; queries join when the query registry exists)
+## Wave 8: surfaces (now U01–U03)
 
-### S01. `Api`: a typed, exposed subset, and an RPC group with a typed client
+### U01 (was S01). `Api`: a typed, exposed subset, and an RPC group with a typed client
 
 - **Goal:** one declaration that names which commands (and later queries) a client may reach, and serves them.
 - **Files:** new `packages/graph-eventstore-api/`: `Api.ts`, `Rpc.ts`.
@@ -1465,26 +1496,26 @@ V09`, `V06 → V10`.
 - **Done when:** the example's web page calls `LoanBook` through the generated client with typed refusals.
 - **Size:** L. **Risk:** medium (type cost; measure with T04's benchmark).
 
-### S02. HTTP with OpenAPI, and MCP tools
+### U02 (was S02). HTTP with OpenAPI, and MCP tools
 
 - **Goal:** the same Api for scripts and agents.
 - **Files:** `packages/graph-eventstore-api/Http.ts`, `Ai.ts`.
 - **In scope:** `toHttpApi(api)` on Effect `HttpApi`; `toToolkit(api)` and `toMcp(api)` on `effect/ai`; a
   `description` annotation feeding all three; a refusal as a tagged JSON result. State the same limits Alchemy
   states (no per-caller tool listing, no approval prompt).
-- **Depends on:** S01.
+- **Depends on:** U01.
 - **Done when:** an MCP client lists and calls `LoanBook`; `/openapi.json` validates.
 - **Size:** M. **Risk:** low.
 
-### S03. Live reads and the CLI
+### U03 (was S03). Live reads and the CLI
 
 - **Goal:** `watch` over a WebSocket or Server-Sent Events; a command-line tool from the Api.
-- **Depends on:** S01; the query registry for `watch`; C08 for sockets on Cloudflare.
+- **Depends on:** U01; Q03 for `watch`; C08 for sockets on Cloudflare.
 - **Size:** M. **Risk:** low.
 
 ---
 
-## Dependencies in one picture
+## Dependencies in one picture (superseded by the plan's per-milestone graphs)
 
 ```mermaid
 flowchart LR
@@ -1533,7 +1564,7 @@ flowchart LR
   T45 --> T48
 ```
 
-## What is deliberately not here
+## What is deliberately not here (superseded: the plan now contains all of these)
 
 - **The query registry, generated surfaces, stories and laws, materialisation policies, deployment targets**
   (stages 2 to 6 of the evaluation). They start after wave 5. Their prerequisites in this list are T22 (one filter

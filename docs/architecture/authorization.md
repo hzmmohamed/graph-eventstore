@@ -1241,10 +1241,9 @@ Library (commit `042faca` unless a branch is named): `src/GraphEventStoreClientP
 `src/CommandBuilder.ts` :324-327, :622-722; `src/Commutativity.ts` :1-11; `docs/decisions/2026-12-contract-rules.md`;
 `packages/graph-eventstore/docs/concepts/02-authorization.md`;
 `packages/graph-eventstore/docs/history/2026-08-06-identity-authz-pii-seams.md` §0, §3, §4;
-`packages/graph-eventstore/docs/history/2026-10-28-authorization-as-path-queries.md`; branch `docs/target-api`:
-`docs/architecture/target-api.md`; branch `docs/dynamic-placement`: `docs/architecture/dynamic-placement.md` §2, §6,
-§7; branch `docs/storage-classes`: `docs/architecture/storage-classes.md` §4, §5; branch `docs/alchemy-comparison`:
-`docs/plans/2026-12-10-rebuild-todos.md`. Line references into `src/GraphNode.ts` and the append path at PG:2705
+`packages/graph-eventstore/docs/history/2026-10-28-authorization-as-path-queries.md`; `target-api.md`; `dynamic-placement.md` §2, §6,
+§7; `storage-classes.md` §4, §5; and
+`../plans/2026-12-10-rebuild-todos.md`. Line references into `src/GraphNode.ts` and the append path at PG:2705
 are quoted from the dynamic placement study and were not re-read.
 
 RouteLab (`origin/staging`, read on 2026-12-11): `packages/projections/src/access/policy-sql.ts`, `reconcile.ts`,

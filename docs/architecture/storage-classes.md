@@ -146,7 +146,7 @@ not absolute.
 | Information content | about 10 | delta-encoded columns, section 2.6 |
 
 The earlier estimate of "about 2.8 KB including indexes" (derived from 10 GB in two months,
-`origin/docs/deployment-design-space:docs/architecture/deployment-design-space.md`, the RouteLab facts table)
+`deployment-design-space.md`, the RouteLab facts table)
 is consistent: 1.5 KB measured for the two largest tables, the rest in further projections and dead space.
 
 Two side findings:
@@ -395,7 +395,7 @@ Two derived narrowings that a class may require (review round 1: derived, not de
   that requires it is refused when the command registry is merged if a command pins the tag.
   It makes appends of the tag filter-free in the sense of the deployment note's F6 ("an append with no filters
   commutes with every other append",
-  `origin/docs/deployment-design-space:docs/architecture/deployment-design-space.md`), so a store may skip the
+  `deployment-design-space.md`), so a store may skip the
   conflict check, commit batches as a unit and later move the tag to its own lane.
 
 Reading an archived range in an environment with no archive bound fails with a typed `ColdRangeUnavailable`,
