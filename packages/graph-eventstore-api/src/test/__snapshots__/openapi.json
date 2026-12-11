@@ -40,7 +40,7 @@
 											}
 										},
 										"position": {
-											"$ref": "#/components/schemas/SequencedEncoded"
+											"type": "string"
 										},
 										"reply": {
 											"anyOf": [
@@ -169,7 +169,7 @@
 											}
 										},
 										"position": {
-											"$ref": "#/components/schemas/SequencedEncoded"
+											"type": "string"
 										},
 										"reply": {
 											"anyOf": [
@@ -300,7 +300,7 @@
 											}
 										},
 										"position": {
-											"$ref": "#/components/schemas/SequencedEncoded"
+											"type": "string"
 										},
 										"reply": {
 											"type": "object",
@@ -404,7 +404,7 @@
 									"properties": {
 										"value": {},
 										"frontier": {
-											"$ref": "#/components/schemas/SequencedEncoded"
+											"type": "string"
 										}
 									},
 									"required": [
@@ -478,7 +478,7 @@
 									"properties": {
 										"value": {},
 										"frontier": {
-											"$ref": "#/components/schemas/SequencedEncoded"
+											"type": "string"
 										}
 									},
 									"required": [
@@ -577,27 +577,6 @@
 				"required": [
 					"_tag",
 					"message"
-				],
-				"additionalProperties": false
-			},
-			"SequencedEncoded": {
-				"type": "object",
-				"properties": {
-					"_tag": {
-						"type": "string",
-						"enum": [
-							"Sequenced"
-						]
-					},
-					"sequence": {
-						"type": "integer",
-						"minimum": 0,
-						"maximum": 9007199254740991
-					}
-				},
-				"required": [
-					"_tag",
-					"sequence"
 				],
 				"additionalProperties": false
 			},

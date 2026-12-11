@@ -24,9 +24,9 @@ import {
 	ChainExecutionError,
 	ErrorCatalogue,
 	PersistedStorageError,
+	Position,
 	Queries,
 	RequirementFailed,
-	Sequenced,
 } from "graph-eventstore"
 
 import type {
@@ -154,12 +154,12 @@ export const commandSuccess = (definition: AnyCommandDefinition) =>
 		ids: S.Array(S.String),
 		namedIds: S.Record(S.String, S.String),
 		insertedIds: S.Array(S.String),
-		position: Sequenced,
+		position: Position,
 		reply: definition.replySchema ?? S.optional(S.Undefined),
 	})
 
 /** What a query answers on the wire: its value (any JSON value) and its frontier. */
-export const querySuccess = S.Struct({ value: S.Unknown, frontier: Sequenced })
+export const querySuccess = S.Struct({ value: S.Unknown, frontier: Position })
 
 /** The procedure of a command (runtime; `CommandRpc` is its type). */
 export const commandRpc = (definition: AnyCommandDefinition): Rpc.Any =>
@@ -220,5 +220,7 @@ export const queryHandler =
 	(params: unknown): Effect.Effect<unknown, PersistedStorageError, EventStoreReader> =>
 		Queries.run(query as never, params as never).pipe(
 			Effect.catchTag("PersistedStorageError", () => Effect.fail(storageUnavailable())),
+			// The frontier is the store's own head: never another instance's.
+			Effect.catchTag("PositionFromAnotherInstance", (e) => Effect.die(e)),
 			withoutDefectDetail
 		)
