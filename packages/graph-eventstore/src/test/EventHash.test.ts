@@ -84,12 +84,11 @@ describe("hashEvent survives serialization", () => {
 
 	it.effect("a sub-millisecond occurredAt hashes as the whole ms a wire keeps", () =>
 		Effect.sync(() => {
-			// Also not hypothetical. `DateTime.now` keeps whatever the Clock returns,
-			// and the observer's event clock returned `Date.now() + ntpOffset` — an
-			// offset that is `((T2-T1)+(T3-T4))/2`, so typically x.5 ms. Twenty
-			// production events were hashed at `…824.5`, stored and pushed, and
-			// arrived as `…824`: the ISO wire form carries milliseconds only. Every
-			// replica that pulled one rejected it.
+			// `DateTime.now` keeps whatever the Clock returns, and a clock
+			// corrected by an NTP offset (`((T2-T1)+(T3-T4))/2`) is typically at
+			// x.5 ms. An event hashed at `…824.5` arrives as `…824`: the ISO wire
+			// form carries milliseconds only, so every replica would reject it
+			// (docs/history/incidents.md).
 			const base = Date.UTC(2026, 9, 5, 9, 24, 42, 824)
 			const make = (ms: number) =>
 				hashEvent({

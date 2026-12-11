@@ -1,9 +1,8 @@
 /**
- * A drain as a one-shot process (apps/projectors-drain's CLI: the backfill
- * task, `drain`, `jobs`): its layers' teardown is bounded, so a finalizer
- * that never completes (a pool waiting for a session, an exporter whose
- * endpoint went quiet) cannot keep the process, and with it the ECS task,
- * alive after the work has ended. The deploy waits for the task to stop and
+ * A drain as a one-shot process (a CLI's backfill task, drain or job): its
+ * layers' teardown is bounded, so a finalizer that never completes (a pool
+ * waiting for a session, an exporter whose endpoint went quiet) cannot keep
+ * the process, and with it the container task, alive after the work has ended. The deploy waits for the task to stop and
  * reads its exit code; a task that never stops never fails the deploy.
  *
  * Not exported by any published entry point (DR-15, T43): kept compiled and

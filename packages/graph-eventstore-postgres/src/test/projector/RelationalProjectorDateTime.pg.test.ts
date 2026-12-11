@@ -1,6 +1,6 @@
 /**
  * Old-builder handlers interpolating `DateTime.Utc` values into `sql`/
- * `schemaSql` (RouteLab projector plan, 2026-11-01). Runs with `GES_PG_URL` set.
+ * `schemaSql`. Runs with `GES_PG_URL` set.
  *
  * `StoredEvent.occurredAt` and decoded `S.DateTimeUtc` payload fields are
  * Effect `DateTime.Utc` (`GraphNode.ts`). `@effect/sql-pg` 4.0.6 can infer a

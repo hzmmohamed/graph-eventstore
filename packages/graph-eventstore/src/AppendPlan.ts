@@ -189,7 +189,7 @@ export const planAppend = <EC, EP, EM, ER extends { readonly _tag: string }>(
 
 		const planned = closuresAndPaths(registry, events, external, options.backlinkPaths)
 
-		// A real id of the wrong tag (2026-11-08 incident), checked against the
+		// A real id of the wrong tag, checked against the
 		// tags already in hand: in-chain from the chain, external from the one
 		// parents read (every one of them is stored: refused above otherwise).
 		const asNode = (event: PlannedEvent): CommutativityNode => ({

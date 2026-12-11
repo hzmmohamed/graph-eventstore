@@ -21,7 +21,7 @@ declare const registry: EventRegistry<
 			payload: SchemaNoContext
 			backlinks: {
 				organization: "OrganizationCreated"
-				createdBy: "UserAccountCreated"
+				createdBy: "PersonHired"
 			}
 			description: string
 		}
@@ -30,14 +30,14 @@ declare const registry: EventRegistry<
 			payload: SchemaNoContext
 			backlinks: {
 				project: "ProjectCreated"
-				createdBy: "UserAccountCreated"
+				createdBy: "PersonHired"
 			}
 			description: string
 		}
 		SegmentAdded: {
 			tag: "SegmentAdded"
 			payload: SchemaNoContext
-			backlinks: { zone: "ZoneCreated"; addedBy: "UserAccountCreated" }
+			backlinks: { zone: "ZoneCreated"; addedBy: "PersonHired" }
 			description: string
 		}
 	}
@@ -49,7 +49,7 @@ declare const store: typeof EventStore.Service
 // ============================================================================
 // Example 1: Self-contained chain (no external inputs)
 // ============================================================================
-declare const existingUserId: EventIdBrand<"UserAccountCreated">
+declare const existingUserId: EventIdBrand<"PersonHired">
 
 const selfContainedChain = DraftEventChain.create(registry)
 	.add("org", {
@@ -82,7 +82,7 @@ const zoneChain = DraftEventChain.create(registry)
 		payload: { name: "Downtown Zone" },
 		backlinks: {
 			project: ctx.input("projectId", "ProjectCreated"), // INPUT SLOT
-			createdBy: ctx.input("user", "UserAccountCreated"),
+			createdBy: ctx.input("user", "PersonHired"),
 		},
 	}))
 	.add("segment", (ctx) => ({
@@ -90,13 +90,13 @@ const zoneChain = DraftEventChain.create(registry)
 		payload: { name: "North Segment" },
 		backlinks: {
 			zone: ctx.refs.zone, // References the zone we just added
-			addedBy: ctx.input("user", "UserAccountCreated"),
+			addedBy: ctx.input("user", "PersonHired"),
 		},
 	}))
 
 // Check what inputs are needed
 console.log(zoneChain.getRequiredInputs())
-// => [{ name: "projectId", tag: "ProjectCreated" }, { name: "user", tag: "UserAccountCreated" }]
+// => [{ name: "projectId", tag: "ProjectCreated" }, { name: "user", tag: "PersonHired" }]
 
 // This does NOT compile - zoneChain has unsatisfied inputs:
 // The return type is `never` when Required has keys
@@ -137,7 +137,7 @@ const projectChain = DraftEventChain.create(registry)
 		payload: { name: "2024 Survey" },
 		backlinks: {
 			organization: ctx.refs.org,
-			createdBy: ctx.input("user", "UserAccountCreated"),
+			createdBy: ctx.input("user", "PersonHired"),
 		},
 	}))
 
@@ -166,7 +166,7 @@ const makeZoneWithSegments = (zoneName: string, segmentNames: string[]) =>
 			payload: { name: zoneName },
 			backlinks: {
 				project: ctx.input("project", "ProjectCreated"),
-				createdBy: ctx.input("user", "UserAccountCreated"),
+				createdBy: ctx.input("user", "PersonHired"),
 			},
 		}))
 		// Add multiple segments referencing the zone
@@ -175,7 +175,7 @@ const makeZoneWithSegments = (zoneName: string, segmentNames: string[]) =>
 			payload: { name: segmentNames[0] ?? "Segment 1" },
 			backlinks: {
 				zone: ctx.refs.zone,
-				addedBy: ctx.input("user", "UserAccountCreated"),
+				addedBy: ctx.input("user", "PersonHired"),
 			},
 		}))
 
@@ -317,13 +317,13 @@ const needsUserAsOrg = DraftEventChain.create(registry).add("lone", (ctx) => ({
 		createdBy: existingUserId,
 	},
 }))
-// @ts-expect-error -- slot "user" is required as UserAccountCreated and as OrganizationCreated
+// @ts-expect-error -- slot "user" is required as PersonHired and as OrganizationCreated
 projectChain.compose(needsUserAsOrg, {})
 
 // compose: a shared slot with the same tag stays legal and merges
 const sharedUser = projectChain.compose(zoneChain, { projectId: "project" })
 export type SharedSlotMerges = Expect<
-	Equal<DraftEventChain.InferRequired<typeof sharedUser>, { user: "UserAccountCreated" }>
+	Equal<DraftEventChain.InferRequired<typeof sharedUser>, { user: "PersonHired" }>
 >
 export type ComposedDefined = Expect<
 	Equal<
@@ -355,7 +355,7 @@ const composedUndefined = projectChain.compose(zoneChain, { projectId: undefined
 export type ComposeUndefinedKeepsSlot = Expect<
 	Equal<
 		DraftEventChain.InferRequired<typeof composedUndefined>,
-		{ user: "UserAccountCreated"; projectId: "ProjectCreated" }
+		{ user: "PersonHired"; projectId: "ProjectCreated" }
 	>
 >
 

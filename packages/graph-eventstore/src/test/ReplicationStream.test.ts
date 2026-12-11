@@ -43,22 +43,22 @@ import { withAncestors } from "../Ancestors.js"
 // ============================================================================
 
 const registry = new EventRegistry()
-	.add("UserAccountCreated", {
+	.add("PersonHired", {
 		domain: "Identity",
 		payload: S.Struct({ authSystemId: S.String }),
 		backlinks: {},
 	})
-	.add("NetworkModelCreated", {
+	.add("NetworkCreated", {
 		domain: "Network",
 		payload: S.Struct({ name: S.String }),
-		backlinks: { createdBy: "UserAccountCreated" },
+		backlinks: { createdBy: "PersonHired" },
 	})
 	.add("TerminalDocumented", {
 		domain: "Network",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {
-			networkModelCreation: "NetworkModelCreated",
-			documentedBy: "UserAccountCreated",
+			networkCreation: "NetworkCreated",
+			documentedBy: "PersonHired",
 		},
 	})
 	.add("RouteDocumented", {
@@ -66,7 +66,7 @@ const registry = new EventRegistry()
 		payload: S.Struct({ name: S.String }),
 		backlinks: {
 			origin: "TerminalDocumented",
-			documentedBy: "UserAccountCreated",
+			documentedBy: "PersonHired",
 		},
 	})
 	.add("SurveyAssigned", {
@@ -74,7 +74,7 @@ const registry = new EventRegistry()
 		payload: S.Struct({}),
 		backlinks: {
 			terminal: "TerminalDocumented",
-			assignee: "UserAccountCreated",
+			assignee: "PersonHired",
 		},
 	})
 
@@ -109,12 +109,12 @@ const seedGraph = Effect.gen(function* () {
 	const store = yield* EventStore
 	const chain = DraftEventChain.create(registry)
 		.add("user", {
-			tag: "UserAccountCreated",
+			tag: "PersonHired",
 			payload: { authSystemId: "auth-123" },
 			backlinks: {},
 		})
 		.add("network", (ctx) => ({
-			tag: "NetworkModelCreated",
+			tag: "NetworkCreated",
 			payload: { name: "Cairo" },
 			backlinks: { createdBy: ctx.refs.user },
 		}))
@@ -122,7 +122,7 @@ const seedGraph = Effect.gen(function* () {
 			tag: "TerminalDocumented",
 			payload: { name: "Ramses" },
 			backlinks: {
-				networkModelCreation: ctx.refs.network,
+				networkCreation: ctx.refs.network,
 				documentedBy: ctx.refs.user,
 			},
 		}))
@@ -130,7 +130,7 @@ const seedGraph = Effect.gen(function* () {
 			tag: "TerminalDocumented",
 			payload: { name: "Giza" },
 			backlinks: {
-				networkModelCreation: ctx.refs.network,
+				networkCreation: ctx.refs.network,
 				documentedBy: ctx.refs.user,
 			},
 		}))
@@ -157,7 +157,7 @@ describe("stream key derivation", () => {
 	const seedA: StreamSeed = {
 		eventTag: "TerminalDocumented",
 		payloadPredicate: true,
-		tracesTo: { NetworkModelCreated: ["bnm1", "bnm2"] },
+		tracesTo: { NetworkCreated: ["bnm1", "bnm2"] },
 	}
 	const seedB: StreamSeed = {
 		eventTag: "RouteDocumented",
@@ -172,7 +172,7 @@ describe("stream key derivation", () => {
 	it("is stable across tracesTo id order — ids are a set too", () => {
 		const reordered: StreamSeed = {
 			...seedA,
-			tracesTo: { NetworkModelCreated: ["bnm2", "bnm1"] },
+			tracesTo: { NetworkCreated: ["bnm2", "bnm1"] },
 		}
 		expect(deriveStreamKey("s", [seedA])).toBe(deriveStreamKey("s", [reordered]))
 	})
@@ -180,7 +180,7 @@ describe("stream key derivation", () => {
 	it("distinguishes different parameters", () => {
 		const other: StreamSeed = {
 			...seedA,
-			tracesTo: { NetworkModelCreated: ["bnm3"] },
+			tracesTo: { NetworkCreated: ["bnm3"] },
 		}
 		expect(deriveStreamKey("s", [seedA])).not.toBe(deriveStreamKey("s", [other]))
 	})
@@ -197,12 +197,12 @@ describe("stream key derivation", () => {
 	it("gives equal descriptors equal keys across distinct id arrays", () => {
 		// The Data.Class equality footgun this derivation exists to avoid: two
 		// structurally-equal-but-distinct arrays must not produce two keys.
-		const scope = define("terminals", (p: { network: EventIdBrand<"NetworkModelCreated"> }) => [
+		const scope = define("terminals", (p: { network: EventIdBrand<"NetworkCreated"> }) => [
 			makeLineageEventFilter(registry, "TerminalDocumented", {
-				tracesTo: { NetworkModelCreated: [p.network] },
+				tracesTo: { NetworkCreated: [p.network] },
 			}),
 		])
-		const id = "bnm1" as EventIdBrand<"NetworkModelCreated">
+		const id = "bnm1" as EventIdBrand<"NetworkCreated">
 		expect(scope({ network: id }).key).toBe(scope({ network: id }).key)
 	})
 
@@ -277,9 +277,9 @@ describe("convergence", () => {
 
 			const assignmentScope = define(
 				"myWork",
-				(p: { user: EventIdBrand<"UserAccountCreated"> }) => [
+				(p: { user: EventIdBrand<"PersonHired"> }) => [
 					makeLineageEventFilter(registry, "SurveyAssigned", {
-						tracesTo: { UserAccountCreated: { ids: [p.user], anyRole: true } },
+						tracesTo: { PersonHired: { ids: [p.user], anyRole: true } },
 					}),
 				]
 			)
@@ -299,7 +299,7 @@ describe("convergence", () => {
 				// named. That IS the closure property, asserted structurally.
 				const assignment = yield* store.getById(String(seeded.assignment))
 				const user =
-					yield* withAncestors(store.registry, assignment).backlinks.terminal.backlinks.networkModelCreation.backlinks.createdBy
+					yield* withAncestors(store.registry, assignment).backlinks.terminal.backlinks.networkCreation.backlinks.createdBy
 						.fetch
 
 				expect(String(user.id)).toBe(String(seeded.user))
@@ -324,9 +324,9 @@ describe("convergence", () => {
 		Effect.gen(function* () {
 			const { seeded, sourceLayer } = yield* makeRemote(seedGraph)
 
-			const scope = define("terminals", (p: { network: EventIdBrand<"NetworkModelCreated"> }) => [
+			const scope = define("terminals", (p: { network: EventIdBrand<"NetworkCreated"> }) => [
 				makeLineageEventFilter(registry, "TerminalDocumented", {
-					tracesTo: { NetworkModelCreated: [p.network] },
+					tracesTo: { NetworkCreated: [p.network] },
 				}),
 			])
 			const descriptor = scope({ network: seeded.network })
@@ -360,12 +360,12 @@ describe("convergence", () => {
 					const base = yield* store.append(
 						DraftEventChain.create(registry)
 							.add("user", {
-								tag: "UserAccountCreated",
+								tag: "PersonHired",
 								payload: { authSystemId: "auth-pages" },
 								backlinks: {},
 							})
 							.add("network", (ctx) => ({
-								tag: "NetworkModelCreated",
+								tag: "NetworkCreated",
 								payload: { name: "Cape Town" },
 								backlinks: { createdBy: ctx.refs.user },
 							}))
@@ -378,7 +378,7 @@ describe("convergence", () => {
 									tag: "TerminalDocumented",
 									payload: { name: `T${i}` },
 									backlinks: {
-										networkModelCreation: base.namedIds.network,
+										networkCreation: base.namedIds.network,
 										documentedBy: base.namedIds.user,
 									},
 								})
@@ -404,9 +404,9 @@ describe("convergence", () => {
 
 			const descriptor = define(
 				"terminals",
-				(p: { network: EventIdBrand<"NetworkModelCreated"> }) => [
+				(p: { network: EventIdBrand<"NetworkCreated"> }) => [
 					makeLineageEventFilter(registry, "TerminalDocumented", {
-						tracesTo: { NetworkModelCreated: [p.network] },
+						tracesTo: { NetworkCreated: [p.network] },
 					}),
 				]
 			)({ network: seeded.network })
@@ -494,16 +494,16 @@ describe("convergence", () => {
 				fetchByFilter: () => Effect.never,
 			})
 
-			const scope = define("myWork", (p: { user: EventIdBrand<"UserAccountCreated"> }) => [
+			const scope = define("myWork", (p: { user: EventIdBrand<"PersonHired"> }) => [
 				makeLineageEventFilter(registry, "SurveyAssigned", {
-					tracesTo: { UserAccountCreated: { ids: [p.user], anyRole: true } },
+					tracesTo: { PersonHired: { ids: [p.user], anyRole: true } },
 				}),
 			])
 
 			const run = Effect.gen(function* () {
 				const replicator = yield* makeReplicator
 				const fiber = yield* Effect.forkChild(
-					replicator.run(scope({ user: "u1" as EventIdBrand<"UserAccountCreated"> }))
+					replicator.run(scope({ user: "u1" as EventIdBrand<"PersonHired"> }))
 				)
 				// Let the forked fiber actually start and suspend inside
 				// `fetchByFilter` before interrupting it.
@@ -531,13 +531,13 @@ describe("pinned occurredAt", () => {
 			const store = yield* EventStore
 			const chain = DraftEventChain.create(registry)
 				.add("user", {
-					tag: "UserAccountCreated",
+					tag: "PersonHired",
 					payload: { authSystemId: "auth-123" },
 					occurredAt: DateTime.makeUnsafe(0),
 					backlinks: {},
 				})
 				.add("network", (ctx) => ({
-					tag: "NetworkModelCreated",
+					tag: "NetworkCreated",
 					payload: { name: "session-stand-in" },
 					...(occurredAt === undefined ? {} : { occurredAt }),
 					backlinks: { createdBy: ctx.refs.user },
@@ -672,9 +672,9 @@ describe("probe", () => {
 	it.effect("reports stale with no watermark — the cold-start fallback", () =>
 		Effect.gen(function* () {
 			const { seeded, sourceLayer } = yield* makeRemote(seedGraph)
-			const scope = define("terminals", (p: { network: EventIdBrand<"NetworkModelCreated"> }) => [
+			const scope = define("terminals", (p: { network: EventIdBrand<"NetworkCreated"> }) => [
 				makeLineageEventFilter(registry, "TerminalDocumented", {
-					tracesTo: { NetworkModelCreated: [p.network] },
+					tracesTo: { NetworkCreated: [p.network] },
 				}),
 			])
 
@@ -690,9 +690,9 @@ describe("probe", () => {
 	it.effect("reports fresh when the remote has not grown since last convergence", () =>
 		Effect.gen(function* () {
 			const { seeded, sourceLayer } = yield* makeRemote(seedGraph)
-			const scope = define("terminals", (p: { network: EventIdBrand<"NetworkModelCreated"> }) => [
+			const scope = define("terminals", (p: { network: EventIdBrand<"NetworkCreated"> }) => [
 				makeLineageEventFilter(registry, "TerminalDocumented", {
-					tracesTo: { NetworkModelCreated: [p.network] },
+					tracesTo: { NetworkCreated: [p.network] },
 				}),
 			])
 			const descriptor = scope({ network: seeded.network })
@@ -710,9 +710,9 @@ describe("probe", () => {
 	it.effect("stays fresh after a LOCAL append — local counts must not enter the test", () =>
 		Effect.gen(function* () {
 			const { seeded, sourceLayer } = yield* makeRemote(seedGraph)
-			const scope = define("terminals", (p: { network: EventIdBrand<"NetworkModelCreated"> }) => [
+			const scope = define("terminals", (p: { network: EventIdBrand<"NetworkCreated"> }) => [
 				makeLineageEventFilter(registry, "TerminalDocumented", {
-					tracesTo: { NetworkModelCreated: [p.network] },
+					tracesTo: { NetworkCreated: [p.network] },
 				}),
 			])
 			const descriptor = scope({ network: seeded.network })
@@ -729,7 +729,7 @@ describe("probe", () => {
 						tag: "TerminalDocumented",
 						payload: { name: "Local-only" },
 						backlinks: {
-							networkModelCreation: seeded.network,
+							networkCreation: seeded.network,
 							documentedBy: seeded.user,
 						},
 					})

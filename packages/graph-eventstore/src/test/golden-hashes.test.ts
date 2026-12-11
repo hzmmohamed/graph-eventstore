@@ -28,7 +28,7 @@ import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 
 const ThingId = S.String.pipe(S.brand("ThingId"))
 const Day = S.Literals(["MON", "TUES", "WED", "THURS", "FRI", "SAT", "SUN"])
-/** The shape `@routelab/events` uses for `AvailabilitySet`: an array on the wire, a HashSet in memory. */
+/** A set-of-days field as an application might declare it: an array on the wire, a HashSet in memory. */
 const DaySet = S.Array(Day).pipe(
 	S.decodeTo(
 		S.HashSet(Day),

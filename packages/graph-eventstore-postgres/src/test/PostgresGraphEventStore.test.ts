@@ -504,23 +504,22 @@ describePg("lineage index (tag, ancestor)", () => {
 	})
 })
 
-// Chained lineage filters §2 step "a small index" (2026-11-09): a decode-time
-// lookup on one payload field, scoped to one tag (UserAccountCreated by
-// authSystemId or email), gets its own partial expression index so it never
+// A decode-time lookup on one payload field, scoped to one tag (PersonHired
+// by authSystemId or email), gets its own partial expression index so it never
 // scans the tag. The key must be inlined as literal SQL (json-logic-effect's
 // `pgFieldAccess`) for the planner to match it under a generic plan. The
 // application lists them (`payloadIndexes`, T06); the default is none.
 describePg("payload field index (decode-time lookups)", () => {
 	const table = "payload_field_index_events"
-	const authIdIndex = payloadFieldIndexOf(table, "UserAccountCreated", "authSystemId")
-	const emailIndex = payloadFieldIndexOf(table, "UserAccountCreated", "email")
+	const authIdIndex = payloadFieldIndexOf(table, "PersonHired", "authSystemId")
+	const emailIndex = payloadFieldIndexOf(table, "PersonHired", "email")
 	const initStore = Effect.scoped(
 		Layer.build(
 			PostgresStoreLayer(stressRegistry, {
 				tableName: table,
 				payloadIndexes: [
-					{ tag: "UserAccountCreated", field: "authSystemId" },
-					{ tag: "UserAccountCreated", field: "email" },
+					{ tag: "PersonHired", field: "authSystemId" },
+					{ tag: "PersonHired", field: "email" },
 				],
 			})
 		)
@@ -562,7 +561,7 @@ describePg("payload field index (decode-time lookups)", () => {
 		)
 
 		it.effect(
-			"a fresh store ends with valid authSystemId and email indexes, scoped to UserAccountCreated",
+			"a fresh store ends with valid authSystemId and email indexes, scoped to PersonHired",
 			() =>
 				Effect.gen(function* () {
 					yield* initStore
@@ -571,7 +570,7 @@ describePg("payload field index (decode-time lookups)", () => {
 					const email = indexes.find((i) => i.name === emailIndex)
 					expect(authId?.valid).toBe(true)
 					expect(authId?.def).toContain("((payload ->> 'authSystemId'::text))")
-					expect(authId?.def).toContain("WHERE (tag = 'UserAccountCreated'::text)")
+					expect(authId?.def).toContain("WHERE (tag = 'PersonHired'::text)")
 					expect(email?.valid).toBe(true)
 					expect(email?.def).toContain("((payload ->> 'email'::text))")
 				}),
@@ -589,7 +588,7 @@ describePg("payload field index (decode-time lookups)", () => {
 					const plan = yield* Effect.gen(function* () {
 						yield* sql`
 							INSERT INTO ${sql(table)} (id, tag, payload, backlinks, flat_ids, occurred_at, persisted_at, synced_at)
-							SELECT 'acct-' || n, 'UserAccountCreated',
+							SELECT 'acct-' || n, 'PersonHired',
 								jsonb_build_object('authSystemId', 'auth-' || n, 'email', 'user' || n || '@example.com'),
 								'{}', '[]', now(), now(), now()
 							FROM generate_series(1, 2000) n
@@ -608,7 +607,7 @@ describePg("payload field index (decode-time lookups)", () => {
 						// matches the partial index.
 						const explained = yield* sql<{ "QUERY PLAN": unknown }>`
 							EXPLAIN (FORMAT JSON) SELECT id FROM ${sql(table)}
-							WHERE tag = ${"UserAccountCreated"} AND payload->>'authSystemId' = ${"auth-7"}
+							WHERE tag = ${"PersonHired"} AND payload->>'authSystemId' = ${"auth-7"}
 						`
 						return yield* Effect.fail({ _tag: "RolledBack" as const, explained })
 					}).pipe(

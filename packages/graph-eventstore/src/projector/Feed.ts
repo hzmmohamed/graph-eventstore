@@ -1,5 +1,5 @@
 /**
- * The shared event feed (docs/plans/2026-10-15-shared-feed-pubsub-implementation.md
+ * The shared event feed (docs/history/2026-10-15-shared-feed-pubsub-implementation.md
  * §4, D1): one reader per process fills a bounded, sequence-indexed WINDOW of
  * decoded events `(lo, hi]` from the store's safe frontier; every projector
  * is a cursor that takes `(cursor, position]` from the window when the window
@@ -19,8 +19,8 @@
  * `windowEvents = 0` the reader reads nothing and every take is a database
  * read (the "each consumer reads by sequence" design, §5.4).
  *
- * Built once per process (`layer`), in the runner's scope, when
- * `PROJECTOR_FEED=1`; the runtimes pick it up from context
+ * Built once per process (`layer`), in the runner's scope, when the host
+ * wants one; the runtimes pick it up from context
  * (`Effect.serviceOption(EventFeed)`), and run their old path without it.
  *
  * Not exported by any published entry point (DR-15, T43): kept compiled and
@@ -325,7 +325,7 @@ export const metrics = {
 		description: "Consumers by mode (window, catching_up, idle)",
 	}),
 	// No per-consumer lag or mode: the database probe measures lag, the runner's
-	// state gauge carries the mode (docs/plans/2026-10-28-metrics-revision.md §2).
+	// state gauge carries the mode.
 	// The freshness SLA's metrics (freshness SLA §1.1), labelled by projector id.
 	applyLatency: Metric.histogram("projector_apply_latency_seconds", {
 		boundaries: Metric.boundariesFromIterable([

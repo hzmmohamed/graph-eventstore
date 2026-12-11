@@ -23,8 +23,8 @@ import { SyncGatekeeper, SyncServer } from "./SyncServer.js"
 /**
  * The largest SubmitBatch this server accepts, in bytes of its chains' JSON
  * encoding; a larger one fails whole with `BatchTooLargeError` before anything
- * is authorized or persisted. Defaults to `SYNC_MAX_BATCH_BYTES` (4 MiB, under
- * Lambda's 6 MB request limit); the host may provide another.
+ * is authorized or persisted. Defaults to `SYNC_MAX_BATCH_BYTES` (4 MiB); the
+ * host may provide another.
  */
 export const SyncMaxBatchBytes = Context.Reference<number>("graph-eventstore/SyncMaxBatchBytes", {
 	defaultValue: () => SYNC_MAX_BATCH_BYTES,

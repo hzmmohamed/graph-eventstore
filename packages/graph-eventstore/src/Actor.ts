@@ -10,7 +10,7 @@
  *
  * The host builds the request context, the `Actor` among it, per request, in
  * middleware. The Alchemy package will own the two host adapters that do so:
- * one for a Lambda function URL and one for a Worker's `fetch` (no adapter
+ * one for a serverless function URL and one for a Worker's `fetch` (no adapter
  * code is in this package). The library's own actor value, with the
  * application's type as a field of it, comes in 0.2 (I02).
  *

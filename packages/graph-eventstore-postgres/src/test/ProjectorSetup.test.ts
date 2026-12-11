@@ -88,7 +88,7 @@ describePg("runGatedSetup", () => {
 				yield* table("v1", "CREATE TABLE IF NOT EXISTS things (id TEXT PRIMARY KEY)")
 
 				// A reader holding ACCESS SHARE in an open transaction, as a
-				// long gql-api query or another projector's restate would
+				// long read-API query or another projector's restate would
 				const exit = yield* Effect.scoped(
 					Effect.gen(function* () {
 						const reader = yield* sql.reserve

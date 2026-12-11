@@ -1,5 +1,5 @@
 /**
- * A projector's latency requirement (docs/plans/2026-10-15-projector-freshness-sla.md
+ * A projector's latency requirement (docs/history/2026-10-15-projector-freshness-sla.md
  * §2.1): the p99 apply latency it promises (event persisted → the checkpoint
  * that includes it committed), and what follows from it at runtime on the
  * shared feed: how long a consumer lingers for more after the first available
@@ -12,11 +12,10 @@
  * (milliseconds), never as `Duration`s.
  *
  * Whether a writer's read may wait on the projector (`waited`) is declared
- * beside the tier but apart from it (interactive scope audit §5.1,
- * docs/plans/2026-11-01-interactive-scope-audit.md): the tier is the promise
- * to every reader, `waited` puts the schema in gql-api's `CONSISTENCY_SCHEMAS`.
- * It defaults to INTERACTIVE only (no NEAR schema blocks a writer's read,
- * owner 2026-11-01); `Freshness.notWaited` takes an INTERACTIVE projector
+ * beside the tier but apart from it: the tier is the promise to every
+ * reader, `waited` lets a read API block a writer's read on the schema.
+ * It defaults to INTERACTIVE only (no NEAR schema blocks a writer's read);
+ * `Freshness.notWaited` takes an INTERACTIVE projector
  * fed mostly by field data out of the waited set. It is a read-side property:
  * not in `FreshnessRecord`, so it changes no setup hash and replays nothing.
  *
@@ -43,11 +42,11 @@ export interface Freshness {
 	/** The most events one batch (one transaction) carries. */
 	readonly maxBatch: number
 	readonly priority: Priority
-	/** The word the console and gql-api use; derived from the requirement when given a Duration. */
+	/** The word consoles and read APIs use; derived from the requirement when given a Duration. */
 	readonly tier: Tier
 	/**
-	 * Whether gql-api may block a writer's read on this projector (its schema
-	 * in `CONSISTENCY_SCHEMAS`, through the generated freshness map). Defaults
+	 * Whether a read API may block a writer's read on this projector (through
+	 * the generated freshness map). Defaults
 	 * to the INTERACTIVE tier only. Not part of `FreshnessRecord`.
 	 */
 	readonly waited: boolean
@@ -131,7 +130,7 @@ export const Freshness = {
 } as const
 
 /**
- * What a declaration records (setup hash, console, gql-api codegen): milliseconds, not Durations.
+ * What a declaration records (setup hash, console, read-API codegen): milliseconds, not Durations.
  * `waited` is left out on purpose: it is not the runtime's, and a change to it must not move the setup hash.
  */
 export const FreshnessRecord = S.Struct({

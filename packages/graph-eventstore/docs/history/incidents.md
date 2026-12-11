@@ -1,0 +1,20 @@
+# Incidents
+
+Production incidents that shaped the code, each with the rule it produced. The code states the rule in one
+sentence where it applies; the date and the story live here. All of them happened in the first application built on
+this library, before it was published.
+
+| Date | What happened | Rule it produced | Where the rule lives |
+| --- | --- | --- | --- |
+| 2026-10-05 | A device's event clock was corrected by an NTP offset (`((T2-T1)+(T3-T4))/2`, typically x.5 ms). Twenty events were hashed at a sub-millisecond `occurredAt`, stored and pushed, and arrived with milliseconds only; every replica that pulled one rejected it. | An event's hash covers `occurredAt` at the millisecond the wire keeps. | `EventHash.ts`; `test/EventHash.test.ts` |
+| 2026-11-01 | A finished CLI command (a legacy import) never exited: the live-delivery poll loop swallowed its own interruption and outlived its scope. | Interruption is never a failed scan; the poll loop ends with its scope. | `graph-eventstore-postgres/src/LiveDelivery.ts` |
+| 2026-11-05 | After the move to Effect 4, the runtimes checked v3's `ParseError` tag, so events whose payload a handler could not read were treated as poison instead of skipped. | A payload a handler cannot read is recognised by `Schema.isSchemaError`. | `projector/Runtime.ts` |
+| 2026-11-06 | A production backfill: 2.47 million single-id reads during a replay, one per backlinked parent a handler fetched. | Cache misses requested together are one `id = ANY($1)` read per batch. | `graph-eventstore-postgres/src/Caches.ts` |
+| 2026-11-06 | The same backfill: a projector step read its events inside its transaction, and the server's `idle_in_transaction_session_timeout` (60 s) killed the session. | A step reads before it opens its transaction, and re-reads inside only if the checkpoint moved. | `projector/CatchUp.ts` |
+| 2026-11-06 | The same backfill: a 200-event step over a run of large events never committed within the budget, so every run ended `OutOfTime` where it began. | The step guard: a step that runs too long is rolled back and retried with a quarter of the rows, down to one. | `projector/Drain.ts` |
+| 2026-11-06 | The same backfill: a `ROLLBACK` on a terminated session died, and the defect ended the whole run. | A defect in one unit is that unit's; the other units go on. | `projector/Drain.ts` |
+| 2026-11-06 | The same backfill: numeric arrays mixing int4, int8 and float8 (GPS coordinates, accuracies, speeds) failed to bind ("Array parameter elements must have the same inferred OID"). | Such arrays bind as their Postgres array literal. | `projector/Emit.ts`; `RelationalProjector.ts` |
+| 2026-11-06 | The same day: unbounded cache-miss fetches decoded a whole batch's distinct parents (each with its ancestor closure) at once, and the drain ran out of memory at 1 GB. | Cache misses are fetched in waves of at most `FETCH_CONCURRENCY`. | `projector/Lookup.ts`; `projector/CatchUp.ts` |
+| 2026-11-08 | An event's backlink held a real id of the wrong tag (declared target one kind of assignment, the id naming a scheduling event). Nothing on the way in checked, and the projector that followed the backlink died on it every run. Earlier, the same flattening of verdicts into retryable errors had hidden `MissingParentError` behind a `retryable: true` persistence error. | Every backlink's target tag is checked on append (`InvalidBacklinkTag`), from the parent rows already read; the verdict is final, never retryable. | `AppendChecks.ts`, `AppendPlan.ts`, `SyncPorts.ts`, `SyncServer.ts`, `Replicator.ts`; the stores' `SyncTables.ts` and `Decode.ts` |
+| 2026-11-24 | A backfill whose unit failed went on stepping the other unit, silently, for hours. | The first unit that ends short of the head ends the run. | `projector/Drain.ts` (`runAll`) |
+| 2026-11-29 | A registry of 317 tags broke type-checking (TS2590): the backlink constraint intersected two tag unions (n² members). | The plain backlink form is constrained by `Links`, never by intersecting tag unions. | `EventRegistry.ts` |

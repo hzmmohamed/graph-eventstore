@@ -85,7 +85,7 @@ export type UndecodableReason = "UNKNOWN_TAG" | "NEWER_REVISION" | "PAYLOAD" | "
 
 /**
  * One stored row this build cannot read, reported per event instead of failing
- * the whole read (owner's decision (a), projector runtime plan, 2026-10-15).
+ * the whole read.
  *
  * A read reports it only to a caller that asks (`QueryOptions.onUndecodable`,
  * `SubscribeOptions.onUndecodable`): the projector runtimes, which record it,

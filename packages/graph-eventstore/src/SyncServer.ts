@@ -394,10 +394,8 @@ export const make = Effect.gen(function* () {
 							// `InvalidBacklinkTag` is a verdict, not a transient failure —
 							// surfaced as its own final SyncError rather than folded into
 							// the generic retryable one, so a permanently-wrong-tag event
-							// is never retried forever (2026-11-08 incident: the same
-							// flattening already once hid `MissingParentError` behind a
-							// `retryable: true` persistence error — see
-							// `apps/observer/core/session/transport.ts`). `catchTags`
+							// is never retried forever (a verdict folded into a retryable
+							// error is retried without end). `catchTags`
 							// rather than `catchTag` + `mapError` so the mismatch verdict
 							// isn't itself re-wrapped by a mapError running after it.
 							Effect.catchTags({

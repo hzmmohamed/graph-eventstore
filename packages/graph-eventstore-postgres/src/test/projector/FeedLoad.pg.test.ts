@@ -7,7 +7,7 @@
  *                        connection per projector, pools 62/40 (the runner's
  *                        defaults without the flag);
  *   FEED_LOAD_PATH=feed  the shared feed, one lease session, BATCH_CONCURRENCY,
- *                        pools 16/16 (the defaults with PROJECTOR_FEED=1).
+ *                        pools 16/16 (the defaults with the shared feed).
  *
  * In a THROWAWAY database (`zz_feed_bench_<random>`, created and dropped
  * here), never the dev store's events: 35 declared projectors (insert-once

@@ -9,8 +9,8 @@ import type { TypedRulesLogic } from "json-logic-effect"
 /**
  * A leaf's lineage, keyed by the ancestor's tag:
  * {
- * "TerminalCreated": [id1, id2],
- * "NetworkModelCreated": { ids: [id3], via: "network" }
+ * "BookAdded": [id1, id2],
+ * "MemberRegistered": { ids: [id3], via: "borrower" }
  * }
  * Several ids under one key mean "all of them". See {@link LineageIds}.
  */
@@ -85,7 +85,7 @@ export interface LineageEventFilter<
 	/**
 	 * Lineage, keyed by the ancestor's tag: every id named must be in the
 	 * event's causal past, through the role path given (see {@link LineageIds}).
-	 * Example: { "TripCreated": ["trip_123"] }. Several ids under one key mean
+	 * Example: { "BookAdded": ["book_123"] }. Several ids under one key mean
 	 * "all of them". Lineage is this leaf's own: it never pools with another
 	 * leaf's (contract rule 3).
 	 */

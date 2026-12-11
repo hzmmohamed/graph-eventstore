@@ -20,7 +20,7 @@ import { EventSyncHandlers, SyncMaxBatchBytes } from "../SyncRpcServer.js"
 import { SyncServerLive } from "../SyncServer.js"
 
 const registry = new EventRegistry()
-	.add("UserAccountCreated", {
+	.add("PersonHired", {
 		domain: "Identity",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},
@@ -37,9 +37,9 @@ const chainNamed = (name: string) => {
 		events: [
 			{
 				id: toWireEventId(
-					hashEvent({ tag: "UserAccountCreated", payload, occurredAt: at, backlinks: {} })
+					hashEvent({ tag: "PersonHired", payload, occurredAt: at, backlinks: {} })
 				),
-				tag: "UserAccountCreated",
+				tag: "PersonHired",
 				payload,
 				backlinks: {},
 				occurredAt: DateTime.formatIso(at),

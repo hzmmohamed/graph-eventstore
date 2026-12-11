@@ -24,7 +24,7 @@ import type { SyncError } from "./SyncPorts.js"
 
 /**
  * The whole SubmitBatch was refused for its size: its chains' encoding is
- * `bytes`, over the server's `maxBytes` (a Lambda request is at most 6 MB).
+ * `bytes`, over the server's `maxBytes`.
  * Nothing was persisted. A client splits the batch and sends the halves; a
  * batch of one chain is {@link ChainTooLargeError}.
  */
@@ -40,14 +40,14 @@ export class BatchTooLargeError extends S.TaggedError<BatchTooLargeError>()("Bat
 
 /**
  * The largest SubmitBatch, in bytes of its chains' JSON encoding: 4 MiB, under
- * Lambda's 6 MB request limit with room for the envelope. The server refuses
+ * the 6 MB request limit common to serverless hosts, with room for the envelope. The server refuses
  * more with {@link BatchTooLargeError}; clients split their batches below it.
  */
 export const SYNC_MAX_BATCH_BYTES = 4 * 1024 * 1024
 
 const encodeChain = S.encodeSync(EventChainSchema)
 
-/** UTF-8 length of a string without encoding it (Hermes has no `Buffer`). */
+/** UTF-8 length of a string without encoding it (not every runtime has `Buffer`). */
 const utf8Length = (text: string): number =>
 	text.length +
 	(text.match(/[\u0080-\u07FF]/g)?.length ?? 0) +

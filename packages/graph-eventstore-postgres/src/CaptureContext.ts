@@ -63,10 +63,8 @@ export const makeCaptureContext = <Reg extends SealedEventRegistry>(
 				// window — differing only in `tracesTo`/`ids` — are
 				// read with ONE SQL statement (an OR of each member's own
 				// condition) instead of one per filter. A narrowed scope (one
-				// exact filter per named direction or route, chained lineage
-				// filters §3, 2026-11-09) would otherwise cost one round trip
-				// per filter, each a Lambda→RDS trip in production (coordinator's
-				// review of §3, 2026-11-09, "batch filters sharing a tag"). A
+				// exact filter per named direction or route) would otherwise
+				// cost one database round trip per filter. A
 				// solo filter in its own group is read exactly as before — zero
 				// behaviour change for the common (unbatched) case. Semantics
 				// stay exact and per-filter: the combined condition is `cond_1 OR

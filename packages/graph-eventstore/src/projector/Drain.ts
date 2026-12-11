@@ -1,10 +1,9 @@
 /**
- * The drain (inline projections design §8 "Drain"; serverless leapfrog §1):
- * "run until caught up, then exit". Every unit is stepped (`CatchUp.ts`) up
- * to the store's head at wake time, within a budget (the Lambda's timeout
- * minus a margin), at most `concurrency` units at a time. The steps hold only
+ * The drain: "run until caught up, then exit". Every unit is stepped
+ * (`CatchUp.ts`) up to the store's head at wake time, within a budget (the
+ * host's timeout minus a margin), at most `concurrency` units at a time. The steps hold only
  * transaction locks, so a drain needs no lease session: it works behind a
- * transaction-mode pooler, beside the Kubernetes runner (whose leases make
+ * transaction-mode pooler, beside a long-running runner (whose leases make
  * its steps `Busy`) and beside read-time steps and other drains (the lock
  * excludes them; `GREATEST` keeps every row monotonic).
  *
@@ -103,9 +102,8 @@ export interface DrainOptions {
 }
 
 /**
- * The step guard (production's backfill, 2026-11-06: dispatch's 200-event
- * step over a run of terminal events never committed, so every run ended
- * OutOfTime where it began): a step of more than one row that runs longer
+ * The step guard (a step too large to commit within the budget otherwise
+ * ends every run OutOfTime where it began): a step of more than one row that runs longer
  * than this is interrupted (rolled back, its query cancelled) and retried
  * with a quarter of the rows, down to one; a step that commits doubles them
  * back towards the unit's size. A pathological range then advances, a few
@@ -246,8 +244,8 @@ const drainUnit = (
 			)
 		),
 		// A defect is this unit's too: effect's `withTransaction` dies when its
-		// ROLLBACK fails, as on a session the server has terminated (production's
-		// backfill, 2026-11-06, ended the whole run there). The other units go on.
+		// ROLLBACK fails, as on a session the server has terminated. The other
+		// units go on.
 		Effect.catchDefect((defect) =>
 			Effect.as(
 				Effect.logError("projector step failed", Cause.die(defect)).pipe(
@@ -392,8 +390,7 @@ export const describeUnit = (outcome: UnitDrain): string =>
  * ({@link reachedHead}) ends the run: the units still stepping are
  * interrupted (a step in flight rolls back: its transaction never commits)
  * and the run fails with {@link UnitIncomplete}. So a failure is the
- * process's at once, not after the other units' hours (2026-11-24: a
- * backfill whose unit failed went on stepping the other, silently).
+ * process's at once, not after the other units' hours.
  */
 export const runAll = (
 	options: Omit<DrainOptions, "owner">
@@ -548,7 +545,7 @@ export const countsOfUnit = (
 
 /**
  * What the run's summary says is wrong with one unit (the drain's WARN
- * lines, apps/projectors-drain): each with its reason, so a stuck projector
+ * lines): each with its reason, so a stuck projector
  * is named on every run, in the log alone.
  */
 export type Concern = Data.TaggedEnum<{
@@ -563,7 +560,7 @@ export type Concern = Data.TaggedEnum<{
 }>
 export const Concern = Data.taggedEnum<Concern>()
 
-/** Where the run left a unit, read after it (apps/projectors-drain `health.ts`). */
+/** Where the run left a unit, read after it (a host's health check). */
 export interface UnitReading {
 	/** Its checkpoint when the run reached it (`DrainReport.before`). */
 	readonly before: Option.Option<number>

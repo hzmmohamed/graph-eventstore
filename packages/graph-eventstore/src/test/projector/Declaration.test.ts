@@ -39,7 +39,7 @@ const demandPeriodsComment =
 
 const demandPeriodsColumns: Readonly<Record<string, string>> = {
 	id: "Demand period identity (DemandPeriodDefined event ID).",
-	network_model_id: "Network model that owns this period (NetworkModelCreated event ID).",
+	network_model_id: "Network model that owns this period (NetworkCreated event ID).",
 	name: 'Name (e.g. "Weekday morning peak").',
 	days_of_week: "Days this period applies to (a night period: the days it starts on).",
 	start_time: "Window start (network-local time).",
@@ -49,7 +49,7 @@ const demandPeriodsColumns: Readonly<Record<string, string>> = {
 	basis_evidence_note:
 		'What data the basis rests on, in words (e.g. "212 departures from 9 surveys").',
 	archived_at: "When archived (NULL if active).",
-	defined_by: "User who defined this period (UserAccountCreated event ID).",
+	defined_by: "User who defined this period (PersonHired event ID).",
 	name_at: "Stamp of the act that set the name.",
 	name_event: "Stamp of the act that set the name.",
 	schedule_at: "Stamp of the act that set the times.",

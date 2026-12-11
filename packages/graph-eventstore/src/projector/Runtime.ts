@@ -287,8 +287,8 @@ const batchSizeFromEnv = (): number =>
 
 /**
  * A handler could not read the payload: effect 4's `SchemaError` (v3's
- * `ParseError`, whose tag this checked until 2026-11-05, so such events were
- * treated as poison instead of skipped).
+ * `ParseError`; checking v3's tag treated such events as poison instead of
+ * skipping them).
  */
 const isParseError = (u: unknown) => Schema.isSchemaError(u)
 
@@ -363,7 +363,7 @@ export const make = <const Id extends string = string>(
 	}
 	// Batch shape (events, statements, rows touched, duration) is on the batch's
 	// wide event, not a metric: a per-projector histogram each was ~1,300 series
-	// nothing alerted on (docs/plans/2026-10-28-metrics-revision.md §2).
+	// nothing alerted on.
 
 	const lastErrorRef = Ref.makeUnsafe<Option.Option<ProjectorLastError>>(Option.none())
 	const cpMailbox = Effect.runSync(Queue.sliding<number | null, unknown>(1))
@@ -893,7 +893,7 @@ export const make = <const Id extends string = string>(
 	)
 
 	/**
-	 * The lane on the shared feed (shared feed plan §4.4, `PROJECTOR_FEED=1`):
+	 * The lane on the shared feed (shared feed design §4.4):
 	 * a cursor instead of a subscription and a queue. Take `(cursor, position]`
 	 * from the window or the database, process it, move the cursor to the
 	 * take's `upTo`. When caught up, the checkpoint follows the cursor at most
@@ -1040,7 +1040,7 @@ export const make = <const Id extends string = string>(
 			})
 		)
 
-	/** The shared feed when the process has one (`PROJECTOR_FEED=1`), else the subscription. */
+	/** The shared feed when the process has one, else the subscription. */
 	const runLeasedChosen = Effect.flatMap(Effect.serviceOption(Feed.EventFeed), (feed) =>
 		Option.match(feed, { onNone: () => runLeased, onSome: runLeasedOnFeed })
 	)

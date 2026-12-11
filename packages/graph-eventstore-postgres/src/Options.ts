@@ -66,13 +66,14 @@ export interface PostgresStoreOptions extends LocalOnlyOptions {
 	 */
 	readonly backlinkMigrationCacheCapacity?: number
 	/**
-	 * Run the store's background machinery at start (serverless leapfrog §2).
-	 * `true` (the default, the Kubernetes services): the LISTEN connection,
+	 * Run the store's background machinery at start.
+	 * `true` (the default, long-running services): the LISTEN connection,
 	 * the safe frontier's poll (`livePollInterval`), the schema migration or
 	 * the wait for it (`migrate`), and the backlink-migration backfill.
 	 *
 	 * `false`, for short-lived hosts that only append and read by sequence (a
-	 * Lambda: gql-api, the sync server, the drain): none of them. No LISTEN,
+	 * serverless function: a read API, a sync server, a projector drain):
+	 * none of them. No LISTEN,
 	 * no poll, no DDL and no schema-version check at start; `subscribe` is
 	 * unavailable, and `Sequenced.head` is the highest sequence number (a step
 	 * reads a committed token, which is settled without a frontier), its
@@ -85,8 +86,8 @@ export interface PostgresStoreOptions extends LocalOnlyOptions {
 	/**
 	 * Runs after the commit of an append that inserted at least one event,
 	 * with its last sequence number (the outermost transaction's commit when
-	 * nested). A host without a listener tells its consumers here: gql-api on
-	 * Lambda wakes the projector drain (serverless leapfrog §1). Never fails
+	 * nested). A host without a listener tells its consumers here: a
+	 * serverless read API wakes the projector drain, say. Never fails
 	 * the append: its errors are the hook's to handle.
 	 */
 	readonly onAppended?: (lastSequenceNumber: number) => Effect.Effect<void>

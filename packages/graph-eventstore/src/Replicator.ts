@@ -428,7 +428,7 @@ export const makeReplicator = Effect.gen(function* () {
 						})
 					),
 				// A remote served a real event whose backlink names the wrong tag
-				// (2026-11-08 incident class) — the remote's data is wrong, not
+				// — the remote's data is wrong, not
 				// this device's disk, so integrity rather than storage.
 				InvalidBacklinkTag: (e) =>
 					Effect.fail(

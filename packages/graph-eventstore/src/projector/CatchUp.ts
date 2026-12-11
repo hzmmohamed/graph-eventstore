@@ -1,6 +1,6 @@
 /**
  * The projector step (inline projections design §5.1–5.2,
- * docs/plans/2026-11-01-inline-projections-design.md): one bounded
+ * docs/history/2026-11-01-inline-projections-design.md): one bounded
  * transaction on the projector's target that brings its checkpoint row up to
  * a sequence number. Both builders give one (`catchUp` on what they build);
  * read-time freshness (`ReadFreshness.ts`) runs it today, the drain and the
@@ -21,8 +21,8 @@
  *    same; read again inside otherwise. A read is the step's longest wait
  *    (a batch of large payloads, a store pool shared with other units), and
  *    inside the transaction it left the target session idle in transaction
- *    for its length: RDS's `idle_in_transaction_session_timeout` (60 s)
- *    killed production's backfill there (2026-11-06).
+ *    for its length, which a server's `idle_in_transaction_session_timeout`
+ *    ends by terminating the session (docs/history/incidents.md).
  * 5. The handlers apply them; a row the store cannot decode is recorded and
  *    passed (as the runtimes do).
  * 6. The checkpoint advances with `GREATEST`, epoch untouched
@@ -224,11 +224,10 @@ export interface CatchUpUnit<Id extends string = string> {
  *
  * Bounded at `FETCH_CONCURRENCY` (Lookup.ts), not unbounded: a run is up to a
  * unit's `maxBatch` (1,000 for ANALYTIC) events, each with its own distinct
- * parents (2026-11-06: production steps with ~1–3 batched reads imply runs
- * with up to a few thousand distinct external parents). Unbounded requested
- * every one of them into the cache's batched read at once, decoding — and
- * holding in memory — the whole set simultaneously (apps/projectors-drain's
- * OOM at 1 GB, the same day). Bounded, the store's batched read still
+ * parents (up to a few thousand distinct external parents per run).
+ * Unbounded requested every one of them into the cache's batched read at
+ * once, decoding — and holding in memory — the whole set simultaneously
+ * (docs/history/incidents.md). Bounded, the store's batched read still
  * coalesces a wave's misses into one query; only the wave held at once
  * shrinks to the bound.
  */

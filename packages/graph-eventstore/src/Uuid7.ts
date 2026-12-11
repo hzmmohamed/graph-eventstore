@@ -4,7 +4,7 @@
  * Used for chain ids (the sync wire envelope) and per-store instance ids,
  * never for event identity, which is a content hash. Neither is
  * security-sensitive, so the fiber's `Random` service is enough: it needs no
- * `crypto` global (Hermes), and is deterministic under `Random.withSeed`.
+ * `crypto` global (some JavaScript engines lack one), and is deterministic under `Random.withSeed`.
  *
  * Layout (RFC 9562): 48-bit unix millisecond timestamp, 4-bit version `7`,
  * 12 random bits, 2-bit variant `10`, 62 random bits.

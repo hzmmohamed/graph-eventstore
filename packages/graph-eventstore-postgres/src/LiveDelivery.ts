@@ -279,7 +279,7 @@ export const makeLiveFrontier = (options: {
 			Effect.andThen(refresh),
 			// Interruption is not a failed scan: it is the store closing. Swallowing
 			// it kept this forever-loop alive after its scope closed, so a CLI
-			// command that had finished never exited (legacy import, 2026-11-01).
+			// command that had finished never exited.
 			Effect.catchCause((cause) =>
 				Cause.hasInterrupts(cause)
 					? Effect.interrupt
