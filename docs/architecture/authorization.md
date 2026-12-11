@@ -717,13 +717,13 @@ Steps 3, 4 and 7 use **one context**, so the check and the action see the same s
 | Failure | A typed domain error the user is meant to read (`DeviceWasReturned`) | One uniform `Forbidden`, or a masked `NotFound`; never reveals why beyond the permission's name |
 | Order | After authorization, so a refused actor learns nothing about domain state | First |
 | Consistency | Always pinned: its footprint is the command's consistency boundary | Read at the same position; pinned only when the permission says `pin: true` |
-| Under merge and offline | Reported by Verify per rule (holds under merge, or needs coordination) | Decided where the command runs, against that store's copy; a device's decision is admitted by authoring class and standing, never re-checked (section 5.8) |
+| Under merge and offline | Reported by Verify per rule (holds under merge, or needs coordination) | Decided where the command runs, against that store's copy; a device's decision is admitted by authoring class, write relation and standing as of its last acknowledged sync, never re-checked as a command (section 5.8) |
 | Bypass | None | A declared system actor; audited break-glass |
 | Changes when | The domain model changes | A grant event is appended (data), or the policy is redeployed |
 | Verified by | Rules over histories (wave 7) | The access laws (section 5.9) |
 
-The target API's own example shows the line. "The phone that scanned was issued to the courier the package is
-assigned to" (the path agreement `agree` on `PackageScanned`) is a **domain rule**: it would be false whoever sent the command.
+The target API's own example shows the line. "The scan's shift belongs to the courier the package is assigned
+to" (the path agreement `agree` on `PackageScanned`) is a **domain rule**: it would be false whoever sent the command.
 "The device of this session is the one issued to the signed-in person, and it has not been returned" (AC25) is
 **authorization**: it is about who is asking. `DeviceStillHeld` stays a requirement.
 

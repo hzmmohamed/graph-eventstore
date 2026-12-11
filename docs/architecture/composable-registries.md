@@ -745,7 +745,7 @@ Same format as [`docs/plans/2026-12-10-rebuild-todos.md`](../plans/2026-12-10-re
   `composition` fixture; extend `RESULTS.md`.
 - **In scope:** for each definition style T04 measures (chained, object literal, class per event): whole-program
   and one-domain check time at 100, 300 and 600 events as one registry and as modules with per-tag imports, with
-  realistic payloads (the consumer canary's, RL01) and revisions, not one three-field struct (finding B-16);
+  realistic payloads (a generator scaling the synthetic shipping model to RouteLab's size; RouteLab's registry stays out of the repository, DR-17) and revisions, not one three-field struct (finding B-16);
   the features the target API adds: a multi-tag leaf over 5 tags with its common narrowing, a relation with a
   two-hop leg, a `Path` of depth 4, horizon-aware ghosts; a budget (under 2× the baseline per command file) and,
   for each feature that exceeds it, the fallback (runtime-checked instead of typed); the
