@@ -25,7 +25,7 @@ describe("CommandBuilder - UserDataSchema", () => {
 					)
 					.emits(["Organization"])
 					.handler((_input, chain) =>
-						chain.addWithRef("org", {
+						chain.add("org", {
 							tag: "Organization",
 							payload: {},
 							backlinks: {},
@@ -52,7 +52,7 @@ describe("CommandBuilder - UserDataSchema", () => {
 				const store = yield* EventStore
 
 				// First create an organization using DraftEventChain
-				const orgChain = DraftEventChain.create(stressRegistry).addWithRef("org", {
+				const orgChain = DraftEventChain.create(stressRegistry).add("org", {
 					tag: "Organization",
 					payload: {},
 					backlinks: {},
@@ -82,7 +82,7 @@ describe("CommandBuilder - UserDataSchema", () => {
 						expect(typedUserData.role).toBeDefined()
 						expect(typedUserData.userId).toBeDefined()
 
-						return chain.addWithRef("project", {
+						return chain.add("project", {
 							tag: "Project",
 							payload: {},
 							backlinks: { org: payload.orgId as any },
@@ -119,7 +119,7 @@ describe("CommandBuilder - UserDataSchema", () => {
 					.emits(["Organization"])
 					.withUserData(UserDataSchema)
 					.handler((_input, chain) =>
-						chain.addWithRef("org", {
+						chain.add("org", {
 							tag: "Organization",
 							payload: {},
 							backlinks: {},
@@ -166,7 +166,7 @@ describe("CommandBuilder - UserDataSchema", () => {
 						// userData should be an empty object {}
 						expect(userData).toEqual({})
 
-						return chain.addWithRef("org", {
+						return chain.add("org", {
 							tag: "Organization",
 							payload: {},
 							backlinks: {},

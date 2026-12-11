@@ -44,7 +44,7 @@ describe("SQLite store", () => {
 		Effect.gen(function* () {
 			const store = yield* EventStore
 			yield* store.append(
-				DraftEventChain.create(registry).addWithRef("t", {
+				DraftEventChain.create(registry).add("t", {
 					tag: "Thing",
 					payload: { name: "a" },
 					backlinks: {},

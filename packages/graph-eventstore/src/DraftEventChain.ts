@@ -33,7 +33,7 @@ const writeSchema = (definition: {
  * A symbolic reference to a node within a chain.
  * The Tag type preserves which event type this reference points to.
  */
-export type NodeRef<Tag extends string = string> = {
+type NodeRef<Tag extends string = string> = {
 	readonly _brand: "NodeRef"
 	readonly name: string
 	readonly tag: Tag
@@ -45,7 +45,7 @@ export type NodeRef<Tag extends string = string> = {
  * - Direct provision of an EventIdBrand
  * - Composition with another chain that outputs a matching ref
  */
-export type InputSlot<Tag extends string = string, Name extends string = string> = {
+type InputSlot<Tag extends string = string, Name extends string = string> = {
 	readonly _brand: "InputSlot"
 	readonly name: Name
 	readonly tag: Tag
@@ -72,7 +72,7 @@ export const isInputSlot = (value: unknown): value is InputSlot => {
 /**
  * Creates a typed node reference.
  */
-export const nodeRef = <Tag extends string>(name: string, tag: Tag): NodeRef<Tag> => ({
+const nodeRef = <Tag extends string>(name: string, tag: Tag): NodeRef<Tag> => ({
 	_brand: "NodeRef",
 	name,
 	tag,
@@ -81,7 +81,7 @@ export const nodeRef = <Tag extends string>(name: string, tag: Tag): NodeRef<Tag
 /**
  * Creates an input slot that must be filled.
  */
-export const inputSlot = <Name extends string, Tag extends string>(
+const inputSlot = <Name extends string, Tag extends string>(
 	name: Name,
 	tag: Tag
 ): InputSlot<Tag, Name> => ({
@@ -100,7 +100,7 @@ export const inputSlot = <Name extends string, Tag extends string>(
  * - A NodeRef (reference to a node defined earlier in the same chain)
  * - An InputSlot (a hole that must be filled from outside)
  */
-export type BacklinkValue<Tag extends string> = EventIdBrand<Tag> | NodeRef<Tag> | InputSlot<Tag>
+type BacklinkValue<Tag extends string> = EventIdBrand<Tag> | NodeRef<Tag> | InputSlot<Tag>
 
 /**
  * Backlinks for an event in a chain, allowing all three types. A registry
@@ -130,7 +130,7 @@ export type ChainBacklinks<
  * An event definition within a draft chain.
  * `name` is `null` for unnamed (anonymous) nodes added via `append()`.
  */
-export interface DraftNode<
+interface DraftNode<
 	EReg extends SealedEventRegistry,
 	Tag extends keyof EReg["events"] & string = keyof EReg["events"] & string,
 > {
@@ -173,7 +173,7 @@ function toDraftNode<
 }
 
 /**
- * Builds the node `add`/`addWithRef` append, decoding its payload with the
+ * Builds the node `add` appends, decoding its payload with the
  * tag's write schema. A payload that fails to decode does not throw here:
  * the node keeps the payload as given and carries the failure, which the
  * store reports as a `ChainExecutionError` when the chain is appended.
@@ -253,7 +253,7 @@ type InputSlotForBacklink<RequiredTag extends string> = InputSlot<RequiredTag>
 /**
  * Backlinks constrained by what's available (defined nodes) and what can be requested (input slots).
  */
-export type ConstrainedBacklinks<
+type ConstrainedBacklinks<
 	EReg extends SealedEventRegistry,
 	Tag extends keyof EReg["events"] & string,
 	Defined extends DefinedNodes,
@@ -289,7 +289,7 @@ export type ConstrainedBacklinks<
  * - refs: previously defined nodes
  * - input: function to create input slots
  */
-export type BuilderContext<_EReg extends SealedEventRegistry, Defined extends DefinedNodes> = {
+type BuilderContext<_EReg extends SealedEventRegistry, Defined extends DefinedNodes> = {
 	readonly refs: {
 		readonly [N in keyof Defined & string]: NodeRef<Defined[N]>
 	}
@@ -382,6 +382,28 @@ type MappingCheck<Required, OtherRequired, Mapping> = [
 	: ChainTypeError<`Input slot "${Exclude<keyof Mapping, keyof OtherRequired> &
 			string}" is not required by the composed chain`>
 
+/** An event added to a chain: its tag, payload, backlinks and optional time. */
+type EventDefinition<
+	EReg extends SealedEventRegistry,
+	Tag extends keyof EReg["events"] & string,
+	Backlinks,
+> = {
+	readonly tag: Tag
+	readonly payload: WritePayloadEncoded<EReg["events"][Tag]>
+	readonly backlinks: Backlinks
+	readonly occurredAt?: DateTime.Utc
+}
+
+/** `add`'s event argument: the definition, or a callback building it from `ctx`. */
+type EventOrFn<
+	EReg extends SealedEventRegistry,
+	Defined extends DefinedNodes,
+	Tag extends keyof EReg["events"] & string,
+	Backlinks,
+> =
+	| EventDefinition<EReg, Tag, Backlinks>
+	| ((ctx: BuilderContext<EReg, Defined>) => EventDefinition<EReg, Tag, Backlinks>)
+
 // ============================================================================
 // DraftEventChain
 // ============================================================================
@@ -398,7 +420,7 @@ type MappingCheck<Required, OtherRequired, Mapping> = [
  * ```typescript
  * // Chain that requires a project to exist
  * const createZone = DraftEventChain.create(registry)
- *   .addWithRef("zone", (ctx) => ({
+ *   .add("zone", (ctx) => ({
  *     tag: "ZoneCreated",
  *     payload: { name: "Zone A" },
  *     backlinks: {
@@ -409,7 +431,7 @@ type MappingCheck<Required, OtherRequired, Mapping> = [
  *
  * // Chain that creates the project
  * const createProject = DraftEventChain.create(registry)
- *   .addWithRef("project", {
+ *   .add("project", {
  *     tag: "ProjectCreated",
  *     payload: { name: "Project 1" },
  *     backlinks: { organization: orgId, createdBy: userId }
@@ -445,103 +467,63 @@ export class DraftEventChain<
 	}
 
 	/**
-	 * Adds a node to the chain.
+	 * Adds an event to the chain: `add(name, event)` adds a named node,
+	 * `add(event)` an anonymous one.
 	 *
-	 * The event definition can reference:
-	 * - Previously defined nodes via ctx.refs
-	 * - External requirements via ctx.input()
-	 * - Existing EventIdBrand values
+	 * The event definition, or a callback receiving `ctx`, can reference:
+	 * - previously named nodes via `ctx.refs`
+	 * - input slots to be filled later via `ctx.input(name, tag)`
+	 * - existing `EventIdBrand` values
+	 *
+	 * A named node can be referenced by later nodes and appears in the append
+	 * result's `namedIds`. An anonymous node is appended and persisted like any
+	 * other, but nothing can reference it and it has no `namedIds` entry: for
+	 * side-effect events (an audit entry) in the same causal sequence.
 	 */
-	addWithRef<
+	add<
 		Name extends string,
 		// Deprecated tags are excluded: they can no longer be emitted.
 		Tag extends EmittableTag<EReg> & keyof EReg["events"] & string,
 		Backlinks extends ConstrainedBacklinks<EReg, Tag, Defined>,
 	>(
 		name: Name & FreshName<Name, Defined>,
-		eventOrFn:
-			| {
-					readonly tag: Tag
-					readonly payload: WritePayloadEncoded<EReg["events"][Tag]>
-					readonly backlinks: Backlinks
-					readonly occurredAt?: DateTime.Utc
-			  }
-			| ((ctx: BuilderContext<EReg, Defined>) => {
-					readonly tag: Tag
-					readonly payload: WritePayloadEncoded<EReg["events"][Tag]>
-					readonly backlinks: Backlinks
-					readonly occurredAt?: DateTime.Utc
-			  })
+		eventOrFn: EventOrFn<EReg, Defined, Tag, Backlinks>
 	): DraftEventChain<
 		EReg,
 		Defined & { [K in Name]: Tag },
 		Required & ExtractInputsFromBacklinks<Backlinks>,
 		Appended
-	> {
-		// Check for duplicate names
-		if (this.definedNames.has(name)) {
-			throw new Error(`DraftEventChain: Node name "${name}" is already defined.`)
-		}
-
-		// Build context for callback
-		const ctx = this.buildContext()
-
-		// Resolve the event definition
-		const event = typeof eventOrFn === "function" ? eventOrFn(ctx) : eventOrFn
-
-		// Clone and update state
-		const newDefined = new Map(this.definedNames)
-		newDefined.set(name, event.tag)
-
-		const newRequired = requireSlots(this.requiredInputs, event.backlinks)
-
-		const newNodes = [...this.nodes, decodeNode(this.registry, name, event)]
-
-		return new DraftEventChain(this.registry, newNodes, newDefined, newRequired)
-	}
-
-	/**
-	 * Appends an anonymous event to the chain.
-	 *
-	 * The event is appended and persisted like any other node, but it has no
-	 * name: it does not appear in refs, cannot be referenced by later nodes,
-	 * and does not appear in the append result's namedIds.
-	 *
-	 * Useful for side-effect events (e.g. an audit log entry) that need to
-	 * live in the same causal sequence but are never referenced.
-	 */
+	>
 	add<
 		// Deprecated tags are excluded: they can no longer be emitted.
 		Tag extends EmittableTag<EReg> & keyof EReg["events"] & string,
 		Backlinks extends ConstrainedBacklinks<EReg, Tag, Defined>,
 	>(
-		eventOrFn:
-			| {
-					readonly tag: Tag
-					readonly payload: WritePayloadEncoded<EReg["events"][Tag]>
-					readonly backlinks: Backlinks
-					readonly occurredAt?: DateTime.Utc
-			  }
-			| ((ctx: BuilderContext<EReg, Defined>) => {
-					readonly tag: Tag
-					readonly payload: WritePayloadEncoded<EReg["events"][Tag]>
-					readonly backlinks: Backlinks
-					readonly occurredAt?: DateTime.Utc
-			  })
+		eventOrFn: EventOrFn<EReg, Defined, Tag, Backlinks>
 	): DraftEventChain<
 		EReg,
 		Defined,
 		Required & ExtractInputsFromBacklinks<Backlinks>,
 		Appended | Tag
-	> {
-		const ctx = this.buildContext()
-		const event = typeof eventOrFn === "function" ? eventOrFn(ctx) : eventOrFn
-
-		const newRequired = requireSlots(this.requiredInputs, event.backlinks)
-
-		const newNodes = [...this.nodes, decodeNode(this.registry, null, event)]
-
-		return new DraftEventChain(this.registry, newNodes, new Map(this.definedNames), newRequired)
+	>
+	add(
+		...args:
+			| readonly [name: string, eventOrFn: EventOrFn<EReg, Defined, string, object>]
+			| readonly [eventOrFn: EventOrFn<EReg, Defined, string, object>]
+	): DraftEventChain<EReg, DefinedNodes, RequiredInputs, string> {
+		const [name, eventOrFn] = args.length === 2 ? args : [null, args[0]]
+		if (name !== null && this.definedNames.has(name)) {
+			throw new Error(`DraftEventChain: Node name "${name}" is already defined.`)
+		}
+		const event = typeof eventOrFn === "function" ? eventOrFn(this.buildContext()) : eventOrFn
+		const newDefined = new Map(this.definedNames)
+		if (name !== null) newDefined.set(name, event.tag)
+		return new DraftEventChain(
+			this.registry,
+			[...this.nodes, decodeNode(this.registry, name, event)],
+			newDefined,
+			requireSlots(this.requiredInputs, event.backlinks)
+		)
 	}
 
 	/**
@@ -777,8 +759,24 @@ export class ChainExecutionError extends Schema.TaggedError<ChainExecutionError>
 ) {}
 
 // ============================================================================
-// concat / concatAll — merge satisfied chains
+// concat — merge satisfied chains
 // ============================================================================
+
+/**
+ * How `concat` treats the chains' node names: `"keep"` keeps them as they
+ * are (two chains may not define the same name); `"indexed"` renames each
+ * chain's names to `"<index>:<name>"`, so every chain keeps its own.
+ */
+type ConcatNames = "keep" | "indexed"
+
+// `any` for the same invariance reason as DefinedOf/RequiredOf/AppendedOf/
+// RegistryOf above: a concrete chain's `add`/`compose`/… use its
+// EReg/Defined/Required/Appended in parameter position, so a real chain is
+// not assignable to `DraftEventChain<SealedEventRegistry, DefinedNodes,
+// RequiredInputs, string>` (confirmed: tsgo TS2345/TS2322 on every call site
+// passing an actual chain built from a concrete registry).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see comment above
+type AnyChain = DraftEventChain<any, any, any, any>
 
 type FoldDefined<Chains extends readonly unknown[], Acc = {}> = Chains extends readonly [
 	infer Head,
@@ -789,21 +787,12 @@ type FoldDefined<Chains extends readonly unknown[], Acc = {}> = Chains extends r
 			? FoldDefined<Tail, Acc & DefinedOf<Head>>
 			: ChainTypeError<`Node name "${keyof DefinedOf<Head> &
 					keyof Acc &
-					string}" is defined by more than one chain`>
+					string}" is defined by more than one chain; use { names: "indexed" }`>
 		: ChainTypeError<`Input slot "${keyof RequiredOf<Head> &
 				string}" is unfilled; concat takes satisfied chains (provide or compose first)`>
 	: Simplify<Acc>
 
-type ConcatArgs<Chains extends readonly unknown[]> = Chains extends readonly []
-	? [ChainTypeError<"concat requires at least one chain">]
-	: IsDynamic<Chains> extends true
-		? ChainTypeError<"concat takes a fixed list of chains; use concatAll for a list built at runtime">[]
-		: FoldDefined<Chains> extends ChainTypeError<string>
-			? { -readonly [K in keyof Chains]: FoldDefined<Chains> }
-			: Chains
-
-type ConcatDefined<Chains extends readonly unknown[]> =
-	FoldDefined<Chains> extends infer D extends DefinedNodes ? D : never
+type IsUnion<T, All = T> = T extends unknown ? ([All] extends [T] ? false : true) : never
 
 type NamedChain<C> = C extends unknown ? (keyof DefinedOf<C> extends never ? never : C) : never
 type UnsatisfiedChain<C> = C extends unknown
@@ -812,23 +801,66 @@ type UnsatisfiedChain<C> = C extends unknown
 		: C
 	: never
 
-type ConcatAllCheck<Chains extends readonly unknown[]> = [NamedChain<Chains[number]>] extends [
-	never,
-]
-	? [UnsatisfiedChain<Chains[number]>] extends [never]
-		? unknown
-		: ChainTypeError<"concatAll takes satisfied chains (provide or compose first)">
-	: ChainTypeError<"concatAll only accepts chains built with .add (no named events); use concat for named chains">
+type SatisfiedCheck<Chains extends readonly unknown[]> = [
+	UnsatisfiedChain<Chains[number]>,
+] extends [never]
+	? unknown
+	: ChainTypeError<"concat takes satisfied chains (provide or compose first)">
+
+/**
+ * `concat`'s compile-time checks: one registry type, satisfied chains, and,
+ * with `names: "keep"`, a fixed list may not
+ * define a name twice, and a list built at runtime (whose names the compiler
+ * cannot list) may hold only chains without named events.
+ */
+type ConcatCheck<Chains extends readonly unknown[], Names extends ConcatNames> = Chains extends readonly []
+	? ChainTypeError<"concat requires at least one chain">
+	: true extends IsUnion<RegistryOf<Chains[number]>>
+		? ChainTypeError<"concat takes chains built on one registry">
+		: Names extends "indexed"
+		? SatisfiedCheck<Chains>
+		: IsDynamic<Chains> extends true
+			? [NamedChain<Chains[number]>] extends [never]
+				? SatisfiedCheck<Chains>
+				: ChainTypeError<'a list built at runtime keeps no names: use { names: "indexed" } for chains with named events'>
+			: FoldDefined<Chains> extends ChainTypeError<string>
+				? FoldDefined<Chains>
+				: unknown
+
+type ChainNames<C> = C extends unknown ? keyof DefinedOf<C> & string : never
+type TagOfName<C, Name> = C extends unknown
+	? Name extends keyof DefinedOf<C>
+		? DefinedOf<C>[Name]
+		: never
+	: never
+
+/**
+ * The names an indexed concat defines: each chain's names as the
+ * `"<index>:<name>"` keys the stores' `namedIds` carry (B29).
+ */
+type IndexedDefined<C> =
+	Simplify<{
+		[Name in ChainNames<C> as `${number}:${Name}`]: TagOfName<C, Name>
+	}> extends infer D extends DefinedNodes
+		? D
+		: never
+
+type ConcatDefined<Chains extends readonly unknown[], Names extends ConcatNames> = Names extends "indexed"
+	? IndexedDefined<Chains[number]>
+	: IsDynamic<Chains> extends true
+		? {}
+		: FoldDefined<Chains> extends infer D extends DefinedNodes
+			? D
+			: never
 
 /**
  * Builds a `DraftEventChain` from its parts, outside the class.
  *
  * TS2673: `DraftEventChain`'s constructor is private, reachable only from
  * inside the class — intentional, so the public surface is only
- * `create`/`compose`/`provide`/`add`/`addWithRef` and the concat family,
- * never a bare `new DraftEventChain(...)`. The concat family's module-level
- * functions cannot be methods, so this is the one place that privacy is
- * bridged, shared instead of repeated at each of their construction sites.
+ * `create`/`add`/`compose`/`provide` and `concat`, never a bare
+ * `new DraftEventChain(...)`. `concat` is a module-level function, not a
+ * method, so this is the one place that privacy is bridged.
  */
 function constructChain<
 	EReg extends SealedEventRegistry,
@@ -845,191 +877,12 @@ function constructChain<
 	return new (DraftEventChain as any)(registry, nodes, definedNames, requiredInputs)
 }
 
-/**
- * The concat family's runtime checks on its chains: each is built on
- * `registry` (the same object, B29) and has no unfilled input slot.
- */
-function checkSatisfiedOn(
-	label: string,
-	registry: SealedEventRegistry,
-	registryOwner: string,
-	chains: ReadonlyArray<DraftEventChain<SealedEventRegistry, DefinedNodes, RequiredInputs, string>>
-): void {
-	const foreignIndex = chains.findIndex((chain) => chain.registry !== registry)
-	if (foreignIndex !== -1) {
-		throw new Error(
-			`${label}: chain #${foreignIndex} is built on a different registry than ${registryOwner}`
-		)
-	}
-	const unsatisfiedIndex = chains.findIndex((chain) => chain.hasUnsatisfiedInputs())
-	if (unsatisfiedIndex !== -1) {
-		throw new Error(`${label}: chain #${unsatisfiedIndex} has unfilled input slots`)
-	}
-}
-
-/**
- * Shared runtime merge for `concat`/`concatAll`: checks no
- * unfilled input slots and no node name owned by two chains, then builds one
- * combined chain. Its own return type is the widest honest one it can prove;
- * each caller already proves its OWN precise `Defined`/`Appended` from the
- * arguments' tuple/array type (`ConcatDefined`, `AppendedOf`, …) — something
- * this function, taking a plain `ReadonlyArray`, structurally cannot recover
- * — so each caller asserts the merge's result to that already-proven type.
- */
-function mergeSatisfied(
-	label: string,
-	registry: SealedEventRegistry,
-	registryOwner: string,
-	chains: ReadonlyArray<DraftEventChain<SealedEventRegistry, DefinedNodes, RequiredInputs, string>>
-): DraftEventChain<SealedEventRegistry, DefinedNodes, {}, string> {
-	checkSatisfiedOn(label, registry, registryOwner, chains)
-	const owners = chains
-		.flatMap((chain, index) => chain.getDefinedNodes().map((node) => ({ ...node, index })))
-		.reduce((acc, { name, tag, index }) => {
-			const owner = acc.get(name)
-			if (owner !== undefined) {
-				throw new Error(
-					`${label}: node name "${name}" is defined by chain #${owner.index} and chain #${index}`
-				)
-			}
-			return acc.set(name, { tag, index })
-		}, new Map<string, { readonly tag: string; readonly index: number }>())
-	return constructChain(
-		registry,
-		chains.flatMap((chain) => chain.nodes),
-		new Map(Array.from(owners, ([name, { tag }]) => [name, tag])),
-		new Map()
-	)
-}
-
-/**
- * Concatenates a fixed list of satisfied chains (Required = {}) into one.
- * Nodes are appended in argument order. The result defines every node name
- * of every chain and its Appended is the union of the chains' Appendeds.
- *
- * Checked at compile time (and again at runtime): no node name is defined by
- * more than one chain, and the list is fixed — `concat(...array)` does not
- * compile; a list built at runtime goes through `concatAll`.
- *
- * @example
- * ```typescript
- * const merged = DraftEventChain.concat(chain1, chain2, chain3)
- * const { namedIds } = yield* store.append(merged)
- * ```
- */
-// `any` here, not the declared constraints, for the same invariance reason
-// as DefinedOf/RequiredOf/AppendedOf/RegistryOf above: a concrete chain's
-// `addWithRef`/`compose`/… use its EReg/Defined/Required/Appended in
-// parameter position, so a real chain is not assignable to
-// `DraftEventChain<SealedEventRegistry, DefinedNodes, RequiredInputs,
-// string>` (confirmed: tsgo TS2345/TS2322 on every call site passing an
-// actual chain built from a concrete registry).
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see comment above
-export const concatChains = <const Chains extends readonly DraftEventChain<any, any, any, any>[]>(
-	...chains: ConcatArgs<Chains>
-): DraftEventChain<
-	RegistryOf<Chains[number]>,
-	ConcatDefined<Chains>,
-	{},
-	AppendedOf<Chains[number]>
-> => {
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see comment above
-	const list = chains as unknown as ReadonlyArray<
-		DraftEventChain<SealedEventRegistry, any, any, any>
-	>
-	if (list.length === 0) {
-		throw new Error("DraftEventChain.concat: requires at least one chain")
-	}
-	// See mergeSatisfied's doc comment: it cannot recover `ConcatDefined<Chains>`
-	// / `AppendedOf<Chains[number]>` from a plain `ReadonlyArray`, so this
-	// asserts its result to the type `ConcatArgs`/`FoldDefined` already
-	// proved. `SealedEventRegistry` and `RegistryOf<Chains[number]>` don't
-	// structurally overlap enough for a direct assertion (TS2352), so this
-	// goes through `unknown` first.
-	return mergeSatisfied(
-		"DraftEventChain.concat",
-		list[0].registry,
-		"chain #0",
-		list
-	) as unknown as DraftEventChain<
-		RegistryOf<Chains[number]>,
-		ConcatDefined<Chains>,
-		{},
-		AppendedOf<Chains[number]>
-	>
-}
-
-/**
- * Concatenates any number of satisfied chains built with `.add` only (no
- * named events) into one, in array order. For batches whose length is only
- * known at runtime; an empty array gives an empty chain over `registry`.
- *
- * A dynamic batch of named chains is the job of a future
- * `appendMany(chains)` returning one typed `namedIds` per chain
- * (`{ readonly [K in keyof Chains]: AppendResult<EReg, DefinedOf<Chains[K]>> }`).
- *
- * @example
- * ```typescript
- * const batch = DraftEventChain.concatAll(registry, emails.map(planChainFor))
- * yield* store.append(batch)
- * ```
- */
-// `any` for the same invariance reason as concatChains above.
-export const concatAllChains = <
-	EReg extends SealedEventRegistry,
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see comment above
-	const Chains extends readonly DraftEventChain<EReg, any, any, any>[],
->(
-	registry: EReg,
-	chains: Chains & ConcatAllCheck<Chains>
-): DraftEventChain<EReg, {}, {}, AppendedOf<Chains[number]>> => {
-	const namedIndex = chains.findIndex((chain) => chain.getDefinedNodes().length > 0)
-	if (namedIndex !== -1) {
-		throw new Error(
-			`DraftEventChain.concatAll: chain #${namedIndex} has named events; use concat for named chains`
-		)
-	}
-	// See mergeSatisfied's doc comment.
-	return mergeSatisfied(
-		"DraftEventChain.concatAll",
-		registry,
-		"the one given",
-		chains as ReadonlyArray<
-			DraftEventChain<SealedEventRegistry, DefinedNodes, RequiredInputs, string>
-		>
-	) as DraftEventChain<EReg, {}, {}, AppendedOf<Chains[number]>>
-}
-
-type ScopedCheck<Chains extends readonly unknown[]> = [UnsatisfiedChain<Chains[number]>] extends [
-	never,
-]
-	? unknown
-	: ChainTypeError<"concatAllScoped takes satisfied chains (provide or compose first)">
-
-type ChainNames<C> = C extends unknown ? keyof DefinedOf<C> & string : never
-type TagOfName<C, Name> = C extends unknown
-	? Name extends keyof DefinedOf<C>
-		? DefinedOf<C>[Name]
-		: never
-	: never
-
-/**
- * The names a `concatAllScoped` batch defines: each chain's names as the
- * `"<index>:<name>"` keys the stores' `namedIds` carry (B29).
- */
-type ScopedDefined<C> =
-	Simplify<{
-		[Name in ChainNames<C> as `${number}:${Name}`]: TagOfName<C, Name>
-	}> extends infer D extends DefinedNodes
-		? D
-		: never
-
-/** A node's name and its refs, renamed into chain #index's scope. */
-function scopeNode<EReg extends SealedEventRegistry>(
+/** A node's name and its refs, renamed to chain #index's `"<index>:<name>"`. */
+function indexNode<EReg extends SealedEventRegistry>(
 	index: number,
 	node: DraftNode<EReg>
 ): DraftNode<EReg> {
-	const scoped = (name: string) => `${index}:${name}`
+	const indexed = (name: string) => `${index}:${name}`
 	const backlinkEntries = Object.entries(node.backlinks) as ReadonlyArray<
 		[string, BacklinkValue<string>]
 	>
@@ -1038,71 +891,115 @@ function scopeNode<EReg extends SealedEventRegistry>(
 	// declares, even though its content is exactly the source backlinks with
 	// only `NodeRef` names rewritten — the same widening gap `toDraftNode`
 	// itself documents.
-	const scopedBacklinks = Object.fromEntries(
+	const indexedBacklinks = Object.fromEntries(
 		backlinkEntries.map(([key, value]) => [
 			key,
-			isNodeRef(value) ? nodeRef(scoped(value.name), value.tag) : value,
+			isNodeRef(value) ? nodeRef(indexed(value.name), value.tag) : value,
 		])
 	) as ChainBacklinks<EReg, keyof EReg["events"] & string>
 	return toDraftNode({
 		...node,
-		name: node.name === null ? null : scoped(node.name),
-		backlinks: scopedBacklinks,
+		name: node.name === null ? null : indexed(node.name),
+		backlinks: indexedBacklinks,
 	})
 }
 
 /**
- * Concatenates any number of satisfied chains, named or not, into one, in
- * array order: a runtime-length batch of one factory's named chains (every
- * stop of a trip, every passenger of a session) in one append.
+ * Concatenates satisfied chains (no unfilled input slot), all built on the
+ * same registry object, into one, in list order. `names` says what happens
+ * to their node names:
  *
- * Each chain's names stay private to it: renamed apart (`<index>:<name>`),
- * so two chains may define the same name and each resolves its own refs.
- * The result defines the renamed names, which are the keys of the append's
- * `namedIds` (`"0:stop"`, `"1:stop"`, …). Nothing that goes into an event changes, so
- * every id is the one appending each chain separately gives; the append's
- * `ids` hold each chain's ids in turn, and `namedIdsPerChain` reads each
- * chain's `namedIds` back out of them.
+ * - `"keep"` (the default): the result defines every chain's names as they
+ *   are. Two chains defining the same name do not compile (and throw). A list
+ *   built at runtime compiles only when its chains have no named events
+ *   (built with `add(event)` only), since the compiler cannot list its names.
+ * - `"indexed"`: each chain's names are renamed `"<index>:<name>"`, so two
+ *   chains may define the same name and each resolves its own refs. The
+ *   result defines the renamed names, which are the keys of the append's
+ *   `namedIds` (`"0:stop"`, `"1:stop"`, …); `namedIdsPerChain` reads each
+ *   chain's `namedIds` back out of the append's `ids`.
+ *
+ * Nothing that goes into an event changes, so every id is the one appending
+ * each chain separately gives. An empty list throws: it has no registry.
  *
  * @example
  * ```typescript
+ * const merged = DraftEventChain.concat([chain1, chain2, chain3])
+ * const { namedIds } = yield* store.append(merged)
+ *
  * const chains = stops.map(stopChainFor)
- * const { ids } = yield* store.append(DraftEventChain.concatAllScoped(registry, chains))
+ * const { ids } = yield* store.append(DraftEventChain.concat(chains, { names: "indexed" }))
  * const perStop = DraftEventChain.namedIdsPerChain(chains, ids) // [{ vehicleStopped }, …]
  * ```
  */
-// `any` for the same invariance reason as concatChains above.
-export const concatAllScopedChains = <
-	EReg extends SealedEventRegistry,
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see comment above
-	const Chains extends readonly DraftEventChain<EReg, any, any, any>[],
+const concatChains = <
+	const Chains extends readonly AnyChain[],
+	const Names extends ConcatNames = "keep",
 >(
-	registry: EReg,
-	chains: Chains & ScopedCheck<Chains>
-): DraftEventChain<EReg, ScopedDefined<Chains[number]>, {}, AppendedOf<Chains[number]>> => {
-	checkSatisfiedOn(
-		"DraftEventChain.concatAllScoped",
-		registry,
-		"the one given",
-		chains as ReadonlyArray<
-			DraftEventChain<SealedEventRegistry, DefinedNodes, RequiredInputs, string>
-		>
-	)
-	const nodes = chains.flatMap((chain, index) => chain.nodes.map((node) => scopeNode(index, node)))
-	return constructChain<EReg, ScopedDefined<Chains[number]>, {}, AppendedOf<Chains[number]>>(
+	chains: Chains & ConcatCheck<Chains, Names>,
+	options?: { readonly names: Names }
+): DraftEventChain<
+	RegistryOf<Chains[number]>,
+	ConcatDefined<Chains, Names>,
+	{},
+	AppendedOf<Chains[number]>
+> => {
+	const label = "DraftEventChain.concat"
+	const list = chains as unknown as ReadonlyArray<
+		DraftEventChain<SealedEventRegistry, DefinedNodes, RequiredInputs, string>
+	>
+	if (list.length === 0) throw new Error(`${label}: requires at least one chain`)
+	const registry = list[0].registry
+	const foreignIndex = list.findIndex((chain) => chain.registry !== registry)
+	if (foreignIndex !== -1) {
+		throw new Error(`${label}: chain #${foreignIndex} is built on a different registry than chain #0`)
+	}
+	const unsatisfiedIndex = list.findIndex((chain) => chain.hasUnsatisfiedInputs())
+	if (unsatisfiedIndex !== -1) {
+		throw new Error(`${label}: chain #${unsatisfiedIndex} has unfilled input slots`)
+	}
+	const nodes =
+		options?.names === "indexed"
+			? list.flatMap((chain, index) => chain.nodes.map((node) => indexNode(index, node)))
+			: list.flatMap((chain) => chain.nodes)
+	// With "keep", one name in two chains is refused; "indexed" names never meet.
+	if (options?.names !== "indexed") {
+		const owners = new Map<string, number>()
+		list.forEach((chain, index) => {
+			for (const { name } of chain.getDefinedNodes()) {
+				const owner = owners.get(name)
+				if (owner !== undefined) {
+					throw new Error(
+						`${label}: node name "${name}" is defined by chain #${owner} and chain #${index}`
+					)
+				}
+				owners.set(name, index)
+			}
+		})
+	}
+	// The precise `Defined`/`Appended` were proved from the list's type by
+	// `ConcatCheck`/`ConcatDefined`; a plain `ReadonlyArray` cannot recover
+	// them, so the result is asserted to that type (through `unknown`:
+	// `SealedEventRegistry` and `RegistryOf<…>` don't overlap enough, TS2352).
+	return constructChain(
 		registry,
 		nodes,
 		new Map(nodes.flatMap((node) => (node.name === null ? [] : [[node.name, node.tag]]))),
 		new Map()
-	)
+	) as unknown as DraftEventChain<
+		RegistryOf<Chains[number]>,
+		ConcatDefined<Chains, Names>,
+		{},
+		AppendedOf<Chains[number]>
+	>
 }
 
 /**
  * Each chain's `namedIds`, read out of the `ids` of appending
- * `concatAllScoped(registry, chains)` (the same `chains`, in the same order).
+ * `concat(chains, { names: "indexed" })` (the same `chains`, in the same order).
  */
-// `any` for the same invariance reason as concatChains above.
-export const namedIdsOfChains = <
+// `any` for the same invariance reason as `AnyChain` above.
+const namedIdsOfChains = <
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see comment above
 	C extends DraftEventChain<any, any, any, any>,
 >(
@@ -1198,24 +1095,12 @@ export namespace DraftEventChain {
 	export type InferAppended<T> = AppendedOf<T>
 
 	/**
-	 * Concatenates a fixed list of satisfied chains into one, in argument order.
-	 * A node name defined by two chains, or a list spread from an array, does
-	 * not compile; see `concatChains`.
+	 * Concatenates satisfied chains into one, in list order, keeping their
+	 * names (`names: "keep"`, the default) or renaming each chain's to
+	 * `"<index>:<name>"` (`names: "indexed"`); see `concatChains`.
 	 */
 	export const concat = concatChains
 
-	/**
-	 * Concatenates any number of satisfied, anonymous (`.add`-only) chains into
-	 * one, in array order; see `concatAllChains`.
-	 */
-	export const concatAll = concatAllChains
-
-	/**
-	 * Concatenates any number of satisfied chains, named or not, into one, in
-	 * array order, each chain's names private to it; see `concatAllScopedChains`.
-	 */
-	export const concatAllScoped = concatAllScopedChains
-
-	/** Each chain's namedIds out of a `concatAllScoped` append's ids; see `namedIdsOfChains`. */
+	/** Each chain's namedIds out of the ids of an indexed `concat`'s append; see `namedIdsOfChains`. */
 	export const namedIdsPerChain = namedIdsOfChains
 }

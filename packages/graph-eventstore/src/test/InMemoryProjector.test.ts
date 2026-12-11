@@ -24,7 +24,7 @@ const nameProjector = InMemoryProjector.for(registry)
 const appendUser = (name: string) =>
 	Effect.flatMap(EventStore, (store) =>
 		store.append(
-			DraftEventChain.create(registry).addWithRef("user", {
+			DraftEventChain.create(registry).add("user", {
 				tag: "UserAccountCreated",
 				payload: { name },
 				backlinks: {},

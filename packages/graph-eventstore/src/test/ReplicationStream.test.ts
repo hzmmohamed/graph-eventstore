@@ -112,17 +112,17 @@ const makeRemote = <A>(seed: Effect.Effect<A, unknown, EventStore>) =>
 const seedGraph = Effect.gen(function* () {
 	const store = yield* EventStore
 	const chain = DraftEventChain.create(registry)
-		.addWithRef("user", {
+		.add("user", {
 			tag: "UserAccountCreated",
 			payload: { authSystemId: "auth-123" },
 			backlinks: {},
 		})
-		.addWithRef("network", (ctx) => ({
+		.add("network", (ctx) => ({
 			tag: "NetworkModelCreated",
 			payload: { name: "Cairo" },
 			backlinks: { createdBy: ctx.refs.user },
 		}))
-		.addWithRef("terminalA", (ctx) => ({
+		.add("terminalA", (ctx) => ({
 			tag: "TerminalDocumented",
 			payload: { name: "Ramses" },
 			backlinks: {
@@ -130,7 +130,7 @@ const seedGraph = Effect.gen(function* () {
 				documentedBy: ctx.refs.user,
 			},
 		}))
-		.addWithRef("terminalB", (ctx) => ({
+		.add("terminalB", (ctx) => ({
 			tag: "TerminalDocumented",
 			payload: { name: "Giza" },
 			backlinks: {
@@ -138,12 +138,12 @@ const seedGraph = Effect.gen(function* () {
 				documentedBy: ctx.refs.user,
 			},
 		}))
-		.addWithRef("route", (ctx) => ({
+		.add("route", (ctx) => ({
 			tag: "RouteDocumented",
 			payload: { name: "Ramses → Giza" },
 			backlinks: { origin: ctx.refs.terminalA, documentedBy: ctx.refs.user },
 		}))
-		.addWithRef("assignment", (ctx) => ({
+		.add("assignment", (ctx) => ({
 			tag: "SurveyAssigned",
 			payload: {},
 			backlinks: { terminal: ctx.refs.terminalA, assignee: ctx.refs.user },
@@ -363,12 +363,12 @@ describe("convergence", () => {
 					const store = yield* EventStore
 					const base = yield* store.append(
 						DraftEventChain.create(registry)
-							.addWithRef("user", {
+							.add("user", {
 								tag: "UserAccountCreated",
 								payload: { authSystemId: "auth-pages" },
 								backlinks: {},
 							})
-							.addWithRef("network", (ctx) => ({
+							.add("network", (ctx) => ({
 								tag: "NetworkModelCreated",
 								payload: { name: "Cape Town" },
 								backlinks: { createdBy: ctx.refs.user },
@@ -534,13 +534,13 @@ describe("pinned occurredAt", () => {
 		Effect.gen(function* () {
 			const store = yield* EventStore
 			const chain = DraftEventChain.create(registry)
-				.addWithRef("user", {
+				.add("user", {
 					tag: "UserAccountCreated",
 					payload: { authSystemId: "auth-123" },
 					occurredAt: DateTime.makeUnsafe(0),
 					backlinks: {},
 				})
-				.addWithRef("network", (ctx) => ({
+				.add("network", (ctx) => ({
 					tag: "NetworkModelCreated",
 					payload: { name: "session-stand-in" },
 					...(occurredAt === undefined ? {} : { occurredAt }),
@@ -729,7 +729,7 @@ describe("probe", () => {
 				// Author a terminal locally that the hub has never seen. A probe
 				// comparing remote-to-local would now report stale forever.
 				yield* store.append(
-					DraftEventChain.create(registry).addWithRef("t", {
+					DraftEventChain.create(registry).add("t", {
 						tag: "TerminalDocumented",
 						payload: { name: "Local-only" },
 						backlinks: {

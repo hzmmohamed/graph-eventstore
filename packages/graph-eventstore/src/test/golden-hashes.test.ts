@@ -186,38 +186,38 @@ describe("golden hashes (Effect 3.21 baseline)", () => {
 		expect(actual).toEqual(GOLDEN)
 	})
 
-	// A chain takes payloads in their wire form (`addWithRef` decodes through the
+	// A chain takes payloads in their wire form (`add` decodes through the
 	// write schema), so this is also the round trip: wire → Type → wire → id.
 	it.effect("the in-memory store mints the same ids for the same chain", () =>
 		Effect.gen(function* () {
 			const store = yield* EventStore
 			const chain = DraftEventChain.create(registry)
-				.addWithRef("root", { tag: "Root", payload: root, backlinks: {}, occurredAt: T0 })
-				.addWithRef("stampedFull", (ctx) => ({
+				.add("root", { tag: "Root", payload: root, backlinks: {}, occurredAt: T0 })
+				.add("stampedFull", (ctx) => ({
 					tag: "Stamped",
 					payload: ENCODED.stampedFull,
 					backlinks: { root: ctx.refs.root },
 					occurredAt: T0,
 				}))
-				.addWithRef("stampedSparse", (ctx) => ({
+				.add("stampedSparse", (ctx) => ({
 					tag: "Stamped",
 					payload: ENCODED.stampedSparse,
 					backlinks: { root: ctx.refs.root },
 					occurredAt: T1,
 				}))
-				.addWithRef("other", (ctx) => ({
+				.add("other", (ctx) => ({
 					tag: "Other",
 					payload: {},
 					backlinks: { root: ctx.refs.root },
 					occurredAt: T1,
 				}))
-				.addWithRef("linkedWithSuccessor", (ctx) => ({
+				.add("linkedWithSuccessor", (ctx) => ({
 					tag: "Linked",
 					payload: linkedWithSuccessor,
 					backlinks: { parent: ctx.refs.stampedFull, successor: ctx.refs.other },
 					occurredAt: T0,
 				}))
-				.addWithRef("linkedWithoutSuccessor", (ctx) => ({
+				.add("linkedWithoutSuccessor", (ctx) => ({
 					tag: "Linked",
 					payload: linkedWithoutSuccessor,
 					backlinks: { parent: ctx.refs.other },

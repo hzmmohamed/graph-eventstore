@@ -80,19 +80,19 @@ const seed = (ageOfSecond: Duration.Duration) =>
 
 		const first = yield* store.append(
 			DraftEventChain.create(registry)
-				.addWithRef("user", {
+				.add("user", {
 					tag: "UserAccountCreated",
 					payload: { name: "Alice" },
 					backlinks: {},
 					occurredAt: old,
 				})
-				.addWithRef("surveyA", (ctx) => ({
+				.add("surveyA", (ctx) => ({
 					tag: "SurveyStarted" as const,
 					payload: { label: "A" },
 					backlinks: { startedBy: ctx.refs.user },
 					occurredAt: old,
 				}))
-				.addWithRef("obsA", (ctx) => ({
+				.add("obsA", (ctx) => ({
 					tag: "ObservationRecorded" as const,
 					payload: { note: "a1" },
 					backlinks: { survey: ctx.refs.surveyA, recordedBy: ctx.refs.user },
@@ -102,13 +102,13 @@ const seed = (ageOfSecond: Duration.Duration) =>
 
 		const second = yield* store.append(
 			DraftEventChain.create(registry)
-				.addWithRef("surveyB", () => ({
+				.add("surveyB", () => ({
 					tag: "SurveyStarted" as const,
 					payload: { label: "B" },
 					backlinks: { startedBy: first.namedIds.user },
 					occurredAt: now,
 				}))
-				.addWithRef("obsB", (ctx) => ({
+				.add("obsB", (ctx) => ({
 					tag: "ObservationRecorded" as const,
 					payload: { note: "b1" },
 					backlinks: {

@@ -34,7 +34,7 @@ const seed = Effect.gen(function* () {
 	const network = (name: string) =>
 		Effect.map(
 			store.append(
-				DraftEventChain.create(multiRegistry).addWithRef("network", {
+				DraftEventChain.create(multiRegistry).add("network", {
 					tag: "Network",
 					payload: { name },
 					backlinks: {},

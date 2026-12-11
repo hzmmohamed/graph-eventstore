@@ -24,7 +24,7 @@ const pingRegistry = new EventRegistry()
 const pings = makeLineageEventFilter(pingRegistry, "Ping")
 
 const ping = (n: number) =>
-	DraftEventChain.create(pingRegistry).addWithRef("ping", {
+	DraftEventChain.create(pingRegistry).add("ping", {
 		tag: "Ping",
 		payload: { n },
 		backlinks: {},

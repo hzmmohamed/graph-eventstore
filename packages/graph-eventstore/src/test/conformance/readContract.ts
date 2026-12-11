@@ -47,19 +47,19 @@ const describeReadOrder = (subject: ConformanceStore) =>
 				// The roots' clock runs a minute ahead of the loan's.
 				yield* store.append(
 					DraftEventChain.create(libraryRegistry)
-						.addWithRef("book", {
+						.add("book", {
 							tag: "BookAdded",
 							payload: BOOK,
 							backlinks: {},
 							occurredAt: at(T0 + 60_000),
 						})
-						.addWithRef("member", {
+						.add("member", {
 							tag: "MemberRegistered",
 							payload: MARY,
 							backlinks: {},
 							occurredAt: at(T0 + 60_000),
 						})
-						.addWithRef("loan", (ctx) => ({
+						.add("loan", (ctx) => ({
 							tag: "BookLoaned",
 							payload: {},
 							backlinks: { book: ctx.refs.book, member: ctx.refs.member },

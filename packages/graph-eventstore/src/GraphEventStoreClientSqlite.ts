@@ -1487,7 +1487,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						const encodedPayloads = yield* Effect.all(
 							chain.nodes.map((node) => {
 								// A payload that failed to decode when the chain was built fails the
-								// append here (`add`/`addWithRef` do not throw on it).
+								// append here (`add` does not throw on it).
 								const decodeFailure = decodeFailureOf(node)
 								if (decodeFailure !== undefined) {
 									return Effect.fail(

@@ -191,8 +191,7 @@ const base = DateTime.makeUnsafe("2026-10-15T00:00:00Z")
 const appendMany = (from: number, count: number) =>
 	Effect.flatMap(EventStore, (store) =>
 		store.append(
-			DraftEventChain.concatAll(
-				registry,
+			DraftEventChain.concat(
 				Arr.map(Arr.range(from, from + count - 1), (i) =>
 					DraftEventChain.create(registry).add({
 						tag: i % 2 === 0 ? "A" : "B",

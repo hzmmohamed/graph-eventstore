@@ -53,7 +53,7 @@ declare const store: typeof EventStore.Service
 declare const existingUserId: EventIdBrand<"UserAccountCreated">
 
 const selfContainedChain = DraftEventChain.create(registry)
-	.addWithRef("org", {
+	.add("org", {
 		tag: "OrganizationCreated",
 		payload: { name: "Acme Corp" },
 		backlinks: {},
@@ -78,7 +78,7 @@ store.append(selfContainedChain)
 
 // This chain REQUIRES a project to exist - it declares an input slot
 const zoneChain = DraftEventChain.create(registry)
-	.addWithRef("zone", (ctx) => ({
+	.add("zone", (ctx) => ({
 		tag: "ZoneCreated",
 		payload: { name: "Downtown Zone" },
 		backlinks: {
@@ -86,7 +86,7 @@ const zoneChain = DraftEventChain.create(registry)
 			createdBy: ctx.input("user", "UserAccountCreated"),
 		},
 	}))
-	.addWithRef("segment", (ctx) => ({
+	.add("segment", (ctx) => ({
 		tag: "SegmentAdded",
 		payload: { name: "North Segment" },
 		backlinks: {
@@ -128,12 +128,12 @@ store.append(satisfiedChain)
 
 // Chain that creates org + project
 const projectChain = DraftEventChain.create(registry)
-	.addWithRef("org", {
+	.add("org", {
 		tag: "OrganizationCreated",
 		payload: { name: "City Transit" },
 		backlinks: {},
 	})
-	.addWithRef("project", (ctx) => ({
+	.add("project", (ctx) => ({
 		tag: "ProjectCreated",
 		payload: { name: "2024 Survey" },
 		backlinks: {
@@ -162,7 +162,7 @@ store.append(fullChain)
 // Define a reusable chain template that creates zones with segments
 const makeZoneWithSegments = (zoneName: string, segmentNames: string[]) =>
 	DraftEventChain.create(registry)
-		.addWithRef("zone", (ctx) => ({
+		.add("zone", (ctx) => ({
 			tag: "ZoneCreated",
 			payload: { name: zoneName },
 			backlinks: {
@@ -171,7 +171,7 @@ const makeZoneWithSegments = (zoneName: string, segmentNames: string[]) =>
 			},
 		}))
 		// Add multiple segments referencing the zone
-		.addWithRef("segment1", (ctx) => ({
+		.add("segment1", (ctx) => ({
 			tag: "SegmentAdded",
 			payload: { name: segmentNames[0] ?? "Segment 1" },
 			backlinks: {
@@ -205,12 +205,12 @@ type Equal<A, B> =
 	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 type Expect<T extends true> = T
 
-const orgChain = DraftEventChain.create(registry).addWithRef("org", {
+const orgChain = DraftEventChain.create(registry).add("org", {
 	tag: "OrganizationCreated",
 	payload: { name: "Org" },
 	backlinks: {},
 })
-const otherOrgChain = DraftEventChain.create(registry).addWithRef("other", {
+const otherOrgChain = DraftEventChain.create(registry).add("other", {
 	tag: "OrganizationCreated",
 	payload: { name: "Other" },
 	backlinks: {},
@@ -229,8 +229,8 @@ declare const existingOrgId: EventIdBrand<"OrganizationCreated">
 declare const namedChains: ReadonlyArray<typeof orgChain>
 declare const anonymousChains: ReadonlyArray<typeof anonymousOrg>
 
-// concat(a, b) exposes both names (F1)
-const concatenated = DraftEventChain.concat(orgChain, otherOrgChain)
+// concat([a, b]) exposes both names (F1)
+const concatenated = DraftEventChain.concat([orgChain, otherOrgChain])
 export type ConcatDefined = Expect<
 	Equal<
 		DraftEventChain.InferDefined<typeof concatenated>,
@@ -244,43 +244,48 @@ export type ConcatAppended = Expect<
 		"OrganizationCreated" | "ProjectCreated"
 	>
 >
-const concatHybrid = DraftEventChain.concat(orgChain, anonymousOrg, anonymousProject)
+const concatHybrid = DraftEventChain.concat([orgChain, anonymousOrg, anonymousProject])
 
 // concat rejects a name defined by two chains (F2)
 // @ts-expect-error -- node name "org" is defined by more than one chain
-DraftEventChain.concat(orgChain, orgChain)
-// concat rejects a list built at runtime, alone or with a trailing chain (F2)
-// @ts-expect-error -- concat takes a fixed list of chains
-DraftEventChain.concat(...namedChains)
-// @ts-expect-error -- concat takes a fixed list of chains
-DraftEventChain.concat(...anonymousChains, otherOrgChain)
+DraftEventChain.concat([orgChain, orgChain])
+// ... and says so explicitly with names: "keep"
+// @ts-expect-error -- node name "org" is defined by more than one chain
+DraftEventChain.concat([orgChain, orgChain], { names: "keep" })
+// a list built at runtime keeps no names: named chains in it do not compile (F2)
+// @ts-expect-error -- a list built at runtime keeps no names
+DraftEventChain.concat(namedChains)
+// @ts-expect-error -- a list built at runtime keeps no names
+DraftEventChain.concat([...anonymousChains, otherOrgChain])
 // @ts-expect-error -- concat requires at least one chain
-DraftEventChain.concat()
+DraftEventChain.concat([])
 // concat rejects a chain with unsatisfied inputs
 // @ts-expect-error -- zoneChain still requires projectId and user
-DraftEventChain.concat(orgChain, zoneChain)
+DraftEventChain.concat([orgChain, zoneChain])
+// @ts-expect-error -- names is "keep" or "indexed"
+DraftEventChain.concat([orgChain], { names: "scoped" })
 
-// concatAll accepts anonymous chains of any length; the result has no names
-const batch = DraftEventChain.concatAll(registry, [...anonymousChains, anonymousProject])
+// concat of a list built at runtime of anonymous chains; the result has no names
+const batch = DraftEventChain.concat([...anonymousChains, anonymousProject])
 export type ConcatAllDefined = Expect<Equal<DraftEventChain.InferDefined<typeof batch>, {}>>
 export type ConcatAllAppended = Expect<
 	Equal<DraftEventChain.InferAppended<typeof batch>, "OrganizationCreated" | "ProjectCreated">
 >
 store.append(batch)
-store.append(DraftEventChain.concatAll(registry, []))
-// @ts-expect-error -- concatAll only accepts chains without named events
-DraftEventChain.concatAll(registry, namedChains)
-// @ts-expect-error -- concatAll only accepts chains without named events
-DraftEventChain.concatAll(registry, [anonymousOrg, orgChain])
+store.append(DraftEventChain.concat(anonymousChains))
+// an indexed concat takes named chains built at runtime
+store.append(DraftEventChain.concat(namedChains, { names: "indexed" }))
+// @ts-expect-error -- concat takes satisfied chains
+DraftEventChain.concat([orgChain, zoneChain], { names: "indexed" })
 
-// addWithRef rejects a name already defined in the chain (F3) ...
-orgChain.addWithRef(
+// add(name, …) rejects a name already defined in the chain (F3) ...
+orgChain.add(
 	// @ts-expect-error -- node name "org" is already defined in this chain
 	"org",
 	{ tag: "OrganizationCreated", payload: { name: "Again" }, backlinks: {} }
 )
 // ... while a fresh name still infers its literal
-const twoOrgs = orgChain.addWithRef("second", {
+const twoOrgs = orgChain.add("second", {
 	tag: "OrganizationCreated",
 	payload: { name: "Second" },
 	backlinks: {},
@@ -305,7 +310,7 @@ projectChain.compose(
 projectChain.compose(orgChain, {})
 
 // compose: one slot name required with two different tags is rejected (F4c)
-const needsUserAsOrg = DraftEventChain.create(registry).addWithRef("lone", (ctx) => ({
+const needsUserAsOrg = DraftEventChain.create(registry).add("lone", (ctx) => ({
 	tag: "ProjectCreated",
 	payload: { name: "Lone" },
 	backlinks: {
@@ -334,7 +339,7 @@ export type ComposedDefined = Expect<
 >
 
 // F5: a named chain still widens to an anonymous-looking type, which is why
-// concatAll checks `keyof Defined` explicitly
+// concat checks `keyof Defined` explicitly for a list built at runtime
 export const widened: DraftEventChain<typeof registry, {}, {}, never> = orgChain
 
 // B23: provide with an undefined value leaves the slot required
@@ -355,20 +360,20 @@ export type ComposeUndefinedKeepsSlot = Expect<
 	>
 >
 
-// B29: concatAllScoped's names are the "i:name" keys the stores' namedIds carry
-const scopedBatch = DraftEventChain.concatAllScoped(registry, [
-	projectChain.provide({ user: existingUserId }),
-	projectChain.provide({ user: existingUserId }),
-])
-export type ScopedDefined = Expect<
+// B29: an indexed concat's names are the "i:name" keys the stores' namedIds carry
+const indexedBatch = DraftEventChain.concat(
+	[projectChain.provide({ user: existingUserId }), projectChain.provide({ user: existingUserId })],
+	{ names: "indexed" }
+)
+export type IndexedDefined = Expect<
 	Equal<
-		DraftEventChain.InferDefined<typeof scopedBatch>,
+		DraftEventChain.InferDefined<typeof indexedBatch>,
 		{ [K: `${number}:org`]: "OrganizationCreated"; [K: `${number}:project`]: "ProjectCreated" }
 	>
 >
-export type ScopedNamedIds = Expect<
+export type IndexedNamedIds = Expect<
 	Equal<
-		DraftEventChain.ExecutionResult<typeof scopedBatch>["0:project"],
+		DraftEventChain.ExecutionResult<typeof indexedBatch>["0:project"],
 		EventIdBrand<"ProjectCreated">
 	>
 >

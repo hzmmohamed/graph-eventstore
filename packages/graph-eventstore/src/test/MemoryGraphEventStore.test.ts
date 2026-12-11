@@ -109,7 +109,7 @@ describe("In-Memory Graph Event Store", () => {
 				expect(returnCount).toBe(0)
 
 				// Return the book
-				const returnChain = DraftEventChain.create(libraryRegistry).addWithRef("returned", {
+				const returnChain = DraftEventChain.create(libraryRegistry).add("returned", {
 					tag: "BookReturned",
 					payload: {},
 					backlinks: { loan: ids.loan },
@@ -129,9 +129,9 @@ describe("In-Memory Graph Event Store", () => {
 				// Two independent loans: each member borrows their own book
 				const loanChain = (name: string, title: string) =>
 					DraftEventChain.create(libraryRegistry)
-						.addWithRef("member", { tag: "MemberRegistered", payload: { name }, backlinks: {} })
-						.addWithRef("book", { tag: "BookAdded", payload: { title, isbn: title }, backlinks: {} })
-						.addWithRef("loan", (ctx) => ({
+						.add("member", { tag: "MemberRegistered", payload: { name }, backlinks: {} })
+						.add("book", { tag: "BookAdded", payload: { title, isbn: title }, backlinks: {} })
+						.add("loan", (ctx) => ({
 							tag: "BookLoaned",
 							payload: {},
 							backlinks: { book: ctx.refs.book, member: ctx.refs.member },
@@ -242,7 +242,7 @@ describe("In-Memory Graph Event Store", () => {
 				const context = yield* store.captureContext({ members: memberFilter })
 
 				// Append a conflicting event (a member registered after context capture)
-				const conflictChain = DraftEventChain.create(libraryRegistry).addWithRef("newMember", {
+				const conflictChain = DraftEventChain.create(libraryRegistry).add("newMember", {
 					tag: "MemberRegistered",
 					payload: { name: "Concurrent Member" },
 					backlinks: {},
@@ -250,7 +250,7 @@ describe("In-Memory Graph Event Store", () => {
 				yield* store.append(conflictChain)
 
 				// Now try to append with the stale context
-				const staleChain = DraftEventChain.create(libraryRegistry).addWithRef("anotherMember", {
+				const staleChain = DraftEventChain.create(libraryRegistry).add("anotherMember", {
 					tag: "MemberRegistered",
 					payload: { name: "Stale Member" },
 					backlinks: {},

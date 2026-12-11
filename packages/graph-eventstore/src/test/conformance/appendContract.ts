@@ -28,7 +28,7 @@ const tickRegistry = new EventRegistry()
 	.add("Tick", { group: "Test", payload: S.Struct({ n: S.Number }), backlinks: {} })
 
 const tick = (n: number, occurredAtMs = T0 + n * 1_000) =>
-	DraftEventChain.create(tickRegistry).addWithRef("t", {
+	DraftEventChain.create(tickRegistry).add("t", {
 		tag: "Tick",
 		payload: { n },
 		backlinks: {},
@@ -37,14 +37,14 @@ const tick = (n: number, occurredAtMs = T0 + n * 1_000) =>
 
 /** A book, a member and the member's loan of it, all at `T0`: the same content every time. */
 const libraryAtT0 = DraftEventChain.create(libraryRegistry)
-	.addWithRef("book", { tag: "BookAdded", payload: BOOK, backlinks: {}, occurredAt: at(T0) })
-	.addWithRef("member", {
+	.add("book", { tag: "BookAdded", payload: BOOK, backlinks: {}, occurredAt: at(T0) })
+	.add("member", {
 		tag: "MemberRegistered",
 		payload: MARY,
 		backlinks: {},
 		occurredAt: at(T0),
 	})
-	.addWithRef("loan", (ctx) => ({
+	.add("loan", (ctx) => ({
 		tag: "BookLoaned",
 		payload: {},
 		backlinks: { book: ctx.refs.book, member: ctx.refs.member },
@@ -76,7 +76,7 @@ export const describeAppendContract = (subject: ConformanceStore) =>
 					}) as EventIdBrand<"BookAdded">
 					const result = yield* store
 						.append(
-							DraftEventChain.create(libraryRegistry).addWithRef("loan", {
+							DraftEventChain.create(libraryRegistry).add("loan", {
 								tag: "BookLoaned",
 								payload: {},
 								backlinks: { book: unknownBook, member },

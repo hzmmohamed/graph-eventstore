@@ -57,8 +57,8 @@ const seed = Effect.gen(function* () {
 	const store = yield* EventStore
 	const { namedIds } = yield* store.append(
 		DraftEventChain.create(localOnlyRegistry)
-			.addWithRef("network", { tag: "Network", payload: { name: "n" }, backlinks: {} })
-			.addWithRef("item", (ctx) => ({
+			.add("network", { tag: "Network", payload: { name: "n" }, backlinks: {} })
+			.add("item", (ctx) => ({
 				tag: "Item",
 				payload: { name: "i" },
 				backlinks: { network: ctx.refs.network },
@@ -71,7 +71,7 @@ const appendDraft = (item: EventIdBrand<"Item">, answer: string) =>
 	Effect.flatMap(EventStore, (store) =>
 		store.append(
 			DraftEventChain.create(localOnlyRegistry)
-				.addWithRef("draft", (ctx) => ({
+				.add("draft", (ctx) => ({
 					tag: "Draft",
 					payload: { answer },
 					backlinks: { item: ctx.input("item", "Item") },

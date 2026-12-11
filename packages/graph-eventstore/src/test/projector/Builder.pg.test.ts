@@ -174,7 +174,7 @@ const rename = (thing: string, name: string, t: number) =>
 const append = (chains: ReadonlyArray<DraftEventChain<typeof registry, {}, {}, any>>) =>
 	Effect.flatMap(EventStore, (store) =>
 		Effect.map(
-			store.append(DraftEventChain.concatAll(registry, chains)),
+			store.append(DraftEventChain.concat(chains)),
 			(r) => r.ids as ReadonlyArray<string>
 		)
 	)

@@ -63,8 +63,7 @@ const append = (
 	Effect.provide(
 		Effect.flatMap(EventStore, (s) =>
 			s.append(
-				DraftEventChain.concatAll(
-					registry,
+				DraftEventChain.concat(
 					Arr.map(items, (item) =>
 						DraftEventChain.create(registry).add({
 							tag: item.tag,
