@@ -204,14 +204,14 @@ Source: `src/postgres.ts` · 8 exports
 
 | Name | Kind | Source |
 |---|---|---|
-| `PostgresReaderLayer` | const | `src/EventStorePostgres.ts` |
-| `PostgresStoreLayer` | function | `src/EventStorePostgres.ts` |
-| `PostgresStoreOptions` | interface | `src/EventStorePostgres.ts` |
-| `PostgresStoreSchema` | interface | `src/EventStorePostgres.ts` |
-| `PostgresWriterLayer` | const | `src/EventStorePostgres.ts` |
-| `describeSqlError` | const | `src/PostgresUtils.ts` |
-| `liveNodesCreatedTotal` | const | `src/EventStorePostgres.ts` |
-| `postgresStoreSchema` | const | `src/EventStorePostgres.ts` |
+| `PostgresReaderLayer` | const | `src/store-postgres/Layers.ts` |
+| `PostgresStoreLayer` | function | `src/store-postgres/Layers.ts` |
+| `PostgresStoreOptions` | interface | `src/store-postgres/Options.ts` |
+| `PostgresStoreSchema` | interface | `src/store-postgres/Schema.ts` |
+| `PostgresWriterLayer` | const | `src/store-postgres/Layers.ts` |
+| `describeSqlError` | const | `src/store-postgres/SqlErrors.ts` |
+| `liveNodesCreatedTotal` | const | `src/store-postgres/Decode.ts` |
+| `postgresStoreSchema` | const | `src/store-postgres/Schema.ts` |
 
 ## `./sqlite`
 
@@ -219,8 +219,8 @@ Source: `src/sqlite.ts` · 2 exports
 
 | Name | Kind | Source |
 |---|---|---|
-| `SqliteStoreLayerWith` | const | `src/EventStoreSqlite.ts` |
-| `SqliteStoreOptions` | interface | `src/EventStoreSqlite.ts` |
+| `SqliteStoreLayerWith` | const | `src/store-sqlite/Layers.ts` |
+| `SqliteStoreOptions` | interface | `src/store-sqlite/Options.ts` |
 
 ## Error catalogue
 

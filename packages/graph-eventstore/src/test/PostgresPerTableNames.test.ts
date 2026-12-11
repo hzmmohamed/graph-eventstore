@@ -10,18 +10,12 @@ import { SqlClient } from "effect/sql"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventStore } from "../EventStore.js"
-import {
-	notifyChannelOf,
-	notifyFunctionOf,
-	notifyTriggerOf,
-	POSTGRES_LAYOUT_VERSION,
-	PostgresStoreLayer,
-	postgresStoreSchema,
-} from "../EventStorePostgres.js"
+import { notifyChannelOf, notifyFunctionOf, notifyTriggerOf, POSTGRES_LAYOUT_VERSION, postgresStoreSchema } from "../store-postgres/Schema.js"
+import { PostgresStoreLayer } from "../store-postgres/Layers.js"
 import { layoutRegistry } from "./layoutContract.js"
 import { describePg, TestSqlLayer } from "./postgresFixtures.js"
 
-import type { PostgresStoreObject } from "../EventStorePostgres.js"
+import type { PostgresStoreObject } from "../store-postgres/Schema.js"
 
 const dropStore = (table: string) =>
 	Effect.flatMap(SqlClient.SqlClient, (sql) =>

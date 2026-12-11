@@ -18,7 +18,7 @@ import { DateTime, Effect, Layer, Option, Tracer } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventStore } from "../EventStore.js"
-import { PostgresStoreLayer } from "../EventStorePostgres.js"
+import { PostgresStoreLayer } from "../store-postgres/Layers.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { decodePosition } from "../Position.js"
 import type { EventIdBrand } from "../GraphNode.js"

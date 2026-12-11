@@ -38,7 +38,7 @@ import { Cause, Clock, Data, Duration, Effect, HashMap, Metric, Option, pipe } f
 import * as Arr from "effect/Array"
 
 import { EventStoreReader } from "../EventStore.js"
-import { failureFields, failureMessage } from "../PostgresUtils.js"
+import { failureFields, failureMessage } from "../Failure.js"
 import * as CatchUp from "./CatchUp.js"
 import type { CatchUpUnit, StepOutcome } from "./CatchUp.js"
 import { readCheckpointState } from "./Checkpoint.js"

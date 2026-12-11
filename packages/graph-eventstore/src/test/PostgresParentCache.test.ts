@@ -4,7 +4,7 @@ import { DateTime, Effect, Layer, Ref } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventStore } from "../EventStore.js"
-import { PostgresStoreLayer } from "../EventStorePostgres.js"
+import { PostgresStoreLayer } from "../store-postgres/Layers.js"
 import type { EventIdBrand } from "../GraphNode.js"
 import { stressRegistry } from "./fixtures.js"
 import { describePg, TestSqlLayer } from "./postgresFixtures.js"

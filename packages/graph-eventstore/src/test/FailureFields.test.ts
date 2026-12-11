@@ -2,7 +2,7 @@ import { AuthorizationError, SqlError, UnknownError } from "effect/sql/SqlError"
 import { describe, expect, it } from "@effect/vitest"
 import { Cause, Effect } from "effect"
 
-import { failureFields, failureMessage } from "../PostgresUtils.js"
+import { failureFields, failureMessage } from "../Failure.js"
 import { ApplyFailed, StepFailed } from "../projector/CatchUp.js"
 
 /** What `@effect/sql-pg` 4.1 puts under a `SqlError`'s reason: an Error with the server's fields. */

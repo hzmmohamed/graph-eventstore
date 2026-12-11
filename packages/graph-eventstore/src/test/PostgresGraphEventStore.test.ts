@@ -21,15 +21,10 @@ import {
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventRegistry } from "../EventRegistry.js"
 import { EventStore, UndecodableEvent } from "../EventStore.js"
-import {
-	payloadFieldIndexOf,
-	PostgresReaderLayer,
-	PostgresStoreLayer,
-	PostgresWriterLayer,
-	tagLineageIndexOf,
-} from "../EventStorePostgres.js"
-import type { PostgresStoreOptions } from "../EventStorePostgres.js"
-import { tagLineageCondition } from "../PostgresFilterSql.js"
+import { payloadFieldIndexOf, tagLineageIndexOf } from "../store-postgres/Schema.js"
+import { PostgresReaderLayer, PostgresStoreLayer, PostgresWriterLayer } from "../store-postgres/Layers.js"
+import type { PostgresStoreOptions } from "../store-postgres/Options.js"
+import { tagLineageCondition } from "../store-postgres/FilterSql.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { stressRegistry } from "./fixtures.js"
 import { describePg, MainTestLayer, pgLayer, TestSqlLayer, truncate } from "./postgresFixtures.js"
