@@ -554,6 +554,7 @@ flowchart LR
 - **Milestone** 0.1 · **size** M · **depends on** T35, V01 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
 - **Review round 1:** Moved to 0.1 because V06's lint needs it; it replaces V06's planned `laws/Footprint.ts` (A-20).
 - **Review round 2:** Defines the watch-shape type it needs itself; P02 extends it with role paths and refinements later (R2A-27).
+- **Done in PR49:** `src/Footprint.ts` (internal: not exported from the package entry, so no API change): `WatchShape` `(tag, anchor)` with anchor an ancestor tag, `self` (an `ids` leaf) or ⊤; `Footprint.of(command, eventRegistry)` probes the command's own pipeline with 32 seeded inputs from `Arbitrary.schema` of its input against a memory store that records the filters at `captureContext` and stops the run there; `all`, `shapes`, `freeTags`, `report` (one record per command: pins, reads, emits with the shapes they register under, probes reached, misses named); `Footprint.recorder()`, a layer over a real store, is the backstop. law:placement-12 and role paths are left to P02 and later.
 
 #### R01. The domain map
 
