@@ -132,6 +132,9 @@ numbers are compared with the same budgets but are only reported.
   machine (`postgres:16-alpine`). Both are inputs for T18's append plan, which this suite is meant to measure.
 - Memory's start-up at 100,000 (one run, 21 minutes) was recorded at the commit before the rebase onto PR08/PR17/PR24's
   `main`; the memory store's `insertReplicatedEvent` did not change between the two. Every other number is from the recorded commit.
+- The record predates the rebase onto PR14 (the chains API: `addWithRef` became `add`), whose only effect on the
+  bench is that rename; a one-run smoke after it matched the record within noise. The commit named above is the
+  pre-rebase one.
 - Every other §4 first budget in 0.1 is met.
 - Postgres was `postgres:16-alpine` in Docker on the same machine, not the PostGIS image of `compose.yaml`
   (the bench declares no geometry columns; the image was already present, so nothing was downloaded).

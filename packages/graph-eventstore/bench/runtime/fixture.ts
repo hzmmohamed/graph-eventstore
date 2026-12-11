@@ -62,18 +62,18 @@ export const libraryChain = (size: number) => {
 	let chain: AnyChain = DraftEventChain.create(registry)
 	if (size === 1) {
 		const u = unique()
-		return chain.addWithRef("b0", { tag: "BookAdded", payload: { title: `t${u}`, isbn: u }, backlinks: {} })
+		return chain.add("b0", { tag: "BookAdded", payload: { title: `t${u}`, isbn: u }, backlinks: {} })
 	}
 	const k = Math.min(Math.ceil(Math.sqrt(size)), Math.floor(size / 2))
 	for (let i = 0; i < k; i++) {
 		const u = unique()
-		chain = chain.addWithRef(`b${i}`, { tag: "BookAdded", payload: { title: `t${u}`, isbn: u }, backlinks: {} })
-		chain = chain.addWithRef(`m${i}`, { tag: "MemberRegistered", payload: { name: `n${unique()}` }, backlinks: {} })
+		chain = chain.add(`b${i}`, { tag: "BookAdded", payload: { title: `t${u}`, isbn: u }, backlinks: {} })
+		chain = chain.add(`m${i}`, { tag: "MemberRegistered", payload: { name: `n${unique()}` }, backlinks: {} })
 	}
 	for (let j = 0; j < size - 2 * k; j++) {
 		const b = `b${j % k}`
 		const m = `m${Math.floor(j / k) % k}`
-		chain = chain.addWithRef(`l${j}`, (ctx: AnyChain) => ({
+		chain = chain.add(`l${j}`, (ctx: AnyChain) => ({
 			tag: "BookLoaned",
 			payload: { day: j },
 			backlinks: { book: ctx.refs[b], member: ctx.refs[m] },
@@ -125,20 +125,20 @@ export const seed = (n: number) =>
 			})
 
 		const bookIds = yield* appendBatched(books, (chain, i) =>
-			chain.addWithRef(`e${i}`, {
+			chain.add(`e${i}`, {
 				tag: "BookAdded",
 				payload: { title: `title ${i}`, isbn: i === 0 ? targetIsbn : `isbn-${unique()}` },
 				backlinks: {},
 			})
 		)
 		const memberIds = yield* appendBatched(members, (chain, i) =>
-			chain.addWithRef(`e${i}`, { tag: "MemberRegistered", payload: { name: `member ${i} ${unique()}` }, backlinks: {} })
+			chain.add(`e${i}`, { tag: "MemberRegistered", payload: { name: `member ${i} ${unique()}` }, backlinks: {} })
 		)
 		let loansOfTarget = 0
 		yield* appendBatched(loans, (chain, i) => {
 			const book = bookIds[i % books]!
 			if (i % books === 0) loansOfTarget++
-			return chain.addWithRef(`e${i}`, {
+			return chain.add(`e${i}`, {
 				tag: "BookLoaned",
 				payload: { day: i },
 				backlinks: { book, member: memberIds[Math.floor(i / books) % members]! },
