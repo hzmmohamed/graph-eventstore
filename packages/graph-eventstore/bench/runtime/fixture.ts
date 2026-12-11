@@ -10,27 +10,23 @@ import { Effect, Schema as S, Stream } from "effect"
 import { DraftEventChain, EventRegistry, EventStore, makeLineageEventFilter } from "graph-eventstore"
 
 export const registry = new EventRegistry()
-	.defineGroups({
-		Catalog: { label: "Catalog", description: "Books in the library" },
-		Lending: { label: "Lending", description: "Loans and returns" },
-	})
 	.add("BookAdded", {
-		group: "Catalog",
+		domain: "Catalog",
 		payload: S.Struct({ title: S.String, isbn: S.String }),
 		backlinks: {},
 	})
 	.add("MemberRegistered", {
-		group: "Catalog",
+		domain: "Catalog",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},
 	})
 	.add("BookLoaned", {
-		group: "Lending",
+		domain: "Lending",
 		payload: S.Struct({ day: S.Number }),
 		backlinks: { book: "BookAdded", member: "MemberRegistered" },
 	})
 	.add("BookReturned", {
-		group: "Lending",
+		domain: "Lending",
 		payload: S.Struct({}),
 		backlinks: { loan: "BookLoaned" },
 	})
