@@ -27,8 +27,7 @@ Rule 1 holds for **authoring stores**: stores where commands append. A **copy**
 (a replica or a device cut at horizon tags, `docs/architecture/dynamic-placement.md`
 §6) may hold an ancestor without its body:
 
-- a **direct parent** of a held event is either present or a **known stub** (its
-  id and tag);
+- a **direct parent** of a held event is either present or a **known stub**;
 - **any other ancestor** is at least a **known id** (it appears in a held event's
   ancestor closure);
 - reading the body of a stub or a known id fails with a typed `BeyondHorizon`,
@@ -43,6 +42,31 @@ store (law `law:placement-6`). Ancestor closures and stubs are accepted only fro
 an authenticated server source, never from a device (a device's chain is checked
 against the hub's own store). Decided in `docs/decisions/2026-12-review-round-1.md`
 item 4; built by P18.
+
+**Amended 2026-12-11 (review round 2, R2A-06, R2B-09; the owner's confirmation
+is DR-28, recommended).** The three levels are defined once, as `dynamic-placement.md` §6.2 uses them:
+
+| Level | Holds | Enough for |
+|---|---|---|
+| body | the event | everything |
+| stub | id, tag, ancestor-closure ids, backlink paths; optionally the stored payload (commitments in place of personal values, no sidecar) | appending or inserting a child under it (its closure and paths derive the child's), lineage and path agreement |
+| known id | id and tag | lineage answers only |
+
+- A stub that carries its stored payload is **re-hashed like any event**, so its
+  tag and backlinks are checked, not trusted. Only a stub kept without a payload
+  (an exclusive horizon held back for non-personal confidentiality) rests on the
+  authenticated server source's claim.
+- **Body after stub.** When a stub's body later arrives, it must re-hash to the
+  stub's id and its tag and backlink paths must equal the stub's; otherwise the
+  copy refuses it and reports the source. Its arrival gets a position like any
+  insert, so fold caches see it.
+- **A store that both authors and copies (a device) treats a stub as stored for
+  rule 1**: a command may append a child under a stub it holds.
+- **Selecting a stubbed tag.** A query whose leaf can select a tag that the copy
+  holds only as stubs fails with `BeyondHorizon` (statically warned at
+  `Model.make`, refused at run time), never with an empty or partial answer.
+  law:placement-6 reads: every query answers as on the full store, or fails with
+  `BeyondHorizon`.
 
 ## 2. Positions are opaque; sequence numbers are a capability
 

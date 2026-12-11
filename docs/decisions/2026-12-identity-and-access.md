@@ -42,7 +42,7 @@ items land here, or in the decision register (`README.md` in this folder) while 
 
    | Class | Tags | On a synced chain the hub checks |
    |---|---|---|
-   | `device` | observations, request events (`…Requested`), and acts within the author's own standing (a courier closing a scan on a package assigned to them) | the device is authenticated; each act's actor backlink is the authenticated actor; each act's object lies inside the author's standing (the same computation as the receive gate) |
+   | `device` | observations, request events (`…Requested`), and acts within the author's own standing (a courier closing a scan on a package assigned to them) | the device is authenticated; each act's actor backlink is the authenticated actor; the tag's declared write relation holds at its declared anchor, and every backlink lies inside the author's standing, both as of the device's last acknowledged sync (item 11) |
    | `hub` (the default) | grants, revocations, admin acts, anything that changes authority | nothing to check: a `hub` tag in a device's chain is refused, and only a command run on the hub can append it |
 
    The hub never re-runs a command or evaluates the full policy for a synced event; it checks the class, the author
@@ -69,3 +69,36 @@ items land here, or in the decision register (`README.md` in this folder) while 
    revocation would bring a grant back to life on a device.
 10. **Fail closed.** A tag, command or exposed query with no permission entry cannot be run or read, except under
    `Access.allowAll`, which exists for tests.
+
+## Amendments (review round 2, 2026-12-11)
+
+11. **Admission checks write authority, as of the device's last acknowledged sync, and quarantines the rest**
+    (owner, `2026-12-review-round-2.md` item 4; findings R2A-01, R2B-01, R2B-07). Item 5's "object inside the
+    author's standing" was read standing, which let anyone who can read an object author acts on it, and it was
+    judged at receipt, which refused honest offline work recorded before a removal. The admission rule is now:
+
+    - **A declared write relation per `device` tag.** `authoring: { device: { relation, at } }` names the one
+      relation that lets a device author the tag and the backlink it is checked at (`{ relation: assignedCourier,
+      at: (p) => p.assignment }`). Admission evaluates that one relation lookup in the relation index, never the
+      permission's conditions or the requirements. Request tags declare one too, usually "may read the target".
+    - **Every backlink inside standing.** Every backlink of every `device`-class event (acts, requests and
+      observations) points inside the author's read standing or into the same submission. An observation with no
+      actor backlink must trace, through its anchor, to an episode authored by the same actor or device (a
+      `CourierLocationCaptured` under another courier's `ShiftStarted` fails).
+    - **As of the last acknowledged sync.** Both checks are evaluated as of the hub position the device last
+      acknowledged, a position the hub issued and the device cannot forge. A revocation after that position does
+      not refuse acts the device decided before it could hear of it.
+    - **Quarantine, never drop.** An event that fails the relation or standing check is kept on the hub in
+      **quarantine**: stored, visible to a quarantine query, excluded from every other fold, last-writer-wins
+      stamp and feed. An authorized hub command accepts it (it joins the log's folds) or rejects it (a rejection
+      event backlinks it). Its descendants in the submission follow it into quarantine; the admitted prefix
+      commits. The device marks quarantined events locally and stops re-offering them. Structural failures (bad
+      hash, a `hub` tag, another actor, a broken path agreement, a non-canonical payload) are refused, reported to
+      the device and kept on it, never stored at the hub.
+    - **Shared phones.** "The actor backlink is the authenticated actor" reads the actor bound by the event's
+      attestation (I13) once it exists, not the session that happens to sync.
+
+    `threat-model.md` §3 is the admission table; `authorization.md` §5.7–5.8 and law:access-9 follow it. In 0.2,
+    before relations exist (A03, 0.4), the write relation and standing are application-supplied functions of
+    `(actor, asOf)` (todo SEC04); A06 derives both from the policy in 0.4.
+

@@ -58,7 +58,7 @@ that still uses it is out of date.
 | **cone** | The events tracing to an id: a read or sync selection, with no authority | scope, scope root |
 | **unit** | One store instance (a database, a file, an object, a phone) | scope object, scope store |
 | **horizon** | A tag where a copy's ancestor bodies stop; the one placement declaration in the registry | — |
-| **stub**, **known id** | What a copy holds past a horizon: a direct parent's id and tag, or an ancestor's id (contract rule 1′) | — |
+| **stub**, **known id** | What a copy holds past a horizon. A stub is a direct parent's id, tag, ancestor-closure ids and backlink paths (enough to accept a child under it), and may carry the stored payload so it can be re-hashed; a known id is an ancestor's id and tag (contract rule 1′, amended 2026-12-11) | — |
 | **authoring store**, **copy** | A store where commands append (rule 1) versus a replica cut at horizons (rule 1′) | — |
 | **footprint** | A command's keys and reach (P03 with P19) | V06's tag-level footprint |
 | **position** | Opaque, store-issued; its shape is decided in `docs/architecture/queries.md` §4 | sequence number in the core |
@@ -78,7 +78,9 @@ that still uses it is out of date.
 ## Ids for numbered things
 
 Only todos carry an uppercase prefix and two digits (`T27`, `SC03`, `Q02`). Everything else numbered gets a
-namespace word or a different shape, so an id never means two things. The renames applied on 2026-12-11:
+namespace word or a different shape, so an id never means two things. Exceptions, because no todo family uses
+their prefixes (review round 2, R2A-14): the authorization catalogue `AC01`–`AC34`, decision ids `DR-…`,
+placement's open questions `O1`–`O15`, and the round-2 PR rows `PR01`–`PR…` of the plan's 0.1 sequence. The renames applied on 2026-12-11:
 
 | Before | Now | Where |
 |---|---|---|

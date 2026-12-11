@@ -23,7 +23,9 @@ Decided by the owner on 2026-12-11, from the four findings of review round 1
    materialisation; `Verify` with rules under merge as the headline;
    generated RPC/HTTP/MCP surfaces; docs with a side-by-side against
    Alchemy's domain package; one deploy target (AWS Postgres plus a
-   function, via Alchemy). Later milestones: 0.2 sync and phones, 0.3
+   function, via Alchemy; **superseded 2026-12-11** by
+   `2026-12-review-round-2.md` item 3: one Cloudflare Worker over Neon
+   Postgres, via Alchemy). Later milestones: 0.2 sync and phones, 0.3
    materialisation and serverless, 0.4 identity, access and personal data,
    then placement, storage classes and blobs on evidence.
 4. **Contract rule 1′ for copies.** Rule 1 (a missing parent is refused)
