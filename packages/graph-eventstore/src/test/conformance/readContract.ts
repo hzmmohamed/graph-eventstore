@@ -5,12 +5,12 @@
  * caller that asks and skipped, the same way on every store (B20).
  */
 import { describe, expect, it } from "@effect/vitest"
-import { DateTime, Effect, Schema as S, Stream } from "effect"
+import { Cause, DateTime, Effect, Exit, Schema as S, Stream } from "effect"
 
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
 import { or } from "../../Filter.js"
-import { EventStore } from "../../GraphEventStoreClient.js"
+import { EventStore, StoredPayloadUndecodable } from "../../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import { stored } from "../registryEvolutionFixtures.js"
 import { BOOK, libraryRegistry, MARY } from "./libraryRegistry.js"
@@ -83,8 +83,7 @@ const describeReadOrder = (subject: ConformanceStore) =>
 /** Rows written by another build, inserted as a replica receives them. */
 const describeStoredRows = (subject: ConformanceStore) =>
 	describe.skipIf(!subject.capabilities.syncInbox)(`${subject.name}: stored rows`, () => {
-		// Rule 4: every read decodes through the registry. SQLite returns the
-		// stored JSON as is.
+		// Rule 4: every read decodes through the registry.
 		itEffectUnless(subject, "B10")(
 			"a payload stored in an older shape is read upcast, by queryStream and getById (B10)",
 			() =>
@@ -103,8 +102,7 @@ const describeStoredRows = (subject: ConformanceStore) =>
 				}).pipe(Effect.provide(subject.layer(revisedRegistry)))
 		)
 
-		// One report per undecodable row, the read going on. SQLite cannot
-		// tell (it does not decode, B10).
+		// One report per undecodable row, the read going on.
 		itEffectUnless(subject, "B20")(
 			"a stored row whose payload does not decode is reported to a caller that asks, and skipped (B20)",
 			() =>
@@ -126,4 +124,78 @@ const describeStoredRows = (subject: ConformanceStore) =>
 					}).toEqual({ read: [good.id], reports: [[bad.id, "PAYLOAD"]] })
 				}).pipe(Effect.provide(subject.layer(revisedRegistry)))
 		)
+
+		itEffectUnless(subject, "B20")(
+			"subscribe reports a stored row that does not decode to a subscriber that asks, and skips it (B20)",
+			() =>
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const bad = stored("Thing", { name: 42 }, {})
+					const good = stored("Thing", { name: "fine", area: "here" }, {})
+					yield* store.insertReplicatedEvent(bad)
+					yield* store.insertReplicatedEvent(good)
+					const reports: Array<UndecodableEvent> = []
+					const delivered = yield* store
+						.subscribe(makeLineageEventFilter(revisedRegistry, "Thing"), {
+							until: good.id,
+							onUndecodable: (e) => Effect.sync(() => void reports.push(e)),
+						})
+						.pipe(Effect.flatMap(Stream.runCollect), Effect.scoped)
+					expect({
+						read: Array.from(delivered).map((d) => d.event.id),
+						reports: reports.map((r) => [r.eventId, r.reason]),
+					}).toEqual({ read: [good.id], reports: [[bad.id, "PAYLOAD"]] })
+				}).pipe(Effect.provide(subject.layer(revisedRegistry)))
+		)
+
+		// `evolution.md` §2 rule 2: a row whose recorded revision is newer than
+		// the registry knows is kept unread and reported, never decoded by shape.
+		itEffectUnless(subject, "B20")(
+			"a stored row of a newer payload revision is reported as NEWER_REVISION, and skipped (B20)",
+			() =>
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const newer = { ...stored("Thing", { name: "new", area: "x" }, {}), rev: 2 }
+					const good = stored("Thing", { name: "fine", area: "here" }, {})
+					yield* store.insertReplicatedEvent(newer)
+					yield* store.insertReplicatedEvent(good)
+					const reports: Array<UndecodableEvent> = []
+					const events = yield* store
+						.queryStream(makeLineageEventFilter(revisedRegistry, "Thing"), undefined, undefined, {
+							onUndecodable: (e) => Effect.sync(() => void reports.push(e)),
+						})
+						.pipe(Effect.flatMap(Stream.runCollect))
+					expect({
+						read: Array.from(events).map((e) => e.id),
+						reports: reports.map((r) => [r.eventId, r.reason]),
+					}).toEqual({ read: [good.id], reports: [[newer.id, "NEWER_REVISION"]] })
+				}).pipe(Effect.provide(subject.layer(revisedRegistry)))
+		)
+
+		// Without a reporter the read cannot leave a hole: it dies, named.
+		itEffectUnless(subject, "B20")(
+			"a read that does not ask, and getById, die with StoredPayloadUndecodable (B20)",
+			() =>
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const bad = stored("Thing", { name: 42 }, {})
+					yield* store.insertReplicatedEvent(bad)
+					const read = yield* store
+						.queryStream(makeLineageEventFilter(revisedRegistry, "Thing"))
+						.pipe(Effect.flatMap(Stream.runCollect), Effect.exit)
+					const byId = yield* store.getById(bad.id).pipe(Effect.exit)
+					expect([defectOf(read), defectOf(byId)]).toEqual([
+						"StoredPayloadUndecodable",
+						"StoredPayloadUndecodable",
+					])
+				}).pipe(Effect.provide(subject.layer(revisedRegistry)))
+		)
 	})
+
+/** The named defect an exit died with, or what else it was. */
+const defectOf = (exit: Exit.Exit<unknown, unknown>) =>
+	Exit.isFailure(exit)
+		? Cause.squash(exit.cause) instanceof StoredPayloadUndecodable
+			? "StoredPayloadUndecodable"
+			: String(Cause.squash(exit.cause))
+		: "Success"

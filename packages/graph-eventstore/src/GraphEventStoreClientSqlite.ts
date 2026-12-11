@@ -13,6 +13,8 @@ import {
 	Duration,
 	Effect,
 	Exit,
+	Filter,
+	identity,
 	Layer,
 	Metric,
 	Option,
@@ -60,6 +62,8 @@ import { makeUuid7s } from "./Uuid7.js"
 import {
 	buildEncodedEventNode,
 	buildLiveEventNode as buildLiveEventNodeShared,
+	decodeStoredPayload,
+	reportUndecodable,
 } from "./LiveEventNodeBuilder.js"
 import {
 	type FilterExpr,
@@ -82,7 +86,9 @@ import type { FineGrainedContext } from "./FineGrainedContext.js"
 import type {
 	AppendResult,
 	GraphStoreError,
+	ReadOptions,
 	SequenceNumber,
+	UndecodableEvent,
 } from "./GraphEventStoreClient.js"
 import type { ReplicationResult } from "./SyncPorts.js"
 import type { EventIdBrand, LiveEventNode } from "./GraphNode.js"
@@ -260,7 +266,7 @@ const makeCachedLookup = <Reg extends SealedEventRegistry>(
 					? Effect.logWarning("Event not found in database", { id }).pipe(
 							Effect.andThen(Effect.fail(new EventNotFoundError({ id })))
 						)
-					: Effect.succeed(
+					: Effect.sync(() =>
 							toLiveEventNode(
 								registry,
 								Schema.decodeUnknownSync(EntrySql)(
@@ -726,7 +732,12 @@ export const make = <Reg extends SealedEventRegistry>(
 				R extends Reg,
 				T extends keyof R["events"] & string,
 				F extends FilterExpr<R, T>,
-			>(filter: F, maxSequenceNumber?: number, fromSequenceNumber?: number) {
+			>(
+				filter: F,
+				maxSequenceNumber?: number,
+				fromSequenceNumber?: number,
+				readOptions?: ReadOptions
+			) {
 				const leaves = leavesOf(filter as FilterExpr<SealedEventRegistry, string>)
 				const allAncestors = leaves.flatMap((f) => lineageIds(f.tracesTo as never))
 				const allEventTags = leaves.map((f) => f.eventTag)
@@ -759,9 +770,17 @@ export const make = <Reg extends SealedEventRegistry>(
 				return Stream.fromIterable(rows).pipe(
 					Stream.map((row) => parseJsonFields(row as Record<string, unknown>)),
 					Stream.mapEffect((row) => decodeEntry(row)),
-					Stream.map((decoded) =>
-						toLiveEventNode<Reg, TagsOfFilter<F>>(eventRegistry, decoded)
+					// Decoded with the registry (rule 4). A row that does not decode
+					// is reported and left out when the caller asks
+					// (`readOptions.onUndecodable`); otherwise the read dies with the
+					// named defect.
+					Stream.mapEffect((decoded) =>
+						reportUndecodable(
+							decodeLiveEventNode<Reg, TagsOfFilter<F>>(eventRegistry, decoded),
+							readOptions?.onUndecodable
+						)
 					),
+					Stream.filterMap(Filter.fromPredicateOption(identity)),
 					Stream.mapEffect(migrator.apply),
 					Stream.mapError((e) => new PersistedStorageError({ cause: e }))
 				)
@@ -1682,7 +1701,15 @@ export const make = <Reg extends SealedEventRegistry>(
 									})
 								),
 								Stream.mapEffect((row) => decodeEntry(row)),
-								Stream.map((decoded) => toLiveEventNode(eventRegistry, decoded)),
+								// Reported and left out when the subscriber asks
+								// (`options.onUndecodable`); otherwise the stream dies.
+								Stream.mapEffect((decoded) =>
+									reportUndecodable(
+										decodeLiveEventNode(eventRegistry, decoded),
+										options?.onUndecodable
+									)
+								),
+								Stream.filterMap(Filter.fromPredicateOption(identity)),
 								Stream.mapEffect(migrator.apply)
 							)
 
@@ -1945,14 +1972,60 @@ export const SqliteStoreLayerWith = (
 }
 
 /**
- * Maps the decoded row to the store-agnostic {@link RawEventRecord} shape
- * and hands off to the shared {@link buildLiveEventNodeShared} for the
- * ghost-backlink construction every store shares.
- *
- * Deliberately does not decode `row.payload` against the event's own
- * payload schema — see `LiveEventNodeSingle.encodedPayload`'s doc comment in
- * `GraphNode.ts`: this is the mobile store, and a mobile reader of a revised
- * event must decode it itself via `registry.events[tag].payload`.
+ * A stored row as a `LiveEventNode`, its payload decoded with the registry's
+ * schema (contract rule 4, `revisePayload` upcasts included) by the shared
+ * {@link decodeStoredPayload}, or the {@link UndecodableEvent} that says why it
+ * cannot be one. Ghost backlinks come from the shared builder.
+ */
+export const decodeLiveEventNode = <
+	Reg extends SealedEventRegistry,
+	Tag extends keyof Reg["events"] & string = keyof Reg["events"] & string,
+>(
+	registry: Reg,
+	row: typeof EntrySql.Type
+): Result.Result<LiveEventNode<Reg, Tag>, UndecodableEvent> =>
+	Result.map(
+		decodeStoredPayload(registry, {
+			id: row.id,
+			tag: row.tag,
+			sequenceNumber: row.sequence_number,
+			payload: row.payload,
+			rev: row.rev ?? undefined,
+		}),
+		(payload) => {
+			// Track live node creation
+			Effect.runSync(
+				Effect.gen(function* () {
+					yield* Metric.update(liveNodesCreatedTotal, 1)
+					yield* Effect.logDebug("Creating LiveEventNode", {
+						eventId: row.id,
+						tag: row.tag,
+						sequenceNumber: row.sequence_number,
+					})
+				}).pipe(Effect.orDie)
+			)
+			return buildLiveEventNodeShared<Reg, Tag>(
+				registry,
+				{
+					id: row.id,
+					tag: row.tag,
+					backlinks: row.backlinks,
+					sequenceNumber: row.sequence_number,
+					occurredAt: row.occurred_at,
+					persistedAt: row.persisted_at,
+					syncedAt: row.synced_at,
+					ancestorClosure: row.flat_ids ?? [],
+					rev: row.rev ?? undefined,
+				},
+				payload,
+				row.payload
+			)
+		}
+	)
+
+/**
+ * {@link decodeLiveEventNode} for reads that cannot report per event: a row
+ * that does not decode throws the named defect `StoredPayloadUndecodable`.
  */
 export const toLiveEventNode = <
 	Reg extends SealedEventRegistry,
@@ -1960,37 +2033,5 @@ export const toLiveEventNode = <
 >(
 	registry: Reg,
 	row: typeof EntrySql.Type
-): LiveEventNode<Reg, Tag> => {
-	const definition = registry.events[row.tag as keyof Reg["events"] & string]
-	const backlinkCount = Object.keys(definition.backlinks).length
-
-	// Track live node creation
-	Effect.runSync(
-		Effect.gen(function* () {
-			yield* Metric.update(liveNodesCreatedTotal, 1)
-			yield* Effect.logDebug("Creating LiveEventNode", {
-				eventId: row.id,
-				tag: row.tag,
-				sequenceNumber: row.sequence_number,
-				backlinkCount,
-			})
-		}).pipe(Effect.orDie)
-	)
-
-	return buildLiveEventNodeShared<Reg, Tag>(
-		registry,
-		{
-			id: row.id,
-			tag: row.tag,
-			backlinks: row.backlinks,
-			sequenceNumber: row.sequence_number,
-			occurredAt: row.occurred_at,
-			persistedAt: row.persisted_at,
-			rev: row.rev ?? undefined,
-			syncedAt: row.synced_at,
-			ancestorClosure: row.flat_ids ?? [],
-		},
-		row.payload,
-		row.payload
-	)
-}
+): LiveEventNode<Reg, Tag> =>
+	Result.getOrThrowWith(decodeLiveEventNode<Reg, Tag>(registry, row), (u) => u.toDefect())

@@ -258,12 +258,14 @@ export class StoredPayloadUndecodable extends Schema.TaggedError<StoredPayloadUn
 
 /**
  * Why a stored row could not be read: its tag is not in this build's registry
- * (`UNKNOWN_TAG`), or its payload does not decode with the registry's schema
- * (`PAYLOAD`). The stores report these two. `READ` is the projector runtime's:
+ * (`UNKNOWN_TAG`), it records a payload revision newer than the registry knows
+ * (`NEWER_REVISION`, `evolution.md` §2 rule 2), or its payload does not decode
+ * with the registry's schema (`PAYLOAD`). Every store reports these three the
+ * same way. `READ` is the projector runtime's:
  * the event decodes, but a read its handler made (an ancestor's `fetch`) hit a
  * row that does not, so the event is skipped under its own sequence.
  */
-export type UndecodableReason = "UNKNOWN_TAG" | "PAYLOAD" | "READ"
+export type UndecodableReason = "UNKNOWN_TAG" | "NEWER_REVISION" | "PAYLOAD" | "READ"
 
 /**
  * One stored row this build cannot read, reported per event instead of failing
@@ -302,7 +304,7 @@ export type OnUndecodable = (event: UndecodableEvent) => Effect.Effect<void>
 
 /** Options of the reads that materialise nodes (`queryStream`). */
 export interface ReadOptions {
-	/** Report and skip rows that do not decode instead of failing the read. Postgres and memory; SQLite ignores it (T24). */
+	/** Report and skip rows that do not decode instead of failing the read. */
 	readonly onUndecodable?: OnUndecodable
 }
 

@@ -69,8 +69,7 @@ export interface SubscribeOptions {
 	readonly until?: string
 	/**
 	 * Report and skip stored rows that do not decode (per event, in stream
-	 * order) instead of failing the stream. Postgres and memory; SQLite
-	 * ignores it (T24). See `UndecodableEvent`.
+	 * order) instead of failing the stream. See `UndecodableEvent`.
 	 */
 	readonly onUndecodable?: OnUndecodable
 }

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "@effect/vitest"
 import { SqliteClient } from "@effect/sql-sqlite-node"
-import { Effect, Layer, Schema as S, Stream } from "effect"
+import { Cause, Effect, Exit, Layer, Schema as S, Stream } from "effect"
 import * as SqlClient from "effect/sql/SqlClient"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventRegistry } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
+import { EventStore, StoredPayloadUndecodable } from "../GraphEventStoreClient.js"
 import { make, SqliteStoreLayerWith } from "../GraphEventStoreClientSqlite.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { runConformance, sqliteCapabilities } from "./conformance/index.js"
@@ -137,6 +137,43 @@ describe("SQLite store", () => {
 		}).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
 	)
 
+	// A row of a tag this build's registry does not know (written by another
+	// build) is never selected by a read of known tags; read by id, it dies
+	// named, as UNKNOWN_TAG (B20).
+	it.effect("a row of an unknown tag: reads of known tags skip it; getById dies named (B20)", () =>
+		Effect.gen(function* () {
+			const withGone = registry.add("Gone", {
+				domain: "Test",
+				payload: S.Struct({}),
+				backlinks: {},
+			})
+			const writer = yield* make(withGone)
+			const { ids } = yield* writer.append(
+				DraftEventChain.create(withGone).add("g", { tag: "Gone", payload: {}, backlinks: {} })
+			)
+			yield* writer.append(
+				DraftEventChain.create(registry).add("t", {
+					tag: "Thing",
+					payload: { name: "kept" },
+					backlinks: {},
+				})
+			)
+			const reader = yield* make(registry)
+			const things = yield* reader
+				.queryStream(makeLineageEventFilter(registry, "Thing"))
+				.pipe(Effect.flatMap(Stream.runCollect))
+			const gone = yield* reader.getById(String(ids[0])).pipe(Effect.exit)
+			const defect = Exit.isFailure(gone) ? Cause.squash(gone.cause) : undefined
+			expect({
+				things: Array.from(things).map((e) => e.payload),
+				defect:
+					defect instanceof StoredPayloadUndecodable
+						? [defect.tag, defect.detail.split(" ")[0]]
+						: String(defect),
+			}).toEqual({ things: [{ name: "kept" }], defect: ["Gone", "UNKNOWN_TAG"] })
+		}).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
+	)
+
 	it.effect("a store at layout 1 seeds its sequence counter from its rows", () =>
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient
@@ -160,6 +197,6 @@ runConformance(
 	"SQLite store",
 	sqliteTestLayer,
 	sqliteCapabilities,
-	["B10", "B20"],
+	[],
 	sqliteViews
 )

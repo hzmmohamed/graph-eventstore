@@ -680,6 +680,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** M · **depends on** T01, T09, T21 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Review round 1:** Also reports `NEWER_REVISION` alongside `UNKNOWN_TAG` (`evolution.md` §2 rule 2).
+- **Done in PR63:** SQLite decodes payloads with the registry schema (rule 4), so `revisePayload` upcasts run (`encodedPayload` keeps the stored bytes), and honours `onUndecodable` on `queryStream` and `subscribe`; without it, and on `getById`, an unreadable row dies with `StoredPayloadUndecodable`. Memory, SQLite and Postgres classify a stored row with one `decodeStoredPayload` (`LiveEventNodeBuilder.ts`): `UNKNOWN_TAG`, `NEWER_REVISION` (a recorded `rev` above the registry's revision for the tag; `UndecodableReason` gains it) and `PAYLOAD`. Each store passes the `rev` ID02 stores (PR28), and decodes strictly (`onExcessProperty: "error"`), SQLite included. SQLite's B10 and B20 markers are gone; new conformance cases (through `subscribe`, and the named defect without a reporter) run on the three stores, and `revise-payload.test.ts` runs on all three. T24 is done.
 
 #### T27a. Positions in the contract and the memory store
 

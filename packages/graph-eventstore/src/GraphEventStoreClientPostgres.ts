@@ -21,7 +21,6 @@ import {
 	Layer,
 	Metric,
 	Option,
-	SchemaIssue,
 	PubSub,
 	Ref,
 	Request,
@@ -64,6 +63,8 @@ import { EventIdSchema } from "./EventHash.js"
 import {
 	buildEncodedEventNode,
 	buildLiveEventNode as buildLiveEventNodeShared,
+	decodeStoredPayload,
+	reportUndecodable,
 } from "./LiveEventNodeBuilder.js"
 import type { CommutativityReader } from "./AppendChecks.js"
 import {
@@ -87,7 +88,6 @@ import type {
 	RangeRead,
 	RangeReadOptions,
 	ReadOptions,
-	UndecodableReason,
 	UnregisteredTagCount,
 } from "./GraphEventStoreClient.js"
 import { makeUuid7s } from "./Uuid7.js"
@@ -119,8 +119,6 @@ import type * as SqlError from "effect/sql/SqlError"
 import type * as Statement from "effect/sql/Statement"
 import { checkReplicated, replicateFromRemote as replicateShared } from "./Replication.js"
 import type { ReplicatedEventRefused, ReplicatedParent } from "./Replication.js"
-
-const formatIssue = SchemaIssue.makeFormatterDefault()
 
 /**
  * `sequence_number` is a Postgres BIGINT: the driver decodes it as a native
@@ -172,9 +170,8 @@ const ReplicateRowSql = Schema.Struct({
 const decodeReplicateRow = Schema.decodeUnknownSync(ReplicateRowSql)
 
 /**
- * A stored row as a node, for the reads that can report per event: with a
- * reporter, a row that does not decode is logged, handed to it and left out
- * (`None`); without one, the read dies with the named `StoredPayloadUndecodable`.
+ * A stored row as a node, for the reads that can report per event
+ * ({@link reportUndecodable}).
  */
 const decodeOrReport = <
 	Reg extends SealedEventRegistry,
@@ -184,15 +181,7 @@ const decodeOrReport = <
 	row: typeof EntrySql.Type,
 	onUndecodable: OnUndecodable | undefined
 ): Effect.Effect<Option.Option<LiveEventNode<Reg, Tag>>> =>
-	Result.match(decodeLiveEventNode<Reg, Tag>(registry, row), {
-		onSuccess: (node) => Effect.succeed(Option.some(node)),
-		onFailure: (undecodable) =>
-			onUndecodable === undefined
-				? Effect.die(undecodable.toDefect())
-				: Effect.logDebug(
-						`Stored ${undecodable.tag} ${undecodable.eventId} (seq ${undecodable.sequenceNumber}) does not decode (${undecodable.reason}); reported and left out of the read`
-					).pipe(Effect.andThen(onUndecodable(undecodable)), Effect.as(Option.none())),
-	})
+	reportUndecodable(decodeLiveEventNode<Reg, Tag>(registry, row), onUndecodable)
 
 /** Minimal payload sent via pg_notify — only id and sequence_number */
 const NotifyPayload = Schema.Struct({
@@ -3275,8 +3264,8 @@ export const PostgresWriterLayer = (
 
 /**
  * A stored row as a `LiveEventNode`, or the {@link UndecodableEvent} that says
- * why it cannot be one (a tag the registry does not know; a payload its schema
- * does not decode). Pure apart from the node-creation metric.
+ * why it cannot be one ({@link decodeStoredPayload}, shared by every store).
+ * Pure apart from the node-creation metric.
  */
 export const decodeLiveEventNode = <
 	Reg extends SealedEventRegistry,
@@ -3284,26 +3273,17 @@ export const decodeLiveEventNode = <
 >(
 	registry: Reg,
 	row: typeof EntrySql.Type
-): Result.Result<LiveEventNode<Reg, Tag>, UndecodableEvent> => {
-	const undecodable = (reason: UndecodableReason, detail: string) =>
-		Result.fail(
-			new UndecodableEvent({
-				sequenceNumber: row.sequence_number,
-				eventId: row.id,
-				tag: row.tag,
-				reason,
-				detail,
-			})
-		)
-	const definition = (registry.events as Partial<Record<string, Reg["events"][Tag]>>)[row.tag]
-	if (definition === undefined) {
-		return undecodable("UNKNOWN_TAG", `tag ${row.tag} is not in this build's registry`)
-	}
-	return Result.match(Schema.decodeUnknownResult(definition.payload)(row.payload, { onExcessProperty: "error" }), {
-		onFailure: (error) => undecodable("PAYLOAD", formatIssue(error.issue)),
-		onSuccess: (payload) => Result.succeed(buildLiveEventNode<Reg, Tag>(registry, row, payload)),
-	})
-}
+): Result.Result<LiveEventNode<Reg, Tag>, UndecodableEvent> =>
+	Result.map(
+		decodeStoredPayload(registry, {
+			id: row.id,
+			tag: row.tag,
+			sequenceNumber: row.sequence_number,
+			payload: row.payload,
+			rev: row.rev ?? undefined,
+		}),
+		(payload) => buildLiveEventNode<Reg, Tag>(registry, row, payload)
+	)
 
 /**
  * {@link decodeLiveEventNode} for reads that cannot report per event: a row

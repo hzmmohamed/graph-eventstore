@@ -1,16 +1,26 @@
 /**
  * `revisePayload` keeps payloads stored in an older shape readable: the event's
  * read schema is `Union(current, previous → upcast)`, while current-shape
- * payloads decode and encode unchanged.
+ * payloads decode and encode unchanged. Every store reads through it (contract
+ * rule 4): memory, SQLite and, with `GES_PG_URL`, Postgres.
  */
+import { SqliteClient } from "@effect/sql-sqlite-node"
+import { SqlClient } from "effect/sql"
 import { describe, expect, it } from "@effect/vitest"
-import { DateTime, Effect, Layer, Schema as S } from "effect"
+import { DateTime, Effect, Layer, Result, Schema as S, Stream } from "effect"
 
 import { hashEvent, toWireEventId } from "../EventHash.js"
 import { EventRegistry } from "../EventRegistry.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { PostgresStoreLayer } from "../GraphEventStoreClientPostgres.js"
+import { SqliteStoreLayerWith } from "../GraphEventStoreClientSqlite.js"
+import { makeLineageEventFilter } from "../LineageEventFilter.js"
+import { decodeStoredPayload } from "../LiveEventNodeBuilder.js"
 import { SyncServer, SyncServerLive } from "../SyncServer.js"
+import { pgEnabled, pgSkipReason, TestSqlLayer } from "./postgresFixtures.js"
+
+import type { SealedEventRegistry } from "../EventRegistry.js"
 
 const registry = new EventRegistry()
 	.add("ThingCreated", {
@@ -88,26 +98,107 @@ describe("revisePayload", () => {
 			expect(Object.keys(thing.currentPayload.fields)).toEqual(["name", "city", "area"])
 		})
 	)
+})
 
-	it.effect("sync serves an old-shape event with the bytes its id hashes", () =>
-		Effect.gen(function* () {
-			const store = yield* EventStore
-			const old = {
-				tag: "ThingCreated",
-				payload: { name: "Cairo survey", city: "Cairo" },
-				occurredAt: DateTime.makeUnsafe("2020-01-01T00:00:00Z"),
-				backlinks: {},
-			}
-			const id = toWireEventId(hashEvent(old))
-			yield* store.insertReplicatedEvent({
-				...old,
-				id,
-				persistedAt: old.occurredAt,
-			})
+/** The three stores of 0.1, each fresh per layer build. */
+const stores: ReadonlyArray<{
+	readonly name: string
+	readonly skip: boolean
+	readonly layer: (registry: SealedEventRegistry) => Layer.Layer<EventStore, unknown>
+}> = [
+	{ name: "in-memory store", skip: false, layer: (r) => InMemoryStoreLayer(r) },
+	{
+		name: "SQLite store",
+		skip: false,
+		layer: (r) =>
+			SqliteStoreLayerWith(r).pipe(Layer.provide(SqliteClient.layer({ filename: ":memory:" }))),
+	},
+	{
+		name: pgEnabled ? "Postgres store" : `Postgres store (${pgSkipReason})`,
+		skip: !pgEnabled,
+		layer: (r) => {
+			// Bound before returning: a contextually typed return narrows the
+			// tap's context to EventStore, and SqlClient then looks unprovided.
+			const layer = PostgresStoreLayer(r, { tableName: "revise_payload_events" }).pipe(
+				Layer.provideMerge(TestSqlLayer),
+				Layer.tap((context) =>
+					Effect.gen(function* () {
+						const sql = yield* SqlClient.SqlClient
+						yield* sql`DELETE FROM ${sql("revise_payload_events")}`
+					}).pipe(Effect.provide(context), Effect.orDie)
+				)
+			)
+			return layer
+		},
+	},
+]
 
-			const served = yield* (yield* SyncServer).fetchEvent({ eventId: id })
-			expect(served.payload).toEqual(old.payload)
-			expect(hashEvent(served)).toBe(id)
-		}).pipe(Effect.provide(SyncServerLive.pipe(Layer.provideMerge(InMemoryStoreLayer(registry)))))
-	)
+const old = {
+	tag: "ThingCreated",
+	payload: { name: "Cairo survey", city: "Cairo" },
+	occurredAt: DateTime.makeUnsafe("2020-01-01T00:00:00Z"),
+	backlinks: {},
+}
+const oldId = toWireEventId(hashEvent(old))
+const insertOld = Effect.gen(function* () {
+	const store = yield* EventStore
+	yield* store.insertReplicatedEvent({ ...old, id: oldId, persistedAt: old.occurredAt })
+	return store
+})
+
+for (const subject of stores) {
+	describe.skipIf(subject.skip)(`revisePayload: ${subject.name}`, () => {
+		it.effect("reads an old-shape event upcast, keeping the stored bytes", () =>
+			Effect.gen(function* () {
+				const store = yield* insertOld
+				const [read] = yield* store
+					.queryStream(makeLineageEventFilter(registry, "ThingCreated"))
+					.pipe(Effect.flatMap(Stream.runCollect))
+				const byId = yield* store.getById(oldId)
+				const upcast = { ...old.payload, area: { _tag: "LegacyCity", city: "Cairo" } }
+				expect([read?.payload, byId.payload, read?.encodedPayload]).toEqual([
+					upcast,
+					upcast,
+					old.payload,
+				])
+			}).pipe(Effect.provide(subject.layer(registry)))
+		)
+
+		it.effect("sync serves an old-shape event with the bytes its id hashes", () =>
+			Effect.gen(function* () {
+				yield* insertOld
+				const served = yield* (yield* SyncServer).fetchEvent({ eventId: oldId })
+				expect(served.payload).toEqual(old.payload)
+				expect(hashEvent(served)).toBe(oldId)
+			}).pipe(Effect.provide(SyncServerLive.pipe(Layer.provideMerge(subject.layer(registry)))))
+		)
+	})
+}
+
+/** Why a stored row is unreadable, the same on every store (`evolution.md` §2 rule 2). */
+describe("decodeStoredPayload", () => {
+	const row = (tag: string, payload: unknown, rev?: number) => ({
+		id: "e1",
+		tag,
+		sequenceNumber: 7,
+		payload,
+		rev,
+	})
+	const reasonOf = (result: Result.Result<unknown, { readonly reason: string }>) =>
+		Result.isFailure(result) ? result.failure.reason : "decoded"
+
+	it("decodes a previous-shape row through the upcast", () => {
+		expect(
+			Result.getOrThrow(decodeStoredPayload(registry, row("ThingCreated", old.payload)))
+		).toEqual({ ...old.payload, area: { _tag: "LegacyCity", city: "Cairo" } })
+	})
+
+	it("names each reason a row cannot be read", () => {
+		expect([
+			reasonOf(decodeStoredPayload(registry, row("Gone", {}))),
+			reasonOf(decodeStoredPayload(registry, row("ThingCreated", old.payload, 2))),
+			reasonOf(decodeStoredPayload(registry, row("ThingCreated", { name: 1 }))),
+			reasonOf(decodeStoredPayload(registry, row("ThingCreated", old.payload, 1))),
+		]).toEqual(["UNKNOWN_TAG", "NEWER_REVISION", "PAYLOAD", "decoded"])
+	})
 })
