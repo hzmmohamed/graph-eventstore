@@ -98,9 +98,19 @@ export type DraftRegistryEventUnionWithNow<
 	}
 }[keyof Reg["events"] & string]
 
+/**
+ * A backlink names an event that is neither stored nor earlier in the same
+ * chain (contract rule 1). `id` is that parent; `append` also names the event
+ * (`tag`) and the backlink key (`backlink`) that point at it. No store accepts
+ * such an append and stores a shortened lineage.
+ */
 export class MissingCausalParent extends Schema.TaggedError<MissingCausalParent>()(
 	"MissingCausalParent",
-	{ id: Schema.String }
+	{
+		id: Schema.String,
+		tag: Schema.optional(Schema.String),
+		backlink: Schema.optional(Schema.String),
+	}
 ) {}
 
 /**

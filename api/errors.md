@@ -30,7 +30,7 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 | `DeprecatedEventEmitted` | defect | no | yes | 500 | internal-error | — | A chain emits an event tag the registry has deprecated (runtime backstop to the type check). | `src/GraphEventStoreClient.ts` (`.`) |
 | `EventDeletionRefused` | expected | no | yes | 409 | tool-error | — | `deleteEvents` refused the call and deleted nothing; lists every refused id with its reason. | `src/GraphEventStoreClient.ts` (`.`) |
 | `InvalidBacklinkTag` | expected | no | yes | 400 | tool-error | refused | A backlink names an event of a tag the registry does not declare for that key. | `src/GraphEventStoreClient.ts` (`.`) |
-| `MissingCausalParent` | expected | no | yes | 409 | tool-error | refused | A backlink names an event the store does not hold. | `src/GraphEventStoreClient.ts` (`.`) |
+| `MissingCausalParent` | expected | no | yes | 409 | tool-error | refused | A backlink names an event that is neither stored nor earlier in the same chain (rule 1); from `append` it names the event's `tag` and the `backlink` key. | `src/GraphEventStoreClient.ts` (`.`) |
 | `OptimisticLockError` | expected | yes | no | 409 | tool-error | — | The events read by a context changed before the append (internal; a command surfaces a conflict that outlived its retries as `ConflictRetryExhausted`). | `src/GraphEventStoreClient.ts` (`.`) |
 | `PersistedStorageError` | expected | yes | yes | 503 | tool-error | — | The underlying storage failed (connection, SQL, or a stored row that cannot be read). | `src/GraphEventStoreClient.ts` (`.`) |
 

@@ -1572,7 +1572,6 @@ export const make = <Reg extends SealedEventRegistry>(
 											)
 									)
 								),
-							missingParents: "refuse",
 							// Materialised into `backlink_paths` (layout 4), for role paths.
 							backlinkPaths: true,
 							derivePending: transactionMigrator.derivePending,

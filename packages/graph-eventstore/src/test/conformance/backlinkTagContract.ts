@@ -14,7 +14,6 @@ import { EventRegistry } from "../../EventRegistry.js"
 import { toWireEventId } from "../../EventHash.js"
 import { EventStore, EventStoreReader } from "../../GraphEventStoreClient.js"
 import { stored } from "../registryEvolutionFixtures.js"
-import { itEffectUnless } from "./store.js"
 
 import type { EventIdBrand } from "../../GraphNode.js"
 import type { ConformanceStore } from "./store.js"
@@ -148,10 +147,8 @@ export const describeBacklinkTagContract = (subject: ConformanceStore) =>
 			)
 
 			// Contract rule 1: an external parent the store does not hold refuses the
-			// append with `MissingCausalParent`, never a tag mismatch. Today memory
-			// and Postgres accept the append and SQLite fails with
-			// `ChainExecutionError` (B1).
-			itEffectUnless(subject, "B1")(
+			// append with `MissingCausalParent`, never a tag mismatch (B1, fixed by T18).
+			it.effect(
 				"refuses a target the store does not hold as MissingCausalParent, not a tag mismatch (B1)",
 				() =>
 					run(

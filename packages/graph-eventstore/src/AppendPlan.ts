@@ -8,7 +8,8 @@
  * 2. encode, resolve and hash the chain (`resolveChain`);
  * 3. the store's conflict check, which needs the chain's ids (the store's own);
  * 4. read the external parents in one call (the store's `parents`);
- * 5. refuse a missing parent where the store does (`missingParents`);
+ * 5. refuse an external parent that is not stored, with `MissingCausalParent`
+ *    (contract rule 1, B1);
  * 6. derive each event's ancestor closure and `backlink_paths` in one pass;
  * 7. check every backlink's target tag (`enforceBacklinkTags`, over the parents in hand);
  * 8. derive the backlinks pending migrations add (`derivePending`);
@@ -21,13 +22,13 @@ import { Effect } from "effect"
 
 import { backlinkPathEntry, enforceBacklinkTags, enforceCommutativity, ensureEmittable } from "./AppendChecks.js"
 import { resolveChain } from "./ChainResolution.js"
-import { ChainExecutionError } from "./DraftEventChain.js"
-import { EventNotFoundError } from "./GraphEventStoreClient.js"
+import { EventNotFoundError, MissingCausalParent } from "./GraphEventStoreClient.js"
 
 import type { DateTime } from "effect"
 import type { CommutativityNode, CommutativityReader } from "./AppendChecks.js"
 import type { SourceEvent } from "./BacklinkMigration.js"
 import type { DraftChain, ResolvedEvent } from "./ChainResolution.js"
+import type { ChainExecutionError } from "./DraftEventChain.js"
 import type {
 	CommutativityViolationError,
 	DeprecatedEventEmitted,
@@ -64,12 +65,6 @@ export interface AppendPlanOptions<EC, EP, EM, ER> {
 	readonly checkConflicts?: ((ids: ReadonlyArray<string>) => Effect.Effect<void, EC>) | undefined
 	/** Reads the stored events among `ids` (never empty); an id it does not return is not stored. */
 	readonly parents: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyMap<string, StoredParent>, EP>
-	/**
-	 * `"refuse"` fails on an external parent that is not stored (SQLite today);
-	 * `"accept"` gives it an empty closure (memory and Postgres today). PR38
-	 * makes every store refuse, with `MissingCausalParent`.
-	 */
-	readonly missingParents: "accept" | "refuse"
 	/** Whether the store materialises `backlink_paths` (SQLite does not). */
 	readonly backlinkPaths: boolean
 	/** The store's `BacklinkMigrator.derivePending`. */
@@ -80,24 +75,20 @@ export interface AppendPlanOptions<EC, EP, EM, ER> {
 	readonly commutativity: CommutativityReader<ER>
 }
 
-/** The message SQLite has refused a missing parent with since before T18. */
-const missingParentsError = (
-	missing: ReadonlyArray<string>,
-	events: ReadonlyArray<ResolvedEvent>
-): ChainExecutionError => {
-	const details = missing.map((parentId) => {
-		const referencing = events.find((e) => Object.values(e.backlinks).includes(parentId))
-		const backlinkKey = referencing
-			? Object.entries(referencing.backlinks).find(([, v]) => v === parentId)?.[0]
-			: undefined
-		return `${parentId} (referenced by ${referencing?.name ?? referencing?.tag ?? "unknown"}.${backlinkKey ?? "?"})`
-	})
-	return new ChainExecutionError({
-		refName: missing[0],
-		message:
-			`Missing external backlink target(s) in local store: ${details.join(", ")}. ` +
-			`Use store.replicateFromRemote() to fetch these events before appending.`,
-	})
+/**
+ * The first backlink, in chain order, whose target is neither in the chain nor
+ * stored: rule 1 names the event, the backlink and the parent.
+ */
+const missingParent = (
+	events: ReadonlyArray<ResolvedEvent>,
+	inChain: ReadonlySet<string>,
+	external: ReadonlyMap<string, StoredParent>
+): MissingCausalParent | undefined => {
+	for (const event of events)
+		for (const [backlink, id] of Object.entries(event.backlinks))
+			if (!inChain.has(id) && !external.has(id))
+				return new MissingCausalParent({ id, tag: event.tag, backlink })
+	return undefined
 }
 
 /**
@@ -166,6 +157,7 @@ export const planAppend = <EC, EP, EM, ER extends { readonly _tag: string }>(
 	AppendPlan,
 	| DeprecatedEventEmitted
 	| ChainExecutionError
+	| MissingCausalParent
 	| InvalidBacklinkTag
 	| CommutativityViolationError
 	| EC
@@ -190,16 +182,14 @@ export const planAppend = <EC, EP, EM, ER extends { readonly _tag: string }>(
 		const external: ReadonlyMap<string, StoredParent> =
 			externalIds.length === 0 ? new Map() : yield* options.parents(externalIds)
 
-		if (options.missingParents === "refuse") {
-			const missing = externalIds.filter((id) => !external.has(id))
-			if (missing.length > 0) return yield* missingParentsError(missing, events)
-		}
+		const missing = missingParent(events, inChain, external)
+		if (missing !== undefined) return yield* missing
 
 		const planned = closuresAndPaths(registry, events, external, options.backlinkPaths)
 
 		// A real id of the wrong tag (2026-11-08 incident), checked against the
 		// tags already in hand: in-chain from the chain, external from the one
-		// parents read. An external parent not stored is skipped, not failed.
+		// parents read (every one of them is stored: refused above otherwise).
 		const asNode = (event: PlannedEvent): CommutativityNode => ({
 			id: event.id,
 			tag: event.tag,

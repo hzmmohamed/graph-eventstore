@@ -59,9 +59,8 @@ const BOOK_AT_T0 = "bciqmymna7y6mwgjqyiidlzexlidszuhqq6hnzv5s5tgixajzhc3gllq"
 export const describeAppendContract = (subject: ConformanceStore) =>
 	describe(`${subject.name}: append`, () => {
 		// Rule 1: the store holds no shortened lineage; the refused chain leaves
-		// nothing behind, and the error is `MissingCausalParent`. Memory and
-		// Postgres store the loan today; SQLite refuses with `ChainExecutionError`.
-		itEffectUnless(subject, "B1")(
+		// nothing behind, and the error is `MissingCausalParent` (B1, fixed by T18).
+		it.effect(
 			"a loan of a book the store does not hold is refused and stores nothing (B1)",
 			() =>
 				Effect.gen(function* () {

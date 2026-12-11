@@ -277,6 +277,6 @@ runConformance(
 	"in-memory store",
 	InMemoryStoreLayer,
 	memoryCapabilities,
-	["B1", "B3", "B9", "B20", "B39"],
+	["B3", "B9", "B20", "B39"],
 	memoryViews
 )
