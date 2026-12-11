@@ -1,7 +1,8 @@
 # Queries, positions and tokens
 
-**Status:** design, 2026-12-11, written for review round 1 (finding C-02). It is todo Q01's note and absorbs todo
-T26 (the positions design note): accepting it (decision register DR-07) settles both. It gathers what was spread
+**Status:** accepted by the owner on 2026-12-11 (DR-07). Written for review round 1 (finding C-02). It is todo
+Q01's note and absorbs todo T26 (the positions design note); its acceptance settles both, and §4.1 lists the
+signatures T27 changes. It gathers what was spread
 over the interface evaluation §5.1 (option B), `target-api.md` §3, the Alchemy comparison §3 and
 `dynamic-placement.md` §4.5, and decides the one thing they each designed separately: **where an answer is up
 to**. Amended by review round 2 (R2A-05, R2B-05, R2B-09, R2B-10, R2B-12, R2C-16, R2C-18, R2C-20).
@@ -120,6 +121,50 @@ Decisions, which T27 implements:
   token never holds a server wait until its timeout.
 - A token crosses the wire in a header the generated client sets. (RouteLab's `x-required-event-seq` becomes it
   at RouteLab's migration milestone, `docs/plans/routelab-migration.md`.)
+
+### 4.1 Signatures T27 changes (R2C-21)
+
+Every exported function, method or type in `packages/graph-eventstore/src` whose signature changes when positions
+land, found on 2026-12-11 by grepping for `lastSequenceNumber`, `atSequence`, `fromSequence`, `sequenceNumber`
+parameters, `CursorToken`, `captureContext`, `queryStream(`, `queryCount(`, `subscribe(` and
+`getLatestSequenceNumber`. The key-value store is left out (KV00; T27d is 0.2). T27a adds the new forms in the
+contract and the memory store and moves the callers; T27b and T27c implement them in Postgres and SQLite; T27c also
+removes the old positional arguments (plan, R2C-04). The numeric view stays as the `Sequenced` capability (contract
+rule 2), which T28 moves. Where this section's §4 does not settle a shape, the row says "decided by T27a's PR".
+
+| Symbol (file) | Today | After T27 | Changed by |
+|---|---|---|---|
+| `CursorToken` (`Cursor.ts`, exported from `index.ts`) | branded `string`, the store's private envelope; a foreign token replays from the beginning | `Position` in `Position.ts`: opaque, carries the store instance id, ordered within that instance | T27a |
+| `CursorEnvelope`, `encodeCursor`, `decodeCursor`, `sequenceStart` (`Cursor.ts`, `@internal`) | `seq` and `kv` envelopes; `sequenceStart(from, instanceId, cutoff): number` | `Position`'s encoding, `seq` only in 0.1 (the `kv` envelope goes with KV00); names decided by T27a's PR | T27a |
+| `sequenceCursor` (`Cursor.ts`; exported from `memory.ts`, `postgres.ts`, `sqlite.ts`) | `(seq: number) => CursorToken` | builds a `Position` from a sequence number on a `Sequenced` store; name decided by T27a's PR | T27a |
+| `SubscribeFrom` (`Cursor.ts`) | `CursorToken \| "beginning" \| "now"` | `Position \| "beginning" \| "now"` | T27a |
+| `Delivered<N>` (`Cursor.ts`) | `{ event, cursor: CursorToken }` | carries a `Position`; field name decided by T27a's PR | T27a |
+| `FineGrainedContext<Reg, F>` (`FineGrainedContext.ts`) | `{ streams, atSequence: number, filters }` | `ReadContext<Reg, F>` in `ReadContext.ts`: `{ streams, at: Position, filters }` | T27a |
+| `EventStore.captureContext`, `EventStoreReader.captureContext` (`GraphEventStoreClient.ts`) | `(filters: F) => Effect<FineGrainedContext<Reg, F>, PersistedStorageError>` | `(filters: F) => Effect<ReadContext<Reg, F>, PersistedStorageError>`, `at` issued by the store | T27a (memory), T27b, T27c |
+| `EventStore.append` (`GraphEventStoreClient.ts`) | `options?: { validatedAgainst?: FineGrainedContext<Reg> }`; conflict = an event matching the pinned filters past `atSequence` | `options?: { validatedAgainst?: ReadContext<Reg> }`; conflict = an event matching the pinned expression after `at`; a context from another instance fails with `PositionFromAnotherInstance` | T27a (memory), T27b, T27c |
+| `AppendResult.lastSequenceNumber` (`GraphEventStoreClient.ts`) | `lastSequenceNumber: SequenceNumber` | `position: Position` | T27a |
+| `EventStore.queryStream`, `EventStoreReader.queryStream` (`GraphEventStoreClient.ts`) | `(filters, maxSequenceNumber?: number, fromSequenceNumber?: number, options?: ReadOptions)` | bounds `from` and `upTo` as `Position` (§4's `query({ from, upTo })`; the rename to `query` is T28's); the argument shape decided by T27a's PR | T27a adds; T27c removes the positional numbers |
+| `EventStore.queryEncodedStream`, `EventStoreReader.queryEncodedStream` (`GraphEventStoreClient.ts`) | `(filters, maxSequenceNumber?, fromSequenceNumber?)` | as `queryStream` | T27a adds; T27c removes the positional numbers |
+| `EventStore.queryCount`, `EventStoreReader.queryCount` (`GraphEventStoreClient.ts`) | `(filters, maxSequenceNumber?, fromSequenceNumber?)` | as `queryStream` (`count` is T28's name) | T27a adds; T27c removes the positional numbers |
+| `EventStore.subscribe`, `EventStoreReader.subscribe` (`GraphEventStoreClient.ts`) | `options?: SubscribeOptions` with `from?: SubscribeFrom` (a `CursorToken`) | `from` takes a `Position`; whether a position from another instance replays from the beginning (today's cursor contract) or fails with `PositionFromAnotherInstance` (§4) is decided by T27a's PR | T27a (memory), T27b, T27c |
+| `readContext` (`ContextReads.ts`) | `capture: (filters) => Effect<FineGrainedContext<Reg, …>, PersistedStorageError>` | `capture` returns a `ReadContext`; replays at `at` | T27a |
+| `CommandDefinition.execute` (`CommandBuilder.ts`) | returns `Result<SequenceNumber, CommandDomainError>` (the append's `lastSequenceNumber`) | returns the append's `position` or a commit token: decided by T27a's PR | T27a |
+| `PositionFromAnotherInstance` (new error) | — | refused comparison of a position from another store instance | T27a |
+| `FetchByFilter` request `cursor` (`SyncRpc.ts`, read in `SyncServer.ts`) | `string` parsed with `parseInt` as a sequence number | the same `string` on the wire, holding an encoded `Position`; an unreadable or foreign one is refused | T27a |
+
+Callers T27a moves without an exported signature of their own changing: `CommandBuilder.ts` (`atSequence` in the
+span attribute, `lastSequenceNumber` from the append), `InMemoryProjector.ts` (`queryStream(filters, undefined,
+startSeq)`), `SyncServer.ts` (`queryCount` and `queryStream` with `fromSeq`), `RelationalProjector.ts`
+(`sequenceCursor(checkpoint)`, `queryCount(filters, frontier, checkpoint + 1)`), and `projector/CatchUp.ts`,
+`projector/Feed.ts`, `projector/Runtime.ts` and `projector/testing.ts` (`queryStream(filters, upTo, after + 1, …)`).
+A relational projector's checkpoint stays an integer on a `Sequenced` store, as the read-your-writes protocol needs.
+
+Checked and **not** changed by T27: `getLatestSequenceNumber`, `subscribeToLatestSequence`, `safeFrontier` and
+`safeFrontierChanges` are the numeric view; they stay on `Sequenced` and T28 replaces them with `head`.
+`readRange` (`RangeReadOptions.after`/`upTo`) and `unregisteredTagsBetween(after, upTo)` are numeric reads of a
+`Sequenced` store. `sequenceNumber` on `BasicLiveEventNode`, `EncodedEventNode` and `UndecodableEvent` is a field,
+not a parameter; §4 does not move it (T29 reshapes the event type). `SequenceNumber` the type stays; T28 deletes
+the `SequenceNumberSchema` value.
 
 ## 5. Requirements are queries
 

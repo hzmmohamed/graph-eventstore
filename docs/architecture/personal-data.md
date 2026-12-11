@@ -1,6 +1,6 @@
 # Personal data and erasure
 
-**Status:** design, 2026-12-11. Decided in outline by the owner (`docs/decisions/2026-12-review-round-1.md`
+**Status:** accepted by the owner on 2026-12-11 (DR-08), as amended in review round 2. Decided in outline by the owner (`docs/decisions/2026-12-review-round-1.md`
 item 2: fields marked personal enter the hash as salted commitments, their values live in a sidecar encrypted per
 subject, erasure destroys a key and changes no id). The id format it depends on is
 [`../spec/event-id.md`](../spec/event-id.md) §4 and is frozen at 0.1; the implementation is milestone 0.4 (todos
