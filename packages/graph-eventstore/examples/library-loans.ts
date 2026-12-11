@@ -110,7 +110,7 @@ const program = Effect.gen(function* () {
 	console.log(
 		"Tom's loan on the same book:",
 		secondAttempt._tag === "Failure"
-			? `rejected (${(secondAttempt.failure as { message?: string }).message})`
+			? `rejected (${secondAttempt.failure._tag})`
 			: "unexpectedly accepted"
 	)
 
