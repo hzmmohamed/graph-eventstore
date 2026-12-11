@@ -213,3 +213,135 @@ question shapes, consistency tokens) and wrong for us only in storing tuples sep
 too general about data. The capability family describes what a grant event becomes once it is signed. The
 local-first family confirms the division already written down in 2026-08: a gate decides who may *receive*, keys
 decide who may *understand*, and the gate comes first.
+
+---
+
+## 4. Reachability over this DAG
+
+### 4.1 The questions
+
+| # | Question | Example | Needed by |
+|---|---|---|---|
+| Q1 | **Up, existence**: is Y an ancestor of X? | Is this scan under that package? | C02; every inherited permission |
+| Q2 | **Up, along named backlinks**: does X reach Y by the path `assignment.package`? | Y is the scan's package, not some other package in its closure | Exactness of Q1 where a tag can be reached two ways (a person as courier and as `addedBy`) |
+| Q3 | **Down, by tag, existence**: is there an event of tag T below Y? | Has this device issue been returned? | Revocation (C20) |
+| Q4 | **The V**: is there an event of tag G below both A and P, whose named legs end at A and at P? | Is P a member of a team of depot A? | C03 to C09: the core check |
+| Q5 | **A chain of Vs** | Shared with a team, P is in the team | C08, C12 |
+| Q6 | **Down, enumeration from the anchor**: all holders of a relation on A | Who can see this case? | Share dialogs, audits, "who has access" |
+| Q7 | **Down, enumeration from the actor**: all anchors where P holds a relation (the **standing**) | Which depots is P staff of? | Lists, sync, row-level security |
+| Q8 | **Resources under a set of anchors** | Every case under any of my depots | List queries (C30 by construction) |
+| Q9 | **Negation at a grant**: no event of tag R backlinks G | Not removed | C20, C21 |
+| Q10 | **As of a position**: the same questions against the store as it was at a token | Read-your-grants; a command's snapshot | Consistency (section 5.8) |
+| Q11 | **As of an occurrence time**: was the grant live when the event happened? | A scan made before the device was returned | C32, offline acceptance |
+| Q12 | **Down, tag-free**: everything that references Y | — | Not needed for authorization. Deletion and erasure need it (`EventDeletion.ts`), which is a separate concern |
+
+### 4.2 Why inverse reachability is one probe, whatever the number of hops
+
+The owner's case: is this person part of this organisation, when the membership backlinks a team and the team
+backlinks the organisation?
+
+```
+            DepotOpened (A)                    PersonHired (P)        PersonHired (Q, a lead)
+                 ▲                                  ▲                        ▲
+                 │ depot                            │ person                 │ addedBy
+            TeamFormed (T) ◀──── team ──── TeamMemberAdded (G) ──────────────┘
+                                                    ▲
+                                                    │ membership
+                                           TeamMemberRemoved (R)
+```
+
+Read from the depot, the path is down (`depot`), down (`team`), up (`person`): two inverse hops. Read from the
+grant G, it is two upward legs: `G.team.depot = A` and `G.person = P`. The ancestor closure is transitive, so
+`closure(G) ⊇ {A, P}` already, and one `(tag, ancestor)` probe with both ids finds every candidate G. The legs are
+then verified on G's own row, from its backlinks and its stored backlink paths, which is what tells P from Q: Q is
+in `closure(G)` too.
+
+So the general statement, extending part four §2: **a relation is a grant tag with two upward legs. However many
+inverse hops the path has when read from the resource, the check is one probe for the grant and one row check for
+the legs.** Downward hops never have to be walked one at a time, and no event other than the candidates is read.
+Negation (Q9) is one more probe anchored at G.
+
+What the probe cannot do alone:
+
+- **Be exact.** It returns grants where A or P sits in the closure for another reason. With one or two candidates
+  per pair this is a row filter. From the actor's end (Q7) it is not small: an administrator who added a thousand
+  members is in a thousand closures as `addedBy`.
+- **Run fast outside Postgres.** SQLite has an index on `tag` only and tests the closure with `json_each` per row
+  (SQ:364, SQ:481-485). The key-value store keeps an in-memory map by tag and scans the bucket (KV:377-379). The
+  memory store scans. All three are linear in the number of events of the grant tag.
+- **Answer Q8 for a set of anchors** in one leaf. Contract rule 3 gives `tracesTo` "all of these ids"; a list
+  restricted to a standing needs "any of these ids".
+
+### 4.3 Index structures
+
+| Structure | Answers | Write cost | Storage | Postgres | SQLite | KV (phone) | Memory | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| **Ancestor closure on each event** (`flat_ids`) | Q1 in O(1) on the resource's row | Union of the parents' closures at append (PG:2705-2726 per dynamic placement §6.1) | Mean 2.26 ids, maximum 20 on RouteLab's development data (dynamic placement §2.2) | exists (PG:131) | exists (SQ:79) | exists (KV:124) | exists | Keep. It is the reason nothing here needs a traversal |
+| **Backlink paths on each event** | Q2 on the resource's row; the leg check of Q4 | Derived from the parents' paths at append | Same order as the closure | exists (PG:605-615) | **absent** (`Commutativity.ts:1-11` says SQLite keeps none) | exists (KV:125) | exists (Mem:90) | Keep; add to SQLite, or have SQLite walk the leg by id (at most leg-length reads) |
+| **(tag, ancestor) lineage index** | Q3, Q4 candidates, Q6, Q9 | One GIN entry per closure id | Proportional to the closure | exists (`TAG_LINEAGE`, PG:368, PG:863) | absent | in-memory by tag only | absent | Keep on Postgres. Not worth building generally on the others: the relation index below covers the grant tags, which are the tags that need it |
+| **Relation index** (new) | Q4, Q5, Q6, Q7, Q9 exactly, by `(relation, anchor)` and by `(relation, holder)` | One row per grant event per relation it serves, one row per revoking event; computed from fields the append already has in hand | Rows only for grant tags: thousands for a RouteLab-sized deployment, where events are millions | a table, two B-tree indexes | the same table | two maps rebuilt from the grant tags' buckets when the read index is built | two maps | **Build.** Section 4.4 |
+| **"Any of" lineage leaf** (`tracesToAny`) | Q8 | none | none | an OR of `(tag, ancestor)` probes (a bitmap OR); beyond about a thousand anchors, a join against the relation index | a join against the relation index, or `json_each` with `IN` | filter over the tag bucket with a set | the same | **Build** as a filter leaf (it is `Filter.or` over leaves, so rule 3 already defines its meaning) |
+| **Standing, materialised per actor** | Q7 in O(1), row-level security arrays | Changes only when a grant or revocation touches the actor | One small set per actor per relation | RouteLab's `access.*` functions compute it per statement from fact tables (section 6) | a query over the relation index | the same | the same | Not a structure of its own: it is the relation index read by holder, memoised per request. Materialise only where an enforcement point cannot call back (row-level security) |
+| **Child index** (parent, backlink key → child), tag-free | Q12; one-hop inverse adjacency | One row per backlink | About one row per backlink | absent | absent | absent | absent | Not for authorization. Build it when deletion or erasure needs it |
+| **Flattened group closure** (Zanzibar's Leopard; memory) | Q5 when groups nest deeply | Incremental maintenance on every membership change; a removal can touch many rows | Up to groups × members | — | — | — | — | **Defer** until a model has groups inside groups more than two or three deep. A bounded repeat over the relation index covers the rest |
+| **Reachability labelling** (interval or tree-cover labels, 2-hop labels, GRAIL; memory of the literature) | Q1 with labels smaller than the closure | Labels depend on the whole graph; an append-only, content-addressed, multi-writer DAG would have to relabel or keep labels outside the id | Small | — | — | — | — | **Reject.** The stored closure is the simplest labelling there is, closures are small, and horizons already bound what a copy carries (dynamic placement §6) |
+| **A graph engine** (Apache AGE, recursive CTEs per check) | Everything | A second copy of the DAG | Large | — | — | — | — | **Reject**, as the 2026-10 note on the concept document already did. A graph engine walks from one end; the closure asks for both ends at once (part four §2) |
+
+### 4.4 The relation index
+
+For each relation in the policy, every store keeps:
+
+```
+relation_edges        (relation, anchor, holder, grant_id, attributes, occurred_at, position)   -- one per grant event
+relation_revocations  (grant_id, revoker_id, occurred_at, position)                              -- one per revoking event
+```
+
+with two access paths on the first, `(relation, anchor, holder)` and `(relation, holder, anchor)`.
+
+- **It is derived, never written by the application.** A row is a function of one event and its parents' stored
+  paths: `anchor` and `holder` are the ends of the declared legs. The append pipeline already reads each direct
+  parent's tag, closure and paths (`ParentMeta`, PG:332-336 per dynamic placement §6.1), so the row costs no extra
+  read. It is written in the append transaction, so a check sees a grant as soon as it is committed, with no
+  projector lag.
+- **It is insert-only and order-insensitive.** Liveness is not a column; it is an anti-join with
+  `relation_revocations` at read time. Rule 1 guarantees the grant is stored before anything that backlinks it.
+  This is the shape RouteLab arrived at for the same reason: `access.designations` and
+  `access.designation_removals` are "insert-once fact rows keyed by event id"
+  (`RL:docs/plans/2026-11-25-read-authorization-design.md` §3.2).
+- **Holders that are not ids.** For a link token or an email (C06, C07) the `holder` column holds the digest the
+  actor must present, with a kind marker. For a group holder (C08) it holds the group's anchor id, and the check
+  joins once more through the group's relation.
+- **It follows the events.** Like ids, the rows are recomputed by the receiver of a copy and never sent. A device
+  holds the rows for the grants it holds.
+- **Changing the policy rebuilds it.** The index carries a hash of the relation declarations (the trick of
+  RouteLab's hash-named policies, `RL:packages/projections/src/access/policy-sql.ts:15-17`). A changed relation is
+  rebuilt from the grant tag's events, an index build over thousands of rows.
+- **Positions.** `position` lets a check run "as of" a token (Q10); `occurred_at` on both tables answers Q11
+  without reading events.
+
+**Cost.** Writes: for a tag that is not a grant or a revoker, nothing. For a grant: one row per relation it
+serves (a `TeamMemberAdded` serves `teamMember` and `depotStaff`: two rows). Reads: a check is one index lookup
+and one anti-join; a standing is one range scan by holder. Upper bound: the index grows with grant events, not
+with data. A deployment with 10,000 people, each with 20 live grants, is 200,000 rows. A relation whose grant tag
+is high-volume (someone declares every scan to be a grant) would defeat this, so the policy lint warns when a
+grant tag has the `leaf` trait or a `series` storage class.
+
+**Is it just a projection?** Yes: it is the always-warm materialisation of the relation's query (section 5.3),
+with one property that lets it live inside the store: each row comes from one event, so there is no fold state
+and no ordering to get wrong. A store without it falls back to the filter plan, which is slower and has the same
+meaning. That fallback is the reference the index is tested against (law A1).
+
+### 4.5 Placement, horizons, copies and storage classes
+
+| Concept (dynamic placement, storage classes) | What authorization needs from it | Consequence |
+|---|---|---|
+| **Closure ids are complete on every copy** (rule 1′, §6.2) | Q1 anywhere | An upward check never fails with `BeyondHorizon`: it reads ids, not bodies |
+| **Stubs carry tag, closure and backlink paths** (§6.2) | The leg check on a grant whose parent is past a horizon | Holds: a leg ends at an id, and an exclusive horizon on the principal tag (`UserAccountCreated`, `PersonHired`) still leaves the id. A condition that reads the *anchor's payload* (C16: the depot's region) is a walk and counts in the reach of whatever evaluates it |
+| **Conflict keys** `(tag, anchor)` (§2.2) | A *pinned* check watches `(grant tag, anchor)` and `(revoker tag, grant id)` | Pinning authorization on a command adds watch shapes. A command with no requirement is a free append today (`OpenCase`, target API §9); pinning its check would make it need an authority. So the default is **read, not pinned**, and pinning is chosen per permission (section 5.5) |
+| **Key feeds and completeness** (§5.1) | Negation: "no revocation" is sound only if the unit holds the complete feed of `(revoker tag, grant id)` | The hard problem of dynamic placement §1 item 8, inherited as is. A unit that enforces a relation must hold that relation's grant and revoker feeds for the anchors it serves, with the key digest (P07) as proof. A device cannot prove it and is therefore a predictor, not an authority |
+| **Replicas placed by query** (§4) | Every unit that serves reads needs the actors' standings | Grant and revoker tags are small, change rarely and are read everywhere: place their feeds on every read unit, as Zanzibar replicates relationship data everywhere (memory) |
+| **Horizon tags** (§6.3) | Anchors of relations are the entities people are granted access *to* | Relation anchors are good horizon candidates, and the lint can say so ("`DepotOpened` anchors 3 relations and is not a horizon") |
+| **Storage classes: `leaf` and `series` tags** (storage classes §4) | A per-event check on a million pings is the wrong grain | A leaf tag is authorised through its anchor and a time window only (C19, C28), so the `series` driver's anchor-and-time index answers the restricted read directly. The policy lint refuses a payload condition on a `series` tag unless the field is an indexed column |
+| **Wire formats and frames** (storage classes §5) | The gate decides per event today (`canRead`, `SyncServer.ts:789`) | For a `series` tag the gate decides per anchor and window, and a frame is served or not as a whole |
+| **Commit tokens and read-your-writes by id** (§4.5) | Read-your-grants | A grant command's token names the grant event; a read "after" it waits for the unit to hold that event, and the relation index row is written with it |
+
