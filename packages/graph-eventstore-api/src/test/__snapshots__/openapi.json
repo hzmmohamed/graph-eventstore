@@ -1,0 +1,749 @@
+{
+	"openapi": "3.1.0",
+	"info": {
+		"title": "Library",
+		"version": "0.1.0"
+	},
+	"paths": {
+		"/commands/AddBook": {
+			"post": {
+				"tags": [
+					"commands"
+				],
+				"operationId": "commands.AddBook",
+				"parameters": [],
+				"security": [],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"ids": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										},
+										"namedIds": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "string"
+											}
+										},
+										"insertedIds": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										},
+										"position": {
+											"$ref": "#/components/schemas/SequencedEncoded"
+										},
+										"reply": {
+											"anyOf": [
+												{
+													"type": "null"
+												},
+												{
+													"type": "null"
+												}
+											]
+										}
+									},
+									"required": [
+										"ids",
+										"namedIds",
+										"insertedIds",
+										"position"
+									],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "InvalidInput | ChainExecutionError",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"$ref": "#/components/schemas/InvalidInputEncoded"
+										},
+										{
+											"$ref": "#/components/schemas/ChainExecutionErrorEncoded"
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "RequirementFailed | ConflictRetryExhausted",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"$ref": "#/components/schemas/RequirementFailedEncoded"
+										},
+										{
+											"$ref": "#/components/schemas/ConflictRetryExhaustedEncoded"
+										}
+									]
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "PersistedStorageError",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PersistedStorageErrorEncoded"
+								}
+							}
+						}
+					}
+				},
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"title": {
+										"type": "string"
+									},
+									"member": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"title",
+									"member"
+								],
+								"additionalProperties": false
+							}
+						}
+					},
+					"required": true
+				}
+			}
+		},
+		"/commands/LoanBook": {
+			"post": {
+				"tags": [
+					"commands"
+				],
+				"operationId": "commands.LoanBook",
+				"parameters": [],
+				"security": [],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"ids": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										},
+										"namedIds": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "string"
+											}
+										},
+										"insertedIds": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										},
+										"position": {
+											"$ref": "#/components/schemas/SequencedEncoded"
+										},
+										"reply": {
+											"anyOf": [
+												{
+													"type": "null"
+												},
+												{
+													"type": "null"
+												}
+											]
+										}
+									},
+									"required": [
+										"ids",
+										"namedIds",
+										"insertedIds",
+										"position"
+									],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "InvalidInput | ChainExecutionError",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"$ref": "#/components/schemas/InvalidInputEncoded"
+										},
+										{
+											"$ref": "#/components/schemas/ChainExecutionErrorEncoded"
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "RequirementFailed | ConflictRetryExhausted",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"$ref": "#/components/schemas/RequirementFailedEncoded"
+										},
+										{
+											"$ref": "#/components/schemas/ConflictRetryExhaustedEncoded"
+										}
+									]
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "PersistedStorageError",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PersistedStorageErrorEncoded"
+								}
+							}
+						}
+					}
+				},
+				"description": "Loan a book to a member.",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"book": {
+										"type": "string"
+									},
+									"member": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"book",
+									"member"
+								],
+								"additionalProperties": false,
+								"description": "Loan a book to a member."
+							}
+						}
+					},
+					"required": true
+				}
+			}
+		},
+		"/commands/JoinLibrary": {
+			"post": {
+				"tags": [
+					"commands"
+				],
+				"operationId": "commands.JoinLibrary",
+				"parameters": [],
+				"security": [],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"ids": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										},
+										"namedIds": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "string"
+											}
+										},
+										"insertedIds": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										},
+										"position": {
+											"$ref": "#/components/schemas/SequencedEncoded"
+										},
+										"reply": {
+											"type": "object",
+											"properties": {
+												"name": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"name"
+											],
+											"additionalProperties": false
+										}
+									},
+									"required": [
+										"ids",
+										"namedIds",
+										"insertedIds",
+										"position",
+										"reply"
+									],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "InvalidInput | ChainExecutionError",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"$ref": "#/components/schemas/InvalidInputEncoded"
+										},
+										{
+											"$ref": "#/components/schemas/ChainExecutionErrorEncoded"
+										}
+									]
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "RequirementFailed | ConflictRetryExhausted",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"$ref": "#/components/schemas/RequirementFailedEncoded"
+										},
+										{
+											"$ref": "#/components/schemas/ConflictRetryExhaustedEncoded"
+										}
+									]
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "PersistedStorageError",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PersistedStorageErrorEncoded"
+								}
+							}
+						}
+					}
+				},
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"not": {
+									"type": "null"
+								}
+							}
+						}
+					},
+					"required": true
+				}
+			}
+		},
+		"/queries/LoansOf": {
+			"post": {
+				"tags": [
+					"queries"
+				],
+				"operationId": "queries.LoansOf",
+				"parameters": [],
+				"security": [],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"value": {},
+										"frontier": {
+											"$ref": "#/components/schemas/SequencedEncoded"
+										}
+									},
+									"required": [
+										"value",
+										"frontier"
+									],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "InvalidInput",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/InvalidInputEncoded"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "PersistedStorageError",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PersistedStorageErrorEncoded"
+								}
+							}
+						}
+					}
+				},
+				"description": "How many times a book was loaned.",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"book": {
+										"$ref": "#/components/schemas/EventIdString"
+									}
+								},
+								"required": [
+									"book"
+								],
+								"additionalProperties": false,
+								"description": "How many times a book was loaned."
+							}
+						}
+					},
+					"required": true
+				}
+			}
+		},
+		"/queries/Titles": {
+			"post": {
+				"tags": [
+					"queries"
+				],
+				"operationId": "queries.Titles",
+				"parameters": [],
+				"security": [],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"value": {},
+										"frontier": {
+											"$ref": "#/components/schemas/SequencedEncoded"
+										}
+									},
+									"required": [
+										"value",
+										"frontier"
+									],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "InvalidInput",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/InvalidInputEncoded"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "PersistedStorageError",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PersistedStorageErrorEncoded"
+								}
+							}
+						}
+					}
+				},
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"not": {
+									"type": "null"
+								}
+							}
+						}
+					},
+					"required": true
+				}
+			}
+		}
+	},
+	"components": {
+		"schemas": {
+			"PersistedStorageErrorEncoded": {
+				"type": "object",
+				"properties": {
+					"_tag": {
+						"type": "string",
+						"enum": [
+							"PersistedStorageError"
+						]
+					},
+					"message": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"cause": {
+						"anyOf": [
+							{},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"required": [
+					"_tag"
+				],
+				"additionalProperties": false
+			},
+			"InvalidInputEncoded": {
+				"type": "object",
+				"properties": {
+					"_tag": {
+						"type": "string",
+						"enum": [
+							"InvalidInput"
+						]
+					},
+					"message": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"_tag",
+					"message"
+				],
+				"additionalProperties": false
+			},
+			"SequencedEncoded": {
+				"type": "object",
+				"properties": {
+					"_tag": {
+						"type": "string",
+						"enum": [
+							"Sequenced"
+						]
+					},
+					"sequence": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					}
+				},
+				"required": [
+					"_tag",
+					"sequence"
+				],
+				"additionalProperties": false
+			},
+			"EventIdString": {
+				"type": "string",
+				"description": "Multibase-base32 (b-prefixed) content-addressed event id"
+			},
+			"ChainExecutionErrorEncoded": {
+				"type": "object",
+				"properties": {
+					"_tag": {
+						"type": "string",
+						"enum": [
+							"ChainExecutionError"
+						]
+					},
+					"refName": {
+						"type": "string"
+					},
+					"message": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"_tag",
+					"refName",
+					"message"
+				],
+				"additionalProperties": false
+			},
+			"ConflictRetryExhaustedEncoded": {
+				"type": "object",
+				"properties": {
+					"_tag": {
+						"type": "string",
+						"enum": [
+							"ConflictRetryExhausted"
+						]
+					},
+					"message": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"_tag",
+					"message"
+				],
+				"additionalProperties": false
+			},
+			"RequirementFailedEncoded": {
+				"type": "object",
+				"properties": {
+					"_tag": {
+						"type": "string",
+						"enum": [
+							"RequirementFailed"
+						]
+					},
+					"requirementName": {
+						"type": "string",
+						"minLength": 1
+					},
+					"errorTypeName": {
+						"type": "string",
+						"minLength": 1
+					},
+					"message": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"subjectId": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"violations": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"requirementName": {
+									"type": "string",
+									"minLength": 1
+								},
+								"errorTypeName": {
+									"type": "string",
+									"minLength": 1
+								},
+								"message": {
+									"anyOf": [
+										{
+											"type": "string"
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"subjectId": {
+									"anyOf": [
+										{
+											"type": "string"
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": [
+								"requirementName",
+								"errorTypeName"
+							],
+							"additionalProperties": false
+						}
+					}
+				},
+				"required": [
+					"_tag",
+					"requirementName",
+					"errorTypeName",
+					"violations"
+				],
+				"additionalProperties": false
+			}
+		},
+		"securitySchemes": {}
+	},
+	"security": [],
+	"tags": [
+		{
+			"name": "commands"
+		},
+		{
+			"name": "queries"
+		}
+	]
+}

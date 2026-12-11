@@ -58,7 +58,7 @@ const AddBook = empty
 
 const LoanBook = empty
 	.defineCommand("LoanBook", {})
-	.withInput(S.Struct({ book: S.String, member: S.String }))
+	.withInput(S.Struct({ book: S.String, member: S.String }).annotate({ description: "Loan a book to a member." }))
 	.emits(["BookLoaned"])
 	.require("onShelf", BookOnShelf, (p) => ({ book: p.book }))
 	.handler(({ payload }, chain) =>
@@ -105,7 +105,7 @@ export const commands = empty.add(AddBook).add(LoanBook).add(ReturnBook).add(Joi
 const { Query, Filter, Id } = queryKit(libraryRegistry)
 
 const LoansOf = Query.make("LoansOf", {
-	params: S.Struct({ book: Id("BookAdded") }),
+	params: S.Struct({ book: Id("BookAdded") }).annotate({ description: "How many times a book was loaned." }),
 	sources: ({ book }) => Filter.tag("BookLoaned", { tracesTo: { BookAdded: [book] } }),
 	fold: (f) => f.count(),
 })

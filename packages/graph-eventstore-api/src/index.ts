@@ -4,11 +4,13 @@
  * RPC group and handlers, served over HTTP by `Api.layerHttp` or one `fetch`
  * from `Api.toWebHandler`. `Api.withRequestContext` builds the services the
  * commands `.uses` (the `Actor`) per request; `Api.clientHttp` and
- * `Api.clientInProcess` are its typed clients.
+ * `Api.clientInProcess` are its typed clients. `Http.toHttpApi` serves the
+ * same `Api` as plain HTTP endpoints with an OpenAPI document (U02).
  *
  * @module
  */
 export * as Api from "./Api.js"
+export * as Http from "./Http.js"
 export {
 	ConflictRetryExhausted,
 	httpStatusOf,
