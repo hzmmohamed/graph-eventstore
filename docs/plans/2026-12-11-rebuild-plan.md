@@ -693,6 +693,7 @@ flowchart LR
 #### T27b. Positions in the Postgres store
 
 - **Milestone** 0.1 · **size** M · **depends on** T27a · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (T27)
+- **Done in PR69:** Postgres's conflict check reads the context's `at` (resolved against the store instance id; the deprecated `atSequence` is no longer read), and `append({ validatedAgainst })` with another instance's context fails with `PositionFromAnotherInstance` before anything is read or written. Reads, counts and subscriptions already took positions (PR67). The instance id was already persisted in the layout record table (`<table>_schema_meta`, key `instance_id`, inserted once at setup since before MG01), so no new stored state and no migration; a test rewrites it (as a restore that changes it would) and the positions issued before are refused. `positionContract.ts`'s conflict and foreign-context cases run on Postgres; the store's `T27b` markers are gone. T27b is done.
 
 #### T27c. Positions in the SQLite store
 
