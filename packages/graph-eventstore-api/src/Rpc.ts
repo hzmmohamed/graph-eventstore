@@ -147,17 +147,24 @@ const commandFailure = S.Union([
 	PersistedStorageError,
 ])
 
+/** What a command answers on the wire: the ids it appended, its position and its reply. */
+export const commandSuccess = (definition: AnyCommandDefinition) =>
+	S.Struct({
+		ids: S.Array(S.String),
+		namedIds: S.Record(S.String, S.String),
+		insertedIds: S.Array(S.String),
+		position: Sequenced,
+		reply: definition.replySchema ?? S.optional(S.Undefined),
+	})
+
+/** What a query answers on the wire: its value (any JSON value) and its frontier. */
+export const querySuccess = S.Struct({ value: S.Unknown, frontier: Sequenced })
+
 /** The procedure of a command (runtime; `CommandRpc` is its type). */
 export const commandRpc = (definition: AnyCommandDefinition): Rpc.Any =>
 	Rpc.make(definition.name, {
 		payload: S.Unknown,
-		success: S.Struct({
-			ids: S.Array(S.String),
-			namedIds: S.Record(S.String, S.String),
-			insertedIds: S.Array(S.String),
-			position: Sequenced,
-			reply: definition.replySchema ?? S.optional(S.Undefined),
-		}),
+		success: commandSuccess(definition),
 		error: commandFailure,
 	})
 
@@ -165,7 +172,7 @@ export const commandRpc = (definition: AnyCommandDefinition): Rpc.Any =>
 export const queryRpc = (query: AnyQuery): Rpc.Any =>
 	Rpc.make(query.name, {
 		payload: query.params,
-		success: S.Struct({ value: S.Unknown, frontier: Sequenced }),
+		success: querySuccess,
 		error: PersistedStorageError,
 	})
 
