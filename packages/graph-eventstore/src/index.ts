@@ -52,6 +52,7 @@ export { eventIdSchema, liveEventNodeSchema } from "./StoreSchemas.js"
 export * as Registry from "./Registry.js"
 export * as DomainMap from "./DomainMap.js"
 export * as DomainLint from "./DomainLint.js"
+export * as Deployment from "./Deployment.js"
 export {
 	backlinkMigrationsOf,
 	type BacklinkMigrationSpec,
