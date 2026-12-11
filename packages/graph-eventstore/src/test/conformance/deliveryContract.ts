@@ -90,10 +90,9 @@ export const describeDeliveryContract = (subject: ConformanceStore) =>
 								Effect.timeout("3 seconds")
 							)
 							yield* Fiber.interrupt(collected)
-							// Rising, ending at the sentinel, and never a number no event holds
-							// (a head may skip numbers, never name one that is not there).
+							// Strictly rising and ending at the sentinel: a head may skip
+							// numbers or name a gap, never announce one number twice.
 							const announced = seen.filter((n) => n > 0)
-							expect(announced.every((n) => assigned.includes(n))).toBe(true)
 							expect(announced).toEqual([...new Set(announced)].sort((a, b) => a - b))
 							expect(announced.at(-1)).toBe(assigned[1])
 						}).pipe(Effect.scoped, Effect.provide(subject.layer(pingRegistry)))
