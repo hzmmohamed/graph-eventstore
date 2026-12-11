@@ -580,6 +580,7 @@ flowchart LR
 #### R03. Guide: one file per domain on today's API
 
 - **Milestone** 0.1 · **size** S · **depends on** R01 · **detail** [`architecture/composable-registries.md`](../architecture/composable-registries.md)
+- **Done in PR30:** `packages/graph-eventstore/docs/guides/registry-by-domain.md` (the chain continued across files, the order of files as an order of tags, seam events in the linking domain's file, command files typed by the whole registry and added to one `CommandRegistry`, how `DomainMap` gives the order (edges), the cycles to break and the seams (imports, surface), the example's Mermaid map, and that the split changes nothing for the checker, citing `composable-registries.md` §4), linked from the package README. The example is split into `examples/library/{catalog,lending,registry,commands-lending}.ts` with `examples/library-loans.ts` as the runnable entry; the conformance fixture `src/test/conformance/libraryRegistry.ts` re-exports the registry from `examples/library/registry.ts`, so the package `tsconfig.json`'s `rootDir` is the package (`noEmit` only; tsup builds `dist`).
 
 #### ER01. The error catalogue, generated, with wire mappings
 
