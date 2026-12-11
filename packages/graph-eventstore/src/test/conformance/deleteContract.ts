@@ -125,6 +125,23 @@ export const describeDeleteContract = (subject: ConformanceStore) =>
 			}).pipe(Effect.provide(subject.layer(deleteRegistry, LOCAL_ONLY)))
 		)
 
+		// A cache in front of the store must not serve what was deleted (B11).
+		it.effect.skipIf(unable)("getById after delete fails with EventNotFoundError (B11)", () =>
+			Effect.gen(function* () {
+				const store = yield* EventStore
+				const { network, item, fix1, fix2 } = yield* seed
+				yield* store.markEventsSynced([network, item, fix1, fix2])
+				expect(String((yield* store.getById(fix1)).id)).toBe(String(fix1)) // now cached
+				expect(yield* store.deleteEvents([fix1])).toBe(1)
+				expect(
+					yield* store.getById(fix1).pipe(
+						Effect.flip,
+						Effect.map((e) => e._tag)
+					)
+				).toBe("EventNotFoundError")
+			}).pipe(Effect.provide(subject.layer(deleteRegistry, LOCAL_ONLY)))
+		)
+
 		it.effect.skipIf(unable)("refuses a pending event and deletes nothing", () =>
 			Effect.gen(function* () {
 				const { network, fix1, draft } = yield* seed

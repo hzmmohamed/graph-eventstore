@@ -12,8 +12,8 @@ import type { Layer } from "effect"
 
 /**
  * Store layouts and the migration runner (MG01), the same on every SQL store:
- * a fresh store lands at layout 1; a store a hash-gated build left at today's
- * DDL hash reaches layout 1 without a statement; a newer recorded layout is
+ * a fresh store lands at its newest layout; a store a hash-gated build left at
+ * today's DDL hash gets there without a baseline statement; a newer recorded layout is
  * refused, naming both versions; the runner applies each step once, in a
  * transaction of its own.
  */
@@ -25,6 +25,8 @@ export const layoutRegistry = new EventRegistry()
 export interface LayoutContractOptions {
 	/** The events table the tests use. */
 	readonly table: string
+	/** The newest layout the store's code knows (its last migration step); default 1. */
+	readonly latest?: number
 	/**
 	 * One database for the whole test: `store` opens a store on it, `db` gives
 	 * the client alone. Each test starts from `clean`.
@@ -50,6 +52,7 @@ export interface LayoutContractOptions {
 
 export const describeLayoutContract = (name: string, options: LayoutContractOptions) => {
 	const { table, legacyDdlHash, marker } = options
+	const latest = options.latest ?? 1
 	const meta = `${table}_schema_meta`
 
 	const metaValue = (key: string) =>
@@ -97,12 +100,12 @@ export const describeLayoutContract = (name: string, options: LayoutContractOpti
 		Effect.provide(effect, options.store())
 
 	describe(`${name}: layout version and migrations (MG01)`, () => {
-		it.effect("a fresh store lands at layout 1 with id format 1", () =>
+		it.effect(`a fresh store lands at layout ${latest} with id format 1`, () =>
 			Effect.gen(function* () {
 				yield* withDb(options.clean)
 				const layout = yield* withStore(Effect.map(Effect.gen(function* () { return yield* EventStore }), (s) => s.layout))
-				expect(layout).toEqual({ version: 1, idFormat: 1 })
-				expect(yield* withDb(metaValue("layout_version"))).toBe("1")
+				expect(layout).toEqual({ version: latest, idFormat: 1 })
+				expect(yield* withDb(metaValue("layout_version"))).toBe(String(latest))
 				expect(yield* withDb(metaValue("id_format_version"))).toBe("1")
 				const step = yield* withDb(metaValue("migration:1"))
 				expect(JSON.parse(step ?? "{}")).toMatchObject({ name: "baseline" })
@@ -110,7 +113,7 @@ export const describeLayoutContract = (name: string, options: LayoutContractOpti
 			})
 		)
 
-		it.effect("a store left at today's DDL hash reaches layout 1 without a statement or a data change", () =>
+		it.effect(`a store left at today's DDL hash reaches layout ${latest} without a baseline statement or a data change`, () =>
 			Effect.gen(function* () {
 				yield* withDb(options.clean)
 				yield* withStore(appendThing)
@@ -123,7 +126,7 @@ export const describeLayoutContract = (name: string, options: LayoutContractOpti
 
 				const count = yield* withStore(countThings)
 				expect(count).toBe(1)
-				expect(yield* withDb(metaValue("layout_version"))).toBe("1")
+				expect(yield* withDb(metaValue("layout_version"))).toBe(String(latest))
 				expect(yield* withDb(metaValue("migration:1"))).toBeDefined()
 				// The baseline DDL did not run: what it would create is still gone.
 				expect(yield* withDb(marker.exists)).toBe(false)
@@ -142,7 +145,7 @@ export const describeLayoutContract = (name: string, options: LayoutContractOpti
 				)
 
 				expect(yield* withStore(countThings)).toBe(1)
-				expect(yield* withDb(metaValue("layout_version"))).toBe("1")
+				expect(yield* withDb(metaValue("layout_version"))).toBe(String(latest))
 				expect(yield* withDb(marker.exists)).toBe(true)
 			})
 		)
@@ -151,15 +154,16 @@ export const describeLayoutContract = (name: string, options: LayoutContractOpti
 			Effect.gen(function* () {
 				yield* withDb(options.clean)
 				yield* withStore(appendThing)
-				yield* withDb(setMeta("layout_version", "2"))
+				const newer = latest + 1
+				yield* withDb(setMeta("layout_version", String(newer)))
 
 				const failure = yield* Effect.flip(withStore(Effect.gen(function* () { return yield* EventStore })))
 				expect(failure).toBeInstanceOf(StoreLayoutTooNew)
-				expect(failure).toMatchObject({ table, recorded: 2, known: 1 })
-				expect((failure as StoreLayoutTooNew).message).toContain("layout 2")
-				expect((failure as StoreLayoutTooNew).message).toContain("the 1 this code knows")
+				expect(failure).toMatchObject({ table, recorded: newer, known: latest })
+				expect((failure as StoreLayoutTooNew).message).toContain(`layout ${newer}`)
+				expect((failure as StoreLayoutTooNew).message).toContain(`the ${latest} this code knows`)
 				// Nothing was rewritten.
-				expect(yield* withDb(metaValue("layout_version"))).toBe("2")
+				expect(yield* withDb(metaValue("layout_version"))).toBe(String(newer))
 			})
 		)
 

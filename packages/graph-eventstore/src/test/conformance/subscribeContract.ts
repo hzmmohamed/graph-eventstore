@@ -162,6 +162,27 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 			)
 		)
 
+		// A deleted head's sequence number is not handed out again (B11).
+		it.live.skipIf(!subject.capabilities.prunable || !subject.capabilities.syncQueue)(
+			"delete the head, append, resume from a saved cursor delivers the new event (B11)",
+			() =>
+				run(
+					Effect.gen(function* () {
+						const store = yield* EventStore
+						const login = yield* appendLogin(T0)
+						yield* appendFix(login, 1, T0 + 1_000)
+						const head = yield* appendFix(login, 2, T0 + 2_000)
+						const first = yield* takeN(yield* store.subscribe([fixes]), 2)
+						const saved: CursorToken = first[1]!.cursor
+						yield* store.markEventsSynced([head])
+						expect(yield* store.deleteEvents([head])).toBe(1)
+						yield* appendFix(login, 3, T0 + 3_000)
+						const resumed = yield* takeN(yield* store.subscribe([fixes], { from: saved }), 1)
+						expect(ns(resumed)).toEqual([3])
+					})
+				)
+		)
+
 		it.live("a cursor saved mid-backlog repeats, never skips", () =>
 			run(
 				Effect.gen(function* () {

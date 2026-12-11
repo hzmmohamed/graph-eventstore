@@ -12,11 +12,13 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Exit,
 	Layer,
 	Metric,
 	Option,
 	PubSub,
 	Ref,
+	Scope,
 	Stream,
 } from "effect"
 import * as Schema from "effect/Schema"
@@ -162,6 +164,41 @@ function joinSqlWithParams(parts: ReadonlyArray<SqlWithParams>, separator: strin
 	}
 }
 
+/** `?, ?, …` for each value, bound in order. */
+const placeholders = (values: ReadonlyArray<unknown>): string => values.map(() => "?").join(", ")
+
+/** Every condition, AND-ed and parenthesised; `1=1` for none. */
+const andAll = (parts: ReadonlyArray<SqlWithParams>): SqlWithParams => {
+	const joined = joinSqlWithParams(parts, " AND ")
+	return { sql: `(${joined.sql})`, params: joined.params }
+}
+
+/** `xs` in consecutive slices of at most `size` (at least one per slice). */
+const chunksOf = <A>(xs: ReadonlyArray<A>, size: number): ReadonlyArray<ReadonlyArray<A>> => {
+	const step = Math.max(1, Math.floor(size))
+	const out: Array<ReadonlyArray<A>> = []
+	for (let i = 0; i < xs.length; i += step) out.push(xs.slice(i, i + step))
+	return out
+}
+
+/**
+ * SQLite's default bound-parameter limit (`SQLITE_MAX_VARIABLE_NUMBER`, 32,766
+ * since 3.32). A Cloudflare Durable Object allows 100.
+ */
+export const SQLITE_MAX_BOUND_PARAMETERS = 32_766
+
+/** The meta-table key of the last sequence number handed out (layout 2). */
+const SEQUENCE_KEY = "last_sequence_number"
+
+/** The baseline's indexes, renamed `<table>_<index>` by layout 3. */
+const INDEXED_COLUMNS: ReadonlyArray<{ readonly index: string; readonly column: string }> = [
+	{ index: "idx_tag", column: "tag" },
+	{ index: "idx_synced_at", column: "synced_at" },
+	{ index: "idx_sequence", column: "sequence_number" },
+	{ index: "idx_is_replicated", column: "is_replicated" },
+	{ index: "idx_is_synced", column: "is_synced" },
+]
+
 /**
  * SQLite stores JSON as TEXT. This helper parses JSON fields from raw rows.
  */
@@ -244,10 +281,10 @@ const makeCachedLookup = <Reg extends SealedEventRegistry>(
 		return node
 	})
 
-	return Cache.make({
+	// A failed lookup is not kept: the event may be stored a moment later (B11).
+	return Cache.makeWith(lookup, {
 		capacity: 10_000,
-		timeToLive: "5 minutes",
-		lookup,
+		timeToLive: (exit) => (Exit.isSuccess(exit) ? "5 minutes" : Duration.zero),
 	}).pipe(Effect.map((cache) => ({ cache, fetchStored })))
 }
 
@@ -264,6 +301,12 @@ const makeCachedLookup = <Reg extends SealedEventRegistry>(
 
 export interface SqliteStoreOptions extends LocalOnlyOptions {
 	readonly tableName?: string
+	/**
+	 * The most parameters one statement binds; inserts and id lookups are
+	 * chunked to stay under it. Default {@link SQLITE_MAX_BOUND_PARAMETERS};
+	 * a Cloudflare Durable Object needs 100.
+	 */
+	readonly maxBoundParameters?: number
 }
 
 export const make = <Reg extends SealedEventRegistry>(
@@ -281,19 +324,23 @@ export const make = <Reg extends SealedEventRegistry>(
 
 			/**
 			 * Kept here, never sent: see {@link LocalOnlyOptions}. As a SQL
-			 * predicate over `tag` (`0`, false, when there are none); the tags
-			 * are registry names, quoted as literals.
+			 * predicate over `tag` (`0`, false, when there are none), its tags
+			 * bound.
 			 */
 			const localOnly = yield* resolveLocalOnlyTags(eventRegistry, options)
-			const isLocalOnly =
+			const isLocalOnly: SqlWithParams =
 				localOnly.size === 0
-					? "0"
-					: `tag IN (${[...localOnly].map((tag) => `'${tag.replaceAll("'", "''")}'`).join(", ")})`
+					? { sql: "0", params: [] }
+					: { sql: `tag IN (${placeholders([...localOnly])})`, params: [...localOnly] }
+
+			const maxBound = Math.max(1, options?.maxBoundParameters ?? SQLITE_MAX_BOUND_PARAMETERS)
 
 			// In-memory PubSub for subscribe support.
 			// Mirrors the Postgres LISTEN/NOTIFY pattern but entirely in-process.
+			// Published after the writing transaction commits, for rows it inserted.
 			type NotifyPayload = {
 				readonly id: string
+				readonly tag: string
 				readonly sequence_number: number
 			}
 			const notificationPubSub = yield* PubSub.unbounded<NotifyPayload>()
@@ -424,6 +471,36 @@ export const make = <Reg extends SealedEventRegistry>(
 						)
 					}),
 				},
+				{
+					// Layout 2: sequence numbers come from a counter, so a deleted
+					// number is never handed out again (B11). Seeded from the rows.
+					id: 2,
+					name: "sequence_counter",
+					run: sql`
+						INSERT OR IGNORE INTO ${sql(schemaMetaTable)} (key, value)
+						SELECT ${SEQUENCE_KEY}, CAST(COALESCE(MAX(sequence_number), 0) AS TEXT) FROM ${sql(table)}
+					`.pipe(Effect.asVoid),
+				},
+				{
+					// Layout 3: index names carry the table's name, so a second
+					// table in the database gets its own (B6). Only the indexes
+					// on this table are dropped: another table may own `idx_tag`.
+					id: 3,
+					name: "per_table_index_names",
+					run: Effect.forEach(
+						INDEXED_COLUMNS,
+						({ index, column }) =>
+							Effect.gen(function* () {
+								const old = yield* sql`
+									SELECT name FROM sqlite_master
+									WHERE type = 'index' AND name = ${index} AND tbl_name = ${table}
+								`
+								if (old.length > 0) yield* sql`DROP INDEX ${sql(index)}`
+								yield* sql`CREATE INDEX IF NOT EXISTS ${sql(`${table}_${index}`)} ON ${sql(table)} (${sql(column)})`
+							}),
+						{ discard: true }
+					),
+				},
 			]
 			const knownLayout = knownLayoutVersion(migrationSteps)
 
@@ -453,31 +530,63 @@ export const make = <Reg extends SealedEventRegistry>(
 
 			/**
 			 * One filter's `ids` as a condition: `id IN (…)`, none for a filter
-			 * without ids, `0` for empty ids (no event). Ids are inlined, quoted,
-			 * as the lineage ids are: the payload fragment is the only source of
-			 * `?` placeholders.
+			 * without ids, `0` for empty ids (no event). Every id is bound.
 			 */
-			const idsTerm = (ids: ReadonlyArray<string> | undefined): ReadonlyArray<string> =>
+			const idsTerm = (ids: ReadonlyArray<string> | undefined): ReadonlyArray<SqlWithParams> =>
 				ids === undefined
 					? []
 					: ids.length === 0
-						? ["0"]
-						: [`id IN (${ids.map((id) => `'${id.replace(/'/g, "''")}'`).join(", ")})`]
+						? [{ sql: "0", params: [] }]
+						: [{ sql: `id IN (${placeholders(ids)})`, params: ids }]
+
+			const tagIs = (tag: string): SqlWithParams => ({ sql: "tag = ?", params: [tag] })
+
+			/** Some conditions, OR-ed and parenthesised. */
+			const anyOf = (parts: ReadonlyArray<SqlWithParams>): SqlWithParams => {
+				const joined = joinSqlWithParams(parts, " OR ")
+				return { sql: `(${joined.sql})`, params: joined.params }
+			}
 
 			/** The `ids` of several filters, OR-ed per filter (as the windows are). */
 			const idsCondition = (
 				filters: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>
-			): ReadonlyArray<string> =>
+			): ReadonlyArray<SqlWithParams> =>
 				filters.some((f) => f.ids !== undefined)
-					? [
-							`(${filters
-								.map((f) =>
-									[`tag = '${f.eventTag.replace(/'/g, "''")}'`, ...idsTerm(f.ids)].join(" AND ")
-								)
-								.map((cond) => `(${cond})`)
-								.join(" OR ")})`,
-						]
+					? [anyOf(filters.map((f) => andAll([tagIs(f.eventTag), ...idsTerm(f.ids)])))]
 					: []
+
+			/**
+			 * Lineage: every required ancestor is in the row's `flat_ids` JSON
+			 * array, each id bound.
+			 */
+			const ancestorsCondition = (ancestors: ReadonlyArray<string>): ReadonlyArray<SqlWithParams> =>
+				ancestors.length === 0
+					? []
+					: [
+							andAll(
+								ancestors.map((id) => ({
+									sql: "EXISTS (SELECT 1 FROM json_each(flat_ids) WHERE value = ?)",
+									params: [id],
+								}))
+							),
+						]
+
+			const sequenceBounds = (from?: number, to?: number): ReadonlyArray<SqlWithParams> => [
+				...(from === undefined ? [] : [{ sql: "sequence_number >= ?", params: [from] }]),
+				...(to === undefined ? [] : [{ sql: "sequence_number <= ?", params: [to] }]),
+			]
+
+			const payloadCondition = (
+				filter: LineageEventFilter<SealedEventRegistry, string>
+			): SqlWithParams =>
+				compileFragment(
+					jsonLogicToSqliteWhere(
+						filter.payloadPredicate,
+						introspectSchema(eventRegistry["events"][filter.eventTag]["payload"]),
+						"payload"
+					),
+					"sqlite"
+				)
 
 			const buildSingleFilterCondition = <R extends Reg, T extends keyof R["events"] & string>(
 				filter: LineageEventFilter<R, T>,
@@ -485,39 +594,14 @@ export const make = <Reg extends SealedEventRegistry>(
 					minSequenceNumber?: number
 					maxSequence?: number
 				} = {}
-			): SqlWithParams => {
-				const payloadTypeMap = introspectSchema(eventRegistry["events"][filter.eventTag]["payload"])
-				const payload = compileFragment(
-					jsonLogicToSqliteWhere(filter.payloadPredicate, payloadTypeMap, "payload"),
-					"sqlite"
-				)
-
-				const requiredAncestors = Object.values(filter.tracesTo || {}).flat()
-
-				// Build the condition parts
-				const conditions: string[] = [`tag = '${filter.eventTag}'`, payload.sql]
-
-				if (options.minSequenceNumber !== undefined) {
-					conditions.push(`sequence_number >= ${options.minSequenceNumber}`)
-				}
-
-				if (options.maxSequence !== undefined) {
-					conditions.push(`sequence_number <= ${options.maxSequence}`)
-				}
-
-				// For lineage check in SQLite, we need to check if all ancestors are in flat_ids JSON array
-				if (requiredAncestors.length > 0) {
-					const ancestorChecks = requiredAncestors.map(
-						(ancestorId) =>
-							`EXISTS (SELECT 1 FROM json_each(flat_ids) WHERE value = '${ancestorId}')`
-					)
-					conditions.push(`(${ancestorChecks.join(" AND ")})`)
-				}
-
-				conditions.push(...idsTerm(filter.ids))
-
-				return { sql: `(${conditions.join(" AND ")})`, params: payload.params }
-			}
+			): SqlWithParams =>
+				andAll([
+					tagIs(filter.eventTag),
+					payloadCondition(filter as unknown as LineageEventFilter<SealedEventRegistry, string>),
+					...sequenceBounds(options.minSequenceNumber, options.maxSequence),
+					...ancestorsCondition(Object.values(filter.tracesTo || {}).flat() as ReadonlyArray<string>),
+					...idsTerm(filter.ids),
+				])
 
 			const checkConflicts = Effect.fn("graph_eventstore.sqlite.check_conflicts")(function* <
 				F extends Record<string, LineageEventFilter<Reg>>,
@@ -554,8 +638,10 @@ export const make = <Reg extends SealedEventRegistry>(
 
 				const whereClause = joinSqlWithParams(conflictConditions, " OR ")
 
-				const chainIdExclusion =
-					chainIds.length > 0 ? `AND id NOT IN (${chainIds.map((id) => `'${id}'`).join(", ")})` : ""
+				const chainIdExclusion: SqlWithParams =
+					chainIds.length > 0
+						? { sql: `id NOT IN (${placeholders(chainIds)})`, params: chainIds }
+						: EMPTY_SQL
 
 				const rows = yield* sql
 					.unsafe(
@@ -563,10 +649,10 @@ export const make = <Reg extends SealedEventRegistry>(
 						SELECT COUNT(*) as count, MAX(sequence_number) as max_seq
 						FROM ${table}
 						WHERE (${whereClause.sql})
-						AND sequence_number > ${context.atSequence}
-						${chainIdExclusion}
+						AND sequence_number > ?
+						AND ${chainIdExclusion.sql}
 					`,
-						whereClause.params
+						[...whereClause.params, context.atSequence, ...chainIdExclusion.params]
 					)
 					.pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
 
@@ -585,108 +671,77 @@ export const make = <Reg extends SealedEventRegistry>(
 			/**
 			 * The occurredAt windows, OR-ed per filter. `occurred_at` is stored as
 			 * `DateTime.formatIso` text: fixed-width UTC, so string comparison
-			 * orders correctly. Tags are inlined exactly as the `tag IN (...)`
-			 * condition below inlines them.
+			 * orders correctly. Tags and bounds are bound.
 			 */
 			const windowCondition = (
 				filters: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>
-			): ReadonlyArray<string> =>
+			): ReadonlyArray<SqlWithParams> =>
 				filters.some((f) => f.occurredAt !== undefined)
 					? [
-							`(${filters
-								.map((f) =>
-									[
-										`tag = '${f.eventTag.replace(/'/g, "''")}'`,
-										f.occurredAt?.from === undefined
-											? null
-											: `occurred_at >= '${DateTime.formatIso(f.occurredAt.from)}'`,
-										f.occurredAt?.to === undefined
-											? null
-											: `occurred_at < '${DateTime.formatIso(f.occurredAt.to)}'`,
-									]
-										.filter((part): part is string => part !== null)
-										.join(" AND ")
+							anyOf(
+								filters.map((f) =>
+									andAll([
+										tagIs(f.eventTag),
+										...(f.occurredAt?.from === undefined
+											? []
+											: [{ sql: "occurred_at >= ?", params: [DateTime.formatIso(f.occurredAt.from)] }]),
+										...(f.occurredAt?.to === undefined
+											? []
+											: [{ sql: "occurred_at < ?", params: [DateTime.formatIso(f.occurredAt.to)] }]),
+									])
 								)
-								.map((cond) => `(${cond})`)
-								.join(" OR ")})`,
+							),
 						]
 					: []
 
 			/**
-			 * The stored rows `queryStream` and `queryEncodedStream` return: tag,
-			 * payload predicates, sequence bounds, windows, ids and lineage in one
-			 * query, in sequence order.
+			 * What `queryStream`, `queryEncodedStream` and `queryCount` select:
+			 * tag, payload predicates, sequence bounds, windows, ids and lineage
+			 * in one condition, every value bound.
 			 */
+			const matchingCondition = (
+				filters: ReadonlyArray<LineageEventFilter<SealedEventRegistry, string>>,
+				maxSequenceNumber?: number,
+				fromSequenceNumber?: number
+			): SqlWithParams => {
+				const tags = filters.map((f) => f.eventTag)
+				return andAll([
+					{ sql: `tag IN (${placeholders(tags)})`, params: tags },
+					joinSqlWithParams(filters.map(payloadCondition), " AND "),
+					...sequenceBounds(fromSequenceNumber, maxSequenceNumber),
+					...windowCondition(filters),
+					...idsCondition(filters),
+					...ancestorsCondition(
+						filters.flatMap((f) => Object.values(f.tracesTo).flat() as ReadonlyArray<string>)
+					),
+				])
+			}
+
+			/** The stored rows `queryStream` and `queryEncodedStream` return, in sequence order. */
 			const selectMatchingRows = Effect.fnUntraced(function* (
 				filters: ReadonlyArray<LineageEventFilter<SealedEventRegistry, string>>,
 				maxSequenceNumber?: number,
 				fromSequenceNumber?: number
 			) {
-				const allAncestors = filters.flatMap((f) => Object.values(f.tracesTo).flat())
-				const allEventTags = filters.map((f) => f.eventTag)
-
-				// Build WHERE clause for payload predicates. Each filter's
-				// predicate is compiled to `(sql, params)` separately — the
-				// payload fragment is the only source of `?` placeholders in this
-				// whole query, so the params below are already in the right
-				// order regardless of the other (unparameterized) conditions
-				// around them.
-				const payloadConditions = filters.map((f) => {
-					const payloadTypeMap = introspectSchema(eventRegistry["events"][f.eventTag]["payload"])
-					return compileFragment(
-						jsonLogicToSqliteWhere(f.payloadPredicate, payloadTypeMap, "payload"),
-						"sqlite"
-					)
-				})
-				const payloadWhere = joinSqlWithParams(payloadConditions, " AND ")
-
-				// Build the full query
-				const conditions: string[] = [
-					`tag IN (${allEventTags.map((t) => `'${t}'`).join(", ")})`,
-					payloadWhere.sql,
-				]
-
-				if (fromSequenceNumber !== undefined) {
-					conditions.push(`sequence_number >= ${fromSequenceNumber}`)
-				}
-
-				if (maxSequenceNumber !== undefined) {
-					conditions.push(`sequence_number <= ${maxSequenceNumber}`)
-				}
-
-				conditions.push(...windowCondition(filters))
-				conditions.push(...idsCondition(filters))
-
-				// Lineage check
-				if (allAncestors.length > 0) {
-					const ancestorChecks = allAncestors.map(
-						(ancestorId) =>
-							`EXISTS (SELECT 1 FROM json_each(flat_ids) WHERE value = '${ancestorId}')`
-					)
-					conditions.push(`(${ancestorChecks.join(" AND ")})`)
-				}
-
-				const whereClause = conditions.join(" AND ")
+				const where = matchingCondition(filters, maxSequenceNumber, fromSequenceNumber)
 
 				yield* Effect.logDebug("SQLite query", {
 					filterCount: filters.length,
-					whereClause,
+					whereClause: where.sql,
 				})
 
-				// Execute query and get all results (SQLite doesn't stream like PostgreSQL)
-				const rows = yield* sql
+				// SQLite doesn't stream like PostgreSQL: read every row.
+				return yield* sql
 					.unsafe(
 						`
 					SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at
 					FROM ${table}
-					WHERE ${whereClause}
+					WHERE ${where.sql}
 					ORDER BY sequence_number ASC
 				`,
-						payloadWhere.params
+						where.params
 					)
 					.pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
-
-				return rows
 			})
 
 			const queryStream = Effect.fn("graph_eventstore.sqlite.queryStream")(function* <
@@ -780,53 +835,20 @@ export const make = <Reg extends SealedEventRegistry>(
 					"query.at_sequence": maxSequenceNumber,
 				})
 
-				// Build WHERE clause for payload predicates. See queryStream's
-				// identical comment: the payload fragment is the only source of
-				// `?` placeholders in this query, so param order needs no
-				// reconciliation against the other conditions.
-				const payloadConditions = filters.map((f) => {
-					const payloadTypeMap = introspectSchema(eventRegistry["events"][f.eventTag]["payload"])
-					return compileFragment(
-						jsonLogicToSqliteWhere(f.payloadPredicate, payloadTypeMap, "payload"),
-						"sqlite"
-					)
-				})
-				const payloadWhere = joinSqlWithParams(payloadConditions, " AND ")
-
-				const conditions: string[] = [
-					`tag IN (${allEventTags.map((t) => `'${t}'`).join(", ")})`,
-					payloadWhere.sql,
-				]
-
-				if (fromSequenceNumber !== undefined) {
-					conditions.push(`sequence_number >= ${fromSequenceNumber}`)
-				}
-
-				if (maxSequenceNumber !== undefined) {
-					conditions.push(`sequence_number <= ${maxSequenceNumber}`)
-				}
-
-				conditions.push(...windowCondition(filters))
-				conditions.push(...idsCondition(filters))
-
-				if (allAncestors.length > 0) {
-					const ancestorChecks = allAncestors.map(
-						(ancestorId) =>
-							`EXISTS (SELECT 1 FROM json_each(flat_ids) WHERE value = '${ancestorId}')`
-					)
-					conditions.push(`(${ancestorChecks.join(" AND ")})`)
-				}
-
-				const whereClause = conditions.join(" AND ")
+				const where = matchingCondition(
+					filters as unknown as ReadonlyArray<LineageEventFilter<SealedEventRegistry, string>>,
+					maxSequenceNumber,
+					fromSequenceNumber
+				)
 
 				const result = yield* sql
 					.unsafe(
 						`
 						SELECT COUNT(*) as count
 						FROM ${table}
-						WHERE ${whereClause}
+						WHERE ${where.sql}
 					`,
-						payloadWhere.params
+						where.params
 					)
 					.pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
 
@@ -896,10 +918,15 @@ export const make = <Reg extends SealedEventRegistry>(
 							),
 			}
 
+			/**
+			 * The last sequence number handed out, from the counter (layout 2):
+			 * it does not move back when the newest event is deleted (B11).
+			 */
 			const getLatestSequenceNumber = Effect.gen(function* () {
-				const rows =
-					yield* sql`SELECT COALESCE(MAX(sequence_number), 0) as max_seq FROM ${sql(table)}`
-				return Number((rows[0] as { max_seq: number } | undefined)?.max_seq ?? 0)
+				const rows = yield* sql<{ value: string }>`
+					SELECT value FROM ${sql(schemaMetaTable)} WHERE key = ${SEQUENCE_KEY}
+				`
+				return Number(rows[0]?.value ?? 0)
 			}).pipe(
 				Effect.mapError(
 					(e) =>
@@ -910,11 +937,48 @@ export const make = <Reg extends SealedEventRegistry>(
 				)
 			)
 
-			// Get next sequence number (SQLite doesn't have sequences like PostgreSQL)
-			const getNextSequenceNumber = Effect.gen(function* () {
-				const current = yield* getLatestSequenceNumber
-				return current + 1
-			})
+			/**
+			 * Hands out `count` sequence numbers from the counter and returns the
+			 * first. Runs inside the writing transaction, so a rollback returns
+			 * them; a committed number is never handed out again.
+			 */
+			const allocateSequenceNumbers = (count: number) =>
+				Effect.gen(function* () {
+					const last = yield* getLatestSequenceNumber
+					yield* sql`
+						INSERT INTO ${sql(schemaMetaTable)} (key, value) VALUES (${SEQUENCE_KEY}, ${String(last + count)})
+						ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+					`
+					return last + 1
+				})
+
+			/** The rows of `ids` that `query` selects, one statement per chunk of bound ids. */
+			const byIdChunks = <A, E>(
+				ids: ReadonlyArray<string>,
+				reserved: number,
+				query: (chunk: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<A>, E>
+			): Effect.Effect<ReadonlyArray<A>, E> =>
+				Effect.forEach(chunksOf(ids, maxBound - reserved), query).pipe(
+					Effect.map((rows) => rows.flat())
+				)
+
+			/**
+			 * One bound multi-row `INSERT OR IGNORE`, chunked so no statement
+			 * binds more than `maxBound` parameters.
+			 */
+			const insertRows = (rows: ReadonlyArray<Record<string, string | number>>) =>
+				rows.length === 0
+					? Effect.void
+					: Effect.forEach(
+							chunksOf(rows, maxBound / Object.keys(rows[0]!).length),
+							(chunk) =>
+								sql`INSERT OR IGNORE INTO ${sql(table)} ${sql.insert(chunk as readonly [Record<string, unknown>, ...Array<Record<string, unknown>>])}`,
+							{ discard: true }
+						)
+
+			/** Tells subscribers about rows a committed transaction inserted. */
+			const publishInserted = (rows: ReadonlyArray<NotifyPayload>) =>
+				Effect.forEach(rows, (row) => PubSub.publish(notificationPubSub, row), { discard: true })
 
 			// Generate multiple UUIDs in one batch, from the fiber's Clock and
 			// Random — no `crypto` global needed (Hermes).
@@ -943,23 +1007,17 @@ export const make = <Reg extends SealedEventRegistry>(
 			): Effect.Effect<void, PersistedStorageError | MissingCausalParent | InvalidBacklinkTag> =>
 				Effect.gen(function* () {
 					const now = yield* DateTime.now
-					const sequenceNumber = yield* getNextSequenceNumber
 
 					const parentIds = Object.values(event.backlinks as Record<string, string>)
 					// `tag` rides along with `flat_ids` in the same batched lookup, so
 					// the tag check below costs no extra query.
-					const parentRows =
-						parentIds.length === 0
-							? []
-							: yield* sql
-									.unsafe<{
-										id: string
-										tag: string
-										flat_ids: string
-									}>(
-										`SELECT id, tag, flat_ids FROM ${table} WHERE id IN (${parentIds.map((id) => `'${id}'`).join(", ")})`
-									)
-									.pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
+					const parentRows = yield* byIdChunks(
+						[...new Set(parentIds)],
+						0,
+						(chunk) => sql<{ id: string; tag: string; flat_ids: string }>`
+							SELECT id, tag, flat_ids FROM ${sql(table)} WHERE id IN ${sql.in(chunk)}
+						`
+					).pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
 
 					const found = new Set(parentRows.map((row) => row.id))
 					const missing = parentIds.find((id) => !found.has(id))
@@ -1005,40 +1063,34 @@ export const make = <Reg extends SealedEventRegistry>(
 							closure.add(id)
 						}
 					}
-					const occurredAtStr = DateTime.formatIso(event.occurredAt)
-					const persistedAtStr = DateTime.formatIso(event.persistedAt ?? now)
-					const syncedAtStr = DateTime.formatIso(now)
+					// An event already held is ignored: no sequence number, no notification (B8).
+					const held = yield* sql`SELECT 1 FROM ${sql(table)} WHERE id = ${event.id} LIMIT 1`
+					if (held.length > 0) return []
 
-					yield* sql
-						.unsafe(
-							`
-						INSERT OR IGNORE INTO ${table} (id, sequence_number, tag, payload, backlinks, flat_ids, occurred_at, persisted_at, synced_at, is_replicated, is_synced)
-						VALUES (
-							'${event.id}',
-							${sequenceNumber},
-							'${event.tag}',
-							'${JSON.stringify(event.payload).replace(/'/g, "''")}',
-							'${JSON.stringify(event.backlinks).replace(/'/g, "''")}',
-							'${JSON.stringify([...closure]).replace(/'/g, "''")}',
-							'${occurredAtStr}',
-							'${persistedAtStr}',
-							'${syncedAtStr}',
-							1,
-							1
-						)
-					`
-						)
-						.pipe(Effect.mapError((e) => new PersistedStorageError({ message: String(e) })))
-
-					yield* PubSub.publish(notificationPubSub, {
-						id: event.id,
-						sequence_number: sequenceNumber,
-					})
+					const sequenceNumber = yield* allocateSequenceNumbers(1)
+					yield* insertRows([
+						{
+							id: event.id,
+							sequence_number: sequenceNumber,
+							tag: event.tag,
+							payload: JSON.stringify(event.payload),
+							backlinks: JSON.stringify(event.backlinks),
+							flat_ids: JSON.stringify([...closure]),
+							occurred_at: DateTime.formatIso(event.occurredAt),
+							persisted_at: DateTime.formatIso(event.persistedAt ?? now),
+							synced_at: DateTime.formatIso(now),
+							is_replicated: 1,
+							is_synced: 1,
+						},
+					])
+					return [{ id: event.id, tag: event.tag, sequence_number: sequenceNumber }]
 				}).pipe(
-					Effect.withSpan("sqlite_eventstore.insert_replicated_event", {
+					Effect.withSpan("graph_eventstore.sqlite.insert_replicated_event", {
 						attributes: { "event.id": event.id },
 					}),
 					sql.withTransaction,
+					// After the commit, never inside it.
+					Effect.flatMap(publishInserted),
 					Effect.catchTag("SqlError", (e) => Effect.fail(new PersistedStorageError({ cause: e })))
 				)
 
@@ -1055,9 +1107,10 @@ export const make = <Reg extends SealedEventRegistry>(
 							`
 						SELECT id, tag, payload, backlinks, flat_ids, occurred_at, persisted_at, synced_at, sequence_number, is_replicated, is_synced
 						FROM ${table}
-						WHERE is_replicated = 0 AND is_synced = 0 AND NOT ${isLocalOnly}
+						WHERE is_replicated = 0 AND is_synced = 0 AND NOT ${isLocalOnly.sql}
 						ORDER BY sequence_number ASC
-					`
+					`,
+							isLocalOnly.params
 						)
 						.pipe(Effect.mapError((e) => new PersistedStorageError({ message: String(e) })))
 
@@ -1067,7 +1120,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							toLiveEventNode<Reg>(eventRegistry, Schema.decodeUnknownSync(EntrySql)(parsedRow))
 						)
 					})
-				}).pipe(Effect.withSpan("sqlite_eventstore.get_pending_local_events"))
+				}).pipe(Effect.withSpan("graph_eventstore.sqlite.get_pending_local_events"))
 
 			/**
 			 * Mark events as synced to remotes.
@@ -1078,18 +1131,18 @@ export const make = <Reg extends SealedEventRegistry>(
 				Effect.gen(function* () {
 					if (eventIds.length === 0) return
 
-					const idList = eventIds.map((id) => `'${id}'`).join(", ")
-					yield* sql
-						.unsafe(
+					yield* byIdChunks([...new Set(eventIds)], isLocalOnly.params.length, (chunk) =>
+						sql.unsafe(
 							`
 						UPDATE ${table}
 						SET is_synced = 1
-						WHERE id IN (${idList}) AND NOT ${isLocalOnly}
-					`
+						WHERE id IN (${placeholders(chunk)}) AND NOT ${isLocalOnly.sql}
+					`,
+							[...chunk, ...isLocalOnly.params]
 						)
-						.pipe(Effect.mapError((e) => new PersistedStorageError({ message: String(e) })))
+					).pipe(Effect.mapError((e) => new PersistedStorageError({ message: String(e) })))
 				}).pipe(
-					Effect.withSpan("sqlite_eventstore.mark_events_synced", {
+					Effect.withSpan("graph_eventstore.sqlite.mark_events_synced", {
 						attributes: { "event.count": eventIds.length },
 					})
 				)
@@ -1124,8 +1177,9 @@ export const make = <Reg extends SealedEventRegistry>(
 								.unsafe(
 									`SELECT id, tag, payload, backlinks, flat_ids, occurred_at, persisted_at, synced_at, sequence_number
 							FROM ${table}
-							WHERE is_replicated = 0 AND is_synced = 0 AND NOT ${isLocalOnly}
-							ORDER BY sequence_number ASC`
+							WHERE is_replicated = 0 AND is_synced = 0 AND NOT ${isLocalOnly.sql}
+							ORDER BY sequence_number ASC`,
+									isLocalOnly.params
 								)
 								.pipe(Effect.mapError((e) => new PersistedStorageError({ message: String(e) })))
 
@@ -1237,7 +1291,7 @@ export const make = <Reg extends SealedEventRegistry>(
 
 							return chains
 						}).pipe(
-							Effect.withSpan("sqlite_eventstore.get_pending_chains", {
+							Effect.withSpan("graph_eventstore.sqlite.get_pending_chains", {
 								attributes: { "db.table": table },
 							})
 						)
@@ -1252,10 +1306,10 @@ export const make = <Reg extends SealedEventRegistry>(
 			> =>
 				Effect.gen(function* () {
 					// 1. Check if event already exists locally via direct SQL
-					const rows = yield* sql
-						.unsafe(
-							`SELECT id, tag, payload, backlinks, flat_ids, occurred_at, persisted_at FROM ${table} WHERE id = '${eventId}' LIMIT 1`
-						)
+					const rows = yield* sql`
+						SELECT id, tag, payload, backlinks, flat_ids, occurred_at, persisted_at
+						FROM ${sql(table)} WHERE id = ${eventId} LIMIT 1
+					`
 						.pipe(Effect.mapError((e) => new PersistedStorageError({ message: String(e) })))
 					if (rows.length > 0) {
 						const raw = decodeReplicateRow(rows[0])
@@ -1323,7 +1377,7 @@ export const make = <Reg extends SealedEventRegistry>(
 
 					return { _tag: "Fetched" as const, event: fetched }
 				}).pipe(
-					Effect.withSpan("sqlite_eventstore.replicate_from_remote", {
+					Effect.withSpan("graph_eventstore.sqlite.replicate_from_remote", {
 						attributes: { "event.id": eventId },
 					})
 				)
@@ -1339,18 +1393,23 @@ export const make = <Reg extends SealedEventRegistry>(
 			): Effect.Effect<number, EventDeletionRefused | PersistedStorageError> =>
 				Effect.gen(function* () {
 					const ids = [...new Set(eventIds)]
-					if (ids.length === 0) return 0
-					const idList = ids.map((id) => `'${id.replaceAll("'", "''")}'`).join(", ")
-					const rows = yield* sql.unsafe<{
-						readonly id: string
-						readonly tag: string
-						readonly is_replicated: number | string
-						readonly is_synced: number | string
-					}>(`SELECT id, tag, is_replicated, is_synced FROM ${table} WHERE id IN (${idList})`)
-					const held = yield* sql.unsafe<{ readonly ancestor: string }>(
-						`SELECT DISTINCT j.value AS ancestor
-						 FROM ${table} e, json_each(e.flat_ids) j
-						 WHERE j.value IN (${idList}) AND e.id NOT IN (${idList})`
+					if (ids.length === 0) return []
+					const idSet = new Set(ids)
+					const rows = yield* byIdChunks(ids, 0, (chunk) =>
+						sql<{
+							readonly id: string
+							readonly tag: string
+							readonly is_replicated: number | string
+							readonly is_synced: number | string
+						}>`SELECT id, tag, is_replicated, is_synced FROM ${sql(table)} WHERE id IN ${sql.in(chunk)}`
+					)
+					// Stored descendants of the ids, outside the call.
+					const descendants = yield* byIdChunks(ids, 0, (chunk) =>
+						sql<{ readonly ancestor: string; readonly child: string }>`
+							SELECT DISTINCT j.value AS ancestor, e.id AS child
+							FROM ${sql(table)} e, json_each(e.flat_ids) j
+							WHERE j.value IN ${sql.in(chunk)}
+						`
 					)
 					const refusal = refusalOf(
 						rows.map((row) => ({
@@ -1361,18 +1420,28 @@ export const make = <Reg extends SealedEventRegistry>(
 								Number(row.is_synced) === 0 &&
 								!localOnly.has(row.tag),
 						})),
-						new Set(held.map((row) => row.ancestor))
+						new Set(descendants.filter((row) => !idSet.has(row.child)).map((row) => row.ancestor))
 					)
 					if (refusal !== null) return yield* refusal
-					if (rows.length === 0) return 0
-					yield* sql.unsafe(`DELETE FROM ${table} WHERE id IN (${idList})`)
-					return rows.length
+					if (rows.length === 0) return []
+					const deleted = rows.map((row) => row.id)
+					yield* Effect.forEach(
+						chunksOf(deleted, maxBound),
+						(chunk) => sql`DELETE FROM ${sql(table)} WHERE id IN ${sql.in(chunk)}`,
+						{ discard: true }
+					)
+					return deleted
 				}).pipe(
 					sql.withTransaction,
+					// After the commit: a deleted event is not served from the cache (B11).
+					Effect.tap((deleted) =>
+						Effect.forEach(deleted, (id) => Cache.invalidate(cache, id), { discard: true })
+					),
+					Effect.map((deleted) => deleted.length),
 					Effect.catchTag("SqlError", (e) =>
 						Effect.fail(new PersistedStorageError({ message: String(e), cause: e }))
 					),
-					Effect.withSpan("sqlite_eventstore.delete_events", {
+					Effect.withSpan("graph_eventstore.sqlite.delete_events", {
 						attributes: { "event.count": eventIds.length },
 					})
 				)
@@ -1401,12 +1470,13 @@ export const make = <Reg extends SealedEventRegistry>(
 					sql
 						.unsafe(
 							`SELECT tag,
-							        SUM(CASE WHEN is_replicated = 0 AND NOT ${isLocalOnly} AND is_synced = 1 THEN 1 ELSE 0 END) AS uploaded,
-							        SUM(CASE WHEN is_replicated = 0 AND NOT ${isLocalOnly} AND is_synced = 0 THEN 1 ELSE 0 END) AS pending,
+							        SUM(CASE WHEN is_replicated = 0 AND NOT is_local AND is_synced = 1 THEN 1 ELSE 0 END) AS uploaded,
+							        SUM(CASE WHEN is_replicated = 0 AND NOT is_local AND is_synced = 0 THEN 1 ELSE 0 END) AS pending,
 							        SUM(CASE WHEN is_replicated = 1 THEN 1 ELSE 0 END) AS received,
-							        SUM(CASE WHEN is_replicated = 0 AND ${isLocalOnly} THEN 1 ELSE 0 END) AS local_only
-							 FROM ${table}
-							 GROUP BY tag`
+							        SUM(CASE WHEN is_replicated = 0 AND is_local THEN 1 ELSE 0 END) AS local_only
+							 FROM (SELECT tag, is_replicated, is_synced, ${isLocalOnly.sql} AS is_local FROM ${table})
+							 GROUP BY tag`,
+							isLocalOnly.params
 						)
 						.pipe(
 							Effect.map((rows) =>
@@ -1635,11 +1705,11 @@ export const make = <Reg extends SealedEventRegistry>(
 						const externalFlatIds = new Map<string, ReadonlyArray<string>>()
 						const externalTags = new Map<string, string>()
 						if (externalParentIds.size > 0) {
-							const parentIdList = [...externalParentIds].map((id) => `'${id}'`).join(", ")
-							const rows = yield* sql.unsafe(`
-								SELECT id, tag, flat_ids FROM ${table}
-								WHERE id IN (${parentIdList})
-							`)
+							const rows = yield* byIdChunks(
+								[...externalParentIds],
+								0,
+								(chunk) => sql`SELECT id, tag, flat_ids FROM ${sql(table)} WHERE id IN ${sql.in(chunk)}`
+							)
 							for (const row of rows) {
 								const r = decodeFlatIdsRow(row)
 								externalFlatIds.set(r.id, r.flat_ids)
@@ -1762,10 +1832,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						let lastSequenceNumber: SequenceNumber
 						// Events actually written by this call, with the sequence number
 						// each received — used for both `insertedIds` and notifications.
-						const insertedRows: Array<{
-							id: string
-							sequence_number: number
-						}> = []
+						const insertedRows: Array<NotifyPayload> = []
 
 						if (encodedRows.length === 0) {
 							const current = yield* getLatestSequenceNumber
@@ -1776,9 +1843,11 @@ export const make = <Reg extends SealedEventRegistry>(
 							// skipped: they consume no sequence number and emit no
 							// notification. This whole block runs inside sql.withTransaction,
 							// so the check and the inserts are atomic together.
-							const idList = ids.map((id) => `'${id}'`).join(", ")
-							const existingRows = yield* sql.unsafe(
-								`SELECT id, sequence_number FROM ${table} WHERE id IN (${idList})`
+							const existingRows = yield* byIdChunks(
+								[...new Set(ids)],
+								0,
+								(chunk) =>
+									sql`SELECT id, sequence_number FROM ${sql(table)} WHERE id IN ${sql.in(chunk)}`
 							)
 							const existingSeqById = new Map<string, number>(
 								existingRows.map((row) => {
@@ -1787,58 +1856,51 @@ export const make = <Reg extends SealedEventRegistry>(
 								})
 							)
 
-							// Allocate from a single MAX read taken inside the transaction
-							// and advance it only on rows we actually write, so skipped
-							// duplicates leave no gaps in the sequence.
-							let currentSeq = yield* getLatestSequenceNumber
+							// New rows only, each once (a chain may repeat an event).
+							const seen = new Set(existingSeqById.keys())
+							const toInsert = encodedRows.filter((row) => {
+								if (seen.has(row.id)) return false
+								seen.add(row.id)
+								return true
+							})
 
-							for (const row of encodedRows) {
-								if (existingSeqById.has(row.id)) continue
+							// Numbers from the counter, for the rows written only, so
+							// skipped duplicates leave no gaps and a deleted head's number
+							// is never reused (B11).
+							const first =
+								toInsert.length === 0
+									? (yield* getLatestSequenceNumber) + 1
+									: yield* allocateSequenceNumbers(toInsert.length)
 
-								currentSeq = currentSeq + 1
-								const occurredAtStr = DateTime.formatIso(row.occurred_at)
-								const persistedAtStr = DateTime.formatIso(row.persisted_at)
-								const syncedAtStr = DateTime.formatIso(row.synced_at)
-
-								// OR IGNORE is belt-and-braces behind the pre-check above:
-								// it keeps the insert idempotent even if a row appears
-								// between the two statements.
-								yield* sql.unsafe(`
-									INSERT OR IGNORE INTO ${table} (id, sequence_number, tag, payload, backlinks, flat_ids, occurred_at, persisted_at, synced_at)
-									VALUES (
-										'${row.id}',
-										${currentSeq},
-										'${row.tag}',
-										'${JSON.stringify(row.payload).replace(/'/g, "''")}',
-										'${JSON.stringify(row.backlinks).replace(/'/g, "''")}',
-										'${JSON.stringify(row.flat_ids).replace(/'/g, "''")}',
-										'${occurredAtStr}',
-										'${persistedAtStr}',
-										'${syncedAtStr}'
-									)
-								`)
-
-								insertedRows.push({ id: row.id, sequence_number: currentSeq })
-							}
+							// One bound multi-row insert, chunked by bound-parameter count.
+							// OR IGNORE is belt-and-braces behind the pre-check above.
+							yield* insertRows(
+								toInsert.map((row, k) => ({
+									id: row.id,
+									sequence_number: first + k,
+									tag: row.tag,
+									payload: JSON.stringify(row.payload),
+									backlinks: JSON.stringify(row.backlinks),
+									flat_ids: JSON.stringify(row.flat_ids),
+									occurred_at: DateTime.formatIso(row.occurred_at),
+									persisted_at: DateTime.formatIso(row.persisted_at),
+									synced_at: DateTime.formatIso(row.synced_at),
+								}))
+							)
+							toInsert.forEach((row, k) =>
+								insertedRows.push({ id: row.id, tag: row.tag, sequence_number: first + k })
+							)
 
 							// Highest sequence across the whole chain — written now or
-							// already present. Falls back to the store max when everything
-							// converged and nothing was pre-existing either.
+							// already present.
 							const chainSequences = [
 								...existingSeqById.values(),
 								...insertedRows.map((r) => r.sequence_number),
 							]
 							lastSequenceNumber = (
-								chainSequences.length > 0 ? Math.max(...chainSequences) : currentSeq
+								chainSequences.length > 0 ? Math.max(...chainSequences) : first - 1
 							) as SequenceNumber
 						}
-
-						// Publish notifications only for events actually written
-						yield* Effect.forEach(
-							insertedRows,
-							(notification) => PubSub.publish(notificationPubSub, notification),
-							{ discard: true }
-						)
 
 						// Debug: log how many active subscriptions each event's tag matches.
 						// Only written events are listed — converged ones notify nobody.
@@ -1898,7 +1960,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						// is a union (`keyof Reg["events"] & string`), so the library's own
 						// brand constructor does not apply here either (TS2345 on the
 						// constructor call itself, confirmed by trying it).
-						return {
+						const result = {
 							ids: ids as unknown as ReadonlyArray<EventIdBrand<keyof Reg["events"] & string>>,
 							namedIds: namedIds as {
 								readonly [K in keyof Defined & string]: EventIdBrand<Defined[K]>
@@ -1908,11 +1970,16 @@ export const make = <Reg extends SealedEventRegistry>(
 							>,
 							lastSequenceNumber,
 						}
+						return { result, insertedRows }
 					}).pipe(
 						Effect.withSpan("graph_eventstore.sqlite.append", {
 							attributes: { "eventstore.table": table },
 						}),
 						sql.withTransaction,
+						// Subscribers hear the rows inserted, after the commit (B8).
+						Effect.flatMap(({ result, insertedRows }) =>
+							publishInserted(insertedRows).pipe(Effect.as(result))
+						),
 						Effect.tapError((e) =>
 							Effect.all([
 								Effect.logError("Append operation failed", {
@@ -1956,7 +2023,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						const cursorOf = seqCursorFor(instanceId)
 						const matcher = filterMatcher(filters)
 						const tags = [...new Set(filters.map((f) => f.eventTag))]
-						const quote = (value: string) => `'${value.replace(/'/g, "''")}'`
+						const tagSet = new Set<string>(tags)
 						const until = options?.until
 						const untilHeld =
 							until !== undefined &&
@@ -1981,12 +2048,34 @@ export const make = <Reg extends SealedEventRegistry>(
 							filterTags: tags.join(","),
 						})
 
+						// Rows come by tag; each is matched before the added backlinks
+						// are derived, so a row no filter wants is never migrated.
 						const decodeRows = (rows: ReadonlyArray<unknown>) =>
 							Stream.fromIterable(rows).pipe(
 								Stream.map((row) => parseJsonFields(row as Record<string, unknown>)),
 								Stream.mapEffect((row) => decodeEntry(row)),
 								Stream.map((decoded) => toLiveEventNode(eventRegistry, decoded)),
+								Stream.filter((n) =>
+									matcher({
+										id: n.id,
+										tag: n.tag,
+										occurredAt: DateTime.toEpochMillis(n.occurredAt),
+										payload: n.payload,
+										ancestors: n.ancestorClosure,
+									})
+								),
 								Stream.mapEffect(migrator.apply)
+							)
+
+						/** Rows of the filters' tags in `(after, upTo]`, in sequence order. */
+						const rowsBetween = (after: number, upTo: number) =>
+							sql.unsafe(
+								`SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at
+								FROM ${table}
+								WHERE sequence_number > ? AND sequence_number <= ?
+								  AND tag IN (${placeholders(tags)})
+								ORDER BY sequence_number ASC`,
+								[after, upTo, ...tags]
 							)
 
 						// History by tag and sequence range only, matched in JS, as on
@@ -1994,17 +2083,14 @@ export const make = <Reg extends SealedEventRegistry>(
 						const history =
 							start >= cutoff
 								? Stream.empty
-								: Stream.fromEffect(
-										sql.unsafe(
-											`SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at
-											FROM ${table}
-											WHERE sequence_number > ${start} AND sequence_number <= ${cutoff}
-											  AND tag IN (${tags.map(quote).join(", ")})
-											ORDER BY sequence_number ASC`
-										)
-									).pipe(Stream.flatMap(decodeRows))
+								: Stream.fromEffect(rowsBetween(start, cutoff)).pipe(Stream.flatMap(decodeRows))
 
-						// Fetch the notified ids, never a sequence range.
+						// Live: a notification of one of the filters' tags reads the range
+						// from the last one read up to it. Rows are published after their
+						// commit, and SQLite has one writer, so every number below a
+						// notified one is committed: a notification that arrives late
+						// was read with the range and is dropped.
+						const readUpTo = yield* Ref.make(cutoff)
 						const notified = Stream.fromSubscription(notifications).pipe(
 							Stream.filter((n) => n.sequence_number > cutoff)
 						)
@@ -2013,15 +2099,16 @@ export const make = <Reg extends SealedEventRegistry>(
 						const live = untilHeld
 							? Stream.empty
 							: bounded.pipe(
+									Stream.filter((n) => tagSet.has(n.tag)),
 									Stream.groupedWithin(100, Duration.millis(200)),
 									Stream.mapEffect((chunk) =>
-										sql.unsafe(
-											`SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at
-											FROM ${table}
-											WHERE id IN (${chunk.map((n) => quote(n.id)).join(", ")})
-											  AND sequence_number > ${cutoff}
-											ORDER BY sequence_number ASC`
-										)
+										Effect.gen(function* () {
+											const after = yield* Ref.get(readUpTo)
+											const upTo = Math.max(...chunk.map((n) => n.sequence_number))
+											if (upTo <= after) return []
+											yield* Ref.set(readUpTo, upTo)
+											return yield* rowsBetween(after, upTo)
+										})
 									),
 									Stream.flatMap(decodeRows),
 									Stream.tap((e) =>
@@ -2039,15 +2126,6 @@ export const make = <Reg extends SealedEventRegistry>(
 										cause: e,
 										message: "error in sqlite subscribe",
 									})
-							),
-							Stream.filter((n) =>
-								matcher({
-									id: n.id,
-									tag: n.tag,
-									occurredAt: DateTime.toEpochMillis(n.occurredAt),
-									payload: n.payload,
-									ancestors: n.ancestorClosure,
-								})
 							),
 							Stream.map((event) => ({
 								event,
@@ -2199,21 +2277,28 @@ export const make = <Reg extends SealedEventRegistry>(
 				subscribeToLatestSequence: Effect.gen(function* () {
 					yield* Effect.logDebug("Creating SQLite subscription to latest sequence numbers")
 
-					const currentSequenceNumber = yield* getLatestSequenceNumber
-
-					const liveSequenceStream = Stream.fromPubSub(notificationPubSub).pipe(
-						Stream.map((n) => n.sequence_number),
-						Stream.tapError(Effect.logError),
-						Stream.mapError(
-							(e) =>
-								new PersistedStorageError({
-									cause: e,
-									message: "error in sqlite subscribeToLatestSequence",
-								})
-						)
+					// Attach BEFORE reading the head, and before returning: a stream
+					// that attached at its first pull would miss every number
+					// published in between. The subscription lives in a scope of its
+					// own, closed when the stream ends.
+					const scope = yield* Scope.make()
+					const subscription = yield* PubSub.subscribe(notificationPubSub).pipe(
+						Scope.provide(scope)
+					)
+					const head = yield* getLatestSequenceNumber.pipe(
+						Effect.onError(() => Scope.close(scope, Exit.void))
 					)
 
-					return Stream.make(currentSequenceNumber).pipe(Stream.concat(liveSequenceStream))
+					return Stream.make(head).pipe(
+						Stream.concat(
+							Stream.fromSubscription(subscription).pipe(
+								Stream.map((n) => n.sequence_number),
+								// Published while the head was read: already in `head`.
+								Stream.filter((n) => n > head)
+							)
+						),
+						Stream.ensuring(Scope.close(scope, Exit.void))
+					)
 				}),
 			}
 		})
