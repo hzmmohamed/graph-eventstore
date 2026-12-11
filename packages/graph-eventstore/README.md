@@ -142,7 +142,7 @@ const filter = makeLineageEventFilter(registry, "BookLoaned", {
 	tracesTo: { BookAdded: [namedIds.book] },
 })
 
-const loans = yield * store.queryStream([filter]).pipe(Effect.flatMap(Stream.runCollect))
+const loans = yield * store.queryStream(filter).pipe(Effect.flatMap(Stream.runCollect))
 ```
 
 This returns every `BookLoaned` event whose backlinks trace back (directly
@@ -150,6 +150,52 @@ or transitively) to that one `BookAdded` event — no `loans` table, no
 `book_id` foreign key, just a walk over the DAG. `LineageEventFilter` also
 supports JSON-Logic payload predicates, compiled to SQL where the backing
 store supports it.
+
+### Filters
+
+A read, a count, a subscription and each entry of a command's context take one
+**filter expression**: a leaf (`makeLineageEventFilter`) or an explicit
+combination of expressions. There is no implicit meaning for a list of filters.
+
+```ts
+import { Filter, makeLineageEventFilter } from "graph-eventstore"
+
+// Any of the parts, each evaluated on its own.
+const activity = Filter.or(
+	makeLineageEventFilter(registry, "BookLoaned", { tracesTo: { BookAdded: [book] } }),
+	makeLineageEventFilter(registry, "BookReturned", {
+		payload: { "==": [{ var: "condition" }, "damaged"] },
+	})
+)
+
+// Every part at once.
+const longLoansOfBook = Filter.and(
+	makeLineageEventFilter(registry, "BookLoaned", { tracesTo: { BookAdded: [book] } }),
+	makeLineageEventFilter(registry, "BookLoaned", { payload: { ">": [{ var: "days" }, 14] } })
+)
+
+// Several tags with the same narrowing: exactly an `or` of one leaf per tag.
+const history = Filter.tag(registry, ["BookLoaned", "BookReturned"], {
+	tracesTo: { BookAdded: [book] },
+})
+```
+
+- **Each leaf on its own.** A leaf matches on its own tag, `occurredAt` window,
+  `ids`, payload predicate and `tracesTo` lineage. Lineage is never pooled
+  across leaves: `Filter.or(leaf tracing to n1, leaf tracing to n2)` reads
+  both lineages' events. Within one leaf, several ids under one `tracesTo` key
+  mean "all of them".
+- **Role paths.** `tracesTo: { Account: { ids: [a], via: "courier" } }`
+  matches events that reach `a` through the `courier` backlink (dot-separate
+  the keys for a longer path, `"shift.courier"`). When the ancestor's tag is
+  reachable from the leaf's tag by more than one backlink path, the leaf must
+  name one with `via` or say `{ ids: [a], anyRole: true }`;
+  `makeLineageEventFilter` refuses a bare list there. Until the SQL filter
+  compilers land, SQLite and Postgres match a role path as `anyRole` (a
+  superset).
+- **No `not`.** Absence is an answer (`queryCount` is 0), not a filter.
+- **A predicate that throws fails the read**; it is never taken as "no match".
+- `filterMatcher(expr)` is the reference semantics every store follows.
 
 ## The three stores
 
