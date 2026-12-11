@@ -499,12 +499,14 @@ flowchart LR
 - **Review round 1:** Renames to **requirement**, not precondition (A-04): `DomainPrecondition.ts` → `Requirement.ts`, `PreconditionViolationError` → `RequirementFailed`, `definePrecondition` → `Requirement.make`. The rule kind is `Rule.always`, so the `grep -ri invariant` check has no exception (A-27).
 - **Also (second-pass scope note):** `.read` and `.require` only (`.queryById` as sugar with the same semantics), plus `.uses(Tag)` for services (T33); three failure names; `version` optional
 - **Review round 2:** Commands are defined from the registry they are typed by (`Model.kit(registry).Command.make`, or `registry.command`), never as free functions (R2B-10). Lands as two PRs: the immutable typed registry with R04; then the "requirement" renames.
+- **First half done in PR36:** `src/CommandRegistry.ts` (was `CmdRegistry.ts`) is an immutable value: `new CommandRegistry(eventRegistry)` gives the definitions typed by that registry (`defineCommand`, `definePrecondition`, its methods, not free functions), and `add(definition)` returns a new registry typed `Commands & { [name]: definition }`; a duplicate or non-literal name does not compile (`NewCommandName`) and a duplicate throws at construction. `InputOf`, `InputEncodedOf`, `ErrorsOf` (the requirements' `errorTypeName` literals, from `definePrecondition<const M>`), `EmitsOf`, `ReplyOf`. `CommandDefinition` gains `Name`, `Emits` and `Errors`; `CommandBuilder` gains `Name`. Deleted: `MutableHashMap`, `registerCommand`, `materializeStreamContext`, `PreconditionsBinder`, `bindToCommand`, `CommandExecutionError`, `CommandMetadata.deprecated`, `PreconditionBuilder`'s unread `reg`. The accumulated type costs nothing measurable: the package checks in 2.89 M instantiations against 2.84 M before, the 63 k difference being the two new test files. Left for the second half (PR39): the renames to "requirement" and the removal of `PreconditionViolationError.description`/`.context` (not in this half's list).
 
 #### R04. `.require` accepts a requirement of another registry
 
 - **Milestone** 0.1 · **size** S · **depends on** T35 · **detail** [`architecture/composable-registries.md`](../architecture/composable-registries.md)
 - **Review round 1:** Fold into T32–T35 if in flight.
 - **Review round 2:** Lands in the same PR as T35's first half.
+- **Done in PR36:** `.require` takes `PreconditionDescription<I, PReg, F, M>` of any registry; `CombinedContext<Requirements>` types each requirement's context by its own registry. The refused case of §3.2 compiles in `src/test/CommandRegistry.test.types.ts` (two registries sharing `DeviceIssued`'s entry by reference) and runs in `src/test/CommandRegistry.test.ts` over a store of both. Adding a command of a module to a command registry of the merged registry still does not compile (`EventIdBrand` of a tag union is not covariant in the union); that is R07's merge.
 
 #### T49. An API report per package, including the error catalogue
 

@@ -3,7 +3,7 @@ import type {
 	MaterializedContext,
 	PreconditionDescription,
 	PreconditionMetadata,
-} from "./CmdRegistry.js"
+} from "./CommandRegistry.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { FilterExpr } from "./LineageEventFilter.js"
 import { Data, Effect } from "effect"
@@ -29,10 +29,10 @@ export class PreconditionBuilder<
 	I = unknown,
 	EReg extends SealedEventRegistry = SealedEventRegistry,
 	F extends Record<string, FilterExpr<EReg>> = Record<string, FilterExpr<EReg>>,
+	M extends PreconditionMetadata = PreconditionMetadata,
 > {
 	constructor(
-		private readonly metadata: PreconditionMetadata,
-		private readonly reg: EReg,
+		private readonly metadata: M,
 		private readonly _input?: S.Codec<I, unknown, unknown, unknown>,
 		private readonly _filtersFn?: (input: I, facts: FactReader<EReg>) => Effect.Effect<F>
 	) {}
@@ -44,8 +44,8 @@ export class PreconditionBuilder<
 	 */
 	input<NewI>(
 		schema: S.Codec<NewI, unknown, unknown, unknown>
-	): PreconditionBuilder<NewI, EReg, F> {
-		return new PreconditionBuilder(this.metadata, this.reg, schema)
+	): PreconditionBuilder<NewI, EReg, F, M> {
+		return new PreconditionBuilder(this.metadata, schema)
 	}
 
 	/**
@@ -54,8 +54,8 @@ export class PreconditionBuilder<
 	 */
 	filters<const NewF extends Record<string, FilterExpr<EReg>>>(
 		fn: (input: I) => NewF
-	): PreconditionBuilder<I, EReg, NewF> {
-		return new PreconditionBuilder(this.metadata, this.reg, this._input, (input) =>
+	): PreconditionBuilder<I, EReg, NewF, M> {
+		return new PreconditionBuilder(this.metadata, this._input, (input) =>
 			Effect.succeed(fn(input))
 		)
 	}
@@ -71,8 +71,8 @@ export class PreconditionBuilder<
 	resolvedFilters<R, const NewF extends Record<string, FilterExpr<EReg>>>(
 		resolve: (input: I, facts: FactReader<EReg>) => Effect.Effect<R>,
 		fn: (input: I, resolved: R) => NewF
-	): PreconditionBuilder<I, EReg, NewF> {
-		return new PreconditionBuilder(this.metadata, this.reg, this._input, (input, facts) =>
+	): PreconditionBuilder<I, EReg, NewF, M> {
+		return new PreconditionBuilder(this.metadata, this._input, (input, facts) =>
 			Effect.map(resolve(input, facts), (resolved) => fn(input, resolved))
 		)
 	}
@@ -85,7 +85,7 @@ export class PreconditionBuilder<
 			input: I,
 			context: MaterializedContext<EReg, F>
 		) => Effect.Effect<PreconditionOutcome, never, never>
-	): PreconditionDescription<I, EReg, F> {
+	): PreconditionDescription<I, EReg, F, M> {
 		// A precondition may omit `.filters()` entirely (payload-only checks that
 		// validate purely from `input`). In that case there are no lineage filters
 		// to materialize — default to an empty filter set instead of crashing.
@@ -98,13 +98,11 @@ export class PreconditionBuilder<
 				`Precondition "${this.metadata.name}": .input() must be called before .validate()`
 			)
 
-		const description: PreconditionDescription<I, EReg, F> = {
+		return {
 			_tag: "Global",
 			metadata: this.metadata,
 			inputSchema,
 			definition,
-			bindToCommand: (map) => ({ description, map }),
 		}
-		return description
 	}
 }

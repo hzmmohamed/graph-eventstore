@@ -11,7 +11,7 @@ import { SqliteClient } from "@effect/sql-sqlite-node"
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Layer, Option, Schema as S, Stream } from "effect"
 
-import { CommandRegistry } from "../CmdRegistry.js"
+import { CommandRegistry } from "../CommandRegistry.js"
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventRegistry } from "../EventRegistry.js"
 import { hashEvent } from "../EventHash.js"

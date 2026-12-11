@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Exit, Option, Record as Rec, Ref, Schema as S, Stream } from "effect"
 
-import { CommandRegistry } from "../CmdRegistry.js"
+import { CommandRegistry } from "../CommandRegistry.js"
 import {
 	contextReadKey,
 	dedupeContextFilters,

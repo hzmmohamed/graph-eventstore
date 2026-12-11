@@ -16,7 +16,7 @@ has used in production since 2026. Not yet published to npm — see README
 
 - `EventRegistry`: typed event definitions, backlinks (single, union, optional),
   revisions (`revisePayload`, `addBacklink`, `deprecate`), and commutativity rules.
-- `CmdRegistry` / `CommandBuilder` / `DomainPrecondition`: declarative commands
+- `CommandRegistry` / `CommandBuilder` / `DomainPrecondition`: declarative commands
   with payload-based invariants ("Command Context Consistency").
 - `DraftEventChain`: a composable, type-safe builder for appending sequences of
   related events in one call, with named refs, input slots, `compose`,
@@ -169,6 +169,14 @@ has used in production since 2026. Not yet published to npm — see README
   `validatedAgainst`. `.retryOnConflict(n)` (new) re-runs the pipeline on an
   `OptimisticLockError`. A requirement's `resolve` gets a `FactReader` (new:
   `getById`, `follow`, `followOptional`) instead of the full reader (B-14).
+- The command registry is an immutable, typed value (T35): `CmdRegistry.ts` is
+  `CommandRegistry.ts`; `add(definition)` (new) returns a new registry whose
+  type records the command by name, and a duplicate name does not compile
+  (and throws at construction). `InputOf`, `ErrorsOf`, `EmitsOf` and
+  `ReplyOf` (new) read a command's types from it. `.require` takes a
+  precondition of another registry, typed by that registry (R04). Removed:
+  `registerCommand`, `materializeStreamContext`, `PreconditionsBinder`,
+  `bindToCommand`, `CommandExecutionError`, `CommandMetadata.deprecated`.
 
 ### Fixed
 

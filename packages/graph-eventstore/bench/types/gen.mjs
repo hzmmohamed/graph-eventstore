@@ -165,7 +165,7 @@ export function generate({ style, form, N, D, out, features = [] }) {
 	const commandsFile = (dom, regImport, regName) => {
 		const lines = [
 			`import { Effect, Schema as S, Stream } from "effect"`,
-			`import { CommandRegistry } from "${LIB}/CmdRegistry.js"`,
+			`import { CommandRegistry } from "${LIB}/CommandRegistry.js"`,
 			`import type { EventIdBrand } from "${LIB}/GraphNode.js"`,
 			`import { makeLineageEventFilter } from "${LIB}/LineageEventFilter.js"`,
 			regImport,
@@ -349,7 +349,7 @@ export function generate({ style, form, N, D, out, features = [] }) {
 		const regFile = form === "one" ? "./events.js" : `./events${last.d}.js`
 		const two = last.events.filter((e) => e.links.actor).slice(0, 2)
 		const notImported = doms[2].events.map((e) => e.tag).find((t) => ![...(last.imports.get(2) ?? [])].includes(t))
-		const P = [`import { Schema as S } from "effect"`, `import { makeLineageEventFilter } from "${LIB}/LineageEventFilter.js"`, `import { CommandRegistry } from "${LIB}/CmdRegistry.js"`, `import { kit } from "${BENCH}/shapes.js"`, `import type { Id } from "${BENCH}/shapes.js"`, ...(form === "one" ? [`import { registry } from "./events.js"`] : [`import { ${reg} } from "${regFile}"`, `import { registry } from "./events.js"`]), `import { Event, defineEvents } from "${BENCH}/styles.js"`, `import { defineModule } from "${BENCH}/compose.js"`, `import { c${last.d}_0 } from "./commands${last.d}.js"`, ``, `const K = kit(${reg})`, ``]
+		const P = [`import { Schema as S } from "effect"`, `import { makeLineageEventFilter } from "${LIB}/LineageEventFilter.js"`, `import { CommandRegistry } from "${LIB}/CommandRegistry.js"`, `import { kit } from "${BENCH}/shapes.js"`, `import type { Id } from "${BENCH}/shapes.js"`, ...(form === "one" ? [`import { registry } from "./events.js"`] : [`import { ${reg} } from "${regFile}"`, `import { registry } from "./events.js"`]), `import { Event, defineEvents } from "${BENCH}/styles.js"`, `import { defineModule } from "${BENCH}/compose.js"`, `import { c${last.d}_0 } from "./commands${last.d}.js"`, ``, `const K = kit(${reg})`, ``]
 		// A backlink to a tag that does not exist.
 		if (style === "chained") P.push(`// @ts-expect-error unknown backlink target`, `export const b1 = ${form === "one" ? "registry" : "defineModule({ X: { label: \"X\", description: \"x\" } })"}.add("Bad", { payload: S.Struct({}), backlinks: { x: "Nope" } })`)
 		if (style === "literal") P.push(`// @ts-expect-error unknown backlink target`, `export const b1 = defineEvents({}, { A: { payload: S.Struct({}), backlinks: { x: "Nope" } } })`)
@@ -383,7 +383,7 @@ export function generate({ style, form, N, D, out, features = [] }) {
 			`// @ts-expect-error the same, curried`,
 			`export const q2 = K.Query.curried("Q", { params: S.Struct({}), sources: () => K.Filter.tag("${e0.tag}") }).fold(0, (s, e) => (e._tag === "${anc}" ? 1 : s))`,
 			`// A command typed by the domain's registry is accepted by the merged one.`,
-			`export const merged = new CommandRegistry(registry).registerCommand(c${last.d}_0)`
+			`export const merged = new CommandRegistry(registry).add(c${last.d}_0)`
 		)
 		if (form === "modules" && notImported)
 			P.push(`// @ts-expect-error a tag of another module that this module does not import`, `export const hidden = makeLineageEventFilter(${reg}, "${notImported}", {})`, `export const visibleOnMerged = makeLineageEventFilter(registry, "${notImported}", {})`)

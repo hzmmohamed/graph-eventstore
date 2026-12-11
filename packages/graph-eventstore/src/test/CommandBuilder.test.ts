@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { Cause, Effect, Exit, Option, Result, Schema as S, Stream } from "effect"
 
 import * as Actor from "../Actor.js"
-import { CommandRegistry } from "../CmdRegistry.js"
+import { CommandRegistry } from "../CommandRegistry.js"
 import {
 	DEFAULT_REQUIREMENT_CONCURRENCY,
 	PreconditionViolationError,
@@ -45,7 +45,7 @@ describe("CommandBuilder - services and the Actor (T33)", () => {
 					)
 					.build()
 
-				expect(cmdRegistry.registerCommand(registerOrgCmd)).toBe("RegisterOrg")
+				expect(cmdRegistry.add(registerOrgCmd).commands.RegisterOrg).toBe(registerOrgCmd)
 				const result = yield* registerOrgCmd.execute({ name: "Test Org" })
 				expect(result._tag).toBe("Success")
 			})

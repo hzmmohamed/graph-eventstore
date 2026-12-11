@@ -222,7 +222,7 @@ it on the 0.1 store contract.
 > returns connections to the pool between transactions and silently drops
 > the `LISTEN` registration.
 
-## Commands and invariants (`CmdRegistry`)
+## Commands and invariants (`CommandRegistry`)
 
 A `CommandRegistry` wraps an `EventRegistry` and gives you declarative
 commands: an input schema, named `.require(...)` invariants (reusable
@@ -230,7 +230,7 @@ preconditions, each its own lineage-filtered read), and a handler that
 builds a `DraftEventChain`.
 
 ```ts
-import { CommandRegistry } from "graph-eventstore"
+import { CommandRegistry, type ErrorsOf, type InputOf } from "graph-eventstore"
 
 const cmdRegistry = new CommandRegistry(registry)
 
@@ -263,7 +263,18 @@ const loanBookCmd = cmdRegistry
 		})
 	)
 	.build()
+
+// The command registry is an immutable value: `add` returns a new one whose
+// type records the command by name. A name already added does not compile.
+const commands = cmdRegistry.add(loanBookCmd)
+type LoanInput = InputOf<typeof commands, "LoanBook"> // { readonly book: string; readonly member: string }
+type LoanErrors = ErrorsOf<typeof commands, "LoanBook"> // "BookAlreadyLoaned"
+// EmitsOf<…> is "BookLoaned"; ReplyOf<…> is the `.reply(schema)` type, `undefined` here.
 ```
+
+A command may `.require` a precondition defined against another registry
+(a rule one domain owns over its own tags): it runs over the one store, and
+its context in the handler is typed by the precondition's registry.
 
 A precondition's filtered reads are **deduplicated and memoized** within one
 command execution: two preconditions (or a precondition and a `.query()`)

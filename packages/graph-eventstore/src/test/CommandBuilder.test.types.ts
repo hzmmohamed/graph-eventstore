@@ -7,7 +7,7 @@ import { Effect, Schema as S } from "effect"
 
 import * as Actor from "../Actor.js"
 
-import { CommandRegistry } from "../CmdRegistry.js"
+import { CommandRegistry } from "../CommandRegistry.js"
 import { EventStoreReader } from "../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { stressRegistry } from "./fixtures.js"
