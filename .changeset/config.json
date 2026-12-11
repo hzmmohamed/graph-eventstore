@@ -2,7 +2,7 @@
 	"$schema": "https://unpkg.com/@changesets/config@4.1.0/schema.json",
 	"baseBranch": "main",
 	"access": "public",
-	"ignore": ["graph-eventstore", "graph-eventstore-alchemy", "graph-eventstore-api", "graph-eventstore-postgres", "graph-eventstore-sqlite", "json-logic-effect"],
+	"ignore": ["graph-eventstore", "graph-eventstore-alchemy", "graph-eventstore-api", "graph-eventstore-postgres", "graph-eventstore-sqlite", "graph-eventstore-testing", "json-logic-effect"],
 	"fixed": [],
 	"linked": [],
 	"stagedPublishing": false,
