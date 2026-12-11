@@ -425,7 +425,7 @@ cmdRegistry.registerCommand(
     .withInput(
       S.Struct({
         nameEn: S.NonEmptyTrimmedString,
-        networkModelId: cmdRegistry.eventRegistry.eventId("NetworkModelCreated"),
+        networkModelId: eventIdSchema(cmdRegistry.eventRegistry, "NetworkModelCreated"),
         // ... other fields
       })
     )
@@ -436,7 +436,7 @@ cmdRegistry.registerCommand(
     }))
     .withUserData(
       S.Struct({
-        id: cmdRegistry.eventRegistry.eventId("UserAccountCreated"),
+        id: eventIdSchema(cmdRegistry.eventRegistry, "UserAccountCreated"),
       })
     )
     .handler(({ payload, userData }) =>
@@ -458,13 +458,13 @@ cmdRegistry.registerCommand(
 
 #### 1. Input Schema with Event ID References
 
-Use `eventRegistry.eventId()` to reference parent entities:
+Use `eventIdSchema(registry, tag)` (from `graph-eventstore`) to reference parent entities; decoding it reads the store, so it needs `EventStoreReader` in context:
 
 ```typescript
 .withInput(
   S.Struct({
-    terminalId: cmdRegistry.eventRegistry.eventId("TerminalDocumented"),
-    networkModelId: cmdRegistry.eventRegistry.eventId("NetworkModelCreated"),
+    terminalId: eventIdSchema(cmdRegistry.eventRegistry, "TerminalDocumented"),
+    networkModelId: eventIdSchema(cmdRegistry.eventRegistry, "NetworkModelCreated"),
   })
 )
 ```
@@ -488,7 +488,7 @@ Provide user data for the `actorAccountCreation` backlink:
 ```typescript
 .withUserData(
   S.Struct({
-    id: cmdRegistry.eventRegistry.eventId("UserAccountCreated"),
+    id: eventIdSchema(cmdRegistry.eventRegistry, "UserAccountCreated"),
   })
 )
 ```
@@ -528,7 +528,7 @@ export const TerminalNameIsUnique = cmdRegistry
   .input(
     S.Struct({
       nameEn: S.NonEmptyTrimmedString,
-      networkModelId: cmdRegistry.eventRegistry.eventId("NetworkModelCreated"),
+      networkModelId: eventIdSchema(cmdRegistry.eventRegistry, "NetworkModelCreated"),
     })
   )
   .filters(({ nameEn, networkModelId }) => ({
@@ -633,7 +633,7 @@ The third argument maps command input to invariant input.
 
 1. **Command name is imperative?** `CreateTerminal`, `ArchiveZone`, not `TerminalCreated`
 2. **Version and summary provided?** For documentation
-3. **Input uses event IDs for references?** `eventRegistry.eventId("...")`
+3. **Input uses event IDs for references?** `eventIdSchema(registry, "...")`
 4. **Emitted events declared?** `.emits([...])`
 5. **Invariants defined and required?** For uniqueness, cardinality, state
 6. **User data provided?** For the `actorAccountCreation` backlink

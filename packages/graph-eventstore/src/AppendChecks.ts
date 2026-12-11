@@ -1,5 +1,7 @@
 /**
- * Commutativity enforcement, shared by every store's `append`.
+ * Checks every store's `append` runs before writing: deprecated tags
+ * (`ensureEmittable`), backlink tags (`enforceBacklinkTags`) and commutativity
+ * rules (`enforceCommutativity`).
  *
  * A rule names two backlink paths that must reach the same event (see
  * `CommutativityRule`). Paths are walked over the materialised
