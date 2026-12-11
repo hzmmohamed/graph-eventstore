@@ -1,0 +1,5 @@
+---
+"graph-eventstore": minor
+---
+
+Rules (V06, first half): the `Rule` namespace (new). `Rule.always(name, { over, forEach?, param?, holds, merge? })`, `Rule.stable(name, { over, forEach?, param?, holds: ({ before, after }) => …, merge? })` and `Rule.sometimes(name, { over, forEach?, param?, holds })` declare a rule as pure data over a query (`over`); `forEach: tag` checks it once per event of that tag, the event's id filling the query's only parameter (or the one named by `param`); `merge` is stored for the under-merge check (V07). `Model.make`'s `rules` field takes rules and checks them statically: a rule whose query selects, or whose `forEach` names, a tag not in the registry, whose `forEach` fills no parameter, or whose name is listed twice throws `ModelInvalid` (new problems `RuleSelectsUnknownTag`, `RuleForEachUnknownTag`, `RuleParamUnbound`, `DuplicateRuleName`); a rule whose query's sources cannot be probed is warned about (`RuleSourcesUnprobed`). Checking rules over the command explorer's histories is internal (`laws/Rules.ts`) until `Verify.model` (V08).
