@@ -57,7 +57,7 @@
 </style>
 </head>
 <body>
-<h2>From one package to eleven: where every module goes</h2>
+<h2>From one package to twelve: where every module goes</h2>
 <p class="sub">Each chip is a source file. Press play, or drag the slider, to move from today's layout (one package, grouped by area of the module map) to the proposed packages. A file that is split fans out into its parts; files that merge land on one chip. Hover a chip for what happens to it.</p>
 
 <div class="bar">
@@ -71,13 +71,14 @@
 <div class="legend" id="legend"></div>
 <div class="stage" id="stage"></div>
 <p class="stats" id="stats"></p>
+<p class="sub">Dependencies between the packages point one way: every package depends on <code>graph-eventstore</code>; <code>graph-eventstore-postgres</code> and <code>-sqlite</code> depend on its root and on its <code>./internal</code> entry (the store kit, not public API) and carry their driver as a peer dependency; <code>graph-eventstore-alchemy</code> depends on the core and the store packages, and <b>no package depends on <code>graph-eventstore-alchemy</code></b>. Done so far: the core, <code>-postgres</code> and <code>-sqlite</code> (T44a, PR84) and <code>-api</code>.</p>
 
 <hr>
 <h2>Side by side</h2>
 <p class="sub">The same two layouts, still. Colours mean the same thing on both sides, so a file's fate can be read on the left and its destination on the right.</p>
 <div class="cols">
   <div><h3>Today: one package, eight entry points</h3><div class="stage" id="sOld"></div></div>
-  <div><h3>Proposed: ten public packages and one private</h3><div class="stage" id="sNew"></div></div>
+  <div><h3>Proposed: eleven public packages and one private</h3><div class="stage" id="sNew"></div></div>
 </div>
 <div class="tip" id="tip"></div>
 
@@ -143,6 +144,12 @@ const P = [
 ["GraphEventStoreClientPostgres.ts",3677,"a4","Layers.ts","pg","The layers."],
 ["GraphEventStoreClientPostgres.ts",3677,"a4","AppendPlan.ts","core","Its copy of resolve / closure / checks moves into the shared append plan."],
 ["PostgresLiveDelivery.ts",536,"a4","LiveDelivery.ts","pg","LISTEN connection and the frontier tracker."],
+["GraphEventStoreClientPostgres.ts",3677,"a4","Store.ts","pg","Builds the store instance from the parts (PR82)."],
+["GraphEventStoreClientPostgres.ts",3677,"a4","Config.ts","pg","The resolved options and the client (PR82)."],
+["GraphEventStoreClientPostgres.ts",3677,"a4","Options.ts","pg","PostgresStoreOptions (PR82)."],
+["GraphEventStoreClientPostgres.ts",3677,"a4","Migrate.ts","pg","The numbered migration steps (PR82)."],
+["GraphEventStoreClientPostgres.ts",3677,"a4","Backlinks.ts","pg","Backlink reads and the backlink migrator (PR82)."],
+["GraphEventStoreClientPostgres.ts",3677,"a4","CaptureContext.ts","pg","captureContext (PR82)."],
 ["PostgresUtils.ts",210,"a4","Failure.ts","core","failureFields / failureMessage are driver-neutral."],
 ["PostgresUtils.ts",210,"a4","SqlErrors.ts","pg","describeSqlError and the SQLSTATE helpers."],
 ["DdlHash.ts",16,"a4","internal/DdlHash.ts","core","Used by both SQL stores and the setup gate."],
@@ -154,6 +161,12 @@ const P = [
 ["GraphEventStoreClientSqlite.ts",2348,"a5","Subscribe.ts","sq","Backlog and tail."],
 ["GraphEventStoreClientSqlite.ts",2348,"a5","SyncColumns.ts","sq","is_synced / is_replicated bookkeeping."],
 ["GraphEventStoreClientSqlite.ts",2348,"a5","Layers.ts","sq","One layer (three duplicates deleted)."],
+["GraphEventStoreClientSqlite.ts",2348,"a5","Store.ts","sq","Builds the store instance from the parts (PR82)."],
+["GraphEventStoreClientSqlite.ts",2348,"a5","Config.ts","sq","The resolved options and the client (PR82)."],
+["GraphEventStoreClientSqlite.ts",2348,"a5","Options.ts","sq","SqliteStoreOptions (PR82)."],
+["GraphEventStoreClientSqlite.ts",2348,"a5","Decode.ts","sq","Row schema and node decoding (PR82)."],
+["GraphEventStoreClientSqlite.ts",2348,"a5","Caches.ts","sq","Event cache and backlink migrator (PR82)."],
+["GraphEventStoreClientSqlite.ts",2348,"a5","CaptureContext.ts","sq","captureContext (PR82)."],
 ["GraphEventStoreClientSqlite.ts",2348,"a5","AppendPlan.ts","core","Its copy of resolve / closure / checks moves into the shared append plan."],
 // 06 sync
 ["SyncProtocol.ts",544,"a6","SyncProtocol.ts","sp","Wire schemas and errors; unused helpers removed."],
@@ -217,8 +230,9 @@ const P = [
 // entry files
 ["index.ts",170,"a0",null,"del","Replaced by one index per package."],
 ["memory.ts",7,"a0",null,"del","Replaced by one index per package."],
-["sqlite.ts",10,"a0",null,"del","Replaced by one index per package."],
-["postgres.ts",13,"a0",null,"del","Replaced by one index per package."],
+["sqlite.ts",10,"a0","index.ts","sq","The package's entry (T44a): the layer and its options; the ./sqlite entry is gone."],
+["postgres.ts",13,"a0","index.ts","pg","The package's entry (T44a): the layers, options, schema and describeSqlError; the ./postgres entry is gone."],
+[null,0,null,"internal/index.ts","core","New (T44a): the store kit, the core's ./internal entry. What the store packages import beyond the root; not public API; the sync ports appear in it as types only (DR-15)."],
 ["kv.ts",20,"a0",null,"del","Replaced by one index per package."],
 ["display-alias.ts",1,"a0",null,"del","A 69-line module needs no entry point."],
 ["projector.ts",1,"a0",null,"del","Replaced by one index per package."],
@@ -227,13 +241,18 @@ const P = [
 [null,0,null,"conformance/*","tst","New: the store conformance suite, driven by capabilities, exported."],
 [null,0,null,"differential.ts","tst","New: random chains appended to two stores, results compared."],
 [null,0,null,"libraryRegistry.ts","tst","New: one neutral fixture (books, members, loans)."],
+// alchemy package (L04): depends on the core and the store packages; no package depends on it
+[null,0,null,"index.ts","alc","New (L04): the Graph.* resources. No other package depends on graph-eventstore-alchemy."],
+[null,0,null,"Cloudflare.ts","alc","New (L04): the Worker's Postgres Layer and serve."],
+[null,0,null,"Testing.ts","alc","New (L04): the test harness."],
+[null,0,null,"internal/alchemy.ts","alc","New (L04): the only file in the workspace that imports alchemy (DR-16)."],
 ];
 const OLD = [["a1","01 Definitions"],["a2","02 Chains, filters, commands"],["a3","03 Store contract, memory, key-value"],["a4","04 Postgres store"],["a5","05 SQLite store"],["a6","06 Sync"],["a7","07 Classic projectors"],["a8","08 Declared projector: model"],["a9","09 Declared projector: runtime"],["a0","Entry files"]];
 const NEW = [["core","graph-eventstore","core"],["mem","graph-eventstore","store-memory"],["dl","graph-eventstore","delivery"],
   ["pg","graph-eventstore-postgres",""],["sq","graph-eventstore-sqlite",""],["kv","graph-eventstore-kv",""],
   ["sp","graph-eventstore-sync","protocol"],["sh","graph-eventstore-sync","hub"],["sd","graph-eventstore-sync","device"],
   ["pj","graph-eventstore-projection","pure"],["pp","graph-eventstore-projection-postgres",""],["pgl","graph-eventstore-projection-postgraphile",""],["ph","graph-eventstore-projection-hosting",""],
-  ["tst","graph-eventstore-testing",""],["leg","legacy-projectors","private"],["del","Deleted",""]];
+  ["tst","graph-eventstore-testing",""],["alc","graph-eventstore-alchemy",""],["leg","legacy-projectors","private"],["del","Deleted",""]];
 
 // derive fates
 const nFrom = {}, nTo = {};

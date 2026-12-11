@@ -6,7 +6,10 @@ Postgres / SQLite / KV / memory backends. Built with Effect.
 
 Extracted from the RouteLab monorepo on 2026-12-10 to be developed in the open.
 
-- `packages/graph-eventstore` — the library
+- `packages/graph-eventstore` — the library: the core and the memory store
+- `packages/graph-eventstore-postgres` — the Postgres store (`@effect/sql-pg` and `pg` as peers)
+- `packages/graph-eventstore-sqlite` — the SQLite store (`@effect/sql-sqlite-node` as a peer)
+- `packages/graph-eventstore-api` — a model's exposed commands and queries as RPC and HTTP
 - `packages/json-logic-effect` — JSONLogic with Effect Schema (a dependency)
 
 ## Development
@@ -34,5 +37,7 @@ Point `GES_PG_URL` at one of them:
 - Postgres 16: `GES_PG_URL=postgres://postgres:password@localhost:5416/ges`
 - Postgres 17: `GES_PG_URL=postgres://postgres:password@localhost:5417/ges`
 
-For example `GES_PG_URL=postgres://postgres:password@localhost:5416/ges pnpm test`. The feed
+For example `GES_PG_URL=postgres://postgres:password@localhost:5416/ges pnpm test`, or only the
+Postgres store's package: `GES_PG_URL=... pnpm --filter graph-eventstore-postgres test` (each
+package builds and tests alone; its tests load the core from source). The feed
 load benchmark (`FeedLoad.pg.test.ts`) also needs `FEED_LOAD=1`.
