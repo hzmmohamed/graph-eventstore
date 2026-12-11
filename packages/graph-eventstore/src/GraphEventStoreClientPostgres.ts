@@ -568,6 +568,13 @@ export const make = <Reg extends SealedEventRegistry>(
 	Effect.withSpan("graph_eventstore.client.make", { root: true })(
 		Effect.gen(function* () {
 			const sql = yield* PgClient.PgClient
+			/**
+			 * The client without name transforms, for the statements `append`
+			 * sends together with `sql.batch`: a batch compiles each statement
+			 * with the client that built it, and `.withoutTransform` is not a
+			 * statement a batch takes.
+			 */
+			const raw = sql.withoutTransforms()
 			const table = options?.tableName ?? "events"
 			const schema = options?.schema ?? "public"
 			/** `schema` as a SQL string literal, for the DDL text below. */
@@ -1257,7 +1264,11 @@ export const make = <Reg extends SealedEventRegistry>(
 				 * the idempotence the content-addressed insert provides. Writes by
 				 * other actors hash differently and still conflict.
 				 */
-				chainIds: ReadonlyArray<string>
+				chainIds: ReadonlyArray<string>,
+				/** Runs the read; `append` sends its advisory lock with it. */
+				run: <A extends object>(
+					statement: Statement.Statement<A>
+				) => Effect.Effect<ReadonlyArray<A>, SqlError.SqlError>
 			) {
 				yield* Effect.annotateCurrentSpan({
 					"eventstore.operation": "check_conflicts",
@@ -1283,12 +1294,12 @@ export const make = <Reg extends SealedEventRegistry>(
 					{ from: context.atSequence + 1 }
 				)
 
-				const [{ count, max_seq }] = yield* sql`
+				const [{ count, max_seq }] = yield* run(raw<{ count: string; max_seq: string | null }>`
 					SELECT COUNT(*) as count, MAX(sequence_number) as max_seq
-					FROM ${sql(table)}
+					FROM ${raw(table)}
 					WHERE ${conflict}
-					${chainIds.length > 0 ? sql`AND id NOT IN ${sql.in([...chainIds])}` : sql``}
-				`.withoutTransform.pipe(
+					${chainIds.length > 0 ? raw`AND id NOT IN ${raw.in([...chainIds])}` : raw``}
+				`).pipe(
 					Effect.mapError(
 						(e) => new PersistedStorageError({ message: describeSqlError(e), cause: e })
 					)
@@ -2478,6 +2489,25 @@ export const make = <Reg extends SealedEventRegistry>(
 						})
 
 						const now = yield* DateTime.now
+						// Serialise appends. Held until this transaction commits, so:
+						// (1) the conflict check sees every earlier commit, which is what
+						//     makes requirements hold under concurrency (READ COMMITTED
+						//     alone lets two commands both pass, then both commit), and
+						// (2) commits land in sequence_number order, so a checkpoint "up
+						//     to N" can never overtake an N-1 still in flight.
+						// Keyed per table, so separate stores never contend. It goes out
+						// with the append's first statement, in one `sql.batch` (T18):
+						// the conflict read, else the parents read, else the insert.
+						const lock = raw`SELECT pg_advisory_xact_lock(hashtext(${`graph_eventstore.append:${table}`}))`
+						let locked = false
+						const lockedFirst = <A extends object>(
+							statement: Statement.Statement<A>
+						): Effect.Effect<ReadonlyArray<A>, SqlError.SqlError> =>
+							Effect.suspend(() => {
+								if (locked) return statement
+								locked = true
+								return Effect.map(raw.batch([lock, statement] as const), ([, rows]) => rows)
+							})
 						// The rows `parents` read from the table (cache misses), cached
 						// after the commit (see rememberParents).
 						let parentsRead: ReadonlyArray<readonly [string, ParentMeta]> = []
@@ -2485,28 +2515,12 @@ export const make = <Reg extends SealedEventRegistry>(
 							now,
 							checkConflicts: (ids) =>
 								Effect.gen(function* () {
-									// Serialise appends. Held until this transaction commits, so:
-									// (1) the conflict check below sees every earlier commit, which is
-									//     what makes requirements hold under concurrency (READ COMMITTED
-									//     alone lets two commands both pass, then both commit), and
-									// (2) commits land in sequence_number order, so a checkpoint "up
-									//     to N" can never overtake an N-1 still in flight.
-									// Keyed per table, so separate stores never contend.
-									yield* sql`SELECT pg_advisory_xact_lock(hashtext(${`graph_eventstore.append:${table}`}))`.withoutTransform.pipe(
-										Effect.mapError(
-											(e) =>
-												new PersistedStorageError({
-													message: describeSqlError(e),
-													cause: e,
-												})
-										)
-									)
 									if (!options?.validatedAgainst) return
 									// The chain's own ids are exempt — see checkConflicts.
 									yield* Effect.logDebug("Checking for optimistic lock conflicts", {
 										expectedSequence: options.validatedAgainst.atSequence,
 									})
-									yield* checkConflicts(options.validatedAgainst, ids).pipe(
+									yield* checkConflicts(options.validatedAgainst, ids, lockedFirst).pipe(
 										Effect.catchTag("OptimisticLockError", (error) =>
 											Metric.update(appendConflictsTotal, 1).pipe(
 												Effect.andThen(
@@ -2537,10 +2551,10 @@ export const make = <Reg extends SealedEventRegistry>(
 									parentsRead =
 										misses.length === 0
 											? []
-											: (yield* sql`
-													SELECT id, tag, flat_ids, backlink_paths FROM ${sql(table)}
-													WHERE id IN ${sql.in(misses)}
-												`).map(
+											: (yield* lockedFirst(raw`
+													SELECT id, tag, flat_ids, backlink_paths FROM ${raw(table)}
+													WHERE id IN ${raw.in(misses)}
+												`)).map(
 													(row) =>
 														[
 															row.id as string,
@@ -2595,59 +2609,64 @@ export const make = <Reg extends SealedEventRegistry>(
 						// than a plain `.length` check.
 						if (!Arr.isReadonlyArrayNonEmpty(encodedRows)) {
 							// Return current max sequence for empty inserts
-							const [{ max_seq }] =
-								yield* sql`SELECT COALESCE(MAX(sequence_number), 0) as max_seq FROM ${sql(table)}`
+							const [{ max_seq }] = yield* lockedFirst(
+								raw<{ max_seq: string }>`SELECT COALESCE(MAX(sequence_number), 0) as max_seq FROM ${raw(table)}`
+							)
 							lastSequenceNumber = Number(max_seq) as SequenceNumber
 						} else {
 							// Idempotent insert. An id collision means the identical event
 							// is already stored (the id *is* its content hash), so the row
 							// is skipped rather than rejected. RETURNING then yields only
 							// the rows this call actually wrote.
-							const results = yield* sql`
-								INSERT INTO ${sql(table)}
-								${sql.insert(
-									// See the migration `save` comment above: the narrowed
-									// array's element type loses the implicit index signature
-									// `sql.insert`'s `Record<string, unknown>` overload needs.
-									encodedRows as unknown as Arr.NonEmptyReadonlyArray<Record<string, unknown>>
-								)}
-								ON CONFLICT (id) DO NOTHING
-								RETURNING id, sequence_number, tag
-							`.withoutTransform
+							//
+							// Locally originated events are pending sync: the `pending` CTE
+							// enqueues them in the sync-status sidecar in the same
+							// statement, keeping the events table itself strictly
+							// append-only. Only newly inserted events are enqueued: a
+							// converged event was already stored, and may well have been
+							// synced and had its sidecar row deleted — re-enqueuing it would
+							// resurrect synced work. ON CONFLICT guards the remaining case
+							// where the event exists and is still pending. Local-only events
+							// are never pending.
+							const insert = raw<{ id: string; sequence_number: string; tag: string }>`
+								WITH inserted AS (
+									INSERT INTO ${raw(table)}
+									${raw.insert(
+										// See the migration `save` comment above: the narrowed
+										// array's element type loses the implicit index signature
+										// `sql.insert`'s `Record<string, unknown>` overload needs.
+										encodedRows as unknown as Arr.NonEmptyReadonlyArray<Record<string, unknown>>
+									)}
+									ON CONFLICT (id) DO NOTHING
+									RETURNING id, sequence_number, tag
+								), pending AS (
+									INSERT INTO ${raw(syncStatusTable)} (event_id)
+									SELECT id FROM inserted
+									${localOnly.size > 0 ? raw`WHERE tag NOT IN ${raw.in([...localOnly])}` : raw``}
+									ON CONFLICT (event_id) DO NOTHING
+								)
+								SELECT id, sequence_number, tag FROM inserted
+							`
+							// Highest sequence number across the whole chain — newly
+							// inserted and already-converged alike. A later statement of the
+							// same batch, so it sees the insert; it covers the
+							// fully-converged case (empty RETURNING) without a branch.
+							const maxSeq = raw<{ max_seq: string }>`
+								SELECT COALESCE(MAX(sequence_number), 0) as max_seq
+								FROM ${raw(table)}
+								WHERE id IN ${raw.in([...ids])}
+							`
+							// One round trip (T18, Effect 4.2.1): the insert, its pending
+							// rows and the MAX read, with the lock if nothing took it yet.
+							const [results, [{ max_seq }]] = locked
+								? yield* raw.batch([insert, maxSeq] as const)
+								: yield* Effect.map(
+										raw.batch([lock, insert, maxSeq] as const),
+										([, inserted, max]) => [inserted, max] as const
+									)
+							locked = true
 
 							insertedIds = results.map((r) => String(r.id))
-
-							// Locally originated events are pending sync: enqueue them in
-							// the sync-status sidecar within the same transaction, keeping
-							// the events table itself strictly append-only.
-							//
-							// Only newly inserted events are enqueued. A converged event
-							// was already stored, and may well have been synced and had its
-							// sidecar row deleted — re-enqueuing it would resurrect synced
-							// work. ON CONFLICT guards the remaining case where the event
-							// exists and is still pending.
-							// Local-only events are never pending.
-							const syncRows = results
-								.filter((r) => !localOnly.has(String(r.tag)))
-								.map((r) => ({ event_id: String(r.id) }))
-							if (Arr.isReadonlyArrayNonEmpty(syncRows)) {
-								yield* sql`
-									INSERT INTO ${sql(syncStatusTable)}
-									${sql.insert(syncRows as unknown as Arr.NonEmptyReadonlyArray<Record<string, unknown>>)}
-									ON CONFLICT (event_id) DO NOTHING
-								`.withoutTransform
-							}
-
-							// Highest sequence number across the whole chain — newly
-							// inserted and already-converged alike. A single query covers
-							// both, and handles the fully-converged case (empty RETURNING)
-							// without a special branch.
-							const [{ max_seq }] = yield* sql`
-								SELECT COALESCE(MAX(sequence_number), 0) as max_seq
-								FROM ${sql(table)}
-								WHERE id IN ${sql.in([...ids])}
-							`.withoutTransform
-
 							lastSequenceNumber = Number(max_seq) as SequenceNumber
 						}
 
