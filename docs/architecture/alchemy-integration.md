@@ -505,6 +505,8 @@ As built in L05a (PR89), `GraphCloudflare.postgres(connection, { registry })` is
 construction effect (it binds the Hyperdrive connection there) and returns a Layer each handler provides, rather
 than a Layer provided to the construction effect as sketched above: a workerd socket, and Hyperdrive's host and
 password, belong to the event that opened them, so the store is built per event. See `examples/company/`.
+As built in L13 (PR92), the store's Layer goes to `serve` as an option, `GraphCloudflare.serve(CompanyApi, { store,
+context })`, rather than through `Effect.provide`: the router is built once per isolate, the store per request.
 
 DEP01 deploys this once from CI to the owner's accounts (credentials from GitHub secrets, DR-18), runs the
 smoke test (a command and a query through the generated HTTP client, the same through an MCP client), records

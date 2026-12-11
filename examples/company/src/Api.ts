@@ -1,74 +1,33 @@
 /**
- * The company's Worker (L05a): it appends and queries through the Postgres store's Layer over Hyperdrive.
+ * The company's Worker: `CompanyApi` served by `GraphCloudflare.serve` on one `fetch` (L13), over the Postgres
+ * store's Layer through Hyperdrive (L05a).
  *
- *   POST /packages?ref=R               registers a package; answers its id
- *   POST /packages/:id/scans?at=A      records a scan of it; answers the scan's id
- *   GET  /packages/:id/scans           the package's scans, in order
+ *   POST /commands/{name}, POST /queries/{name}   the HTTP endpoints; GET /openapi.json their document
+ *   POST /rpc                                     the RPC group (what `Api.clientHttp` calls)
+ *   POST /mcp                                     the MCP tools
  *
- * `serve` (L13, PR92) replaces these hand-written routes with the model's generated API.
+ * The courier who runs `ScanPackage` comes from the request's `x-courier` header (the Worker's request context);
+ * a command's response carries its commit token in the `graph-commit-token` header.
  */
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect, Schema as S, Stream } from "effect"
-import * as HttpServerRequest from "effect/http/HttpServerRequest"
-import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import { DraftEventChain, EventStore, Model } from "graph-eventstore"
+import { Context, Effect } from "effect"
 import * as GraphCloudflare from "graph-eventstore-alchemy/Cloudflare"
-import { company, tableName } from "./Company.ts"
+import { CompanyApi, company, Courier, tableName } from "./Company.ts"
 import { CompanyDb } from "./Db.ts"
 
-const kit = Model.kit(company)
-const decodePackageId = S.decodeUnknownEffect(kit.Id("PackageRegistered"))
+import type { Actor } from "graph-eventstore"
 
-const routes = Effect.gen(function* () {
-	const request = yield* HttpServerRequest.HttpServerRequest
-	const url = new URL(request.url, "http://worker")
-	const parts = url.pathname.split("/").filter((p) => p !== "")
-	const store = yield* EventStore
-	const param = (name: string) => url.searchParams.get(name) ?? ""
-
-	if (request.method === "POST" && parts.length === 1 && parts[0] === "packages") {
-		const appended = yield* store.append(
-			DraftEventChain.create(company).add("pkg", {
-				tag: "PackageRegistered",
-				payload: { ref: param("ref") },
-				backlinks: {},
-			})
-		)
-		return yield* HttpServerResponse.json({ id: appended.namedIds.pkg })
-	}
-	if (request.method === "POST" && parts.length === 3 && parts[0] === "packages" && parts[2] === "scans") {
-		const pkg = yield* decodePackageId(parts[1])
-		const appended = yield* store.append(
-			DraftEventChain.create(company).add("scan", {
-				tag: "PackageScanned",
-				payload: { at: param("at") },
-				backlinks: { pkg },
-			})
-		)
-		return yield* HttpServerResponse.json({ id: appended.namedIds.scan })
-	}
-	if (request.method === "GET" && parts.length === 3 && parts[0] === "packages" && parts[2] === "scans") {
-		const pkg = yield* decodePackageId(parts[1])
-		const filter = kit.Filter.tag("PackageScanned", { tracesTo: { PackageRegistered: { ids: [pkg], via: "pkg" } } })
-		const scans = yield* store.query(filter).pipe(Effect.flatMap(Stream.runCollect))
-		return yield* HttpServerResponse.json({ scans: Array.from(scans, (scan) => ({ id: scan.id, at: scan.payload.at })) })
-	}
-	return yield* HttpServerResponse.json({ error: "not found" }, { status: 404 })
-})
+/** The Worker's request context: the courier, by the header a client sends (authentication is 0.2). */
+const courierFromHeader: GraphCloudflare.WorkerRequestContext<Actor.Identifier> = ({ headers }) =>
+	Effect.succeed(Context.make(Courier, { name: headers["x-courier"] ?? "unknown" }))
 
 export default class Api extends Cloudflare.Worker<Api>()(
 	"Api",
 	{ main: import.meta.url, compatibility: { flags: ["nodejs_compat"] } },
 	Effect.gen(function* () {
-		// Construction: bind the database; the store itself is built per request.
+		// Construction: bind the database and build the router; the store itself is built per request.
 		const store = yield* GraphCloudflare.postgres(yield* CompanyDb, { registry: company, tableName })
-		return {
-			fetch: routes.pipe(
-				Effect.provide(store),
-				Effect.catch((error: unknown) =>
-					HttpServerResponse.json({ error: String(error) }, { status: 500 })
-				)
-			),
-		}
+		const api = yield* GraphCloudflare.serve(CompanyApi, { store, context: courierFromHeader })
+		return { fetch: api.fetch }
 	}).pipe(Effect.provide(Cloudflare.Hyperdrive.ConnectBinding))
 ) {}

@@ -25,6 +25,7 @@ export default defineConfig({
 			{ find: /^graph-eventstore$/, replacement: source("../graph-eventstore/src/index.ts") },
 			{ find: /^graph-eventstore\/internal$/, replacement: source("../graph-eventstore/src/internal/index.ts") },
 			{ find: /^graph-eventstore\/memory$/, replacement: source("../graph-eventstore/src/memory.ts") },
+			{ find: /^graph-eventstore-api$/, replacement: source("../graph-eventstore-api/src/index.ts") },
 			{ find: /^graph-eventstore-postgres$/, replacement: source("../graph-eventstore-postgres/src/index.ts") },
 			{ find: /^graph-eventstore-testing$/, replacement: source("../graph-eventstore-testing/src/index.ts") },
 			{ find: /^graph-eventstore-testing\/laws$/, replacement: source("../graph-eventstore-testing/src/laws/index.ts") },

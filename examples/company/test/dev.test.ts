@@ -1,6 +1,8 @@
-// L05a, done when: under `alchemy dev`, the Worker appends and queries through the Postgres store's Layer against a
-// local Postgres (compose.yaml's Postgres 16, the stack's `dev` origin), with no environment variable written by hand.
-// The contract tests through the same Layer are `graph-eventstore-alchemy`'s `src/test/WorkerPostgres.test.ts`.
+// L13, done when: under `alchemy dev`, the generated HTTP client (`Api.clientHttp`) and an MCP client (`McpClient`)
+// reach the same Worker (`GraphCloudflare.serve`) and run the same command and query. L05a's part: the Worker
+// appends and queries through the Postgres store's Layer against a local Postgres (compose.yaml's Postgres 16, the
+// stack's `dev` origin), with no environment variable written by hand. `serve` itself, without workerd, is
+// `graph-eventstore-alchemy`'s `src/test/serve.test.ts`.
 //
 // It starts `alchemy dev` (workerd), so it runs only when asked: `GES_ALCHEMY_DEV=1 pnpm test` with
 // `docker compose up -d` at the repository root.
@@ -10,10 +12,14 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { PgClient } from "@effect/sql-pg"
 import { Effect, Layer, Redacted } from "effect"
+import { McpClient, McpProtocol } from "effect/ai"
+import type { McpSchema } from "effect/ai"
+import { FetchHttpClient } from "effect/http"
 import { SqlClient } from "effect/sql"
+import { Api } from "graph-eventstore-api"
 import { PostgresStoreLayer } from "graph-eventstore-postgres"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { company, tableName } from "../src/Company.ts"
+import { company, CompanyApi, tableName } from "../src/Company.ts"
 
 const enabled = process.env["GES_ALCHEMY_DEV"] === "1"
 
@@ -74,22 +80,79 @@ describe.skipIf(!enabled)(`the Worker under alchemy dev${enabled ? "" : " (skipp
 		if (dev.child.exitCode === null) process.kill(-pid, "SIGKILL")
 	}, 60_000)
 
-	const call = async (method: "GET" | "POST", path: string) => {
-		const response = await fetch(new URL(path, dev.url), { method })
-		const body = (await response.json()) as Record<string, unknown>
-		expect(response.status, JSON.stringify(body)).toBe(200)
-		return body
+	/** A tool result's first text block, parsed as JSON. */
+	const jsonOf = (result: McpSchema.CallToolResult): any => {
+		const [first] = result.content
+		return first?.type === "text" ? JSON.parse(first.text) : undefined
 	}
 
-	it("appends through the Layer and queries what it appended, across requests", async () => {
-		const { id: pkg } = (await call("POST", "/packages?ref=PKG-1")) as { id: string }
-		const { id: cairo } = (await call("POST", `/packages/${pkg}/scans?at=Cairo`)) as { id: string }
-		const { id: rotterdam } = (await call("POST", `/packages/${pkg}/scans?at=Rotterdam`)) as { id: string }
-		expect(await call("GET", `/packages/${pkg}/scans`)).toEqual({
-			scans: [
-				{ id: cairo, at: "Cairo" },
-				{ id: rotterdam, at: "Rotterdam" },
-			],
-		})
+	it("the generated HTTP client and an MCP client reach the same Worker and run the same command and query", async () => {
+		const run = <A>(effect: Effect.Effect<A, unknown, any>) =>
+			Effect.runPromise(Effect.scoped(effect).pipe(Effect.provide(FetchHttpClient.layer)) as Effect.Effect<A>)
+
+		// The generated HTTP client, over the RPC group.
+		const viaHttp = await run(
+			Effect.gen(function* () {
+				const client = yield* Api.clientHttp(CompanyApi, { baseUrl: dev.url, headers: { "x-courier": "Ada" } })
+				const { namedIds } = yield* client.RegisterPackage({ ref: "PKG-1" })
+				const scan = yield* client.ScanPackage({ pkg: namedIds.pkg, at: "Cairo" })
+				const scans = yield* client.Scans({ pkg: namedIds.pkg })
+				return { pkg: namedIds.pkg, scan: scan.namedIds.scan, scans: scans.value }
+			})
+		)
+		expect(viaHttp.scans).toEqual([{ id: viaHttp.scan, at: "Cairo", by: "Ada" }])
+
+		// An MCP client, on the same Worker: the same command, then the same query sees both scans.
+		const viaMcp = await run(
+			Effect.gen(function* () {
+				const transport = yield* McpClient.http({
+					url: new URL("/mcp", dev.url).toString(),
+					protocol: McpProtocol.v2025_11_25,
+					headers: { "x-courier": "Grace" },
+				})
+				const client = yield* McpClient.make({ name: "dev.test", version: "0.0.0" }).pipe(
+					Effect.provideService(McpClient.Transport, transport)
+				)
+				const tools = yield* client.listTools()
+				const call = (name: string, args: Record<string, unknown>) =>
+					client.callTool({ tool: tools.find((tool) => tool.name === name)!, arguments: args })
+				const scan = yield* call("ScanPackage", { pkg: viaHttp.pkg, at: "Rotterdam" })
+				const scans = yield* call("Scans", { pkg: viaHttp.pkg })
+				return {
+					tools: tools.map((tool) => tool.name),
+					scan: jsonOf(scan).namedIds.scan as string,
+					scans: jsonOf(scans).value,
+				}
+			})
+		)
+		expect(viaMcp.tools).toEqual(["RegisterPackage", "ScanPackage", "Scans"])
+		expect(viaMcp.scans).toEqual([
+			{ id: viaHttp.scan, at: "Cairo", by: "Ada" },
+			{ id: viaMcp.scan, at: "Rotterdam", by: "Grace" },
+		])
+	}, 60_000)
+
+	it("the HTTP endpoints answer beside them, with the commit token in a header and the OpenAPI document", async () => {
+		const post = (path: string, body: unknown) =>
+			fetch(new URL(path, dev.url), {
+				method: "POST",
+				headers: { "content-type": "application/json", "x-courier": "Linus" },
+				body: JSON.stringify(body),
+			})
+		const registered = await post("/commands/RegisterPackage", { ref: "PKG-2" })
+		const body = (await registered.json()) as { namedIds: { pkg: string }; position: string }
+		expect(registered.status, JSON.stringify(body)).toBe(200)
+		expect(registered.headers.get("graph-commit-token")).toBe(body.position)
+
+		const scans = await post("/queries/Scans", { pkg: body.namedIds.pkg })
+		expect(scans.status).toBe(200)
+		expect(((await scans.json()) as { value: unknown }).value).toEqual([])
+
+		const document = (await (await fetch(new URL("/openapi.json", dev.url))).json()) as { paths: object }
+		expect(Object.keys(document.paths)).toEqual([
+			"/commands/RegisterPackage",
+			"/commands/ScanPackage",
+			"/queries/Scans",
+		])
 	}, 60_000)
 })

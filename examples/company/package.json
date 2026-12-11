@@ -16,6 +16,7 @@
 		"effect": "4.2.1",
 		"graph-eventstore": "workspace:*",
 		"graph-eventstore-alchemy": "workspace:*",
+		"graph-eventstore-api": "workspace:*",
 		"graph-eventstore-postgres": "workspace:*",
 		"pg": "^8.16.3"
 	},

@@ -1,6 +1,6 @@
 {
 	"graph-eventstore": 182,
-	"graph-eventstore-alchemy": 21,
+	"graph-eventstore-alchemy": 28,
 	"graph-eventstore-api": 12,
 	"graph-eventstore-postgres": 13,
 	"graph-eventstore-sqlite": 2,
