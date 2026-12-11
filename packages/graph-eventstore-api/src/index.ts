@@ -2,7 +2,9 @@
  * graph-eventstore-api: the exposed surface of a model (U01). `Api.make`
  * names the commands and queries a client may reach; the `Api` carries their
  * RPC group and handlers, served over HTTP by `Api.layerHttp` or one `fetch`
- * from `Api.toWebHandler`.
+ * from `Api.toWebHandler`. `Api.withRequestContext` builds the services the
+ * commands `.uses` (the `Actor`) per request; `Api.clientHttp` and
+ * `Api.clientInProcess` are its typed clients.
  *
  * @module
  */

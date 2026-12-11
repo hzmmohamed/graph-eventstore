@@ -78,7 +78,7 @@ describe("Api.make (U01)", () => {
 		expect(() => untyped(library, { expose: { commands: ["AddBook", "AddBook"] } })).toThrow(
 			'Api: "AddBook" is exposed twice.'
 		)
-		const clash = { ...library, queries: { queries: { AddBook: library.queries.queries.Titles } } }
+		const clash = { ...library, queries: [{ ...library.queries[1], name: "AddBook" }] }
 		expect(() => untyped(clash, { expose: { commands: ["AddBook"], queries: ["AddBook"] } })).toThrow(
 			'Api: "AddBook" is exposed twice.'
 		)

@@ -1,15 +1,17 @@
 /**
  * The library fixture: books and members, a loan of a book to a member, and
  * the rule that a book on loan cannot be loaned again. `ReturnBook` is in the
- * model but no `Api` of the tests exposes it.
+ * model but no `Api` of the tests exposes it. `JoinLibrary` registers the
+ * member running it: it reads the `LibraryActor`.
  */
 import { Effect, Schema as S, Stream } from "effect"
 import {
+	Actor,
 	CommandRegistry,
 	EventRegistry,
 	makeLineageEventFilter,
+	Model,
 	queryKit,
-	QueryRegistry,
 	Requirement,
 } from "graph-eventstore"
 
@@ -25,6 +27,9 @@ export const libraryRegistry = new EventRegistry()
 	.add("BookReturned", { payload: S.Struct({}), backlinks: { loan: "BookLoaned" } })
 
 const empty = new CommandRegistry(libraryRegistry)
+
+/** Who runs a command of the library: a member, by name. */
+export const LibraryActor = Actor.Service<{ readonly name: string }>()
 
 const BookOnShelf = Requirement.make(empty, {
 	name: "Book on the shelf",
@@ -81,7 +86,21 @@ const ReturnBook = empty
 	)
 	.build()
 
-export const commands = empty.add(AddBook).add(LoanBook).add(ReturnBook)
+const JoinLibrary = empty
+	.defineCommand("JoinLibrary", {})
+	.withInput(S.Struct({}))
+	.emits(["MemberRegistered"])
+	.uses(LibraryActor)
+	.reply(S.Struct({ name: S.String }))
+	.handlerEffect((_input, chain) =>
+		Effect.map(Effect.service(LibraryActor), (actor) => ({
+			chain: chain.add("member", { tag: "MemberRegistered", payload: { name: actor.name }, backlinks: {} }),
+			reply: { name: actor.name },
+		}))
+	)
+	.build()
+
+export const commands = empty.add(AddBook).add(LoanBook).add(ReturnBook).add(JoinLibrary)
 
 const { Query, Filter, Id } = queryKit(libraryRegistry)
 
@@ -97,6 +116,8 @@ const Titles = Query.make("Titles", {
 	fold: (f) => f.list((event) => event.payload.title),
 })
 
-export const queries = QueryRegistry.make(libraryRegistry).add(LoansOf).add(Titles)
-
-export const library = { registry: libraryRegistry, commands, queries }
+export const library = Model.make("Library", {
+	registry: libraryRegistry,
+	commands,
+	queries: [LoansOf, Titles],
+})
