@@ -1,0 +1,59 @@
+name: Alchemy canary
+
+# Tells within a week when Alchemy breaks graph-eventstore-alchemy (L04; docs/architecture/alchemy-integration.md
+# §4.2). Installs `alchemy` at the requested version (default `latest`) into the package, then type-checks it
+# (src/internal/alchemy.ts re-exports the pinned symbol list, so a renamed or removed symbol fails here), builds it
+# and runs its tests: the dev-mode smoke (src/test/alchemy.test.ts loads every pinned symbol; `GraphTest.stack`
+# joins it with L14). No cloud account. A green run on a new version is a row for COMPATIBILITY.md.
+# Also runs on pull requests that touch the package or this file, against the pinned version.
+on:
+  schedule:
+    # Mondays 06:17 UTC.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      alchemy:
+        description: "alchemy version or dist-tag to test"
+        required: false
+        default: latest
+  pull_request:
+    paths:
+      - .github/workflows/alchemy-canary.yml
+      - packages/graph-eventstore-alchemy/**
+
+concurrency:
+  group: alchemy-canary-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+
+jobs:
+  canary:
+    name: canary (alchemy@${{ github.event_name == 'pull_request' && 'pinned' || inputs.alchemy || 'latest' }})
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: install alchemy@${{ inputs.alchemy || 'latest' }}
+        if: github.event_name != 'pull_request'
+        # Outside the pinned peer range on purpose: pnpm only warns about the peer.
+        run: pnpm --filter graph-eventstore-alchemy add --save-dev "alchemy@${{ inputs.alchemy || 'latest' }}"
+      - name: alchemy and effect versions
+        run: |
+          node -p '"alchemy " + require("./packages/graph-eventstore-alchemy/node_modules/alchemy/package.json").version' \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          node -p '"effect " + require("./packages/graph-eventstore-alchemy/node_modules/effect/package.json").version' \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: pnpm --filter graph-eventstore-alchemy typecheck
+      - run: pnpm --filter graph-eventstore-alchemy build
+      - run: pnpm --filter graph-eventstore-alchemy test
+      - run: pnpm alchemy-imports
