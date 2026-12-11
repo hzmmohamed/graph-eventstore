@@ -12,10 +12,8 @@ import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventStore } from "../../GraphEventStoreClient.js"
 import * as Queries from "../../Queries.js"
 import { queryKit } from "../../Query.js"
-import { Sequenced } from "../../Sequenced.js"
 import { BOOK, libraryRegistry, MARY } from "./libraryRegistry.js"
 
-import type { SequenceNumber } from "../../GraphEventStoreClient.js"
 import type { EventIdBrand } from "../../GraphNode.js"
 import type { ConformanceStore } from "./store.js"
 
@@ -55,7 +53,6 @@ const LoanTimes = Query.make("LoanTimes", {
 })
 
 const T0 = 1_700_000_000_000
-const upTo = (sequence: number) => Sequenced.of(sequence as SequenceNumber)
 const at = (ms: number) => DateTime.makeUnsafe(ms)
 
 /**
@@ -89,7 +86,8 @@ const seed = Effect.gen(function* () {
 		)
 	const later = yield* loan(namedIds.book1, T0 + 2_000)
 	const earlier = yield* loan(namedIds.book1, T0 + 1_000)
-	const beforeReturn = yield* store.getLatestSequenceNumber
+	// The head as a position, before the return: an empty context's `at`.
+	const beforeReturn = (yield* store.captureContext({})).at
 	yield* store.append(
 		DraftEventChain.create(libraryRegistry).add({
 			tag: "BookReturned",
@@ -107,11 +105,11 @@ export const describeQueryContract = (subject: ConformanceStore) =>
 		it.effect("OpenLoans answers the same on every store, with the store head as its frontier", () =>
 			Effect.gen(function* () {
 				const s = yield* seed
-				const head = yield* Effect.flatMap(EventStore, (store) => store.getLatestSequenceNumber)
+				const head = (yield* Effect.flatMap(EventStore, (store) => store.captureContext({}))).at
 
 				const one = yield* Queries.run(OpenLoans, { book: s.book1 })
 				expect(one.value).toEqual([s.later])
-				expect(one.frontier).toEqual(upTo(head))
+				expect(one.frontier).toEqual(head)
 
 				const two = yield* Queries.run(OpenLoans, { book: s.book2 })
 				expect(two.value).toHaveLength(1)
@@ -127,10 +125,10 @@ export const describeQueryContract = (subject: ConformanceStore) =>
 				const asOf = yield* Queries.run(
 					OpenLoans,
 					{ book: s.book1 },
-					{ upTo: upTo(s.beforeReturn) }
+					{ upTo: s.beforeReturn }
 				)
 				expect(asOf.value).toEqual([s.earlier, s.later])
-				expect(asOf.frontier).toEqual(upTo(s.beforeReturn))
+				expect(asOf.frontier).toEqual(s.beforeReturn)
 			}).pipe(Effect.provide(subject.layer(libraryRegistry)))
 		)
 
@@ -141,7 +139,7 @@ export const describeQueryContract = (subject: ConformanceStore) =>
 				expect((yield* Queries.run(LoanCount, { book: s.book2 })).value).toBe(1)
 				expect((yield* Queries.run(EverLoaned, { book: s.book2 })).value).toBe(true)
 				expect(
-					(yield* Queries.run(EverLoaned, { book: s.book2 }, { upTo: upTo(s.beforeReturn) }))
+					(yield* Queries.run(EverLoaned, { book: s.book2 }, { upTo: s.beforeReturn }))
 						.value
 				).toBe(false)
 			}).pipe(Effect.provide(subject.layer(libraryRegistry)))

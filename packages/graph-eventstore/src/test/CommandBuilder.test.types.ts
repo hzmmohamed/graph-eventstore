@@ -16,7 +16,7 @@ import { stressRegistry } from "./fixtures.js"
 import type { CommandSuccess } from "../CommandBuilder.js"
 import type { EventStore } from "../GraphEventStoreClient.js"
 import type { EventIdBrand } from "../GraphNode.js"
-import type { Sequenced } from "../Sequenced.js"
+import type { Position } from "../Position.js"
 
 const registry = new CommandRegistry(stressRegistry)
 
@@ -63,7 +63,7 @@ declare const success: Extract<
 	{ _tag: "Success" }
 >["success"]
 const orgId: EventIdBrand<"Organization"> = success.namedIds.org
-const position: Sequenced = success.position
+const position: Position = success.position
 const noReply: undefined = success.reply
 // @ts-expect-error -- the chain names no "project" node
 void success.namedIds.project
