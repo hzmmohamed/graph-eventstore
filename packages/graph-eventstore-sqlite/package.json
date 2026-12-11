@@ -1,6 +1,6 @@
 {
 	"name": "graph-eventstore-sqlite",
-	"version": "0.1.0",
+	"version": "0.0.0",
 	"type": "module",
 	"description": "The SQLite store of graph-eventstore: the store layer over @effect/sql-sqlite-node.",
 	"license": "MIT",

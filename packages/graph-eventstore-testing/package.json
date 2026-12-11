@@ -1,6 +1,6 @@
 {
 	"name": "graph-eventstore-testing",
-	"version": "0.1.0",
+	"version": "0.0.0",
 	"type": "module",
 	"description": "Test kit for graph-eventstore: the store conformance suite as a function of a store layer, the differential test against the memory store, the library fixture, and the laws (histories, orders, the command explorer, rules, replicas, store laws).",
 	"license": "MIT",

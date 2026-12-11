@@ -1,6 +1,6 @@
 {
 	"name": "graph-eventstore",
-	"version": "0.1.0",
+	"version": "0.0.0",
 	"type": "module",
 	"description": "Entity-less event sourcing over a graph event store: content-addressed events, DAG backlinks, declarative commands with payload requirements, and an in-memory store; the Postgres and SQLite stores are graph-eventstore-postgres and graph-eventstore-sqlite. Built with Effect-TS.",
 	"keywords": [

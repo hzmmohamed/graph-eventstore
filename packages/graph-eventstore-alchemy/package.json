@@ -1,6 +1,6 @@
 {
 	"name": "graph-eventstore-alchemy",
-	"version": "0.1.0",
+	"version": "0.0.0",
 	"type": "module",
 	"description": "Alchemy resources and Layers for graph-eventstore: the only package that imports Alchemy (DR-09, DR-16).",
 	"license": "MIT",

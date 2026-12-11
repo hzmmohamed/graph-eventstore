@@ -1,6 +1,6 @@
 {
 	"name": "graph-eventstore-postgres",
-	"version": "0.1.0",
+	"version": "0.0.0",
 	"type": "module",
 	"description": "The Postgres store of graph-eventstore: the store, reader and writer layers over @effect/sql-pg, with LISTEN/NOTIFY delivery and filters compiled to SQL.",
 	"license": "MIT",

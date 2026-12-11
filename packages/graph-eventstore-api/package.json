@@ -1,6 +1,6 @@
 {
 	"name": "graph-eventstore-api",
-	"version": "0.1.0",
+	"version": "0.0.0",
 	"type": "module",
 	"description": "The exposed surface of a graph-eventstore model: an RPC group of its exposed commands and queries, served as one HTTP app.",
 	"license": "MIT",

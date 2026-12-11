@@ -1,6 +1,6 @@
 {
 	"name": "json-logic-effect",
-	"version": "0.1.0",
+	"version": "0.0.0",
 	"type": "module",
 	"description": "JSONLogic implementation in TypeScript with helpers using effect schema",
 	"keywords": [
