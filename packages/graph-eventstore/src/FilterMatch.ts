@@ -54,8 +54,9 @@ export interface MatchableEvent {
 	readonly ancestors: ReadonlyArray<string>
 	/**
 	 * The event's materialised `backlink_paths`, for role paths (`via`).
-	 * Absent where a store keeps none (SQLite until T23): a role path then
-	 * matches as path-free lineage, a superset.
+	 * Absent where a store keeps none (an event the memory store holds
+	 * without materialised paths): a role path then matches as path-free
+	 * lineage, a superset.
 	 */
 	readonly backlinkPaths?: Readonly<Record<string, unknown>>
 }

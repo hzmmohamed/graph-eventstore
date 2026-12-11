@@ -38,7 +38,7 @@ export const lineageConditions = (
 
 /**
  * Every ancestor id a leaf names, whatever its path: what a store that cannot
- * yet match role paths (the SQL stores until T23) narrows by, a superset.
+ * yet match role paths (Postgres until T23's half, PR40) narrows by, a superset.
  */
 export const lineageIds = (
 	tracesTo: Readonly<Record<string, LineageIds | undefined>>
