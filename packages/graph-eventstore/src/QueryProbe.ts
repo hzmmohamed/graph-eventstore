@@ -1,10 +1,13 @@
 /**
  * Calling a query's sources with parameters generated from its `params`
- * schema by fixed seeds, as `Footprint.of` probes commands. `Model.make`
- * reads the tags the probes select; `Deployment.manifest` hashes their shape.
+ * schema by fixed seeds, as `Footprint.of` probes commands. `Model.make` and
+ * `Footprint.of(rule)` read the tags the probes select ({@link sourceTags});
+ * `Deployment.manifest` hashes their shape.
  * Not part of the public surface.
  */
 import { Arbitrary, Effect, Exit, Option, Schema } from "effect"
+
+import { leavesOf } from "./FilterLeaves.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { FilterExpr } from "./LineageEventFilter.js"
@@ -40,3 +43,9 @@ export const probeSources = (query: AnyQuery): Option.Option<ReadonlyArray<Probe
 	}
 	return probes.length > 0 ? Option.some(probes) : Option.none()
 }
+
+/** The tags a query's sources select across its probes, sorted; `none` when no probe reached them. */
+export const sourceTags = (query: AnyQuery): Option.Option<ReadonlyArray<string>> =>
+	Option.map(probeSources(query), (probes) =>
+		[...new Set(probes.flatMap((probe) => leavesOf(probe.sources).map((leaf) => leaf.eventTag)))].sort()
+	)

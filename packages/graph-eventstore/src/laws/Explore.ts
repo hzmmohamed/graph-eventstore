@@ -42,13 +42,14 @@
  *
  * @module
  */
-import { Arbitrary, Clock, DateTime, Effect, Layer, Option, Result, Schema, SchemaAST, Stream } from "effect"
+import { Arbitrary, Clock, DateTime, Effect, Layer, Option, Result, Schema, Stream } from "effect"
 
 import { isCanonicalValue } from "../EventHash.js"
 import { filterMatcher } from "../FilterMatch.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
+import { eventIdFields } from "../StoreSchemas.js"
 
 import type { RequirementViolation } from "../CommandBuilder.js"
 import type { AnyCommandDefinition } from "../CommandRegistry.js"
@@ -248,8 +249,6 @@ const fixedClock = (time: number) => {
 // Inputs
 // ============================================================================
 
-const ID_FIELD = /^ExistsInStore\((.+)\)$/
-
 interface CommandModel {
 	readonly command: AnyCommandDefinition
 	/** Event-id field → tag. */
@@ -269,11 +268,7 @@ const REDRAW_STRIDE = 1_000_003
 const modelOf = (command: AnyCommandDefinition, inputs: CommandInputs = {}) =>
 	Effect.gen(function* () {
 		const fields = fieldsOf(command)
-		const detected = Object.entries(fields).flatMap(([key, field]) => {
-			const identifier = SchemaAST.resolve(field.ast)?.identifier
-			const match = typeof identifier === "string" ? ID_FIELD.exec(identifier) : null
-			return match === null ? [] : [[key, match[1]!] as const]
-		})
+		const detected = eventIdFields(command.inputSchema as Schema.Top)
 		const ids = Object.entries({ ...Object.fromEntries(detected), ...inputs.ids })
 		const fixed = Object.entries(inputs.values ?? {})
 		const taken = new Set([...ids.map(([key]) => key), ...fixed.map(([key]) => key)])

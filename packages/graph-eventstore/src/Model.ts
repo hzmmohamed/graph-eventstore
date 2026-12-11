@@ -39,9 +39,8 @@
 import { Data, Option } from "effect"
 
 import { CommandRegistry } from "./CommandRegistry.js"
-import { leavesOf } from "./FilterLeaves.js"
 import { queryKit } from "./Query.js"
-import { probeSources } from "./QueryProbe.js"
+import { sourceTags } from "./QueryProbe.js"
 import * as Requirement from "./Requirement.js"
 import { bindingOf } from "./RuleParams.js"
 
@@ -249,12 +248,6 @@ export interface Model<
 	readonly warnings: ReadonlyArray<ModelWarning>
 }
 
-/** The tags a query's sources select across its probes, sorted; `none` when no probe reached them. */
-const probeTags = (query: AnyQuery): Option.Option<ReadonlyArray<string>> =>
-	Option.map(probeSources(query), (probes) =>
-		[...new Set(probes.flatMap((probe) => leavesOf(probe.sources).map((leaf) => leaf.eventTag)))].sort()
-	)
-
 /**
  * Makes a model and checks it. Throws {@link ModelInvalid} when a command
  * emits, or a query selects, a tag not in `registry`, when a query name is
@@ -306,7 +299,7 @@ export const make = <
 		if (seen.has(query.name)) problems.push({ _tag: "DuplicateQueryName", query: query.name })
 		seen.add(query.name)
 
-		const probed = probeTags(query)
+		const probed = sourceTags(query)
 		if (Option.isNone(probed))
 			warnings.push({
 				_tag: "QuerySourcesUnprobed",
@@ -339,7 +332,7 @@ export const make = <
 		if (ruleNames.has(rule.name)) problems.push({ _tag: "DuplicateRuleName", rule: rule.name })
 		ruleNames.add(rule.name)
 
-		const probed = probeTags(rule.over)
+		const probed = sourceTags(rule.over)
 		if (Option.isNone(probed))
 			warnings.push({
 				_tag: "RuleSourcesUnprobed",
