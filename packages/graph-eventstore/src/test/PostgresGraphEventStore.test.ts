@@ -1,17 +1,18 @@
 import { SqlClient, Statement } from "effect/sql"
 import { expect, it } from "@effect/vitest"
-import { Context, DateTime, Effect, Exit, Result, Layer, Stream } from "effect"
+import { Context, DateTime, Effect, Exit, Result, Layer, Schema as S, SchemaTransformation, Stream } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
+import { EventRegistry } from "../EventRegistry.js"
 import { EventStore, UndecodableEvent } from "../GraphEventStoreClient.js"
 import {
 	payloadFieldIndexOf,
 	PostgresReaderLayer,
 	PostgresStoreLayer,
 	PostgresWriterLayer,
-	tagLineageCondition,
 	tagLineageIndexOf,
 } from "../GraphEventStoreClientPostgres.js"
+import { tagLineageCondition } from "../PostgresFilterSql.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { stressRegistry } from "./fixtures.js"
 import { describePg, MainTestLayer, pgLayer, TestSqlLayer, truncate } from "./postgresFixtures.js"
@@ -311,9 +312,55 @@ describePg("PostgresGraphEventStore concurrency", () => {
 	)
 })
 
+// T23: `subscribe` matches what is stored, as `queryStream` does: a payload
+// predicate sees the stored (encoded) payload, not the decoded one.
+const casedRegistry = new EventRegistry()
+	.add("Code", {
+		domain: "Test",
+		payload: S.Struct({
+			code: S.String.pipe(
+				S.decodeTo(
+					S.String,
+					SchemaTransformation.transform({
+						decode: (s) => s.toUpperCase(),
+						encode: (s) => s.toLowerCase(),
+					})
+				)
+			),
+		}),
+		backlinks: {},
+	})
+	.seal()
+
+describePg("subscribe matches the stored payload", () => {
+	it.live("an event selected by queryStream is delivered by subscribe", () =>
+		Effect.gen(function* () {
+			const store = yield* EventStore
+			const append = (code: string) =>
+				store.append(
+					DraftEventChain.create(casedRegistry).add({ tag: "Code", payload: { code }, backlinks: {} })
+				)
+			yield* append("ABC")
+			yield* append("XYZ")
+			// Stored lower case: the predicate is over the stored form.
+			const filter = makeLineageEventFilter(casedRegistry, "Code", {
+				payload: { "==": [{ var: "code" }, "abc"] },
+			})
+			const read = Array.from(
+				yield* store.queryStream(filter).pipe(Effect.flatMap(Stream.runCollect))
+			).map((e) => e.payload.code)
+			expect(read).toEqual(["ABC"])
+			const stream = yield* store.subscribe(filter)
+			const delivered = yield* Stream.runCollect(Stream.take(stream, 1)).pipe(
+				Effect.timeout("3 seconds")
+			)
+			expect(Array.from(delivered).map((d) => d.event.payload.code)).toEqual(["ABC"])
+		}).pipe(Effect.scoped, Effect.provide(postgresTestLayer("stored_payload_events")(casedRegistry)))
+	)
+})
+
 /** Postgres's divergences from the contract today (`docs/architecture/module-analysis.md` §2). */
-// T23: role paths wait on the Postgres filter compiler (PR40).
-const POSTGRES_BUGS = ["B1", "B2", "B4", "B38", "T23"] as const
+const POSTGRES_BUGS = ["B1"] as const
 
 // Every case on one table: each case's layer empties it when it builds.
 describePg("Postgres store contracts", () => {
