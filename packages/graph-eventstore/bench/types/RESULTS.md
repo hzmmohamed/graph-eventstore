@@ -11,15 +11,16 @@ it is the only style whose cost does not grow faster than the registry:
 
 | 600 events, 454 commands | Whole program | Per command | Last domain's file |
 |---|---:|---:|---:|
-| chained `.add` (today), one registry | 18.0 s | 33 ms | 5.6 s |
-| chained `.add`, modules | 6.1 s | 10 ms | 2.3 s |
-| object literal, one registry | 7.4 s | 14 ms | 2.0 s |
-| **object literal, modules** | **2.8 s** | **4.6 ms** | **1.1 s** |
+| chained `.add` (today), one registry | 19.3 s | 35 ms | 5.9 s |
+| chained `.add`, modules | 7.5 s | 13 ms | 2.7 s |
+| object literal, one registry | 9.3 s | 18 ms | 2.4 s |
+| **object literal, modules** | **3.0 s** | **4.9 ms** | **1.2 s** |
 | class per event, one registry | does not compile (TS2589) | — | — |
-| class per event, modules | 2.1 s | 2.8 ms | 1.0 s |
+| class per event, modules | 2.4 s | 3.3 ms | 1.1 s |
 
-(Per command: whole program minus the registry alone, over the commands. Today's chain checks 2.5 times slower
-than the literal at 600 events and 1.7 times at 300, and 6.4 times slower than literal modules at 600.) The class style as modules is a little faster still, but in
+(Per command: whole program minus the registry alone, over the commands. Today's chain checks 2.1 times slower
+than the literal at 600 events and 2.2 times at 300, and 6.5 times slower than literal modules at 600; in
+instantiations, which do not vary between runs, the chain does 8.9 times the literal's work at 600.) The class style as modules is a little faster still, but in
 one registry it fails at 600 tags with "type instantiation is excessively deep" in a command file, and modules
 should stay an option, not a requirement for a large registry; it also makes every backlink an import, so the
 domain graph has to be acyclic at the file level before any module exists. The literal style's one cost is that a
@@ -27,7 +28,7 @@ commutativity rule cannot sit inside the literal (its type is not known while th
 a second step, `.addRules(tag, (path, rule) => …)`, typed by the finished registry.
 
 The realistic model costs more than the harness's three-field one: today's chain at 600 events took 11.3 s in
-[`type-cost-harness.md`](../../../../docs/architecture/composable-registries/type-cost-harness.md) and 18.0 s here,
+[`type-cost-harness.md`](../../../../docs/architecture/composable-registries/type-cost-harness.md) and 19.3 s here,
 with realistic payloads, revisions and commutativity rules (finding B-16).
 
 **DR-03 (`EventStore.for(registry)`): confirmed.** A kit typed once by its registry (`Model.kit(registry)`) costs
@@ -60,15 +61,16 @@ definition style", and a runtime check is named only where the literal style its
 
 Both fold forms infer the event as the union of the sources' tags, and both reject a tag outside the sources
 (probed). The literal-modules leaf and folds sit at the line (1.95–2.04×) only because a module's command file is
-cheap to begin with (0.65 s); in absolute terms they add 0.05–0.10 s for 26 uses.
+cheap to begin with (852k instantiations); in absolute terms they add 80–100k instantiations for 26 uses.
 
 ## Composition (R05)
 
-- **Modules against one registry:** at 600 events the whole program checks 2.6–2.9× faster as modules in both styles
-  that compile in one registry (chained 18.0 → 6.1 s, literal 7.4 → 2.8 s), and one domain's command file 2.4× (chained) and 1.9×
+- **Modules against one registry:** at 600 events the whole program checks 2.6–3.1× faster as modules in both styles
+  that compile in one registry (chained 19.3 → 7.5 s, literal 9.3 → 3.0 s), and one domain's command file 2.2× (chained) and 2.0×
   (literal) faster.
-- **The merge step alone** costs 0.05 s at 600 events for chained modules and nothing measurable for the other two
-  (`mergeModules` intersects the modules' own events, whose keys are disjoint).
+- **The merge step alone** is within run-to-run noise in every style (at most ±0.05 s); it adds 31k instantiations
+  at 600 events for chained modules and about 1k for the other two (`mergeModules` intersects the modules' own
+  events, whose keys are disjoint).
 - **One commutativity rule and one lineage filter across an import:** in every fixture (rules whose last step is an
   imported tag, the `actor` paths; `consumer.ts` filters by an imported tag); the probes check that a tag another
   module did not export to this one is an error in the module and visible on the merged registry, and that a
@@ -79,7 +81,7 @@ cheap to begin with (0.65 s); in absolute terms they add 0.05–0.10 s for 26 us
 - **The parametrised module of composable-registries §3.3** does not compile as sketched: `defineModule(groups,
   use(m, subjects))` with a generic `subjects` fails with TS2322 (the generic tags are not provably visible). A
   helper that types the imports as a plain `Pick` (`moduleOver(groups, m, subjects)` in `compose.ts`) compiles,
-  keeps `subject` a union of exactly the caller's tags (probed), and checks in 0.72 s. R06 should ship that form.
+  keeps `subject` a union of exactly the caller's tags (probed), and checks in 0.74 s. R06 should ship that form.
 - **Declaration emit:** a module's `.d.ts` is larger than the merged registry's (chained 497 KB against 397 KB,
   literal 293 KB against 223 KB, at 300 events) because it inlines the events it imports; the literal's are the
   smallest of the two styles that inline. The class style's registry `.d.ts` is 1–2 KB: it names the classes, whose
@@ -94,7 +96,7 @@ cheap to begin with (0.65 s); in absolute terms they add 0.05–0.10 s for 26 us
 ## Limits
 
 - One synthetic model, one seed, one machine; the slope matters more than any one figure. Check times of the
-  same case vary by up to about 20% between runs on this laptop (compare the `norev` and `seam` rows' time and
+  same case vary by up to about 30% between runs on this laptop (compare the `norev` and `seam` rows' time and
   instantiation ratios); instantiation counts do not vary and are the basis of the budget.
 - The literal and class styles and every target-API type are prototypes (`styles.ts`, `shapes.ts`), built on
   today's `EventRegistry` type so that commands and filters are today's. Their run-time halves are stubs.
@@ -105,7 +107,7 @@ cheap to begin with (0.65 s); in absolute terms they add 0.05–0.10 s for 26 us
 ## Numbers
 
 <!-- results:begin -->
-Machine: 12th Gen Intel(R) Core(TM) i7-12700H, 20 cores, 31 GB. `tsgo` Version 7.0.0-dev.20260707.2. Median of 3 single-threaded runs. Floor (a file importing only the library and `effect`): 0.32 s check, 433k instantiations, 193 MB.
+Machine: 12th Gen Intel(R) Core(TM) i7-12700H, 20 cores, 31 GB. `tsgo` Version 7.0.0-dev.20260707.2. Median of 3 single-threaded runs. Floor (a file importing only the library and `effect`): 0.32 s check, 415k instantiations, 187 MB.
 
 ### Probes
 
@@ -124,38 +126,38 @@ Check time in seconds; instantiations in thousands; memory in MB. *Whole* is eve
 
 | Style | Form | Events | Whole (s) | Whole inst. | Whole MB | Domain (s) | Domain inst. | Domain MB | Events (s) | Events inst. |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| chained | one | 100 | 0.79 | 1,570k | 237 | 0.56 | 866k | 225 | 0.41 | 567k |
-| chained | modules | 100 | 0.66 | 1,315k | 240 | 0.53 | 915k | 227 | 0.44 | 649k |
-| literal | one | 100 | 0.64 | 773k | 241 | 0.51 | 673k | 230 | 0.39 | 557k |
-| literal | modules | 100 | 0.57 | 742k | 236 | 0.47 | 633k | 222 | 0.40 | 561k |
-| classes | one | 100 | 0.72 | 1,062k | 241 | 0.54 | 915k | 229 | 0.41 | 568k |
-| classes | modules | 100 | 0.56 | 844k | 242 | 0.48 | 667k | 226 | 0.41 | 569k |
-| chained | one | 300 | 3.90 | 8,867k | 346 | 1.46 | 2,194k | 307 | 1.03 | 1,198k |
-| chained | modules | 300 | 2.17 | 5,425k | 318 | 1.06 | 2,146k | 272 | 0.80 | 1,361k |
-| literal | one | 300 | 2.27 | 1,611k | 320 | 0.94 | 1,019k | 281 | 0.58 | 763k |
-| literal | modules | 300 | 1.24 | 1,284k | 302 | 0.65 | 869k | 251 | 0.54 | 776k |
-| classes | one | 300 | 1.97 | 4,039k | 320 | 1.13 | 3,037k | 280 | 0.54 | 796k |
-| classes | modules | 300 | 1.08 | 1,790k | 323 | 0.63 | 934k | 266 | 0.54 | 803k |
-| chained | one | 600 | 18.04 | 32,572k | 602 | 5.63 | 6,452k | 514 | 3.03 | 2,946k |
-| chained | modules | 600 | 6.14 | 19,029k | 453 | 2.34 | 6,376k | 355 | 1.42 | 3,216k |
-| literal | one | 600 | 7.36 | 3,652k | 442 | 2.04 | 1,680k | 358 | 0.83 | 1,089k |
-| literal | modules | 600 | 2.84 | 2,178k | 400 | 1.10 | 1,279k | 299 | 0.77 | 1,107k |
-| classes | one | 600 | 6.38 (**TS2589**) | 11,818k | 443 | 2.61 (**TS2589**) | 7,246k | 354 | 0.78 | 1,157k |
-| classes | modules | 600 | 2.08 | 3,567k | 446 | 0.96 | 1,486k | 326 | 0.81 | 1,166k |
+| chained | one | 100 | 0.84 | 1,554k | 231 | 0.63 | 850k | 219 | 0.46 | 551k |
+| chained | modules | 100 | 0.76 | 1,299k | 235 | 0.61 | 899k | 221 | 0.44 | 633k |
+| literal | one | 100 | 0.71 | 757k | 236 | 0.52 | 656k | 224 | 0.40 | 541k |
+| literal | modules | 100 | 0.59 | 726k | 230 | 0.48 | 617k | 216 | 0.41 | 545k |
+| classes | one | 100 | 0.68 | 1,045k | 236 | 0.55 | 899k | 223 | 0.41 | 551k |
+| classes | modules | 100 | 0.61 | 827k | 236 | 0.51 | 651k | 221 | 0.43 | 553k |
+| chained | one | 300 | 5.34 | 8,850k | 341 | 1.71 | 2,177k | 300 | 1.03 | 1,181k |
+| chained | modules | 300 | 2.15 | 5,409k | 313 | 1.01 | 2,130k | 265 | 0.74 | 1,345k |
+| literal | one | 300 | 2.44 | 1,595k | 315 | 0.96 | 1,003k | 276 | 0.57 | 747k |
+| literal | modules | 300 | 1.27 | 1,268k | 296 | 0.69 | 852k | 246 | 0.59 | 760k |
+| classes | one | 300 | 2.31 | 4,022k | 315 | 1.28 | 3,021k | 275 | 0.58 | 780k |
+| classes | modules | 300 | 1.26 | 1,774k | 317 | 0.71 | 918k | 258 | 0.62 | 786k |
+| chained | one | 600 | 19.27 | 32,556k | 596 | 5.88 | 6,436k | 508 | 3.38 | 2,930k |
+| chained | modules | 600 | 7.48 | 19,013k | 447 | 2.68 | 6,360k | 350 | 1.55 | 3,200k |
+| literal | one | 600 | 9.28 | 3,636k | 437 | 2.44 | 1,664k | 353 | 0.91 | 1,073k |
+| literal | modules | 600 | 2.98 | 2,162k | 395 | 1.22 | 1,263k | 294 | 0.78 | 1,090k |
+| classes | one | 600 | 8.53 (**TS2589**) | 11,802k | 438 | 3.16 (**TS2589**) | 7,229k | 348 | 0.87 | 1,140k |
+| classes | modules | 600 | 2.38 | 3,551k | 441 | 1.11 | 1,470k | 320 | 0.89 | 1,150k |
 
 The merge step alone (modules): events with the merge against every module without it.
 
 | Style | Events | Modules only (s) | With merge (s) | Merge (s) | Merge inst. |
 |---|---:|---:|---:|---:|---:|
-| chained | 100 | 0.43 | 0.44 | 0.01 | 5k |
-| literal | 100 | 0.40 | 0.40 | 0.01 | 0k |
-| classes | 100 | 0.41 | 0.41 | -0.00 | 0k |
-| chained | 300 | 0.79 | 0.80 | 0.01 | 15k |
-| literal | 300 | 0.54 | 0.54 | 0.00 | 1k |
-| classes | 300 | 0.54 | 0.54 | 0.00 | 1k |
-| chained | 600 | 1.37 | 1.42 | 0.05 | 31k |
-| literal | 600 | 0.77 | 0.77 | 0.00 | 1k |
-| classes | 600 | 0.86 | 0.81 | -0.05 | 1k |
+| chained | 100 | 0.47 | 0.44 | -0.03 | 5k |
+| literal | 100 | 0.41 | 0.41 | -0.01 | 0k |
+| classes | 100 | 0.45 | 0.43 | -0.02 | 0k |
+| chained | 300 | 0.73 | 0.74 | 0.01 | 15k |
+| literal | 300 | 0.57 | 0.59 | 0.03 | 1k |
+| classes | 300 | 0.59 | 0.62 | 0.03 | 1k |
+| chained | 600 | 1.59 | 1.55 | -0.04 | 31k |
+| literal | 600 | 0.83 | 0.78 | -0.05 | 1k |
+| classes | 600 | 0.83 | 0.89 | 0.05 | 1k |
 
 ### Features and API shapes (300 events, last domain)
 
@@ -163,88 +165,88 @@ One use per command of the last domain, in a file typed like its commands. *Cost
 
 | Style | Form | Feature | Uses | Check (s) | Inst. | Cost ratio, time | Cost ratio, inst. | Within budget |
 |---|---|---|---:|---:|---:|---:|---:|---|
-| chained | one | leaf5 | 26 | 2.08 | 4,758k | 2.43× | 3.57× | **no** |
-| chained | one | relation | 16 | 1.50 | 2,297k | 1.10× | 1.10× | yes |
-| chained | one | pathref | 7 | 1.59 | 2,266k | 1.30× | 1.07× | yes |
-| chained | one | ghosts | 26 | 1.51 | 2,256k | 1.12× | 1.06× | yes |
-| chained | one | foldkit | 26 | 2.18 | 4,524k | 2.65× | 3.34× | **no** |
-| chained | one | curried | 26 | 2.07 | 4,584k | 2.40× | 3.40× | **no** |
-| chained | one | kit | 26 | 2.06 | 4,460k | 2.39× | 3.28× | **no** |
-| chained | one | free | 26 | 2.03 | 4,199k | 2.31× | 3.01× | **no** |
-| chained | modules | leaf5 | 26 | 1.38 | 4,442k | 2.10× | 3.87× | **no** |
-| chained | modules | relation | 16 | 0.99 | 2,194k | 0.77× | 1.06× | yes |
-| chained | modules | pathref | 7 | 1.12 | 2,165k | 1.22× | 1.02× | yes |
-| chained | modules | ghosts | 26 | 1.08 | 2,156k | 1.05× | 1.01× | yes |
-| chained | modules | foldkit | 26 | 1.45 | 4,229k | 2.35× | 3.60× | **no** |
-| chained | modules | curried | 26 | 1.34 | 4,283k | 2.00× | 3.67× | **no** |
-| chained | modules | kit | 26 | 1.32 | 4,170k | 1.91× | 3.53× | **no** |
-| chained | modules | free | 26 | 1.27 | 3,933k | 1.74× | 3.23× | **no** |
-| literal | one | leaf5 | 26 | 0.92 | 1,065k | 0.94× | 1.18× | yes |
-| literal | one | relation | 16 | 0.89 | 1,022k | 0.86× | 1.01× | yes |
-| literal | one | pathref | 7 | 0.90 | 1,021k | 0.88× | 1.01× | yes |
-| literal | one | ghosts | 26 | 0.89 | 1,023k | 0.86× | 1.01× | yes |
-| literal | one | foldkit | 26 | 0.97 | 1,065k | 1.08× | 1.18× | yes |
-| literal | one | curried | 26 | 0.95 | 1,064k | 1.03× | 1.18× | yes |
-| literal | one | kit | 26 | 0.98 | 1,063k | 1.12× | 1.17× | yes |
-| literal | one | free | 26 | 0.94 | 1,062k | 1.01× | 1.17× | yes |
-| literal | modules | leaf5 | 26 | 0.70 | 965k | 1.50× | 2.04× | **no** |
-| literal | modules | relation | 16 | 0.66 | 873k | 1.14× | 1.04× | yes |
-| literal | modules | pathref | 7 | 0.65 | 872k | 1.03× | 1.03× | yes |
-| literal | modules | ghosts | 26 | 0.66 | 872k | 1.10× | 1.04× | yes |
-| literal | modules | foldkit | 26 | 0.73 | 960k | 1.70× | 1.98× | yes |
-| literal | modules | curried | 26 | 0.72 | 961k | 1.66× | 1.99× | yes |
-| literal | modules | kit | 26 | 0.72 | 957k | 1.63× | 1.95× | yes |
-| literal | modules | free | 26 | 0.71 | 951k | 1.59× | 1.89× | yes |
-| classes | one | leaf5 | 26 | 1.19 | 3,166k | 1.09× | 1.06× | yes |
-| classes | one | relation | 16 | 1.14 | 3,099k | 1.01× | 1.03× | yes |
-| classes | one | pathref | 7 | 1.14 | 3,113k | 1.01× | 1.03× | yes |
-| classes | one | ghosts | 26 | 1.15 | 3,158k | 1.02× | 1.05× | yes |
-| classes | one | foldkit | 26 | 1.21 | 3,197k | 1.13× | 1.07× | yes |
-| classes | one | curried | 26 | 1.18 | 3,151k | 1.07× | 1.05× | yes |
-| classes | one | kit | 26 | 1.21 | 3,196k | 1.12× | 1.07× | yes |
-| classes | one | free | 26 | 1.20 | 3,223k | 1.12× | 1.08× | yes |
-| classes | modules | leaf5 | 26 | 0.66 | 990k | 1.38× | 1.42× | yes |
-| classes | modules | relation | 16 | 0.63 | 944k | 1.00× | 1.07× | yes |
-| classes | modules | pathref | 7 | 0.63 | 945k | 0.98× | 1.08× | yes |
-| classes | modules | ghosts | 26 | 0.63 | 951k | 1.00× | 1.13× | yes |
-| classes | modules | foldkit | 26 | 0.68 | 993k | 1.54× | 1.45× | yes |
-| classes | modules | curried | 26 | 0.69 | 982k | 1.66× | 1.36× | yes |
-| classes | modules | kit | 26 | 0.68 | 992k | 1.51× | 1.44× | yes |
-| classes | modules | free | 26 | 0.67 | 995k | 1.44× | 1.46× | yes |
+| chained | one | leaf5 | 26 | 2.10 | 4,742k | 1.58× | 3.57× | **no** |
+| chained | one | relation | 16 | 1.80 | 2,281k | 1.14× | 1.10× | yes |
+| chained | one | pathref | 7 | 1.86 | 2,250k | 1.22× | 1.07× | yes |
+| chained | one | ghosts | 26 | 1.69 | 2,240k | 0.98× | 1.06× | yes |
+| chained | one | foldkit | 26 | 2.20 | 4,508k | 1.72× | 3.34× | **no** |
+| chained | one | curried | 26 | 2.24 | 4,567k | 1.78× | 3.40× | **no** |
+| chained | one | kit | 26 | 2.21 | 4,444k | 1.75× | 3.28× | **no** |
+| chained | one | free | 26 | 2.06 | 4,183k | 1.52× | 3.01× | **no** |
+| chained | modules | leaf5 | 26 | 1.46 | 4,426k | 2.69× | 3.87× | **no** |
+| chained | modules | relation | 16 | 1.36 | 2,178k | 2.29× | 1.06× | yes |
+| chained | modules | pathref | 7 | 1.09 | 2,149k | 1.32× | 1.02× | yes |
+| chained | modules | ghosts | 26 | 1.08 | 2,140k | 1.25× | 1.01× | yes |
+| chained | modules | foldkit | 26 | 1.53 | 4,213k | 2.95× | 3.60× | **no** |
+| chained | modules | curried | 26 | 1.55 | 4,267k | 3.00× | 3.67× | **no** |
+| chained | modules | kit | 26 | 1.51 | 4,154k | 2.88× | 3.53× | **no** |
+| chained | modules | free | 26 | 1.51 | 3,917k | 2.88× | 3.23× | **no** |
+| literal | one | leaf5 | 26 | 1.16 | 1,049k | 1.51× | 1.18× | yes |
+| literal | one | relation | 16 | 1.02 | 1,006k | 1.15× | 1.01× | yes |
+| literal | one | pathref | 7 | 1.10 | 1,005k | 1.35× | 1.01× | yes |
+| literal | one | ghosts | 26 | 1.19 | 1,006k | 1.59× | 1.01× | yes |
+| literal | one | foldkit | 26 | 1.23 | 1,049k | 1.69× | 1.18× | yes |
+| literal | one | curried | 26 | 1.22 | 1,048k | 1.65× | 1.18× | yes |
+| literal | one | kit | 26 | 1.25 | 1,047k | 1.72× | 1.17× | yes |
+| literal | one | free | 26 | 1.20 | 1,046k | 1.61× | 1.17× | yes |
+| literal | modules | leaf5 | 26 | 0.94 | 949k | 3.05× | 2.04× | **no** |
+| literal | modules | relation | 16 | 0.82 | 856k | 2.06× | 1.04× | yes |
+| literal | modules | pathref | 7 | 0.83 | 855k | 2.15× | 1.03× | yes |
+| literal | modules | ghosts | 26 | 0.82 | 856k | 2.02× | 1.04× | yes |
+| literal | modules | foldkit | 26 | 0.90 | 944k | 2.67× | 1.98× | yes |
+| literal | modules | curried | 26 | 0.92 | 945k | 2.81× | 1.99× | yes |
+| literal | modules | kit | 26 | 0.97 | 941k | 3.29× | 1.95× | yes |
+| literal | modules | free | 26 | 1.01 | 935k | 3.59× | 1.88× | yes |
+| classes | one | leaf5 | 26 | 1.49 | 3,150k | 1.29× | 1.06× | yes |
+| classes | one | relation | 16 | 1.46 | 3,082k | 1.25× | 1.03× | yes |
+| classes | one | pathref | 7 | 1.36 | 3,097k | 1.10× | 1.03× | yes |
+| classes | one | ghosts | 26 | 1.36 | 3,142k | 1.11× | 1.05× | yes |
+| classes | one | foldkit | 26 | 1.51 | 3,181k | 1.33× | 1.07× | yes |
+| classes | one | curried | 26 | 1.47 | 3,135k | 1.27× | 1.05× | yes |
+| classes | one | kit | 26 | 1.51 | 3,180k | 1.33× | 1.07× | yes |
+| classes | one | free | 26 | 1.37 | 3,207k | 1.13× | 1.08× | yes |
+| classes | modules | leaf5 | 26 | 0.70 | 974k | 0.91× | 1.42× | yes |
+| classes | modules | relation | 16 | 0.70 | 928k | 0.93× | 1.07× | yes |
+| classes | modules | pathref | 7 | 0.65 | 929k | 0.42× | 1.08× | yes |
+| classes | modules | ghosts | 26 | 0.62 | 935k | 0.05× | 1.13× | yes |
+| classes | modules | foldkit | 26 | 0.68 | 977k | 0.66× | 1.45× | yes |
+| classes | modules | curried | 26 | 0.69 | 966k | 0.79× | 1.36× | yes |
+| classes | modules | kit | 26 | 0.67 | 976k | 0.60× | 1.44× | yes |
+| classes | modules | free | 26 | 0.66 | 978k | 0.48× | 1.46× | yes |
 
-Baselines (the command file alone): chained/one 1.46 s, 2,194k; chained/modules 1.06 s, 2,146k; literal/one 0.94 s, 1,019k; literal/modules 0.65 s, 869k; classes/one 1.13 s, 3,037k; classes/modules 0.63 s, 934k.
+Baselines (the command file alone): chained/one 1.71 s, 2,177k; chained/modules 1.01 s, 2,130k; literal/one 0.96 s, 1,003k; literal/modules 0.69 s, 852k; classes/one 1.28 s, 3,021k; classes/modules 0.71 s, 918k.
 
 ### Revisions, cycles, the parametrised module
 
 | What | Style | Form | Whole (s) | Whole inst. | Against the 300-event baseline |
 |---|---|---|---:|---:|---|
-| norev | chained | one | 4.73 | 8,640k | 1.21× time, 0.97× inst. |
-| norev | chained | modules | 1.92 | 5,305k | 0.89× time, 0.98× inst. |
-| norev | literal | one | 2.15 | 1,632k | 0.95× time, 1.01× inst. |
-| norev | literal | modules | 1.15 | 1,277k | 0.92× time, 0.99× inst. |
-| norev | classes | one | 1.94 | 4,028k | 0.98× time, 1.00× inst. |
-| norev | classes | modules | 1.06 | 1,779k | 0.99× time, 0.99× inst. |
-| seam | chained | one | 4.47 | 9,079k | 1.15× time, 1.02× inst. |
-| seam | chained | modules | 2.10 | 5,470k | 0.97× time, 1.01× inst. |
-| seam | literal | one | 2.25 | 1,625k | 0.99× time, 1.01× inst. |
-| seam | literal | modules | 1.15 | 1,291k | 0.93× time, 1.01× inst. |
-| seam | classes | one | 2.24 | 4,159k | 1.13× time, 1.03× inst. |
-| seam | classes | modules | 1.25 | 1,805k | 1.15× time, 1.01× inst. |
-| param | chained | modules | 2.10 | 5,461k | 0.97× time, 1.01× inst.; `comments.ts` (fallback) alone 0.72 s, compiles; the §3.3 sketch: TS2322 |
+| norev | chained | one | 5.30 | 8,623k | 0.99× time, 0.97× inst. |
+| norev | chained | modules | 2.38 | 5,289k | 1.11× time, 0.98× inst. |
+| norev | literal | one | 3.11 | 1,615k | 1.27× time, 1.01× inst. |
+| norev | literal | modules | 1.58 | 1,260k | 1.24× time, 0.99× inst. |
+| norev | classes | one | 2.21 | 4,012k | 0.96× time, 1.00× inst. |
+| norev | classes | modules | 1.11 | 1,763k | 0.88× time, 0.99× inst. |
+| seam | chained | one | 5.03 | 9,062k | 0.94× time, 1.02× inst. |
+| seam | chained | modules | 2.17 | 5,453k | 1.01× time, 1.01× inst. |
+| seam | literal | one | 2.52 | 1,608k | 1.04× time, 1.01× inst. |
+| seam | literal | modules | 1.32 | 1,275k | 1.04× time, 1.01× inst. |
+| seam | classes | one | 2.35 | 4,143k | 1.02× time, 1.03× inst. |
+| seam | classes | modules | 1.16 | 1,789k | 0.92× time, 1.01× inst. |
+| param | chained | modules | 2.20 | 5,445k | 1.02× time, 1.01× inst.; `comments.ts` (fallback) alone 0.74 s, compiles; the §3.3 sketch: TS2322 |
 
 ### Declaration emit (300 events)
 
 | Style | Form | File | Emit (s) | `.d.ts` size (KB) |
 |---|---|---|---:|---:|
-| chained | one | registry | 0.06 | 279 |
-| chained | modules | one module | 0.26 | 497 |
-| chained | modules | merged | 0.32 | 397 |
+| chained | one | registry | 0.05 | 279 |
+| chained | modules | one module | 0.25 | 497 |
+| chained | modules | merged | 0.35 | 397 |
 | literal | one | registry | 0.04 | 165 |
-| literal | modules | one module | 0.17 | 293 |
-| literal | modules | merged | 0.22 | 223 |
+| literal | modules | one module | 0.18 | 293 |
+| literal | modules | merged | 0.23 | 223 |
 | classes | one | registry | 0.06 | 1 |
 | classes | one | classes | 0.06 | 222 |
 | classes | modules | one module | 0.07 | 2 |
-| classes | modules | merged | 0.08 | 2 |
+| classes | modules | merged | 0.07 | 2 |
 | classes | modules | one module's classes | 0.07 | 26 |
 <!-- results:end -->

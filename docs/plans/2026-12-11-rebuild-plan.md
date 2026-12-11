@@ -370,13 +370,13 @@ flowchart LR
 - **Milestone** 0.1 · **size** M · **depends on** RD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Review round 1:** Extended (B-16): realistic payloads from a generator that scales the synthetic shipping-company model to RouteLab's size (about 260 tags; RouteLab's registry stays out of the repository, DR-17), revisions, a 5-tag leaf, a two-hop relation leg, a `Path` of depth 4; a budget (under 2× baseline per command file) and a fallback per feature. Done with R05 in the same folder.
 - **Review round 2:** Also measures the shapes that decide the API's form (R2B-10): a fold kit (`fold: (f) => f.reduce(…)`) against the curried `Query.make(…).fold(…)`, definitions from `Model.kit(registry)`, and a `PathRef` type for requirement parameters. R05 lands in the same PR.
-- **Done in PR10:** `packages/graph-eventstore/bench/types/` (`gen.mjs`, `run.mjs`, `styles.ts`, `shapes.ts`, `compose.ts`, `RESULTS.md`; root `pnpm bench:types`). Recommends the object-literal style (`defineEvents({...})`): 7.4 s whole program at 600 events against 18.0 s for today's chain; a class per event fails at 600 tags in one registry (TS2589). Every target-API feature is within budget on the literal; the fold kit and `Model.kit` cost the same as their alternatives; confirms DR-03.
+- **Done in PR10:** `packages/graph-eventstore/bench/types/` (`gen.mjs`, `run.mjs`, `styles.ts`, `shapes.ts`, `compose.ts`, `RESULTS.md`; root `pnpm bench:types`). Recommends the object-literal style (`defineEvents({...})`): 9.3 s whole program at 600 events against 19.3 s for today's chain; a class per event fails at 600 tags in one registry (TS2589). Every target-API feature is within budget on the literal; the fold kit and `Model.kit` cost the same as their alternatives; confirms DR-03.
 
 #### R05. Composition in the type-cost benchmark
 
 - **Milestone** 0.1 · **size** M · **depends on** T04 · **detail** [`architecture/composable-registries.md`](../architecture/composable-registries.md)
 - **Review round 2:** Same PR as T04 (one PR per row of the 0.1 PR sequence).
-- **Done in PR10:** modules check 2.6–2.9× faster than one registry at 600 events, the merge costs at most 0.05 s, seam modules about 1%; the parametrised module of composable-registries §3.3 fails as sketched (TS2322) and compiles with `moduleOver` (imports typed as a plain `Pick`). R06 is to be built on the literal style (`bench/types/RESULTS.md`).
+- **Done in PR10:** modules check 2.6–3.1× faster than one registry at 600 events, the merge costs at most 0.05 s, seam modules about 1%; the parametrised module of composable-registries §3.3 fails as sketched (TS2322) and compiles with `moduleOver` (imports typed as a plain `Pick`). R06 is to be built on the literal style (`bench/types/RESULTS.md`).
 
 #### MG01. One layout version per store and one migration runner
 
