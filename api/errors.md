@@ -65,36 +65,36 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 
 | Tag | Kind | Retryable | Public | HTTP | MCP | Sync verdict | Meaning | Source (entry points) |
 |---|---|---|---|---|---|---|---|---|
-| `AuthorizationError` | expected | no | yes, legacy | 403 | tool-error | refused | The sync gatekeeper refused the request. | `src/SyncPorts.ts` (`.`) |
-| `BacklinkTagMismatchError` | expected | no | yes, legacy | 400 | tool-error | refused | A submitted chain's backlink names an event of the wrong tag. | `src/SyncPorts.ts` (`.`) |
-| `BatchTooLargeError` | expected | yes | yes, legacy | 413 | tool-error | retry | A submitted batch is over the server's byte limit; nothing was persisted (split and resend). | `src/SyncProtocol.ts` (`.`) |
-| `ChainTooLargeError` | expected | no | yes, legacy | 413 | tool-error | refused | One chain is larger than any batch may be; the client parks it. | `src/SyncPorts.ts` (`.`) |
-| `ChainValidationError` | expected | no | yes, legacy | 400 | tool-error | refused | A submitted chain is structurally invalid (e.g. a backlink to a later event in the chain). | `src/SyncPorts.ts` (`.`) |
-| `DuplicateChainError` | expected | no | yes, legacy | 409 | tool-error | accepted | The chain was already accepted; the client treats it as success. | `src/SyncPorts.ts` (`.`) |
-| `EventNotFoundInRemoteError` | expected | no | yes, legacy | 404 | tool-error | — | The requested event does not exist in the remote store. | `src/SyncPorts.ts` (`.`) |
-| `MissingParentError` | expected | yes | yes, legacy | 409 | tool-error | retry | A root event's backlink names an event the server does not hold yet; sync the dependency first. | `src/SyncPorts.ts` (`.`) |
-| `PendingDependencyError` | expected | yes | yes, legacy | 409 | tool-error | retry | A chain depends on another chain of the batch that is not acknowledged yet. | `src/SyncPorts.ts` (`.`) |
-| `ReplicationDenied` | expected | no | yes, legacy | 403 | tool-error | — | The remote refused replication of a stream (a session to act on, never "offline"). | `src/Replicator.ts` (`.`) |
-| `ReplicationIntegrityError` | expected | no | yes, legacy | 502 | tool-error | — | The remote served events that fail verification against their addresses. | `src/Replicator.ts` (`.`) |
-| `ReplicationStorageError` | expected | yes | yes, legacy | 503 | tool-error | — | The local store rejected a replicated write. | `src/Replicator.ts` (`.`) |
-| `ReplicationUnavailable` | expected | yes | yes, legacy | 503 | tool-error | — | The remote could not be reached ("offline"). | `src/Replicator.ts` (`.`) |
-| `ReplicationUnsupported` | expected | no | yes, legacy | 422 | tool-error | — | The stream descriptor needs something the RPC surface does not offer. | `src/Replicator.ts` (`.`) |
-| `SubmitTransportError` | expected | yes | yes, legacy | 503 | tool-error | retry | No verdict: the submit request did not reach the server or its answer was lost. | `src/SyncClient.ts` (`.`) |
-| `SyncAuthDenied` | expected | no | yes, legacy | 401 | tool-error | refused | The sync RPC caller presented no valid token (deliberately without detail). | `src/SyncRpcMiddleware.ts` (`.`) |
-| `SyncPersistenceError` | expected | yes | yes, legacy | 503 | tool-error | retry | Persisting a submitted chain failed; its own `retryable` flag says whether to retry. | `src/SyncPorts.ts` (`.`) |
+| `AuthorizationError` | expected | no | yes, legacy | 403 | tool-error | refused | The sync gatekeeper refused the request. | unpublished (DR-15) |
+| `BacklinkTagMismatchError` | expected | no | yes, legacy | 400 | tool-error | refused | A submitted chain's backlink names an event of the wrong tag. | unpublished (DR-15) |
+| `BatchTooLargeError` | expected | yes | yes, legacy | 413 | tool-error | retry | A submitted batch is over the server's byte limit; nothing was persisted (split and resend). | unpublished (DR-15) |
+| `ChainTooLargeError` | expected | no | yes, legacy | 413 | tool-error | refused | One chain is larger than any batch may be; the client parks it. | unpublished (DR-15) |
+| `ChainValidationError` | expected | no | yes, legacy | 400 | tool-error | refused | A submitted chain is structurally invalid (e.g. a backlink to a later event in the chain). | unpublished (DR-15) |
+| `DuplicateChainError` | expected | no | yes, legacy | 409 | tool-error | accepted | The chain was already accepted; the client treats it as success. | unpublished (DR-15) |
+| `EventNotFoundInRemoteError` | expected | no | yes, legacy | 404 | tool-error | — | The requested event does not exist in the remote store. | unpublished (DR-15) |
+| `MissingParentError` | expected | yes | yes, legacy | 409 | tool-error | retry | A root event's backlink names an event the server does not hold yet; sync the dependency first. | unpublished (DR-15) |
+| `PendingDependencyError` | expected | yes | yes, legacy | 409 | tool-error | retry | A chain depends on another chain of the batch that is not acknowledged yet. | unpublished (DR-15) |
+| `ReplicationDenied` | expected | no | yes, legacy | 403 | tool-error | — | The remote refused replication of a stream (a session to act on, never "offline"). | unpublished (DR-15) |
+| `ReplicationIntegrityError` | expected | no | yes, legacy | 502 | tool-error | — | The remote served events that fail verification against their addresses. | unpublished (DR-15) |
+| `ReplicationStorageError` | expected | yes | yes, legacy | 503 | tool-error | — | The local store rejected a replicated write. | unpublished (DR-15) |
+| `ReplicationUnavailable` | expected | yes | yes, legacy | 503 | tool-error | — | The remote could not be reached ("offline"). | unpublished (DR-15) |
+| `ReplicationUnsupported` | expected | no | yes, legacy | 422 | tool-error | — | The stream descriptor needs something the RPC surface does not offer. | unpublished (DR-15) |
+| `SubmitTransportError` | expected | yes | yes, legacy | 503 | tool-error | retry | No verdict: the submit request did not reach the server or its answer was lost. | unpublished (DR-15) |
+| `SyncAuthDenied` | expected | no | yes, legacy | 401 | tool-error | refused | The sync RPC caller presented no valid token (deliberately without detail). | unpublished (DR-15) |
+| `SyncPersistenceError` | expected | yes | yes, legacy | 503 | tool-error | retry | Persisting a submitted chain failed; its own `retryable` flag says whether to retry. | unpublished (DR-15) |
 
 ## projection
 
 | Tag | Kind | Retryable | Public | HTTP | MCP | Sync verdict | Meaning | Source (entry points) |
 |---|---|---|---|---|---|---|---|---|
-| `ApplyFailed` | expected | yes | yes, legacy | 500 | tool-error | — | A projector's handlers failed on a run of events (the cause of a `StepFailed`). | `src/projector/CatchUp.ts` (`./projector`) |
-| `DdlParseError` | defect | no | yes, legacy | 500 | internal-error | — | A projector declaration's DDL statement does not parse or is not a CREATE. | `src/projector/Parse.ts` (`./projector`) |
-| `DeclarationDriftError` | defect | no | yes, legacy | 500 | internal-error | — | The database schema differs from the projector's declaration. | `src/projector/Diff.ts` (`./projector`) |
-| `DeclarationError` | defect | no | yes, legacy | 500 | internal-error | — | A projector declaration has statements that cannot be read. | `src/projector/Runtime.ts` (`./projector`) |
-| `EmitError` | defect | no | yes, legacy | 500 | internal-error | — | A projector emitted a row its declaration does not allow (undeclared table or column, bad value). | `src/projector/Emit.ts` (`./projector`) |
-| `ProjectorLeaseLostError` | expected | yes | yes, legacy | 503 | tool-error | — | Another instance claimed the projector's lease; go back to standby. | `src/ProjectorLease.ts` (`.`) |
-| `ProjectorPoisonError` | expected | no | yes, legacy | 500 | tool-error | — | Bisection isolated one event whose handler or writes fail on their own. | `src/projector/Runtime.ts` (`./projector`) |
-| `StepFailed` | expected | yes | yes, legacy | 500 | tool-error | — | A projector step failed and rolled back (a handler, a SQL error, a read). | `src/projector/CatchUp.ts` (`./projector`) |
+| `ApplyFailed` | expected | yes | yes, legacy | 500 | tool-error | — | A projector's handlers failed on a run of events (the cause of a `StepFailed`). | unpublished (DR-15) |
+| `DdlParseError` | defect | no | yes, legacy | 500 | internal-error | — | A projector declaration's DDL statement does not parse or is not a CREATE. | unpublished (DR-15) |
+| `DeclarationDriftError` | defect | no | yes, legacy | 500 | internal-error | — | The database schema differs from the projector's declaration. | unpublished (DR-15) |
+| `DeclarationError` | defect | no | yes, legacy | 500 | internal-error | — | A projector declaration has statements that cannot be read. | unpublished (DR-15) |
+| `EmitError` | defect | no | yes, legacy | 500 | internal-error | — | A projector emitted a row its declaration does not allow (undeclared table or column, bad value). | unpublished (DR-15) |
+| `ProjectorLeaseLostError` | expected | yes | yes, legacy | 503 | tool-error | — | Another instance claimed the projector's lease; go back to standby. | unpublished (DR-15) |
+| `ProjectorPoisonError` | expected | no | yes, legacy | 500 | tool-error | — | Bisection isolated one event whose handler or writes fail on their own. | unpublished (DR-15) |
+| `StepFailed` | expected | yes | yes, legacy | 500 | tool-error | — | A projector step failed and rolled back (a handler, a SQL error, a read). | unpublished (DR-15) |
 
 ## surface
 
