@@ -1,5 +1,5 @@
 export { JsonLogicError } from "./errors.js"
-export { evaluateJsonLogic } from "./evaluator.js"
+export { evaluateJsonLogic, matchesJsonLogic } from "./evaluator.js"
 export {
 	compileFragment,
 	introspectSchema,

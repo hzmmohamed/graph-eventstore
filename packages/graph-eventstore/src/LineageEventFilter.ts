@@ -77,7 +77,7 @@ export interface OccurredAtWindow {
 export interface LineageEventFilter<
 	Reg extends SealedEventRegistry,
 	Tag extends keyof Reg["events"] & string = keyof Reg["events"] & string,
-	Payload extends Reg["events"][Tag]["payload"]["Type"] = Reg["events"][Tag]["payload"]["Type"],
+	Payload extends Reg["events"][Tag]["payload"]["Encoded"] = Reg["events"][Tag]["payload"]["Encoded"],
 	LineageRecord extends GetLineageRecord<Reg["events"], Tag> = GetLineageRecord<Reg["events"], Tag>,
 > {
 	readonly _tag: "LineageEventFilter"
@@ -224,12 +224,12 @@ const checkRolePaths = (
 export const makeLineageEventFilter = <
 	Reg extends SealedEventRegistry,
 	Tag extends keyof Reg["events"] & string,
-	_Payload = Schema.Schema.Type<Reg["events"][Tag]["payload"]>,
+	_Payload = Schema.Codec.Encoded<Reg["events"][Tag]["payload"]>,
 >(
 	registry: Reg,
 	tag: Tag,
 	options?: {
-		readonly payload?: TypedRulesLogic<Schema.Schema.Type<Reg["events"][Tag]["payload"]>>
+		readonly payload?: TypedRulesLogic<Schema.Codec.Encoded<Reg["events"][Tag]["payload"]>>
 		readonly tracesTo?: GetLineageRecord<Reg["events"], Tag>
 		readonly occurredAt?: OccurredAtWindow
 		/** Read without pinning: see `LineageEventFilter.advisory`. */
@@ -240,7 +240,7 @@ export const makeLineageEventFilter = <
 ): LineageEventFilter<
 	Reg,
 	Tag,
-	Schema.Schema.Type<Reg["events"][Tag]["payload"]>,
+	Schema.Codec.Encoded<Reg["events"][Tag]["payload"]>,
 	GetLineageRecord<Reg["events"], Tag>
 > => {
 	const tracesTo = options?.tracesTo ?? {}

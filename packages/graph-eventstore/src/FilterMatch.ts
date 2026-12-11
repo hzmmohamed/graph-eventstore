@@ -1,15 +1,11 @@
 import { DateTime, Predicate } from "effect"
-
-// eslint-disable-next-line import-x/default
-import jsonLogicJs from "json-logic-js"
+import { matchesJsonLogic } from "json-logic-effect"
 
 import { lineageConditions } from "./FilterLeaves.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { FilterExpr, LineageEventFilter, OccurredAtWindow } from "./LineageEventFilter.js"
 import type { LineageCondition } from "./FilterLeaves.js"
-
-const { apply: jsonLogicApply } = jsonLogicJs
 
 /** Compile a window once into a predicate over epoch millis. */
 export const windowContains = (
@@ -32,11 +28,16 @@ export class PredicateEvaluationError extends Error {
 	}
 }
 
-/** Does `payload` satisfy `predicate`? Throws {@link PredicateEvaluationError} when the predicate throws. */
+/**
+ * Does the encoded `payload` satisfy `predicate`? The in-memory engine of
+ * the predicate semantics the SQL stores share (DR-02, `json-logic-effect`'s
+ * `matchesJsonLogic`). Throws {@link PredicateEvaluationError} when the
+ * predicate throws.
+ */
 export const matchesPayload = (payload: unknown, predicate: unknown): boolean => {
 	if (predicate === true) return true
 	try {
-		return !!jsonLogicApply(predicate as never, payload)
+		return matchesJsonLogic(predicate as never, payload)
 	} catch (cause) {
 		throw new PredicateEvaluationError(predicate, cause)
 	}

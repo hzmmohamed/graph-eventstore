@@ -146,7 +146,7 @@ use; **C** edge case, misleading report or unbounded growth. "Stores" lists the 
 
 | Id | Sev | What | Evidence |
 |---|---|---|---|
-| B37 | B | The SQL compiler accepts 11 operators; the type `TypedRulesLogic` admits about 35; `json-logic-js` evaluates all. A predicate that type-checks can be a defect in `queryStream` and "no match" in `subscribe`. The two SQL dialects differ from each other (number against a numeric string; dates as timestamp or as text) and from the in-memory engine (nulls, missing fields). The third argument of `<` and `<=` is dropped. `JsonLogicError` is not exported and is not an `Error`. | `packages/json-logic-effect/src/jsonlogic-to-sql.ts`, `jsonlogic-types.ts:52-80`; `FilterMatch.ts:4, 23-27` |
+| B37 | B | The SQL compiler accepts 11 operators; the type `TypedRulesLogic` admits about 35; `json-logic-js` evaluates all. A predicate that type-checks can be a defect in `queryStream` and "no match" in `subscribe`. The two SQL dialects differ from each other (number against a numeric string; dates as timestamp or as text) and from the in-memory engine (nulls, missing fields). The third argument of `<` and `<=` is dropped. `JsonLogicError` is not exported and is not an `Error`. Fixed by T25: the operator set, the type and `JsonLogicError` in PR45; one semantics (DR-02) in the three engines in PR51, pinned by `PredicateConformance.test.ts`. | `packages/json-logic-effect/src/jsonlogic-to-sql.ts`, `jsonlogic-types.ts:52-80`; `FilterMatch.ts:4, 23-27` |
 
 ---
 
