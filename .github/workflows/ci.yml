@@ -36,6 +36,8 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm lint
+      # Fails when api/*.api.md is stale or a package exceeds its budget in api/budget.json.
+      - run: pnpm api-report:check
       # No database here. Until PR04 (T02) makes the suite self-contained, the six files that
       # need Postgres run only in the `postgres` job below; this step runs everything else.
       - name: pnpm test (without the Postgres files, until PR04)
