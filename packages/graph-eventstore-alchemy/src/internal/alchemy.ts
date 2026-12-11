@@ -9,7 +9,7 @@
  * |------------------|---------------------------------|
  * | `Action`         | `alchemy`                       |
  * | `Binding`        | `alchemy/Binding` (namespace)   |
- * | `Hyperdrive`     | `@alchemy.run/cloudflare/Hyperdrive` (namespace: `Connect`, `ConnectBinding`, `Connection`; L05a) |
+ * | `Hyperdrive`     | `@alchemy.run/cloudflare/Hyperdrive` (namespace: `Connect`, `ConnectBinding`, `Connection`) |
  * | `Callbacks`      | `alchemy`                       |
  * | `ObjectHost`     | `alchemy/Workers/ObjectHost`    |
  * | `Output`         | `alchemy/Output` (namespace)    |

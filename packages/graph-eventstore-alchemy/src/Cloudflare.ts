@@ -1,7 +1,7 @@
 /**
  * graph-eventstore-alchemy/Cloudflare: the Cloudflare Layers.
  *
- * In 0.1 this entry holds the Worker's Postgres Layer ({@link postgres}, L05a) and `serve` (L13, PR92) only; units,
+ * This entry holds the Worker's Postgres Layer ({@link postgres}); `serve`, units,
  * wake, drain, archive, blobs and identity come later (`docs/architecture/alchemy-integration.md` §3.2).
  */
 import { PgClient } from "@effect/sql-pg"
@@ -14,9 +14,9 @@ import type { RuntimeContext } from "./internal/alchemy.js"
 
 /**
  * The options of {@link postgres}: the Postgres store's, without the live machinery. A Worker is a short-lived
- * host (serverless leapfrog §2): it neither listens, polls, migrates nor backfills, so `live` and `migrate` can only
+ * host: it neither listens, polls, migrates nor backfills, so `live` and `migrate` can only
  * be `false`, and the options that tune the live machinery or the backfill are not offered. The store's schema is
- * the deploy step's (L07, `Graph.StoreSchema`).
+ * the deploy step's.
  */
 export interface WorkerPostgresOptions<Reg extends SealedEventRegistry = SealedEventRegistry>
 	extends Omit<
@@ -56,7 +56,7 @@ const storeLayerOf = (options: WorkerPostgresOptions) => {
 }
 
 /**
- * The Postgres store in a Cloudflare Worker, over Hyperdrive (L05a, DR-19): `@effect/sql-pg` runs unchanged over
+ * The Postgres store in a Cloudflare Worker, over Hyperdrive: `@effect/sql-pg` runs unchanged over
  * the Workers TCP socket that Hyperdrive's binding opens.
  *
  * Run it in the Worker's construction phase: it binds `connection` to the Worker (so the deploy writes the

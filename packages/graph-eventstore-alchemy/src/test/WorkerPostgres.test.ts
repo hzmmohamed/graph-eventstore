@@ -1,4 +1,4 @@
-// L05a: the Postgres contract tests through `GraphCloudflare.postgres`'s Layer, the one a Worker provides to each
+// The Postgres contract tests through `GraphCloudflare.postgres`'s Layer, the one a Worker provides to each
 // handler. The Hyperdrive binding is the only stand-in: `Connect` hands the Layer the local Postgres's connection
 // string, as `alchemy dev`'s Hyperdrive emulation does inside workerd. The Worker itself, under `alchemy dev`, is
 // `examples/company`'s test. Needs `GES_PG_URL` (skipped without it, as every Postgres suite).
@@ -48,7 +48,7 @@ const workerLayer = (options: WorkerPostgresOptions) =>
 	)
 
 /**
- * The deploy step's part (L07 will own it): the schema, applied by a migrating store on its own pool, then the
+ * The deploy step's part: the schema, applied by a migrating store on its own pool, then the
  * table emptied so every case starts from nothing.
  */
 const deployed = (registry: SealedEventRegistry, tableName: string) =>
@@ -75,7 +75,7 @@ const workerCapabilities: CapabilitiesOf<Sequenced | Prunable | SyncInbox | Sync
 	syncStatus: true,
 }
 
-describePg("GraphCloudflare.postgres (L05a)", () => {
+describePg("GraphCloudflare.postgres", () => {
 	runConformance(
 		"Postgres store in a Worker",
 		workerStore("worker_conformance_events"),
