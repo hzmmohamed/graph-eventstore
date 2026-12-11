@@ -535,6 +535,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** M · **depends on** V01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Review round 1:** States per use what is exhaustive (bound, count printed), sampled (seed, count) or reduced; reports "sampled k of N" (B-17).
+- **Done in PR48:** `src/laws/Orders.ts` (internal, like `History.ts`): orders are arrays of plan indices over any `Dag` (`History.HistoryPlan` is one). `all(dag, { limit })` is a lazy backtracking generator over Kahn's choices; `count(dag)` is exact (bigint, by dynamic programming over down-sets, `undefined` past `maxStates`); `sample(dag, n, seed)` gives up to `n` distinct seeded Kahn walks (mulberry32; not uniform); `adversarial(dag, { replicaOf })` gives oldest-first, newest-first and replica-0-first (default replicas: connected parts alternate); `batchings(order)` all 2^(n−1) contiguous cuts, lazy; `singleSwap(orderA, orderB, differs)` bubbles A towards B and returns the first adjacent swap of unrelated events where `differs` flips; `downSets(dag, { limit })` lazy. `choose(dag, { exhaustiveUpTo: 8, samples: 200, seed })` applies 3.4's bounds and returns a `Coverage` (`Exhaustive` with bound and count, `Sampled` with seed, k and N, or `Reduced` with the swap) that `describe` prints. Tests: on random DAGs of up to 7 events and generated library histories `all` equals a naive permutation filter and `count`; `singleSwap` on a last-root-wins fold.
 
 #### V04. Order-independence as a user-facing law (query folds first)
 
