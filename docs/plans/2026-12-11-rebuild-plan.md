@@ -532,6 +532,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** M · **depends on** Q02, T34, T35 · **detail** [`architecture/queries.md`](../architecture/queries.md) §5
 - **Review round 2:** Depends on T35, which introduces `Requirement.make` (R2C-11).
+- **Done in PR46:** `Requirement.make(commands, metadata, { over, holds, fails })` (and the kit's `Requirement.make(metadata, { over, holds, fails })`) makes a requirement from a query and a condition on its answer: its input is the query's parameters (`.require(key, r, (payload) => params)`), its one read is the query's sources keyed by the query's name (pinned, so the conflict check is what the query reads), and the command answers it by folding that read of its captured context in `(occurredAt, id)` order (`Fold.runInOrder`, shared with `Queries.run`), never the live store. `holds(answer, params)` decides; `fails(params, answer)` may return a `Refused` (subject, message, or which declared error). Errors stay declared in the metadata (`errorTypeName`, `alsoRefusesWith`) rather than §5's error-class `fails`. The builder form (`.input().filters().validate()`) stays for a payload-only check or filters that are not a query. The library fixture (`graph-eventstore-api`'s `src/test/fixture.ts`) and `examples/library-loans.ts` write `LoanBook`'s rule over `OpenLoans`.
 
 #### Q05. A typed query registry
 
