@@ -96,7 +96,7 @@ export const ErrorCatalogue = {
 	),
 
 	// append
-	MissingCausalParent: expected("append", 409, "A backlink names an event the store does not hold.", {
+	MissingCausalParent: expected("append", 409, "A backlink names an event that is neither stored nor earlier in the same chain (rule 1); from `append` it names the event's `tag` and the `backlink` key.", {
 		sync: "refused",
 	}),
 	InvalidBacklinkTag: expected("append", 400, "A backlink names an event of a tag the registry does not declare for that key.", {
