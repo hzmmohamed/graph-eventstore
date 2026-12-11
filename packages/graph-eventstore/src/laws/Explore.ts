@@ -49,13 +49,14 @@ import { filterMatcher } from "../FilterMatch.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
+import { sequencePosition } from "../Position.js"
 import { eventIdFields } from "../StoreSchemas.js"
 
 import type { RequirementViolation } from "../CommandBuilder.js"
 import type { AnyCommandDefinition } from "../CommandRegistry.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
 import type { MatchableEvent } from "../FilterMatch.js"
-import type { FineGrainedContext } from "../FineGrainedContext.js"
+import type { ReadContext } from "../ReadContext.js"
 import type { Duration } from "effect"
 import type { FilterExpr } from "../LineageEventFilter.js"
 
@@ -224,7 +225,12 @@ const snapshotStore = (sequence: number, onCapture: (filters: AnyFilters) => voi
 						)
 					),
 					(streams) =>
-						({ streams, atSequence: sequence, filters }) as unknown as FineGrainedContext<SealedEventRegistry>
+						({
+							streams,
+							at: sequencePosition(sequence),
+							atSequence: sequence,
+							filters,
+						}) as unknown as ReadContext<SealedEventRegistry>
 				)
 			}) as typeof store.captureContext,
 		}))

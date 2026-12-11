@@ -15,7 +15,7 @@ import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { MemoryTestLayer, stressRegistry } from "./fixtures.js"
 
 import type { SealedEventRegistry } from "../EventRegistry.js"
-import type { FineGrainedContext } from "../FineGrainedContext.js"
+import type { ReadContext } from "../ReadContext.js"
 import type { EventIdBrand } from "../GraphNode.js"
 import type { FilterExpr, LineageEventFilter } from "../LineageEventFilter.js"
 

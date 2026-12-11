@@ -1375,6 +1375,9 @@ export class CommandBuilder<
 						CommutativityViolationError: (e) => Effect.die(e),
 						EventNotFoundError: (e) => Effect.die(e),
 						DeprecatedEventEmitted: (e) => Effect.die(e),
+						// The context came from the store the command appends to, so a
+						// position from another instance is the store's bug, not the run's.
+						PositionFromAnotherInstance: (e) => Effect.die(e),
 					}),
 					// 3. Infrastructure errors remain in the error channel → span ERROR
 					Effect.tapError((e) =>

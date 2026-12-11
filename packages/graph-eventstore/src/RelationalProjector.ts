@@ -22,7 +22,7 @@ import { WideEvent, withWideEvent } from "effect-wide-event"
 
 import { or } from "./Filter.js"
 import { EventStoreReader, UndecodableEvent } from "./GraphEventStoreClient.js"
-import { sequenceCursor } from "./Cursor.js"
+import { sequencePosition } from "./Position.js"
 import { makeLineageEventFilter } from "./LineageEventFilter.js"
 import { ProjectorLeaseLostError, runWhileLeased } from "./ProjectorLease.js"
 import { projectorSetupHash, runGatedSetup } from "./ProjectorSetup.js"
@@ -857,7 +857,7 @@ export class RelationalProjectorBuilder<
 					? Option.none()
 					: Option.some(
 							(yield* store.subscribe(or(...filters), {
-								from: sequenceCursor(initialCheckpoint),
+								from: sequencePosition(initialCheckpoint),
 								onUndecodable: (undecodable) => TxQueue.offer(queue, undecodable),
 							})).pipe(Stream.map((delivered) => delivered.event))
 						)
@@ -961,7 +961,7 @@ export class RelationalProjectorBuilder<
 							),
 							// Rows of other tags that do not decode are not ours: pass them
 							// (the frontier step below carries the checkpoint over them)
-							{ from: sequenceCursor(currentCheckpoint), onUndecodable: () => Effect.void }
+							{ from: sequencePosition(currentCheckpoint), onUndecodable: () => Effect.void }
 						)).pipe(Stream.map((delivered) => delivered.event))
 
 						// Process ignored events in batches, only checkpointing the last event per batch
@@ -1990,7 +1990,7 @@ export class FreeRelationalProjectorBuilder<
 					? Option.none()
 					: Option.some(
 							(yield* store.subscribe(or(...filters), {
-								from: sequenceCursor(Math.max(0, initialCheckpoint - 1)),
+								from: sequencePosition(Math.max(0, initialCheckpoint - 1)),
 								onUndecodable: recordUnreadable,
 							})).pipe(Stream.map((delivered) => delivered.event))
 						)
@@ -2101,7 +2101,7 @@ export class FreeRelationalProjectorBuilder<
 									.filter((tag) => !config.eventTags.includes(tag))
 									.map((tag) => makeLineageEventFilter(eventRegistry, tag, { tracesTo: {} }))
 							),
-							{ from: sequenceCursor(currentCheckpoint), onUndecodable: () => Effect.void }
+							{ from: sequencePosition(currentCheckpoint), onUndecodable: () => Effect.void }
 						)).pipe(Stream.map((delivered) => delivered.event))
 
 						// Process ignored events in batches, only checkpointing the last event per batch

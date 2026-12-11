@@ -22,7 +22,7 @@ import { canonicalStringify } from "./EventHash.js"
 import { lineageConditions, pinnedPart } from "./FilterLeaves.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { FineGrainedContext } from "./FineGrainedContext.js"
+import type { ReadContext } from "./ReadContext.js"
 import type { PersistedStorageError } from "./GraphEventStoreClient.js"
 import type {
 	AdvisoryRead,
@@ -218,7 +218,7 @@ export const memoizeContextStream = <A>(
 /** A captured context whose streams are keyed as declared, each read deduplicated and memoized. */
 export interface ContextReads<Reg extends SealedEventRegistry> {
 	/** The store's context over the distinct reads: what `append` checks conflicts against. */
-	readonly context: FineGrainedContext<Reg, Record<string, FilterExpr<Reg>>>
+	readonly context: ReadContext<Reg, Record<string, FilterExpr<Reg>>>
 	/** One stream per declared key; keys that read the same events share one memo. */
 	readonly streams: Readonly<Record<string, Stream.Stream<unknown>>>
 	/** How many distinct reads the declared filters came to. */
@@ -239,7 +239,7 @@ export const readContext = <Reg extends SealedEventRegistry>(
 	capture: (
 		filters: Record<string, FilterExpr<Reg>>
 	) => Effect.Effect<
-		FineGrainedContext<Reg, Record<string, FilterExpr<Reg>>>,
+		ReadContext<Reg, Record<string, FilterExpr<Reg>>>,
 		PersistedStorageError
 	>,
 	filters: Readonly<Record<string, FilterExpr<Reg>>>,

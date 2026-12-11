@@ -9,7 +9,7 @@ import { EventStore } from "../../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 
 import type { Scope } from "effect"
-import type { CursorToken } from "../../Cursor.js"
+import type { Position } from "../../Position.js"
 import type { ConformanceStore } from "./store.js"
 
 /** A login and the location fixes under it: siblings, the widest shape in the real DAG. */
@@ -155,7 +155,7 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 					yield* appendFix(login, 1, T0 + 1_000)
 					yield* appendFix(login, 2, T0 + 2_000)
 					const first = yield* takeN(yield* store.subscribe(fixes), 2)
-					const saved: CursorToken = first[1]!.cursor
+					const saved: Position = first[1]!.position
 					yield* appendFix(login, 3, T0 + 3_000)
 					const resumed = yield* takeN(yield* store.subscribe(fixes, { from: saved }), 1)
 					expect(ns(resumed)).toEqual([3])
@@ -174,7 +174,7 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 						yield* appendFix(login, 1, T0 + 1_000)
 						const head = yield* appendFix(login, 2, T0 + 2_000)
 						const first = yield* takeN(yield* store.subscribe(fixes), 2)
-						const saved: CursorToken = first[1]!.cursor
+						const saved: Position = first[1]!.position
 						yield* store.markEventsSynced([head])
 						expect(yield* store.deleteEvents([head])).toBe(1)
 						yield* appendFix(login, 3, T0 + 3_000)
@@ -193,7 +193,7 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 					yield* appendFix(login, 2, T0 + 2_000)
 					const first = yield* takeN(yield* store.subscribe(fixes), 1)
 					const resumed = yield* takeN(
-						yield* store.subscribe(fixes, { from: first[0]!.cursor }),
+						yield* store.subscribe(fixes, { from: first[0]!.position }),
 						1
 					)
 					// A sequenced store's cursor is a position: it resumes right after 1.
@@ -211,7 +211,7 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 					const login = yield* appendLogin(T0)
 					yield* appendFix(login, 1, T0 + 1_000)
 					const got = yield* takeN(
-						yield* store.subscribe(fixes, { from: "garbage" as CursorToken }),
+						yield* store.subscribe(fixes, { from: "garbage" as Position }),
 						1
 					)
 					expect(ns(got)).toEqual([1])

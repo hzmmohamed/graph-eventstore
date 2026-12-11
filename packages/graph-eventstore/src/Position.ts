@@ -1,0 +1,198 @@
+import { Effect, Option, Result, Schema } from "effect"
+
+import type { OnUndecodable } from "./GraphEventStoreClient.js"
+
+/**
+ * An opaque store position (`docs/architecture/queries.md` §4): where a
+ * context was captured (`ReadContext.at`), where an append left the store
+ * (`AppendResult.position`), the bounds of a read (`QueryBounds`) and where a
+ * subscription resumes (`Delivered.position`).
+ *
+ * Callers never build or read one; they get it from the store and hand it
+ * back. The contents are the issuing store's private, versioned encoding: on a
+ * store with a total order, its sequence number with the store instance id.
+ * Positions are ordered within one store instance and comparable only there: a
+ * store refuses a position another instance issued
+ * ({@link PositionFromAnotherInstance}) rather than compare it. The numeric
+ * view stays the `Sequenced` capability's (contract rule 2).
+ */
+export const Position = Schema.String.pipe(Schema.brand("Position"))
+export type Position = typeof Position.Type
+
+const SeqEnvelope = Schema.Struct({
+	v: Schema.Literal(1),
+	kind: Schema.Literal("seq"),
+	/** Omitted only by `sequencePosition`: trusted, store-specific construction. */
+	instance: Schema.optional(Schema.String),
+	seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+})
+
+/** @internal: stores only. A position's encoding (`seq` only in 0.1). */
+export const PositionEnvelope = SeqEnvelope
+export type PositionEnvelope = typeof PositionEnvelope.Type
+
+const EnvelopeJson = Schema.fromJsonString(PositionEnvelope)
+
+/** @internal: stores only. */
+export const encodePosition = (envelope: PositionEnvelope): Position =>
+	Position.make(Schema.encodeSync(EnvelopeJson)(envelope))
+
+/** @internal: stores only. None means unreadable. */
+export const decodePosition = (position: Position): Option.Option<PositionEnvelope> =>
+	Schema.decodeUnknownOption(EnvelopeJson)(position)
+
+/**
+ * A position from another store instance, or one no store issued, handed to a
+ * read or to `append({ validatedAgainst })`. Positions are comparable only
+ * within the instance that issued them; a store's instance id changes when it
+ * is restored from a backup, so a position from before the restore is refused
+ * here rather than silently compared.
+ */
+export class PositionFromAnotherInstance extends Schema.TaggedError<PositionFromAnotherInstance>()(
+	"PositionFromAnotherInstance",
+	{
+		/** The instance id of the store that refused it. */
+		storeInstance: Schema.String,
+		/** The instance the position names; absent when it does not decode. */
+		positionInstance: Schema.optional(Schema.String),
+	}
+) {
+	get message() {
+		return this.positionInstance === undefined
+			? `a position this store (instance ${this.storeInstance}) cannot read`
+			: `a position from store instance ${this.positionInstance}, not this one (${this.storeInstance})`
+	}
+}
+
+/**
+ * A sequence store's position AFTER `seq`: the `Sequenced` capability's way
+ * back from a number to a position. Exported only from the Postgres, SQLite
+ * and memory entry points, so that store-specific code can build its own
+ * store's positions; the relational projectors need it, because the
+ * read-your-writes protocol depends on their integer checkpoints. Generic
+ * consumers never build positions.
+ */
+export const sequencePosition = (seq: number): Position => encodePosition({ v: 1, kind: "seq", seq })
+
+/**
+ * @internal. For sequence stores: the number inside `position`, refused when
+ * another instance issued it or it does not decode. A position without an
+ * instance (`sequencePosition`) is this store's numeric view and is read as is.
+ */
+export const positionSequence = (
+	position: Position,
+	instanceId: string
+): Result.Result<number, PositionFromAnotherInstance> =>
+	Option.match(decodePosition(position), {
+		onNone: () => Result.fail(new PositionFromAnotherInstance({ storeInstance: instanceId })),
+		onSome: (env) =>
+			env.instance === undefined || env.instance === instanceId
+				? Result.succeed(env.seq)
+				: Result.fail(
+						new PositionFromAnotherInstance({
+							storeInstance: instanceId,
+							positionInstance: env.instance,
+						})
+					),
+	})
+
+/**
+ * The bounds of a read, as positions: events after `from` (exclusive) and at
+ * or before `upTo` (inclusive). `captureContext`'s `at` as `upTo` reads the
+ * snapshot; an `AppendResult.position` as `from` reads what came after it.
+ * A position another instance issued is refused (`PositionFromAnotherInstance`).
+ */
+export interface QueryBounds {
+	readonly from?: Position
+	readonly upTo?: Position
+}
+
+/** @internal. Whether a read's second argument is the position form. */
+export const isQueryBounds = (bounds: number | QueryBounds | undefined): bounds is QueryBounds =>
+	typeof bounds === "object" && bounds !== null
+
+/**
+ * @internal. For sequence stores: a read's bounds as inclusive sequence
+ * numbers (`{ to, from }`), from either form of its arguments: the position
+ * form, or the old positional numbers (`maxSequenceNumber`,
+ * `fromSequenceNumber`, kept until T27c).
+ */
+export const sequenceBounds = (
+	bounds: number | QueryBounds | undefined,
+	fromSequenceNumber: number | undefined,
+	instanceId: string
+): Result.Result<{ readonly to?: number; readonly from?: number }, PositionFromAnotherInstance> => {
+	if (!isQueryBounds(bounds)) return Result.succeed({ to: bounds, from: fromSequenceNumber })
+	const read = (position: Position | undefined) =>
+		position === undefined
+			? Result.succeed(undefined)
+			: positionSequence(position, instanceId)
+	return Result.flatMap(read(bounds.upTo), (to) =>
+		Result.map(read(bounds.from), (after) => ({
+			to,
+			from: after === undefined ? undefined : after + 1,
+		}))
+	)
+}
+
+/** Where a subscription starts. */
+export type SubscribeFrom = Position | "beginning" | "now"
+
+export interface SubscribeOptions {
+	/**
+	 * Default `"beginning"`. A position another store instance issued, or one
+	 * that does not decode, replays from the beginning: delivery is at least
+	 * once, and a replay is not a comparison.
+	 */
+	readonly from?: SubscribeFrom
+	/**
+	 * An event id. The stream completes once that event is held: at the end of
+	 * the backlog if it's already there, otherwise when it arrives. It doesn't
+	 * have to match the filters.
+	 */
+	readonly until?: string
+	/**
+	 * Report and skip stored rows that do not decode (per event, in stream
+	 * order) instead of failing the stream. See `UndecodableEvent`.
+	 */
+	readonly onUndecodable?: OnUndecodable
+}
+
+/** One delivered event and the position after it. Save the position with your writes. */
+export interface Delivered<N> {
+	readonly event: N
+	readonly position: Position
+}
+
+/**
+ * @internal. For sequence stores: deliver events whose sequence number is
+ * greater than the result. Foreign or unreadable positions replay from 0.
+ */
+export const sequenceStart = (
+	from: SubscribeFrom | undefined,
+	instanceId: string,
+	cutoff: number
+): number => {
+	if (from === undefined || from === "beginning") return 0
+	if (from === "now") return cutoff
+	return Result.getOrElse(positionSequence(from, instanceId), () => 0)
+}
+
+/** @internal */
+export const seqPositionFor =
+	(instanceId: string) =>
+	(seq: number): Position =>
+		encodePosition({ v: 1, kind: "seq", instance: instanceId, seq })
+
+/**
+ * @internal. The old positional upper bound of a store that does not read
+ * positions yet; the position form dies there, naming the todo that brings it
+ * (T27b Postgres, T27c SQLite).
+ */
+export const numericBoundsOnly = (
+	bounds: number | QueryBounds | undefined,
+	todo: string
+): Effect.Effect<number | undefined> =>
+	isQueryBounds(bounds)
+		? Effect.die(new Error(`reads bounded by positions are not on this store yet (${todo})`))
+		: Effect.succeed(bounds)

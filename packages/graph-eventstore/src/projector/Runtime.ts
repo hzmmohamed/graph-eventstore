@@ -24,7 +24,7 @@ import type * as SqlError from "effect/sql/SqlError"
 import type { Context, Scope } from "effect"
 import { WideEvent, withWideEvent } from "effect-wide-event"
 
-import { sequenceCursor } from "../Cursor.js"
+import { sequencePosition } from "../Position.js"
 import { or } from "../Filter.js"
 import { EventStoreReader, UndecodableEvent } from "../GraphEventStoreClient.js"
 import type { PersistedStorageError } from "../GraphEventStoreClient.js"
@@ -847,7 +847,7 @@ export const make = <const Id extends string = string>(
 			// A row that does not decode is reported in stream order and queued
 			// like an event, so its skip waits for the events before it.
 			const subscription = yield* store.subscribe(or(...filters), {
-				from: sequenceCursor(start),
+				from: sequencePosition(start),
 				onUndecodable: (undecodable) => Effect.asVoid(Queue.offer(queue, undecodable)),
 			})
 			yield* subscription.pipe(
