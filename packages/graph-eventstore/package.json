@@ -3,7 +3,7 @@
 	"private": true,
 	"version": "0.1.0",
 	"type": "module",
-	"description": "Entity-less event sourcing over a graph event store: content-addressed events, DAG backlinks, declarative commands with payload requirements, and Postgres/SQLite/memory backends. Built with Effect-TS.",
+	"description": "Entity-less event sourcing over a graph event store: content-addressed events, DAG backlinks, declarative commands with payload requirements, and an in-memory store; the Postgres and SQLite stores are graph-eventstore-postgres and graph-eventstore-sqlite. Built with Effect-TS.",
 	"license": "MIT",
 	"repository": {
 		"type": "git",
@@ -35,7 +35,6 @@
 		"@noble/hashes": "^2.2.0",
 		"effect-wide-event": "^0.3.0",
 		"json-logic-effect": "workspace:*",
-		"pg": "^8.16.3",
 		"pgsql-parser": "^18.2.8"
 	},
 	"devDependencies": {
@@ -47,6 +46,7 @@
 		"effect": "4.2.1",
 		"fast-check": "^4.3.0",
 		"json-logic-effect": "workspace:*",
+		"pg": "^8.16.3",
 		"tslib": "^2.8.1",
 		"tsup": "^8.5.0",
 		"typescript": "^5.9.3",
@@ -73,20 +73,15 @@
 			"import": "./dist/index.js",
 			"require": "./dist/index.cjs"
 		},
-		"./sqlite": {
-			"types": "./dist/sqlite.d.ts",
-			"import": "./dist/sqlite.js",
-			"require": "./dist/sqlite.cjs"
-		},
 		"./memory": {
 			"types": "./dist/memory.d.ts",
 			"import": "./dist/memory.js",
 			"require": "./dist/memory.cjs"
 		},
-		"./postgres": {
-			"types": "./dist/postgres.d.ts",
-			"import": "./dist/postgres.js",
-			"require": "./dist/postgres.cjs"
+		"./internal": {
+			"types": "./dist/internal/index.d.ts",
+			"import": "./dist/internal/index.js",
+			"require": "./dist/internal/index.cjs"
 		},
 		"./package.json": "./package.json"
 	}

@@ -1,0 +1,63 @@
+{
+	"exclude": [
+		"dist",
+		"build",
+		"node_modules"
+	],
+	"include": [
+		"src/**/*"
+	],
+	"compilerOptions": {
+		"types": [
+			"node"
+		],
+		"strict": true,
+		"exactOptionalPropertyTypes": false,
+		"moduleDetection": "force",
+		"resolveJsonModule": true,
+		"declaration": true,
+		"skipLibCheck": true,
+		"moduleResolution": "NodeNext",
+		"lib": [
+			"ES2022",
+			"DOM",
+			"DOM.Iterable"
+		],
+		"isolatedModules": true,
+		"sourceMap": true,
+		"declarationMap": true,
+		"noImplicitReturns": false,
+		"noUnusedLocals": false,
+		"noUnusedParameters": false,
+		"noFallthroughCasesInSwitch": true,
+		"noEmitOnError": false,
+		"noErrorTruncation": false,
+		"allowJs": false,
+		"checkJs": false,
+		"forceConsistentCasingInFileNames": true,
+		"noImplicitAny": true,
+		"noImplicitThis": true,
+		"noUncheckedIndexedAccess": false,
+		"strictNullChecks": true,
+		"target": "ES2022",
+		"module": "NodeNext",
+		"removeComments": false,
+		"plugins": [
+			{
+				"name": "@effect/language-service"
+			}
+		],
+		"noEmit": true,
+		"paths": {
+			"graph-eventstore": [
+				"../graph-eventstore/src/index.ts"
+			],
+			"graph-eventstore/internal": [
+				"../graph-eventstore/src/internal/index.ts"
+			],
+			"graph-eventstore-sqlite": [
+				"../graph-eventstore-sqlite/src/index.ts"
+			]
+		}
+	}
+}

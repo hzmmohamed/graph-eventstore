@@ -4,14 +4,20 @@
  * relational or in-memory projectors, or the display aliases. Each forbidden import must fail to
  * compile (`@ts-expect-error`); the plain imports above them prove every entry resolves, so a missing
  * `dist` fails here rather than satisfying the expectations. Run by `scripts/dist-smoke.ts` after
- * `pnpm build`.
+ * `pnpm build`. The `./internal` entry (the store packages' kit, T44a) names the sync ports `SyncInbox`
+ * and `SyncStatus` as types only; no sync value is exported from it. The `./postgres` and `./sqlite`
+ * entries are gone: the stores are the packages graph-eventstore-postgres and -sqlite.
  */
 import { EventRegistry, OptimisticLockError } from "graph-eventstore"
 import { InMemoryStoreLayer } from "graph-eventstore/memory"
-import { PostgresStoreLayer } from "graph-eventstore/postgres"
-import { SqliteStoreLayerWith } from "graph-eventstore/sqlite"
+import { hashDdl } from "graph-eventstore/internal"
 
-export const resolved = [EventRegistry, OptimisticLockError, InMemoryStoreLayer, PostgresStoreLayer, SqliteStoreLayerWith]
+export const resolved = [EventRegistry, OptimisticLockError, InMemoryStoreLayer, hashDdl]
+
+// @ts-expect-error -- entry removed: the Postgres store is graph-eventstore-postgres (T44a)
+import { PostgresStoreLayer as _PostgresStoreLayer } from "graph-eventstore/postgres"
+// @ts-expect-error -- entry removed: the SQLite store is graph-eventstore-sqlite (T44a)
+import { SqliteStoreLayerWith as _SqliteStoreLayerWith } from "graph-eventstore/sqlite"
 
 // @ts-expect-error -- not exported (DR-15)
 import { SyncQueue as _SyncQueue_root } from "graph-eventstore"
@@ -68,35 +74,16 @@ import { Projector as _Projector_memory } from "graph-eventstore/memory"
 import { displayAlias as _displayAlias_memory } from "graph-eventstore/memory"
 
 // @ts-expect-error -- not exported (DR-15)
-import { SyncQueue as _SyncQueue_sqlite } from "graph-eventstore/sqlite"
+import { SyncQueue as _SyncQueue_internal } from "graph-eventstore/internal"
 // @ts-expect-error -- not exported (DR-15)
-import { SyncInbox as _SyncInbox_sqlite } from "graph-eventstore/sqlite"
+import { Replicator as _Replicator_internal } from "graph-eventstore/internal"
 // @ts-expect-error -- not exported (DR-15)
-import { Replicator as _Replicator_sqlite } from "graph-eventstore/sqlite"
+import { PushScheduler as _PushScheduler_internal } from "graph-eventstore/internal"
 // @ts-expect-error -- not exported (DR-15)
-import { PushScheduler as _PushScheduler_sqlite } from "graph-eventstore/sqlite"
+import { RelationalProjector as _RelationalProjector_internal } from "graph-eventstore/internal"
 // @ts-expect-error -- not exported (DR-15)
-import { RelationalProjector as _RelationalProjector_sqlite } from "graph-eventstore/sqlite"
+import { InMemoryProjector as _InMemoryProjector_internal } from "graph-eventstore/internal"
 // @ts-expect-error -- not exported (DR-15)
-import { InMemoryProjector as _InMemoryProjector_sqlite } from "graph-eventstore/sqlite"
+import { Projector as _Projector_internal } from "graph-eventstore/internal"
 // @ts-expect-error -- not exported (DR-15)
-import { Projector as _Projector_sqlite } from "graph-eventstore/sqlite"
-// @ts-expect-error -- not exported (DR-15)
-import { displayAlias as _displayAlias_sqlite } from "graph-eventstore/sqlite"
-
-// @ts-expect-error -- not exported (DR-15)
-import { SyncQueue as _SyncQueue_postgres } from "graph-eventstore/postgres"
-// @ts-expect-error -- not exported (DR-15)
-import { SyncInbox as _SyncInbox_postgres } from "graph-eventstore/postgres"
-// @ts-expect-error -- not exported (DR-15)
-import { Replicator as _Replicator_postgres } from "graph-eventstore/postgres"
-// @ts-expect-error -- not exported (DR-15)
-import { PushScheduler as _PushScheduler_postgres } from "graph-eventstore/postgres"
-// @ts-expect-error -- not exported (DR-15)
-import { RelationalProjector as _RelationalProjector_postgres } from "graph-eventstore/postgres"
-// @ts-expect-error -- not exported (DR-15)
-import { InMemoryProjector as _InMemoryProjector_postgres } from "graph-eventstore/postgres"
-// @ts-expect-error -- not exported (DR-15)
-import { Projector as _Projector_postgres } from "graph-eventstore/postgres"
-// @ts-expect-error -- not exported (DR-15)
-import { displayAlias as _displayAlias_postgres } from "graph-eventstore/postgres"
+import { displayAlias as _displayAlias_internal } from "graph-eventstore/internal"

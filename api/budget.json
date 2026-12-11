@@ -1,5 +1,7 @@
 {
-	"graph-eventstore": 192,
+	"graph-eventstore": 182,
 	"graph-eventstore-api": 12,
+	"graph-eventstore-postgres": 8,
+	"graph-eventstore-sqlite": 2,
 	"json-logic-effect": 16
 }

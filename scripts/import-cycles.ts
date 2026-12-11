@@ -17,7 +17,10 @@
  *     imports (T16: the memory entry point must not load the sync client);
  *   - `index.ts` (the root entry) reaches, through value imports, a module that imports `@effect/sql-pg`,
  *     `pg`, `pgsql-parser`, `effect-wide-event` or `effect/rpc` (T43: `import "graph-eventstore"` loads no
- *     SQL driver, parser, RPC or wide-event logging).
+ *     SQL driver, parser, RPC or wide-event logging);
+ *   - any published entry of the package (its `package.json` `exports`: `memory.ts`, the store kit
+ *     `internal/index.ts`) reaches, through value imports, a SQL driver (`@effect/sql-pg`, `pg`,
+ *     `@effect/sql-sqlite-node`): the drivers belong to graph-eventstore-postgres and -sqlite (T44a).
  *
  * Plain Node (>= 22.18 strips the types); uses the root `typescript` dev dependency to parse.
  */
@@ -200,6 +203,27 @@ for (const pkg of readdirSync(packagesDir).sort()) {
 		if (path)
 			failures.push(`${pkg}: index.ts reaches ${forbidden} by value imports: ${path.map(name).join(" -> ")} -> ${forbidden}`);
 		else console.log(`  index.ts reaches no ${forbidden}`);
+	}
+	const pkgJson = JSON.parse(readFileSync(join(packagesDir, pkg, "package.json"), "utf8")) as { exports: Record<string, unknown> };
+	for (const [subpath, target] of Object.entries(pkgJson.exports)) {
+		if (subpath === "./package.json" || subpath === ".") continue;
+		const types = typeof target === "string" ? target : (target as { types?: string }).types;
+		if (!types) continue;
+		const entry = join(srcDir, types.replace(/^\.\/dist\//, "").replace(/\.d\.ts$/, ".ts"));
+		if (!existsSync(entry)) {
+			failures.push(`${pkg}: no source ${name(entry)} for the entry ${subpath}`);
+			continue;
+		}
+		let clean = true;
+		for (const driver of ["@effect/sql-pg", "pg", "@effect/sql-sqlite-node"]) {
+			const matches = (spec: string) => spec === driver || spec.startsWith(`${driver}/`);
+			const path = valuePath(graph, entry, (v) => [...(externals.get(v) ?? [])].some(matches));
+			if (path) {
+				clean = false;
+				failures.push(`${pkg}: the entry ${subpath} reaches ${driver} by value imports: ${path.map(name).join(" -> ")} -> ${driver}`);
+			}
+		}
+		if (clean) console.log(`  ${subpath} (${name(entry)}) reaches no SQL driver`);
 	}
 }
 

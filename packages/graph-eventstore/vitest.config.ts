@@ -1,8 +1,8 @@
 import { defineConfig } from "vitest/config"
 import type { Reporter } from "vitest/node"
 
-// Without GES_PG_URL the Postgres suites skip (src/test/postgresFixtures.ts);
-// this reporter lists the files that skipped, after the summary.
+// The Postgres suites live in graph-eventstore-postgres (T44a); this reporter lists
+// any file that skipped, after the summary.
 const skippedFiles: Reporter = {
 	onTestRunEnd(testModules) {
 		const skipped = testModules.filter((m) => m.state() === "skipped")

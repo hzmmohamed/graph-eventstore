@@ -4,8 +4,8 @@ export default defineConfig((options: Options) => ({
 	entry: [
 		"./src/index.ts",
 		"./src/memory.ts",
-		"./src/sqlite.ts",
-		"./src/postgres.ts",
+		// The store kit of graph-eventstore-postgres and -sqlite (T44a); not public API.
+		"./src/internal/index.ts",
 	],
 	clean: true,
 	dts: true,

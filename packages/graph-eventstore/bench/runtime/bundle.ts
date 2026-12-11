@@ -10,6 +10,11 @@
  * - `with_deps_gzip_kB`: the dependencies bundled in too (only `effect` and
  *   Node's built-ins external): what the entry adds to an app that already
  *   uses Effect.
+ *
+ * The store packages (T44a) are measured the same way, under the names their
+ * entries had in the core (`postgres`, `sqlite`): `gzip_kB` is the store's own
+ * code (the core external, as a dependency), `with_deps_gzip_kB` includes the
+ * core. The core's `./internal` entry (the store kit, not public) is skipped.
  */
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
@@ -51,8 +56,21 @@ const gzipKb = async (entry: string, external: ReadonlyArray<string>): Promise<n
 	return round3(bytes / 1024)
 }
 
-/** Metrics `bundle.<entry>.gzip_kB` and `bundle.<entry>.with_deps_gzip_kB` for every exports path. */
+/** The measured packages: the core's entries by subpath, each store package's root by its old entry name. */
+const packages: ReadonlyArray<{ readonly dir: string; readonly name: (subpath: string) => string }> = [
+	{ dir: packageDir, name: entryName },
+	{ dir: join(packageDir, "..", "graph-eventstore-postgres"), name: () => "postgres" },
+	{ dir: join(packageDir, "..", "graph-eventstore-sqlite"), name: () => "sqlite" },
+]
+
+/** Metrics `bundle.<entry>.gzip_kB` and `bundle.<entry>.with_deps_gzip_kB` for every public exports path. */
 export const measureBundles = async (): Promise<Record<string, number>> => {
+	const metrics: Record<string, number> = {}
+	for (const { dir, name } of packages) Object.assign(metrics, await measurePackage(dir, name))
+	return metrics
+}
+
+const measurePackage = async (packageDir: string, entryName: (subpath: string) => string): Promise<Record<string, number>> => {
 	const pkg = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8")) as PackageJson
 	const withSubpaths = (names: ReadonlyArray<string>) => names.flatMap((n) => [n, `${n}/*`])
 	const own = withSubpaths([
@@ -63,7 +81,7 @@ export const measureBundles = async (): Promise<Record<string, number>> => {
 	const effectOnly = withSubpaths(Object.keys(pkg.peerDependencies ?? {}))
 	const metrics: Record<string, number> = {}
 	for (const [subpath, target] of Object.entries(pkg.exports)) {
-		if (subpath === "./package.json") continue
+		if (subpath === "./package.json" || subpath === "./internal") continue
 		const file = typeof target === "string" ? target : target.import
 		if (file === undefined) continue
 		const entry = join(packageDir, file)

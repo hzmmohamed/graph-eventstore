@@ -1,6 +1,6 @@
 {
 	"exclude": ["dist", "build", "node_modules"],
-	"include": ["src/**/*", "src/test/PostgresGraphEventStore.test.ts"],
+	"include": ["src/**/*"],
 	"compilerOptions": {
 		"types": ["node"],
 		"outDir": "build/src",
