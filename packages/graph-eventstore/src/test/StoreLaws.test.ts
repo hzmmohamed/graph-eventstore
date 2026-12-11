@@ -1,14 +1,16 @@
 /**
- * The store laws of V03 part 1 (`laws/StoreLaws.ts`) on every store of 0.1:
- * idempotence, order and missing parent, each over 200 generated histories of
- * the library fixture. Postgres runs with `GES_PG_URL` (skipped and listed
+ * The store laws of V03 (`laws/StoreLaws.ts`) on every store of 0.1:
+ * idempotence, order and missing parent (part 1); filter algebra, agreement
+ * with `filterMatcher` (the SQL compilers), conformance with the memory store
+ * and convergence through `insertReplicatedEvent` (part 2), each over 200
+ * generated histories of the library fixture. Postgres runs with `GES_PG_URL` (skipped and listed
  * otherwise). A divergence a law finds is marked on its store with its bug id
  * (`docs/architecture/module-analysis.md` §2): the law runs as `it.fails`
  * there, so fixing the store turns it red until the marker comes off.
  *
  * Each law's run prints what it covered (B-17): how many histories and events,
  * how many orders exhaustively and how many sampled, how many non-extension
- * orders.
+ * orders, how many filter expressions and identities, how many replica pairs.
  */
 import { describe, it } from "@effect/vitest"
 import { SqliteClient } from "@effect/sql-sqlite-node"
@@ -30,7 +32,15 @@ import type { KnownGap } from "./conformance/index.js"
 /** Histories per law per store (the V03 "Done when"). */
 const HISTORIES = 200
 
-type Law = "idempotence" | "order" | "missingParent" | "missingParentInChain"
+type Law =
+	| "idempotence"
+	| "order"
+	| "missingParent"
+	| "missingParentInChain"
+	| "filterAlgebra"
+	| "filterAgreement"
+	| "conformance"
+	| "convergence"
 
 interface LawConfig<R> {
 	readonly name: string
@@ -55,7 +65,14 @@ const runStoreLaws = <R>(config: LawConfig<R>): void => {
 		which: Law,
 		title: string,
 		arbitrary: fc.Arbitrary<History.HistoryPlan>,
-		run: (plan: History.HistoryPlan) => Effect.Effect<{ coverage?: Orders.Coverage; tried?: number }, StoreLaws.StoreLawViolation, R>
+		run: (
+			plan: History.HistoryPlan,
+			seed: number
+		) => Effect.Effect<
+			{ coverage?: Orders.Coverage; tried?: number; filters?: StoreLaws.FilterCoverage; converged?: boolean },
+			StoreLaws.StoreLawViolation,
+			R
+		>
 	) => {
 		const bug = config.knownBugs[which]
 		const test = bug === undefined ? it : it.fails
@@ -67,9 +84,9 @@ const runStoreLaws = <R>(config: LawConfig<R>): void => {
 				const started = Date.now()
 				try {
 					await fc.assert(
-						fc.asyncProperty(arbitrary, async (plan) => {
-							const { coverage, tried } = await runtime.runPromise(run(plan))
-							StoreLaws.record(tally, plan, coverage, tried)
+						fc.asyncProperty(arbitrary, fc.nat(), async (plan, seed) => {
+							const { coverage, tried, ...more } = await runtime.runPromise(run(plan, seed))
+							StoreLaws.record(tally, plan, coverage, tried, more)
 						}),
 						// A marked law is expected to fail: no need to shrink it.
 						{ numRuns: HISTORIES, endOnFailure: bug !== undefined }
@@ -100,6 +117,16 @@ const runStoreLaws = <R>(config: LawConfig<R>): void => {
 		StoreLaws.missingParent(libraryRegistry, config.layer, plan, { ...config.missing, delivery: "chain" }).pipe(
 			Effect.map((tried) => ({ tried }))
 		)
+	)
+	const filterLaw = (which: "filterAlgebra" | "filterAgreement" | "conformance", check: StoreLaws.FilterCheck, title: string) =>
+		law(which, title, histories, (plan, seed) =>
+			StoreLaws.filters(libraryRegistry, config.layer, plan, check, { seed }).pipe(Effect.map((filters) => ({ filters })))
+		)
+	filterLaw("filterAlgebra", "algebra", "or and and are commutative, associative and idempotent on the store")
+	filterLaw("filterAgreement", "agreement", "reads, counts and subscriptions select exactly what filterMatcher selects")
+	filterLaw("conformance", "conformance", "reads, counts and subscriptions equal the memory store's")
+	law("convergence", "two replicas exchanging halves through insertReplicatedEvent, in any legal order, hold the same events", histories, (plan, seed) =>
+		StoreLaws.convergence(libraryRegistry, config.layer, plan, { seed }).pipe(Effect.as({ converged: true }))
 	)
 }
 
