@@ -1,0 +1,58 @@
+{
+	"name": "graph-eventstore-sqlite",
+	"private": true,
+	"version": "0.1.0",
+	"type": "module",
+	"description": "The SQLite store of graph-eventstore: the store layer over @effect/sql-sqlite-node.",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/hzmmohamed/graph-eventstore.git",
+		"directory": "packages/graph-eventstore-sqlite"
+	},
+	"bugs": "https://github.com/hzmmohamed/graph-eventstore/issues",
+	"files": [
+		"dist",
+		"README.md",
+		"LICENSE"
+	],
+	"peerDependencies": {
+		"effect": "^4.0.0",
+		"@effect/sql-sqlite-node": "4.2.1"
+	},
+	"dependencies": {
+		"graph-eventstore": "workspace:*",
+		"json-logic-effect": "workspace:*"
+	},
+	"devDependencies": {
+		"@effect/language-service": "0.87.5",
+		"@effect/sql-sqlite-node": "4.2.1",
+		"@effect/vitest": "4.2.1",
+		"@types/node": "^24.0.0",
+		"effect": "4.2.1",
+		"fast-check": "^4.3.0",
+		"tsup": "^8.5.0",
+		"typescript": "^5.9.3",
+		"vitest": "^5.0.5"
+	},
+	"scripts": {
+		"build": "tsup",
+		"clean": "rm -rf dist node_modules",
+		"lint": "oxlint .",
+		"lint:fix": "oxlint --fix .",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"typecheck": "tsgo --noEmit --checkers 2 --declaration false --declarationMap false"
+	},
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"require": "./dist/index.cjs"
+		},
+		"./package.json": "./package.json"
+	}
+}

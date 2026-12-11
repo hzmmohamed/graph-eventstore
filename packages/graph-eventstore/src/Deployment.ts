@@ -23,7 +23,6 @@ import { hashCanonical } from "./EventHash.js"
 import { probeSources } from "./QueryProbe.js"
 import { fingerprint as registryFingerprint } from "./Registry.js"
 
-import type { PostgresStoreSchema } from "./store-postgres/Schema.js"
 import type { FilterExpr } from "./LineageEventFilter.js"
 import type { Model } from "./Model.js"
 import type { AnyQuery } from "./QueryRegistry.js"
@@ -73,10 +72,16 @@ export type Manifest = typeof Manifest.Type
 /** What `manifest` needs beside the model. */
 export interface ManifestOptions {
 	/**
-	 * The store's structure: `postgresStoreSchema(options)` with the options
-	 * the store is made with (any value with these fields will do).
+	 * The store's structure: `postgresStoreSchema(options)` from
+	 * `graph-eventstore-postgres` with the options the store is made with (any
+	 * value with these fields will do).
 	 */
-	readonly store: Pick<PostgresStoreSchema, "table" | "ddlHash" | "layout" | "syncTable">
+	readonly store: {
+		readonly table: string
+		readonly ddlHash: string
+		readonly layout: number
+		readonly syncTable: boolean
+	}
 }
 
 /** The manifest of `model` deployed to `options.store`: pure data, no service. */

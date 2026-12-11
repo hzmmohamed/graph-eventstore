@@ -229,14 +229,15 @@ domain's file, one `CommandRegistry`, the map picking the order), see the guide
 ## The three stores
 
 One `EventStore` service, three
-interchangeable backends, each a separate subpath export so you only pull in
-the driver you need:
+interchangeable backends. The memory store is a subpath of this package; the
+SQLite and Postgres stores are packages of their own, each with its driver as
+a peer dependency, so you only pull in the driver you need:
 
 | Store        | Import                      | Use it for                                                                                                                           |
 | ------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | **Memory**   | `graph-eventstore/memory`   | Tests, examples, anything that doesn't need to survive a process restart.                                                            |
-| **SQLite**   | `graph-eventstore/sqlite`   | A single-process server or an embedded/offline-capable app that wants a real file on disk without running Postgres.                  |
-| **Postgres** | `graph-eventstore/postgres` | Production: a server backing multiple clients, `LISTEN`/`NOTIFY` push subscriptions, full lineage-filter-to-SQL compilation.         |
+| **SQLite**   | `graph-eventstore-sqlite`   | A single-process server or an embedded/offline-capable app that wants a real file on disk without running Postgres.                  |
+| **Postgres** | `graph-eventstore-postgres` | Production: a server backing multiple clients, `LISTEN`/`NOTIFY` push subscriptions, full lineage-filter-to-SQL compilation.         |
 
 Swapping stores is a layer swap — the rest of your code (registry, commands,
 chains, queries) is store-agnostic, and the same `EventRegistry` and
@@ -353,8 +354,10 @@ example in `examples/library-loans.ts`).
   `SyncQueue`, `SyncInbox`, `SyncStatus`, `Replicator`, `ReplicationStream`,
   `PushScheduler`, …) and `DisplayAlias` (DR-15). They stay in the source
   tree, compiled and tested, but no entry point exports them: the root
-  (`graph-eventstore`) exports the core, and `./memory`, `./sqlite` and
-  `./postgres` the stores. Sync is rebuilt in 0.2, projections in 0.3.
+  (`graph-eventstore`) exports the core and `./memory` the memory store;
+  `graph-eventstore-sqlite` and `graph-eventstore-postgres` are the SQL
+  stores. The `./internal` entry is the store packages' kit, not public API.
+  Sync is rebuilt in 0.2, projections in 0.3.
 - **The package name used in this README** (`graph-eventstore`, unscoped
   imports) matches the workspace package as it exists in RouteLab's
   monorepo today. The actual published name (likely `@routelab/graph-
