@@ -1,6 +1,7 @@
 # Authorization over the event DAG
 
-**Status:** design study, 2026-12-11, revised after review round 1. Nothing here is built. It replaces the
+**Status:** design study, 2026-12-11, revised after review rounds 1 and 2 (round 2: R2A-01, R2A-09, R2A-16,
+R2B-01, R2B-07; admission follows `../decisions/2026-12-identity-and-access.md` item 11). Nothing here is built. It replaces the
 `Authz.byCone(registry)` placeholder of the target API ([`target-api.md`](target-api.md) §6 and §8) with a design,
 and ends with todos (milestone 0.4 in [`../plans/2026-12-11-rebuild-plan.md`](../plans/2026-12-11-rebuild-plan.md),
 which overrides this document's ids, order and dependencies).
@@ -172,7 +173,7 @@ export const org = Domain.make("Org", { description: "Depots and who works at th
 | AC29 | **Public or published data** | `NetworkPublished` until `NetworkPublicationRetracted`; the open-data views | A package's public tracking status | D N, no actor |
 | AC30 | **Tenancy isolation** | No account of organisation B reads anything under organisation A (the harness's canary check) | Two customers of the same carrier | the absence of any grant |
 | AC31 | **A command check that depends on the target** | Removing a researcher from a project is for the organisation's owners and admins | "Approve only cases about packages of my depot's region" | U D U P |
-| AC32 | **A check that depends on history** (member at the time, not now) | A removed FR still sees the projects they once worked on, the row only (`project_ids('HISTORY')`, `RL:packages/projections/src/access/functions-sql.ts:66-70`); survey events collected before a removal must still be accepted | A scan made before the device was returned stays valid | D U T, "as of" |
+| AC32 | **A check that depends on history** (member at the time, not now) | A removed FR still sees the projects they once worked on, the row only (`project_ids('HISTORY')`, `RL:packages/projections/src/access/functions-sql.ts:66-70`); survey events collected before a removal must still be accepted | A scan made before the device was returned stays valid | D U T, "as of"; at admission, standing as of the device's last acknowledged sync, quarantine otherwise (DR-26) |
 | AC33 | **An offline device deciding with stale grants** | A phone lets an FR start a survey with the designation it last synced; the server re-checks (part four §6) | A courier scans in a tunnel | the same check at the device's frontier |
 | AC34 | **Break-glass and audit** | Database access by runbook with notification; every read of a personal column writes `audit.personal_reads` (same design §5.4, §7) | An incident responder reads everything for one hour, and it is recorded | a declared bypass plus a decision log |
 
@@ -617,11 +618,11 @@ export const policy = Access.policy(registry, { actor: CompanyActor })
   .system(["projector", "placer", "import"])               // declared bypasses, each with a reason
 ```
 
-Where it plugs into the target API, replacing `Authz.byCone(registry)`:
+Where it plugs into the target API, replacing `Authz.byCone(registry)` (the same forms as §5.7):
 
 ```ts
-export const CompanyApi = Api.make(Company, { expose: { … }, authorize: policy })
-const hub = Sync.hub({ authorize: policy })
+export const CompanyApi = Api.make(Company, { expose: { … }, access: policy })
+const hub = Sync.hub({ authenticate, admit: Admission.fromPolicy(registry, policy), receive: Access.receiveGate(policy) })
 const AccessLive = Access.layer(policy)          // what Commands.run and Queries.run require in-process
 ```
 
@@ -759,8 +760,9 @@ does (`SyncServer.ts:649`).
 
 ### 5.7 Sync and the generated surfaces
 
-`Sync.hub({ authenticate, admit, receive: Access.receiveGate(policy) })` replaces today's two hooks
-(`SyncCallerGate`, `SyncServer.ts:56-76`):
+`Sync.hub({ authenticate, admit: Admission.fromPolicy(registry, policy), receive: Access.receiveGate(policy) })`
+replaces today's two hooks (`SyncCallerGate`, `SyncServer.ts:56-76`). In 0.2, before this policy exists, `admit`
+and `receive` take application functions (SEC04, `target-api.md` §6):
 
 - **What a device may receive** (`canRead`): the device's selection is intersected with the actor's standing. A
   cone is served if the actor holds the tag's read permission at the cone's anchor; tags inside it the actor may
@@ -770,9 +772,13 @@ does (`SyncServer.ts:649`).
 - **What a device may send** is **admission**, not authorization (`threat-model.md` §3): every tag in the chain
   is of authoring class `device`; every act's actor backlink equals the authenticated actor, which is the actor
   binding RouteLab's sync server added by hand after the gap was found
-  (`RL:docs/plans/2026-10-11-write-authorization-gap.md`, status paragraph); every device act's object lies in the
-  author's standing (the same computation as `canRead`); budgets hold. No `append` permission is evaluated against
-  a synced event. An act a device may not author is recorded as a request event.
+  (`RL:docs/plans/2026-10-11-write-authorization-gap.md`, status paragraph); the tag's declared **write relation**
+  (`authoring: { device: { relation, at } }`) holds for the author at its anchor, one indexed lookup (RQ1), not
+  `canRead` (read access is not write access, finding R2B-01); every backlink of every device-class event lies in
+  the author's read standing; path agreements and budgets hold. The relation and standing are judged **as of the
+  device's last acknowledged sync**, and what fails them is **quarantined**, never dropped (DR-26). No `append`
+  permission's conditions are evaluated against a synced event. An act a device may not author is recorded as a
+  request event.
 - **A principal that is a device, not a person** (the 2026-08 store-grain design) is an actor with `device` and no
   `person`; relations whose holder leg ends at a device tag serve it with no change.
 
@@ -792,8 +798,9 @@ hide what would be refused, using the same evaluator. `Api.cli` gets `access exp
   (`RL:docs/plans/2026-11-25-read-authorization-design.md` §0.7 and correction 2).
 - **Revocation latency.** On the unit that accepts the revocation: zero. On a replica: the feed's lag, which the
   query's freshness class already bounds. On a device: until the next sync. What the device authored meanwhile is
-  admitted if it stayed within the device's authoring class and its standing as the hub knows it at receipt; a
-  permission may bound the gap with `maxContextAge`; `pin: true` means zero on the authority.
+  admitted if it stayed within the device's authoring class, its write relation and its standing **as of the
+  device's last acknowledged sync**, and quarantined otherwise; a permission may bound the gap with
+  `maxContextAge` (beyond it, quarantine); `pin: true` means zero on the authority.
 - **Caching.** A standing is cached per (actor, policy hash) with the position it was computed at, and reused
   while no grant or revoker row for that holder is newer. A cheap way to know: a per-holder counter in the
   relation index. Denials are not cached across requests.
@@ -803,13 +810,16 @@ hide what would be refused, using the same evaluator. `Api.cli` gets `access exp
 - **History (AC32, RQ11).** Two different questions, and a permission says which it means:
   `relation.at(x)` asks about now; `relation.at(x).asOf((e) => e.occurredAt)` asks whether the grant was live
   when the event occurred, from the `occurred_at` columns of the index.
-- **Offline acceptance (AC33), superseded.** The earlier design let the hub re-evaluate an `append` permission on
-  receipt, "as of receipt" or "as of occurrence". Decision 1 and authoring classes replace it: a device's events
-  are admitted by class, author and standing; an act that needs approval it could not get offline is a request
-  event, which a command on the hub accepts or rejects later. Nothing is dropped silently: a refused chain is
-  reported to the device, as today (`SyncServer.ts:596`). Keyhive's concurrent revoke-versus-act case is settled
-  by the class: a device cannot author a grant, and its acts inside a revoked standing are refused at admission
-  once the hub has stored the revocation.
+- **Offline acceptance (AC32, AC33), superseded.** The earlier design let the hub re-evaluate an `append`
+  permission on receipt, "as of receipt" or "as of occurrence". Decision 1, authoring classes and round-2
+  decision 4 replace it: a device's events are admitted by class, author, write relation and standing, judged as
+  of the hub position the device last acknowledged (which the device cannot forge, unlike `occurredAt`); an act
+  that needs approval it could not get offline is a request event, which a command on the hub accepts or rejects
+  later. Nothing is dropped: an event that fails the relation or standing check is quarantined until an
+  authorized hub command accepts or rejects it, and a structurally refused event stays on the device, reported
+  (`SyncServer.ts:596`). Keyhive's concurrent revoke-versus-act case is settled by the class (a device cannot
+  author a grant) and by the position: acts decided before the device could have heard of a revocation are
+  admitted; acts after it are quarantined.
 - **Delegation and cascade (AC22, AC23).** "You may grant only what you hold" is the permission on the granting
   command. Cascade is opt-in on the relation (`cascade: (g) => g.sharedBy` means the share is live only while its
   issuer still passes the same permission), because it makes a check a bounded chain.
@@ -836,7 +846,7 @@ with generated actors. Laws law:access-1 to law:access-5 need no user rules.
 | **law:access-6. Tenancy** | With two disjoint roots, no actor whose grants are all under one root receives any event, row or field derived from the other | law:access-2 with canary values, RouteLab's harness idea (`RL:docs/plans/2026-11-25-read-authorization-design.md` §8.1) |
 | **law:access-7. One snapshot** | With `pin: true`, a revocation interleaved between the check and the append makes the command conflict, and the retry is `Forbidden` | The command explorer with staleness 1 |
 | **law:access-8. Convergence** | Two units holding the same events make the same decision at the same clock | The relation fold is order-independent (the existing order-independence law, applied to relation queries) |
-| **law:access-9. Admission is exact** | Nothing a device authored outside its authoring classes, as another actor, or on objects outside its standing as the hub knew it at receipt is in the hub's store afterwards, and the device is told; nothing inside them is refused | Replica simulation with a stale and with a modified device |
+| **law:access-9. Admission is exact** | Nothing a device authored outside its authoring classes or as another actor is in the hub's store afterwards; nothing outside its write relation or standing, as of its last acknowledged sync, is in any fold (it is quarantined), and the device is told; nothing inside them is refused or quarantined. A device whose actor holds only read access at an anchor gets no act under that anchor admitted | Replica simulation with a stale, a revoked-after-recording and a modified device; in 0.2 against the application-supplied functions of SEC04 |
 
 And one static artefact: **the policy lock file**. `Access.matrix(policy)` prints, per tag, query and command,
 the permission expression in a normal form (relations, legs, conditions by name). It is committed, like the
@@ -987,7 +997,7 @@ the decision register); **A02 is merged into I02** ("Actor value"); **A06 is the
   actor for fixtures.
 - **Out of scope:** the actor model itself, credentials, sign-in flows, the provider port: all of that is the
   authentication study's (`docs/architecture/authentication.md`). No token is parsed here.
-- **Depends on:** the authentication study's actor shape (agree the list first); aligns with T34.
+- **Depends on:** the authentication study's actor shape (agree the list first); aligns with T33.
 - **Done when:** a policy that reads a fact the configured authenticator's actor type lacks fails to type-check;
   the fixture runs a command and a sync call with a test actor.
 - **Size:** S. **Risk:** low (the risk is two documents disagreeing; settle the list in A01).
@@ -1225,9 +1235,10 @@ the decision register); **A02 is merged into I02** ("Actor value"); **A06 is the
    people named in the data, and the acting person happens to be one. Proposed: it is a requirement over the
    input, with the actor's id passed into the input by the handler's caller, so the rule stays "whoever acts".
 5. **Pinned authorization and free appends** (section 5.5): confirm that unpinned is the default.
-6. **Decided (identity-and-access items 1 and 5).** **Offline acceptance by occurrence time** trusts the device's clock up to the maximum lateness. Is that
-   acceptable for RouteLab's observations, or should the hub accept only what was recorded causally before the
-   device learned of the revocation?
+6. **Decided (identity-and-access items 1, 5 and 11; round-2 decision 4).** **Offline acceptance by occurrence
+   time** trusts the device's clock. Answer: neither occurrence nor receipt; standing is judged as of the hub
+   position the device last acknowledged, which is "what was recorded before the device could learn of the
+   revocation", and what falls outside is quarantined.
 7. **Organisation membership in RouteLab** must become events (its D11) before stage 4 means anything there.
 8. **Decided (identity-and-access item 6).** **The list of section 5.2** (what authorization receives) has to be
    agreed with the authentication study, which was written in parallel and not read here. The likely points of friction: whether identity facts not

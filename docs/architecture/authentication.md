@@ -1,6 +1,7 @@
 # Authentication: who is acting, in a store where identity is events
 
-**Status:** design study, 2026-12-11, revised after review round 1. Nothing here is built. It defines the `Actor`
+**Status:** design study, 2026-12-11, revised after review rounds 1 and 2 (round 2: R2A-03, R2A-16, R2A-18,
+R2A-19, R2A-28). Nothing here is built. It defines the `Actor`
 service of the target API ([`target-api.md`](target-api.md) §4), which the authorization study consumes
 ([`authorization.md`](authorization.md) §5.2); its §2.2 is the canonical actor shape
 (`../decisions/2026-12-identity-and-access.md` item 6). It answers whether the library should ship an
@@ -109,7 +110,7 @@ export class CompanyActor extends Actor.Class<CompanyActor>()("CompanyActor", {
 |---|---|---|---|
 | principal ids (declared above) | *Who*: ids the holder legs of relations end at | `Principals.resolve` | every relation check and the standing (authorization §5.3, §5.4) |
 | `authentication` | *How it was proved*: `{ method, strength, at, session?, key? }` | the provider | step-up conditions ("a passkey within five minutes") |
-| `presented` | Digests of bearer tokens sent with this request | the transport | link shares and invitations (its AC06, C07) |
+| `presented` | Digests of bearer tokens sent with this request | the transport | link shares and invitations (its AC07) |
 | `identity` | Identity facts about the principal, as a lazily evaluated query result | `Principals`, at the check's position | conditions such as `actor.identity.verified` |
 | `actingFor` | A second set of principal ids, when one principal acts as another | `Principals`, from a session that says so | impersonation (its AC24) |
 
@@ -224,7 +225,7 @@ export const resolve = Principals.make(CompanyActor, {
 Resolution runs at one position, the same one the authorization stage uses (its §5.5, "one context"), so "the
 address was verified" and "the grant exists" are true of the same snapshot. For "as of an occurrence time" (an
 event recorded offline and synced later), `IdentityFacts` takes the time as a parameter, exactly as the
-authorization study's Q11 does for grants.
+authorization study's RQ11 does for grants.
 
 ### 2.6 Offline devices
 
@@ -963,11 +964,11 @@ device was still held. None read another's inputs.
 
 | Stage | What exists at the end | Todos | Needs |
 |---|---|---|---|
-| 0. Decide | Vocabulary and the boundary, written down | I01 | The owner |
-| 1. The seam | A typed `Actor` with authentication context on every surface; the `Authentication` port; computed principal roots; actor-marked backlinks. RouteLab can drop its sweep and hooks for accounts | I02, I03, I04, I05, I06 | T33 (request context); I02 absorbs A02; admission (SEC02) uses I05 |
+| 0. Decide | Vocabulary and the boundary, written down | (folded into `decisions/2026-12-identity-and-access.md`; I01 withdrawn) | The owner: DR-40 (0.2), DR-41–DR-44, DR-48 |
+| 1. The seam (0.2, DR-27; I04 is 0.4) | A typed `Actor` with authentication context on every surface; the `Authentication` port; computed principal roots; actor-marked backlinks. RouteLab can drop its sweep and hooks for accounts | I02, I03, I04, I05, I06 | T33 (request context); I02 absorbs A02; admission (SEC02) uses I05 |
 | 2. Identity facts | The identity package: facts, the credential store, link tokens, invitations by copied link, verification as a fact, the `Secret` guard | I07, I08, I09, I10 | Stage 1; domain modules (R06) for the final form, a plain registry fragment before |
 | 3. Devices | Device keys, pairing, challenge-response on the sync hub, the offline actor, attestations | I11, I12, I13 | Stage 2; the sync protocol todos; `effect/crypto` |
-| 4. Providers and ceremonies | The Yielded adapter (after a spike), emailed code and link sign-in, sessions and revocation | I14, I15, I16 | Stage 2; a maturity gate for I14 |
+| 4. Providers and ceremonies | The Yielded adapter (pinned to one beta, DR-48), emailed code and link sign-in, sessions and revocation | I14, I15, I16 | Stage 2 |
 | 5. Proof | Laws for identity in Verify; the shipping example end to end | I17 | V01 (history generator) |
 
 Stages 1 and 2 are worth doing whatever is decided about ceremonies. Stage 3 is the part only this library can
@@ -980,8 +981,8 @@ The bodies below are the detail; ids, milestones, dependencies and sizes are gov
 [`../plans/2026-12-11-rebuild-plan.md`](../plans/2026-12-11-rebuild-plan.md), which wins where they differ. Its
 "For every todo" block applies. New package: `packages/graph-eventstore-identity`. Sizes: S under a day, M one to
 three days, L three to five, XL more. After review round 1: **I01 is folded into the identity-and-access record**;
-**I02 absorbs A02** and, with I03, I05 and I06, moves to milestone 0.2 because sync needs an authenticated author;
-the rest is milestone 0.4.
+**I02 absorbs A02** and, with I03, I05 and I06, moves to milestone 0.2 because sync needs an authenticated author
+(decision register DR-27, recommended; DR-40 moves to 0.2 with them); the rest is milestone 0.4.
 
 #### I01. Record the authentication decisions (folded into `2026-12-identity-and-access.md`)
 
@@ -1057,8 +1058,8 @@ the rest is milestone 0.4.
 - **Out of scope:** attestations (I13).
 - **Depends on:** I02; T33.
 - **Done when:** the example's `OpenCase` no longer mentions the actor in its handler; a sync submission whose
-  actor backlink is not the caller is refused with `Forbidden`; a `hub`-class tag in a device's chain is refused
-  with `AuthoringClassRefused`.
+  actor backlink is not the caller is refused with `AuthorMismatch` (an admission error, not authorization's
+  `Forbidden`); a `hub`-class tag in a device's chain is refused with `AuthoringClassRefused`.
 - **Size:** M. **Risk:** medium.
 
 #### I06. OIDC and bearer-token provider adapter
@@ -1069,9 +1070,9 @@ the rest is milestone 0.4.
   `AuthenticationUnavailable`); `iss`, `aud`, `exp` checks; mapping to `Authenticated` with a claims schema; a
   better-auth preset (its JWT plugin's token and JWKS path) and a note for Auth0, Clerk, Cognito, Keycloak.
 - **Out of scope:** sessions, cookies, any ceremony.
-- **Depends on:** I03, I04.
-- **Done when:** a request with a token from a test issuer runs a command as the computed account; rotating the
-  key set works; RouteLab's migration note shows the hooks and the sweep for accounts removed.
+- **Depends on:** I03 (I04's keyed digest arrives in 0.4; until then the adapter takes the subject as given).
+- **Done when:** a request with a token from a test issuer runs a command as the subject given by the token;
+  rotating the key set works. (RouteLab's hooks and account sweep are removed at its migration milestone.)
 - **Size:** M. **Risk:** low.
 
 #### I07. The identity domain: facts and their fold
@@ -1176,18 +1177,18 @@ the rest is milestone 0.4.
   submission of sibling pings is refused.
 - **Size:** L. **Risk:** high.
 
-#### I14. Yielded Auth adapter (after a spike)
+#### I14. Yielded Auth adapter (pinned beta, the first identity-provider todo of 0.4, DR-48)
 
 - **Goal:** passwords, passkeys, TOTP and OAuth through a provider, with identity facts in this store.
 - **Files:** new package `packages/graph-eventstore-auth-yielded`.
-- **In scope:** a spike first, answering the three points RouteLab's evaluation left unverified (provisioning in
+- **In scope:** first, tests that answer the three points RouteLab's evaluation left unverified (provisioning in
   the event store's transaction; code sign-in on a provisioned, unverified subject; mounting its routes beside
-  the generated `Api`); then: `SubjectProvisioner` → `Principals.ensure`; `AuthenticationAuthority` reading
+  the generated `Api`), each recorded in the PR; then: `SubjectProvisioner` → `Principals.ensure`; `AuthenticationAuthority` reading
   `IdentityFacts` (suspension); its lifecycle hooks appending `CredentialAdded`, `IdentifierVerified`,
   `SessionStarted`; its session → `Authenticated` with strength from its assurance.
 - **Out of scope:** its organisations (it has none); its OAuth server.
-- **Depends on:** I03, I04, I07. **Gate:** a stated stored-data compatibility promise from Yielded, or the
-  owner's decision to pin a beta.
+- **Depends on:** I03, I04, I07. No gate: the owner decided to pin one beta and upgrade by hand
+  (`decisions/2026-12-identity-and-access.md` item 3, DR-48).
 - **Done when:** the example signs in with a password and a passkey through Yielded and runs a command as the
   computed account, on Postgres and SQLite.
 - **Size:** L. **Risk:** high (a beta dependency).
