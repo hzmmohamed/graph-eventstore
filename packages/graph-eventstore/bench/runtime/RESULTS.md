@@ -130,6 +130,8 @@ numbers are compared with the same budgets but are only reported.
 - **One-event append on SQLite and Postgres is over §4's first p50 budgets** (SQLite 0.5 ms, Postgres 2 ms).
   SQLite writes to a file here (each append is a transaction with its own sync); Postgres ran in Docker on the same
   machine (`postgres:16-alpine`). Both are inputs for T18's append plan, which this suite is meant to measure.
+- Memory's start-up at 100,000 (one run, 21 minutes) was recorded at the commit before the rebase onto PR08/PR17/PR24's
+  `main`; the memory store's `insertReplicatedEvent` did not change between the two. Every other number is from the recorded commit.
 - Every other §4 first budget in 0.1 is met.
 - Postgres was `postgres:16-alpine` in Docker on the same machine, not the PostGIS image of `compose.yaml`
   (the bench declares no geometry columns; the image was already present, so nothing was downloaded).

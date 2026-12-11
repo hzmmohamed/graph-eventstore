@@ -4,7 +4,7 @@
  * memory, SQLite and Postgres stores. `docs/architecture/operations.md` §4
  * lists what is measured; `RESULTS.md` (next to this file) has the numbers.
  *
- *   pnpm build && pnpm bench                     every scenario; Postgres when GES_PG_URL is set
+ *   pnpm build && pnpm bench:runtime             every scenario; Postgres when GES_PG_URL is set
  *   node bench/runtime/run.ts --only append --stores memory --runs 1
  *   node bench/runtime/run.ts --out run.json     also write the run as JSON (for compare.ts and record.ts)
  *

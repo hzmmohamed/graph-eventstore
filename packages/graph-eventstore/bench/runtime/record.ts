@@ -115,7 +115,7 @@ node bench/runtime/compare.ts run.json --baseline bench/runtime/results.json   #
 node bench/runtime/record.ts run.json [--set-budgets]        # make run.json the checked-in record
 \`\`\`
 
-\`pnpm bench\` at the root runs \`run.ts\`. Without \`GES_PG_URL\` the Postgres store is left out. The nightly CI job
+\`pnpm bench:runtime\` at the root runs \`run.ts\`. Without \`GES_PG_URL\` the Postgres store is left out. The nightly CI job
 (\`.github/workflows/bench.yml\`, non-blocking) runs it against the workflow's Postgres service and compares.
 
 ## Machine
