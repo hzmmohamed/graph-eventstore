@@ -33,17 +33,17 @@
  *
  * @module
  */
-import { Arbitrary, Data, Effect, Exit, Option, Schema } from "effect"
+import { Data, Option } from "effect"
 
 import { CommandRegistry } from "./CommandRegistry.js"
 import { leavesOf } from "./FilterLeaves.js"
 import { queryKit } from "./Query.js"
+import { probeSources } from "./QueryProbe.js"
 import * as Requirement from "./Requirement.js"
 
 import type { AnyCommandDefinition, RequirementMetadata } from "./CommandRegistry.js"
 import type { CommandMetadata } from "./CommandBuilder.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { FilterExpr } from "./LineageEventFilter.js"
 import type { Query, QueryKit } from "./Query.js"
 import type { AnyQuery } from "./QueryRegistry.js"
 
@@ -194,36 +194,11 @@ export interface Model<
 	readonly warnings: ReadonlyArray<ModelWarning>
 }
 
-/** How many generated parameter sets a query's sources are probed with. */
-const PROBES = 8
-
-/**
- * The tags a query's sources select, found by calling `sources` with
- * parameters generated from its `params` schema by fixed seeds (as
- * `Footprint.of` probes commands). `none` when no probe produced a filter.
- */
-const probeTags = (query: AnyQuery): Option.Option<ReadonlyArray<string>> => {
-	const schema = query.params as Schema.Codec<unknown, unknown, unknown, unknown>
-	const exit = Effect.runSyncExit(
-		Effect.suspend(() =>
-			Arbitrary.sampleEffect(Arbitrary.schema(schema), { count: PROBES, seed: 0 })
-		)
+/** The tags a query's sources select across its probes, sorted; `none` when no probe reached them. */
+const probeTags = (query: AnyQuery): Option.Option<ReadonlyArray<string>> =>
+	Option.map(probeSources(query), (probes) =>
+		[...new Set(probes.flatMap((probe) => leavesOf(probe.sources).map((leaf) => leaf.eventTag)))].sort()
 	)
-	if (Exit.isFailure(exit)) return Option.none()
-	const tags = new Set<string>()
-	let reached = false
-	for (const params of exit.value) {
-		let sources: FilterExpr<SealedEventRegistry>
-		try {
-			sources = query.sources(params)
-		} catch {
-			continue
-		}
-		reached = true
-		for (const leaf of leavesOf(sources)) tags.add(leaf.eventTag)
-	}
-	return reached ? Option.some([...tags].sort()) : Option.none()
-}
 
 /**
  * Makes a model and checks it. Throws {@link ModelInvalid} when a command
