@@ -1,13 +1,16 @@
 {
-	"$schema": "https://unpkg.com/@changesets/config@4.1.0/schema.json",
-	"baseBranch": "main",
-	"access": "public",
-	"ignore": ["graph-eventstore", "graph-eventstore-alchemy", "graph-eventstore-api", "graph-eventstore-postgres", "graph-eventstore-sqlite", "graph-eventstore-testing", "json-logic-effect"],
-	"fixed": [],
-	"linked": [],
-	"stagedPublishing": false,
-	"format": "auto",
-	"updateInternalDependencies": "patch",
-	"commit": false,
-	"changelog": "@changesets/cli/changelog"
+  "$schema": "https://unpkg.com/@changesets/config@4.1.0/schema.json",
+  "baseBranch": "main",
+  "access": "public",
+  "ignore": [],
+  "fixed": [],
+  "linked": [],
+  "stagedPublishing": false,
+  "format": "auto",
+  "updateInternalDependencies": "patch",
+  "commit": false,
+  "changelog": "@changesets/cli/changelog",
+  "___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH": {
+    "onlyUpdatePeerDependentsWhenOutOfRange": true
+  }
 }

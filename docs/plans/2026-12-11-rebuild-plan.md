@@ -809,6 +809,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** M · **depends on** T47, REL01, REL02 · **detail** [`architecture/release.md`](../architecture/release.md) §2
 - **Review round 2:** Also needs owner action OA-3 (trusted publishing).
+- **Done in PR93:** `.github/workflows/release.yml`: on every pull request the licence check and a dry run (`changeset status`, the versions `changeset version` would write and whether each is on npm, `pnpm -r publish --dry-run`); on `main`, behind the repository variable `RELEASE_ENABLED`, `changesets/action` opens the version pull request and publishes with `pnpm release` (`pnpm -r publish --provenance`, then `changeset tag`) through npm trusted publishing; by hand, a check that npm accepts the workflow's OIDC token for each package. `scripts/licence-check.ts` (`pnpm licence-check`) checks the production tree, the packages' own licences and their direct peers against MIT, ISC, BSD-2/3, Apache-2.0 (SPDX `OR`/`AND`), `effect-wide-event` a known exception (DR-31); `scripts/licence-check.test.ts` fails it on a scratch GPL dependency. `.changeset/config.json` no longer ignores the packages (and bumps a peer's dependents only when out of range); the packages go back to `0.0.0` so the first version pull request releases `0.1.0`. Still open when PR93 merged: OA-2 and OA-3 (and allowing Actions to open pull requests), after which the owner sets `RELEASE_ENABLED` and runs the trusted-publisher check.
 
 #### L05a. The Postgres store as a Layer in a Cloudflare Worker (Neon)
 
