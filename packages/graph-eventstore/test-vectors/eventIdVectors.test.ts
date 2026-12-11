@@ -2,16 +2,25 @@
  * The event id v1 test vectors (`docs/spec/event-id.md` §8, todo ID01).
  *
  * Checks that `event-id-v1.json` is exactly what the reference implementation generates from `cases.ts`, that
- * every case holds when read from the file alone (what a second implementation does), that today's `hashEvent`
- * (version 0) agrees wherever §7 says the versions agree, and that Effect still encodes every recommended schema
- * as the vectors pin it.
+ * every case holds when read from the file alone (what a second implementation does), that the library's
+ * `EventHash` reproduces every vector (ID02: its canonical form, payload normalisation, refusals, receiver checks
+ * and commitments), that hashing a raw input without the encode step gives version 0's id exactly where §7 says
+ * the versions agree, and that Effect still encodes every recommended schema as the vectors pin it.
  */
 import { readFileSync } from "node:fs"
 
 import { describe, expect, it } from "@effect/vitest"
 import { BigDecimal, DateTime, Duration, Schema as S } from "effect"
 
-import { hashEvent } from "../src/EventHash.ts"
+import {
+	PayloadNotCanonical as LibraryPayloadNotCanonical,
+	canonicalStringify,
+	checkCanonical,
+	derivePersonalSalt,
+	hashEvent,
+	normalizePayload,
+	personalCommitment,
+} from "../src/EventHash.ts"
 import { ENCODINGS, fromJsonInput, renderVectors } from "./cases.ts"
 import {
 	PayloadNotCanonical,
@@ -106,10 +115,99 @@ describe("event id v1 vectors", () => {
 		expect(c.stored).toEqual({ ...c.preimage, rev: c.input.rev ?? 0 })
 	})
 
-	it.each(ofKind("event").map((c) => [c.name, c]))("%s: today's hashEvent (v0) agrees exactly where §7 says", (_, c) => {
+	it.each(ofKind("event").map((c) => [c.name, c]))("%s: hashEvent over the raw input (no encode step: version 0's bytes) agrees exactly where §7 says", (_, c) => {
 		const v0 = v0Id(inputFromJson(c.input))
 		if (c.v0Agrees) expect(v0).toBe(c.id)
 		else expect(v0).not.toBe(c.id)
+	})
+
+	describe("EventHash reproduces the vectors (ID02)", () => {
+		const libraryId = (p: Preimage): string =>
+			hashEvent({ tag: p.tag, payload: p.payload, occurredAt: DateTime.makeUnsafe(p.occurredAt), backlinks: p.backlinks })
+
+		const preimageCases = [
+			...ofKind("event"),
+			...ofKind("encoding"),
+			...get("rev/two-revisions").revisions.map((r: any, i: number) => ({ ...r, name: `rev/two-revisions/${i}` })),
+		]
+
+		it.each(preimageCases.map((c) => [c.name, c]))("%s: canonicalStringify and hashEvent give the vector's bytes and id", (_, c) => {
+			expect(canonicalStringify(c.preimage)).toBe(c.canonical)
+			expect(libraryId(c.preimage)).toBe(c.id)
+			// The receiver's checks accept every vector, `rev` included.
+			expect(() => checkCanonical({ ...c.preimage, rev: c.stored?.rev })).not.toThrow()
+		})
+
+		it.each(
+			ofKind("event")
+				.filter((c) => c.input.personal === undefined && c.input.identity !== "occurrence")
+				.map((c) => [c.name, c])
+		)("%s: the payload encode step (normalizePayload) then hashEvent gives the id", (_, c) => {
+			const input = inputFromJson(c.input)
+			const backlinks = Object.fromEntries(Object.entries(input.backlinks).filter(([, id]) => id !== undefined)) as Record<string, string>
+			const payload = normalizePayload(input.payload)
+			expect(canonicalStringify(payload)).toBe(canonicalStringify(c.preimage.payload))
+			expect(
+				hashEvent({ tag: input.tag, payload, occurredAt: DateTime.makeUnsafe(input.occurredAt), backlinks })
+			).toBe(c.id)
+		})
+
+		it("personal fields: derivePersonalSalt and personalCommitment give the vector's salts and commitments", () => {
+			const seed = fromHex(file.fixtures["seed"]!)
+			for (const name of ["personal/field", "personal/array-element", "personal/absent-optional"]) {
+				const c = get(name)
+				for (const entry of c.sidecar) {
+					const salt = derivePersonalSalt(seed, c.input.tag, entry.fieldPath, c.input.indexInChain)
+					expect(toHex(salt)).toBe(entry.salt)
+					let at: any = c.preimage.payload
+					for (const s of entry.fieldPath.split("/").slice(1)) at = at[s]
+					expect(personalCommitment(salt, entry.value)).toEqual(at)
+				}
+			}
+		})
+
+		const refusalOf = (run: () => unknown) => {
+			try {
+				run()
+			} catch (e) {
+				return e
+			}
+			return undefined
+		}
+
+		it.each(ofKind("refusal").map((c) => [c.name, c]))("%s: refused with PayloadNotCanonical, same reason and path", (_, c) => {
+			const error =
+				c.at === "writer"
+					? refusalOf(() => normalizePayload(inputFromJson(c.input).payload))
+					: refusalOf(() => checkCanonical(c.sent.event))
+			expect(error).toBeInstanceOf(LibraryPayloadNotCanonical)
+			const refusal = error as LibraryPayloadNotCanonical
+			expect({ code: refusal._tag, reason: refusal.reason, path: refusal.path }).toEqual(c.refusal)
+			if (c.at === "receiver") {
+				// Stored content is hashed as given, never re-normalised: the sent id still verifies.
+				expect(libraryId(c.sent.event)).toBe(c.sent.id)
+			} else {
+				// The canonical form itself refuses what has none, whatever reached it.
+				const payload = inputFromJson(c.input).payload
+				if (c.refusal.reason !== "keys collide after NFC") {
+					expect(refusalOf(() => canonicalStringify(payload))).toBeInstanceOf(LibraryPayloadNotCanonical)
+				}
+			}
+		})
+
+		it("a receiver refuses a fractional occurredAt, a malformed commitment and a rev that is not a revision", () => {
+			const event = get("scalar/string").preimage
+			const reasonOf = (e: unknown) => (e as LibraryPayloadNotCanonical).reason
+			expect(reasonOf(refusalOf(() => checkCanonical({ ...event, occurredAt: event.occurredAt + 0.5 })))).toBe(
+				"occurredAt not an integer"
+			)
+			expect(reasonOf(refusalOf(() => checkCanonical({ ...event, payload: { name: { $personal: "bnope" } } })))).toBe(
+				"malformed $personal commitment"
+			)
+			expect(reasonOf(refusalOf(() => checkCanonical({ ...event, rev: -1 })))).toBe("rev not a revision")
+			expect(reasonOf(refusalOf(() => checkCanonical({ ...event, rev: 1.5 })))).toBe("rev not a revision")
+			expect(() => checkCanonical({ ...event, rev: 7 })).not.toThrow()
+		})
 	})
 
 	it("the Number::toString edges", () => {

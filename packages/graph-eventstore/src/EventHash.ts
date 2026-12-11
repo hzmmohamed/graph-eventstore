@@ -1,3 +1,4 @@
+import { hmac } from "@noble/hashes/hmac.js"
 import { sha256 } from "@noble/hashes/sha2.js"
 import { DateTime, Schema } from "effect"
 
@@ -90,51 +91,322 @@ const base32LowerNoPad = (bytes: Uint8Array): string => {
 	return output
 }
 
+// ============================================================================
+// Canonical form, version 1 (`docs/spec/event-id.md` §3)
+// ============================================================================
+
+/** Why a value has no canonical form (`docs/spec/event-id.md` §3 rules 3–5, §6). */
+export const CanonicalRefusal = Schema.Literals([
+	"U+0000",
+	"lone surrogate",
+	"non-finite number",
+	"not NFC",
+	"keys collide after NFC",
+	"occurredAt not an integer",
+	"malformed $personal commitment",
+	"rev not a revision",
+])
+export type CanonicalRefusal = typeof CanonicalRefusal.Type
+
 /**
- * Deterministic serialization of an object with sorted keys.
- *
- * The payload passed to {@link hashEvent} must ALREADY be in canonical form —
- * i.e. the result of encoding it through the event's declared Schema, so that a
- * `DateTime`, `HashSet`, etc. normalizes to the same shape on every store. This
- * function only fixes *key order*, which JSON does not otherwise guarantee.
+ * A payload that has no canonical form (`docs/spec/event-id.md` §3, §6): a
+ * string holding U+0000 or a lone surrogate, a non-finite number, or, at a
+ * receiver, a string that is not NFC, a fractional `occurredAt`, a malformed
+ * `$personal` commitment or a `rev` that is not a revision index. Raised by the
+ * payload encode step of an append and by every store's replicated insert,
+ * before any storage error can occur. `path` is a JSON Pointer into the event
+ * (`/payload/...`) or into the encoded payload.
  */
-export const canonicalStringify = (value: unknown): string => {
-	if (value === null || typeof value !== "object") {
-		return JSON.stringify(value) ?? "null"
+export class PayloadNotCanonical extends Schema.TaggedError<PayloadNotCanonical>()("PayloadNotCanonical", {
+	reason: CanonicalRefusal,
+	path: Schema.String,
+}) {
+	get message() {
+		return `Payload not canonical: ${this.reason} at ${this.path === "" ? "/" : this.path}`
+	}
+}
+
+/** JSON Pointer (RFC 6901) segment escaping. */
+const pointerSegment = (key: string | number): string => String(key).replaceAll("~", "~0").replaceAll("/", "~1")
+
+const hasLoneSurrogate = (s: string): boolean => {
+	for (let i = 0; i < s.length; i++) {
+		const c = s.charCodeAt(i)
+		if (c >= 0xd800 && c <= 0xdbff) {
+			const next = s.charCodeAt(i + 1)
+			if (next >= 0xdc00 && next <= 0xdfff) {
+				i++
+				continue
+			}
+			return true
+		}
+		if (c >= 0xdc00 && c <= 0xdfff) return true
+	}
+	return false
+}
+
+/** §3 rule 5 (and rule 4 at a receiver): U+0000 and lone surrogates refused; NFC required when asked. */
+const checkString = (s: string, path: string, requireNfc: boolean): void => {
+	if (s.includes("\u0000")) throw new PayloadNotCanonical({ reason: "U+0000", path })
+	if (hasLoneSurrogate(s)) throw new PayloadNotCanonical({ reason: "lone surrogate", path })
+	if (requireNfc && s.normalize("NFC") !== s) throw new PayloadNotCanonical({ reason: "not NFC", path })
+}
+
+/** A JSON object as a schema encodes one: a plain object, not a class instance such as a `DateTime`. */
+const isPlainObject = (v: unknown): v is Record<string, unknown> => {
+	if (typeof v !== "object" || v === null || Array.isArray(v)) return false
+	const proto = Object.getPrototypeOf(v)
+	return proto === Object.prototype || proto === null
+}
+
+/**
+ * The canonical form: JSON Canonicalization Scheme, RFC 8785 (JCS), with the
+ * rules of `docs/spec/event-id.md` §3.
+ *
+ * - Members whose value is `undefined` are omitted; `null` is kept. An
+ *   `undefined` array element is `null`.
+ * - Members are sorted by UTF-16 code units (JavaScript's default `sort`).
+ * - Numbers are ECMAScript `Number::toString` (`-0` as `0`); a non-finite
+ *   number is refused.
+ * - Strings are escaped as `JSON.stringify` escapes them (RFC 8785 §3.2.2.2);
+ *   a string or key holding U+0000 or a lone surrogate is refused.
+ *
+ * Refusals throw {@link PayloadNotCanonical}. For every value without those, the
+ * bytes are exactly what version 0 produced, so existing ids do not change
+ * (§3 "Equivalence with today"). It does not normalise: strings are NFC'd by
+ * the payload encode step ({@link normalizePayload}), and a stored payload is
+ * hashed as given.
+ */
+export const canonicalStringify = (value: unknown, path = ""): string => {
+	if (value === null || value === undefined) return "null"
+	if (typeof value === "boolean") return value ? "true" : "false"
+	if (typeof value === "number") {
+		if (!Number.isFinite(value)) throw new PayloadNotCanonical({ reason: "non-finite number", path })
+		return Object.is(value, -0) ? "0" : String(value)
+	}
+	if (typeof value === "string") {
+		checkString(value, path, false)
+		return JSON.stringify(value)
 	}
 	if (Array.isArray(value)) {
-		return `[${value.map(canonicalStringify).join(",")}]`
+		return `[${value.map((v, i) => canonicalStringify(v, `${path}/${i}`)).join(",")}]`
 	}
-	// Keys whose value is `undefined` are OMITTED, not emitted as null.
-	//
-	// This is what makes the hash survive serialization, and getting it wrong
-	// cost a real event its identity. A command handler that builds
-	// `{ routeNumber: params.routeNumber, … }` for an absent optional produces an
-	// object with the key present and undefined. Hashing that emitted
-	// `"routeNumber":null`; `JSON.stringify` then dropped the key on the way to
-	// the server, so the stored content re-hashed to something else and the id
-	// could never be verified again. A content address has to be a function of
-	// the fact, not of how a JavaScript object happened to be constructed.
-	//
-	// `null` is kept, deliberately: it survives JSON intact, so it is a real part
-	// of the content. The rule is "canonicalize to what a round trip preserves",
-	// which is the only rule under which an id means the same thing on both sides
-	// of a wire. Arrays already agree — `[undefined]` and `[null]` both emit
-	// `[null]`, matching what transport does.
-	const source = value as Record<string, unknown>
-	const keys = Object.keys(source)
-		.filter((k) => source[k] !== undefined)
-		.sort()
-	const entries = keys.map((k) => `${JSON.stringify(k)}:${canonicalStringify(source[k])}`)
-	return `{${entries.join(",")}}`
+	if (typeof value === "object") {
+		// Keys whose value is `undefined` are OMITTED, not emitted as null.
+		//
+		// This is what makes the hash survive serialization, and getting it wrong
+		// cost a real event its identity. A command handler that builds
+		// `{ routeNumber: params.routeNumber, … }` for an absent optional produces an
+		// object with the key present and undefined. Hashing that emitted
+		// `"routeNumber":null`; `JSON.stringify` then dropped the key on the way to
+		// the server, so the stored content re-hashed to something else and the id
+		// could never be verified again. `null` is kept, deliberately: it survives
+		// JSON intact, so it is a real part of the content.
+		const source = value as Record<string, unknown>
+		const keys = Object.keys(source)
+			.filter((k) => source[k] !== undefined)
+			.sort()
+		const entries = keys.map((k) => {
+			const keyPath = `${path}/${pointerSegment(k)}`
+			checkString(k, keyPath, false)
+			return `${JSON.stringify(k)}:${canonicalStringify(source[k], keyPath)}`
+		})
+		return `{${entries.join(",")}}`
+	}
+	// Functions and symbols: what `JSON.stringify` makes of them in a member position.
+	return JSON.stringify(value) ?? "null"
 }
+
+/**
+ * The payload encode step's normalisation (`docs/spec/event-id.md` §3 rules 1,
+ * 3–5), applied to a payload already encoded through its schema, before it is
+ * hashed and stored: `undefined` members dropped and `undefined` array elements
+ * `null`; every string, object keys included, NFC-normalised; U+0000, lone
+ * surrogates and non-finite numbers refused with {@link PayloadNotCanonical};
+ * two keys that become equal under NFC refused. Values that are not plain JSON
+ * (a class instance a schema encodes to) are kept as they are.
+ *
+ * Only new appends pass through it: a stored payload is re-hashed as stored,
+ * never re-normalised, so an old event with an NFD string keeps its id.
+ */
+export const normalizePayload = (value: unknown, path = ""): unknown => {
+	if (typeof value === "number") {
+		if (!Number.isFinite(value)) throw new PayloadNotCanonical({ reason: "non-finite number", path })
+		return value
+	}
+	if (typeof value === "string") {
+		checkString(value, path, false)
+		return value.normalize("NFC")
+	}
+	if (Array.isArray(value)) {
+		return value.map((v, i) => (v === undefined ? null : normalizePayload(v, `${path}/${i}`)))
+	}
+	if (isPlainObject(value)) {
+		const out: Record<string, unknown> = {}
+		for (const [key, v] of Object.entries(value)) {
+			if (v === undefined) continue
+			const keyPath = `${path}/${pointerSegment(key)}`
+			checkString(key, keyPath, false)
+			const nfcKey = key.normalize("NFC")
+			if (Object.hasOwn(out, nfcKey)) throw new PayloadNotCanonical({ reason: "keys collide after NFC", path: keyPath })
+			out[nfcKey] = normalizePayload(v, keyPath)
+		}
+		return out
+	}
+	return value
+}
+
+/** A well-formed `$personal` commitment value: `b` and the 52 base32 characters of a 32-byte digest. */
+const COMMITMENT_PATTERN = /^b[a-z2-7]{52}$/
+
+const checkReceived = (value: unknown, path: string): void => {
+	if (value === null || value === undefined || typeof value === "boolean") return
+	if (typeof value === "number") {
+		if (!Number.isFinite(value)) throw new PayloadNotCanonical({ reason: "non-finite number", path })
+		return
+	}
+	if (typeof value === "string") return checkString(value, path, true)
+	if (Array.isArray(value)) return value.forEach((v, i) => checkReceived(v, `${path}/${i}`))
+	if (typeof value === "object") {
+		const source = value as Record<string, unknown>
+		if (Object.hasOwn(source, "$personal")) {
+			const commitment = source["$personal"]
+			if (
+				Object.keys(source).length !== 1 ||
+				typeof commitment !== "string" ||
+				!COMMITMENT_PATTERN.test(commitment)
+			) {
+				throw new PayloadNotCanonical({ reason: "malformed $personal commitment", path })
+			}
+			return
+		}
+		for (const [key, v] of Object.entries(source)) {
+			const keyPath = `${path}/${pointerSegment(key)}`
+			checkString(key, keyPath, true)
+			checkReceived(v, keyPath)
+		}
+	}
+}
+
+/**
+ * Whether `value` (an encoded payload, or any JSON-like value) already has its
+ * canonical form: every string and key NFC with no U+0000 and no lone
+ * surrogate, every number finite. For generators (probes, laws, property
+ * tests) that must draw only values an append accepts.
+ */
+export const isCanonicalValue = (value: unknown): boolean => {
+	try {
+		checkReceived(value, "")
+		return true
+	} catch (e) {
+		if (e instanceof PayloadNotCanonical) return false
+		throw e
+	}
+}
+
+/**
+ * The receiver's canonical-form checks (`docs/spec/event-id.md` §6), on an
+ * event as sent, never re-encoded: the tag and every payload string and key
+ * NFC with no U+0000 and no lone surrogate, every number finite, `occurredAt`
+ * whole milliseconds, every `$personal` member a well-formed commitment, and
+ * `rev`, when sent, a revision index (known or newer: a reader keeps a newer
+ * revision encoded, it does not refuse it). Throws {@link PayloadNotCanonical}.
+ *
+ * A matching hash does not prove the writer followed §3; these checks do, so a
+ * store never holds what the hub's Postgres `jsonb` would refuse.
+ */
+export const checkCanonical = (event: {
+	readonly tag: string
+	readonly payload: unknown
+	readonly occurredAt: DateTime.Utc | number
+	readonly rev?: number | undefined
+}): void => {
+	const millis = typeof event.occurredAt === "number" ? event.occurredAt : DateTime.toEpochMillis(event.occurredAt)
+	if (!Number.isInteger(millis)) throw new PayloadNotCanonical({ reason: "occurredAt not an integer", path: "/occurredAt" })
+	if (event.rev !== undefined && !(Number.isSafeInteger(event.rev) && event.rev >= 0)) {
+		throw new PayloadNotCanonical({ reason: "rev not a revision", path: "/rev" })
+	}
+	checkString(event.tag, "/tag", true)
+	checkReceived(event.payload, "/payload")
+}
+
+// ============================================================================
+// Reserved payload members (`docs/spec/event-id.md` §2, §4, §5)
+// ============================================================================
+
+/**
+ * Payload member names the id format reserves: `$nonce` (an occurrence tag's
+ * nonce, §5) and `$personal` (a personal field's commitment, §4). The registry
+ * declares them in the payload schemas it builds; a tag's own payload schema
+ * may not use them.
+ */
+export const RESERVED_PAYLOAD_MEMBERS: ReadonlyArray<string> = ["$nonce", "$personal"]
+
+/**
+ * A personal field's value in the stored payload and the preimage
+ * (`docs/spec/event-id.md` §4): `{ "$personal": "b" ‖ base32(SHA-256(salt ‖ UTF-8(canonical(value)))) }`.
+ * `Personal.field` (PD02) declares it in place of the field's schema.
+ */
+export const PersonalCommitmentSchema = Schema.Struct({
+	$personal: Schema.String.check(Schema.isPattern(COMMITMENT_PATTERN)),
+}).annotate({
+	identifier: "PersonalCommitment",
+	description: "A salted SHA-256 commitment to a personal field's encoded value",
+})
+
+/** The `$nonce` member of an occurrence tag's payload (§5): 16 bytes in multibase `b`. */
+export const OccurrenceNonceSchema = Schema.String.check(Schema.isPattern(/^b[a-z2-7]{26}$/)).annotate({
+	identifier: "OccurrenceNonce",
+	description: "An occurrence tag's derived 16-byte nonce, multibase base32",
+})
+
+const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s)
+
+const concatBytes = (...parts: ReadonlyArray<Uint8Array>): Uint8Array => {
+	const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
+	let offset = 0
+	for (const p of parts) {
+		out.set(p, offset)
+		offset += p.length
+	}
+	return out
+}
+
+/**
+ * A personal field's 16-byte salt (§4.1):
+ * `HMAC-SHA256(seed, "ges/salt/v1" ‖ tag ‖ 0x00 ‖ fieldPath ‖ 0x00 ‖ indexInChain)[0..16]`,
+ * where `fieldPath` is a JSON Pointer into the encoded payload and
+ * `indexInChain` the event's position in its drafted chain.
+ */
+export const derivePersonalSalt = (seed: Uint8Array, tag: string, fieldPath: string, indexInChain: number): Uint8Array =>
+	hmac(
+		sha256,
+		seed,
+		concatBytes(utf8("ges/salt/v1"), utf8(tag), new Uint8Array([0]), utf8(fieldPath), new Uint8Array([0]), utf8(String(indexInChain)))
+	).slice(0, 16)
+
+/**
+ * The commitment that replaces a personal field's encoded value (§4):
+ * `{ "$personal": "b" ‖ base32lower_nopad(SHA-256(salt ‖ UTF-8(canonical(value)))) }`.
+ */
+export const personalCommitment = (salt: Uint8Array, encodedValue: unknown): { readonly $personal: string } => ({
+	$personal: MULTIBASE_BASE32_PREFIX + base32LowerNoPad(sha256(concatBytes(salt, utf8(canonicalStringify(encodedValue))))),
+})
 
 /**
  * The single source of event identity. Pure and deterministic.
  *
+ * Computes the id format version 1 (`docs/spec/event-id.md`): the preimage
+ * `{ tag, payload, occurredAt, backlinks }` in its canonical form
+ * ({@link canonicalStringify}, JCS), hashed. The payload revision (`rev`) is
+ * stored beside the event but never enters the preimage. Throws
+ * {@link PayloadNotCanonical} for content the canonical form refuses (U+0000,
+ * a lone surrogate, a non-finite number).
+ *
  * @param event.tag         The event tag (registry key).
- * @param event.payload     The payload in **canonical form** — encode it through
- *                          the event's `Schema` at the call site before passing.
+ * @param event.payload     The payload as encoded through the event's `Schema`
+ *                          and normalised by {@link normalizePayload} (a new
+ *                          append), or as stored (a re-hash: never re-encoded).
  * @param event.occurredAt  When the fact occurred (part of the fact's identity).
  * @param event.backlinks   Resolved parent IDs, keyed by backlink name. Each
  *                          value is itself an {@link EventId}; this is what makes
@@ -185,7 +457,7 @@ export const hashEvent = <Tag extends string = string>(event: {
  * scope's `filterKey`, for instance, where the point is that two descriptions of
  * the same scope produce the same key on every store, forever. Callers are
  * responsible for normalizing the value first (sorting arrays whose order is not
- * semantic); {@link canonicalStringify} only fixes key order.
+ * semantic); {@link canonicalStringify} only fixes the serialisation.
  */
 export const hashCanonical = (value: unknown): string => {
 	const digest = sha256(new TextEncoder().encode(canonicalStringify(value)))

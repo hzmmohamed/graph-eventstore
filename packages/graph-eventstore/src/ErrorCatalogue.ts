@@ -120,6 +120,12 @@ export const ErrorCatalogue = {
 		retryable: true,
 	}),
 	ContentAddressMismatch: expected("append", 400, "An event's content does not hash to the id it claims.", { sync: "refused" }),
+	PayloadNotCanonical: expected(
+		"append",
+		400,
+		"A payload has no canonical form (U+0000, a lone surrogate, a non-finite number), or a replicated event breaks the canonical-form rules (`docs/spec/event-id.md` §3, §6).",
+		{ sync: "refused" },
+	),
 	UnregisteredEventTag: expected("append", 400, "A replicated event's tag is not declared by this store's registry (`insertReplicatedEvent`, `replicateFromRemote`).", {
 		sync: "refused",
 	}),
