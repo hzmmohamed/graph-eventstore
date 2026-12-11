@@ -1,0 +1,65 @@
+{
+	"name": "graph-eventstore-alchemy",
+	"private": true,
+	"version": "0.1.0",
+	"type": "module",
+	"description": "Alchemy resources and Layers for graph-eventstore: the only package that imports Alchemy (DR-09, DR-16).",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/hzmmohamed/graph-eventstore.git",
+		"directory": "packages/graph-eventstore-alchemy"
+	},
+	"bugs": "https://github.com/hzmmohamed/graph-eventstore/issues",
+	"files": [
+		"dist",
+		"README.md",
+		"COMPATIBILITY.md",
+		"LICENSE"
+	],
+	"peerDependencies": {
+		"alchemy": ">=2.0.0-beta.88 <2.0.0-beta.89",
+		"effect": "^4.2.1",
+		"graph-eventstore": "workspace:^"
+	},
+	"devDependencies": {
+		"@effect/language-service": "0.87.5",
+		"@types/node": "^24.0.0",
+		"alchemy": "2.0.0-beta.88",
+		"effect": "4.2.1",
+		"graph-eventstore": "workspace:*",
+		"tsup": "^8.5.0",
+		"typescript": "^5.9.3",
+		"vitest": "^5.0.5"
+	},
+	"scripts": {
+		"build": "tsup",
+		"clean": "rm -rf dist node_modules",
+		"lint": "oxlint .",
+		"lint:fix": "oxlint --fix .",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"typecheck": "tsgo --noEmit --checkers 2 --declaration false --declarationMap false"
+	},
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"require": "./dist/index.cjs"
+		},
+		"./Cloudflare": {
+			"types": "./dist/Cloudflare.d.ts",
+			"import": "./dist/Cloudflare.js",
+			"require": "./dist/Cloudflare.cjs"
+		},
+		"./Testing": {
+			"types": "./dist/Testing.d.ts",
+			"import": "./dist/Testing.js",
+			"require": "./dist/Testing.cjs"
+		},
+		"./package.json": "./package.json"
+	}
+}

@@ -1,0 +1,42 @@
+/**
+ * The one file of graph-eventstore that imports Alchemy (DR-09, `docs/decisions/2026-12-deployment-boundary.md`
+ * §1 and §4; L04). Every other module of this package takes Alchemy's symbols from here, so a change in Alchemy's
+ * surface is this file's diff. `pnpm alchemy-imports` fails on an Alchemy import anywhere else in the repository.
+ *
+ * The pinned list (`docs/architecture/alchemy-integration.md` §4.2), with where each lives at 2.0.0-beta.88:
+ *
+ * | Symbol           | Module                          |
+ * |------------------|---------------------------------|
+ * | `Action`         | `alchemy`                       |
+ * | `Binding`        | `alchemy/Binding` (namespace)   |
+ * | `Callbacks`      | `alchemy`                       |
+ * | `ObjectHost`     | `alchemy/Workers/ObjectHost`    |
+ * | `Output`         | `alchemy/Output` (namespace)    |
+ * | `Provider`       | `alchemy`                       |
+ * | `ProviderLayer`  | `alchemy/Local/ProviderLayer` (namespace: `dual`) |
+ * | `Resource`       | `alchemy`                       |
+ * | `RuntimeContext` | `alchemy`                       |
+ * | `Stack`          | `alchemy`                       |
+ *
+ * The weekly canary (`.github/workflows/alchemy-canary.yml`) type-checks this file against `alchemy@latest` and runs
+ * `src/test/alchemy.test.ts`, which checks every name in `PINNED` is a value here.
+ */
+export { Action, Callbacks, Provider, Resource, RuntimeContext, Stack } from "alchemy"
+export * as Binding from "alchemy/Binding"
+export * as Output from "alchemy/Output"
+export * as ProviderLayer from "alchemy/Local/ProviderLayer"
+export { ObjectHost } from "alchemy/Workers/ObjectHost"
+
+/** The Alchemy symbols this package may use; adding one is an edit here, to this list and to the test. */
+export const PINNED = [
+	"Action",
+	"Binding",
+	"Callbacks",
+	"ObjectHost",
+	"Output",
+	"Provider",
+	"ProviderLayer",
+	"Resource",
+	"RuntimeContext",
+	"Stack",
+] as const
