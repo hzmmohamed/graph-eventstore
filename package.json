@@ -12,7 +12,9 @@
 		"test": "pnpm -r test",
 		"typecheck": "pnpm -r typecheck",
 		"lint": "oxlint .",
-		"plan-graph": "node scripts/plan-graph.ts"
+		"plan-graph": "node scripts/plan-graph.ts",
+		"api-report": "node scripts/api-report.ts",
+		"api-report:check": "node scripts/api-report.ts --check"
 	},
 	"devDependencies": {
 		"@changesets/cli": "^3.1.0",
