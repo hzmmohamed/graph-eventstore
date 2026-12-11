@@ -20,9 +20,8 @@ import { EventSyncHandlers, SyncMaxBatchBytes } from "../SyncRpcServer.js"
 import { SyncServerLive } from "../SyncServer.js"
 
 const registry = new EventRegistry()
-	.defineGroups({ Identity: { label: "Identity", description: "" } })
 	.add("UserAccountCreated", {
-		group: "Identity",
+		domain: "Identity",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},
 	})

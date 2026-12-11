@@ -16,15 +16,14 @@ import type { ConformanceStore } from "./store.js"
  * the append; a pinned filter still does.
  */
 export const advisoryRegistry = new EventRegistry()
-	.defineGroups({ Test: { label: "Test", description: "" } })
-	.add("Account", { group: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
+	.add("Account", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
 	.add("Report", {
-		group: "Test",
+		domain: "Test",
 		payload: S.Struct({ level: S.Number }),
 		backlinks: { account: "Account" },
 	})
 	.add("Work", {
-		group: "Test",
+		domain: "Test",
 		payload: S.Struct({ name: S.String }),
 		backlinks: { assignee: "Account" },
 	})

@@ -32,9 +32,8 @@ const sqliteViews = (registry: SealedEventRegistry) =>
 	)
 
 const registry = new EventRegistry()
-	.defineGroups({ Test: { label: "Test", description: "" } })
 	.add("Thing", {
-		group: "Test",
+		domain: "Test",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},
 	})

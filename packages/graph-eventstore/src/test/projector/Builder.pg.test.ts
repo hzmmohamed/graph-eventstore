@@ -31,14 +31,13 @@ import { RelationalProjector } from "../../RelationalProjector.js"
 import * as ProjectorTesting from "../../projector/testing.js"
 
 const registry = new EventRegistry()
-	.defineGroups({ Toy: { label: "Toy", description: "" } })
 	.add("ThingDefined", {
-		group: "Toy",
+		domain: "Toy",
 		payload: S.Struct({ name: S.String, size: S.Number }),
 		backlinks: {},
 	})
 	.add("ThingRenamed", {
-		group: "Toy",
+		domain: "Toy",
 		payload: S.Struct({ name: S.String }),
 		backlinks: { thing: "ThingDefined" },
 	})

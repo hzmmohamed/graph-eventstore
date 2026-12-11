@@ -77,16 +77,15 @@ const admin = (statement: string) =>
 // ============================================================================
 
 const registry = new EventRegistry()
-	.defineGroups({ T: { label: "T", description: "" } })
-	.add("User", { group: "T", payload: S.Struct({ name: S.String }), backlinks: {} })
+	.add("User", { domain: "T", payload: S.Struct({ name: S.String }), backlinks: {} })
 	.add("Ping", {
-		group: "T",
+		domain: "T",
 		payload: S.Struct({ n: S.Number, lat: S.Number, lng: S.Number, accuracy: S.Number }),
 		backlinks: { user: "User" },
 	})
-	.add("Note", { group: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
-	.add("Other", { group: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
-	.add("Fenced", { group: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
+	.add("Note", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
+	.add("Other", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
+	.add("Fenced", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
 
 const base = DateTime.makeUnsafe("2026-10-15T00:00:00Z")
 const counter = { n: 0 }

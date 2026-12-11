@@ -182,9 +182,8 @@ describe("feed window", () => {
 // ============================================================================
 
 const registry = new EventRegistry()
-	.defineGroups({ T: { label: "T", description: "" } })
-	.add("A", { group: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
-	.add("B", { group: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
+	.add("A", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
+	.add("B", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
 
 const base = DateTime.makeUnsafe("2026-10-15T00:00:00Z")
 

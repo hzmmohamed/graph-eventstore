@@ -58,17 +58,15 @@ const group = { U: { label: "U", description: "" } }
 
 /** The registry the events were written with. */
 const writer = new EventRegistry()
-	.defineGroups(group)
-	.add("Org", { group: "U", payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("Note", { group: "U", payload: S.Struct({ text: S.String }), backlinks: { org: "Org" } })
-	.add("Gone", { group: "U", payload: S.Struct({}), backlinks: { org: "Org" } })
+	.add("Org", { domain: "U", payload: S.Struct({ name: S.String }), backlinks: {} })
+	.add("Note", { domain: "U", payload: S.Struct({ text: S.String }), backlinks: { org: "Org" } })
+	.add("Gone", { domain: "U", payload: S.Struct({}), backlinks: { org: "Org" } })
 
 /** The registry they are read with: `Note` narrowed in place, `Gone` removed. */
 const reader = new EventRegistry()
-	.defineGroups(group)
-	.add("Org", { group: "U", payload: S.Struct({ name: S.String }), backlinks: {} })
+	.add("Org", { domain: "U", payload: S.Struct({ name: S.String }), backlinks: {} })
 	.add("Note", {
-		group: "U",
+		domain: "U",
 		payload: S.Struct({ text: S.Literal("ok") }),
 		backlinks: { org: "Org" },
 	})

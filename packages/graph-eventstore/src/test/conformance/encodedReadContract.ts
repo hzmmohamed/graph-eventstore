@@ -35,14 +35,13 @@ const CountedNumber = S.String.pipe(
 )
 
 export const encodedRegistry = new EventRegistry()
-	.defineGroups({ Test: { label: "Test", description: "" } })
-	.add("Network", { group: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
+	.add("Network", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
 	.add("Item", {
-		group: "Test",
+		domain: "Test",
 		payload: S.Struct({ name: S.String, count: CountedNumber }),
 		backlinks: { network: "Network" },
 	})
-	.add("Note", { group: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
+	.add("Note", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
 
 type Reg = typeof encodedRegistry
 

@@ -42,23 +42,18 @@ import type { StreamKey, StreamSeed } from "../ReplicationStream.js"
 // ============================================================================
 
 const registry = new EventRegistry()
-	.defineGroups({
-		Identity: { label: "Identity", description: "" },
-		Network: { label: "Network", description: "" },
-		Assignments: { label: "Assignments", description: "" },
-	})
 	.add("UserAccountCreated", {
-		group: "Identity",
+		domain: "Identity",
 		payload: S.Struct({ authSystemId: S.String }),
 		backlinks: {},
 	})
 	.add("NetworkModelCreated", {
-		group: "Network",
+		domain: "Network",
 		payload: S.Struct({ name: S.String }),
 		backlinks: { createdBy: "UserAccountCreated" },
 	})
 	.add("TerminalDocumented", {
-		group: "Network",
+		domain: "Network",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {
 			networkModelCreation: "NetworkModelCreated",
@@ -66,7 +61,7 @@ const registry = new EventRegistry()
 		},
 	})
 	.add("RouteDocumented", {
-		group: "Network",
+		domain: "Network",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {
 			origin: "TerminalDocumented",
@@ -74,7 +69,7 @@ const registry = new EventRegistry()
 		},
 	})
 	.add("SurveyAssigned", {
-		group: "Assignments",
+		domain: "Assignments",
 		payload: S.Struct({}),
 		backlinks: {
 			terminal: "TerminalDocumented",

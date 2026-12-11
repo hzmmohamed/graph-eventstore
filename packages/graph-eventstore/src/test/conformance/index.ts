@@ -40,8 +40,7 @@ export type {
 export { describeUnionCommutativityContract } from "./unionCommutativityContract.js"
 
 const capabilityRegistry = new EventRegistry()
-	.defineGroups({ Test: { label: "Test", description: "" } })
-	.add("Thing", { group: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
+	.add("Thing", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
 
 /**
  * What a declared capability means today: a store that does not declare

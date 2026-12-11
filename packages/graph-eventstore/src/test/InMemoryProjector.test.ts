@@ -8,9 +8,8 @@ import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { InMemoryProjector } from "../InMemoryProjector.js"
 
 const registry = new EventRegistry()
-	.defineGroups({ Identity: { label: "Identity", description: "" } })
 	.add("UserAccountCreated", {
-		group: "Identity",
+		domain: "Identity",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},
 	})

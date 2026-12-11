@@ -394,14 +394,14 @@ describe("seal", () => {
 	const sealed = twoTags().seal()
 
 	it("has no mutation methods at run time", () => {
-		for (const method of ["add", "revisePayload", "addBacklink", "addRules", "deprecate", "defineGroups", "seal"]) {
+		for (const method of ["add", "revisePayload", "addBacklink", "addRules", "deprecate", "seal"]) {
 			expect(method in sealed, method).toBe(false)
 		}
 	})
 
 	it("keeps the read surface", () => {
 		expect(Object.keys(sealed.events)).toEqual(["A", "B"])
-		expect(sealed.groups).toEqual({})
+		expect("groups" in sealed).toBe(false)
 		expect(S.isSchema(sealed.eventId("A"))).toBe(true)
 		expect(S.isSchema(sealed.liveEventNode("B"))).toBe(true)
 	})
@@ -409,7 +409,6 @@ describe("seal", () => {
 	it("freezes the object, its maps and its definitions", () => {
 		expect(Object.isFrozen(sealed)).toBe(true)
 		expect(Object.isFrozen(sealed.events)).toBe(true)
-		expect(Object.isFrozen(sealed.groups)).toBe(true)
 		expect(Object.isFrozen(sealed.events.B)).toBe(true)
 		expect(Object.isFrozen(sealed.events.B.backlinks)).toBe(true)
 		expect(() => {

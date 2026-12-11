@@ -24,8 +24,7 @@ const T0 = 1_700_000_000_000
 const at = (ms: number) => DateTime.makeUnsafe(ms)
 
 const tickRegistry = new EventRegistry()
-	.defineGroups({ Test: { label: "Test", description: "" } })
-	.add("Tick", { group: "Test", payload: S.Struct({ n: S.Number }), backlinks: {} })
+	.add("Tick", { domain: "Test", payload: S.Struct({ n: S.Number }), backlinks: {} })
 
 const tick = (n: number, occurredAtMs = T0 + n * 1_000) =>
 	DraftEventChain.create(tickRegistry).add("t", {

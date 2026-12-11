@@ -69,22 +69,18 @@ import { EventRegistry } from "graph-eventstore"
 import { Schema as S } from "effect"
 
 const registry = new EventRegistry()
-	.defineGroups({
-		Catalog: { label: "Catalog", description: "Books in the library" },
-		Lending: { label: "Lending", description: "Loans and returns" },
-	})
 	.add("BookAdded", {
-		group: "Catalog",
+		domain: "Catalog",
 		payload: S.Struct({ title: S.String, isbn: S.String }),
 		backlinks: {},
 	})
 	.add("MemberRegistered", {
-		group: "Catalog",
+		domain: "Catalog",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},
 	})
 	.add("BookLoaned", {
-		group: "Lending",
+		domain: "Lending",
 		payload: S.Struct({}),
 		backlinks: { book: "BookAdded", member: "MemberRegistered" },
 	})

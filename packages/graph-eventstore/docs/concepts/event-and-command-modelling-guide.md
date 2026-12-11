@@ -70,7 +70,7 @@ Every event (except root events) has backlinks to parent events:
 
 ```typescript
 .add("TerminalAbsorbed", {
-  group: "Network",
+  domain: "Network",
   payload: S.Struct({ note: S.NonEmptyTrimmedString, evidence: EvidenceSchema }),
   backlinks: {
     terminalAddition: "TerminalDocumented",           // the entity it is about
@@ -157,7 +157,7 @@ The event that creates an entity. Its ID becomes the entity ID.
 
 ```typescript
 .add("TerminalDocumented", {
-  group: "Network",
+  domain: "Network",
   payload: S.Struct({
     canonicalName: CanonicalNameWithTypeSchema,
     geom: MultiPolygonSchema,
@@ -177,7 +177,7 @@ One event per thing corrected, saying why:
 
 ```typescript
 .add("TerminalNameCorrected", {
-  group: "Network",
+  domain: "Network",
   description: "A terminal's canonical name was corrected: it was recorded wrong.",
   payload: S.Struct({
     canonicalName: CanonicalNameWithTypeSchema,
@@ -209,7 +209,7 @@ docs/plans/2026-10-14-event-design-migration.md).
 
 ```typescript
 .add("TerminalRenamed", {
-  group: "Network",
+  domain: "Network",
   description: "A terminal was renamed (by the authority, or by usage) since an approximate date.",
   payload: S.Struct({
     canonicalName: CanonicalNameWithTypeSchema,
@@ -235,7 +235,7 @@ retracted, disproved — each its own tag, so readers know what happened:
 
 ```typescript
 .add("RouteDiscontinued", {
-  group: "Network",
+  domain: "Network",
   description: "A route ran and no longer does. Optionally since when, and the route that replaced it.",
   payload: S.Struct({
     since: S.optional(ApproximateDateSchema),   // "2026", "2026-06", "2026-06-15"
@@ -256,7 +256,7 @@ Enable features at project or module level:
 
 ```typescript
 .add("AutomaticStopTripMatchingEnabledInProject", {
-  group: "Network",
+  domain: "Network",
   description: "Enables automatic spatial matching of stops to trips",
   payload: S.Struct({}),  // Often no payload needed
   backlinks: {
@@ -272,7 +272,7 @@ When a user explicitly states something that overrides computed behavior:
 
 ```typescript
 .add("TripStopAssociationAsserted", {
-  group: "Network",
+  domain: "Network",
   description: "User asserts whether a trip does or does not stop at a specific stop location",
   payload: S.Struct({
     assertion: S.Literal("stops_here", "does_not_stop_here"),
@@ -340,20 +340,16 @@ export const EvidenceSchema = S.Struct({
 Events written with the older `SimpleEvidenceSchema` (one piece, or a note) are
 revised with `revisePayload` and read through `upcastSimpleEvidence`.
 
-## Event Groups
+## Domains
 
-A group is a bounded context with a **history grade**; an event lives with the
-entity it changes (demand periods with the network, presets with the census
-surveys, devices with identity, method configuration with its method):
+A domain is a bounded context; an event lives with the entity it changes
+(demand periods with the network, presets with the census surveys, devices with
+identity, method configuration with its method). In the registry a domain is an
+optional label on each tag (`domain: "Network"` on `.add`): it drives
+documentation and the domain map, and nothing reads it at run time.
 
-```typescript
-.defineGroups({
-  Identity: { label: "Identity", description: "…", grade: "CHANGELOG" },
-  Network: { label: "Network Model", description: "…", grade: "CHRONICLE" },
-  QuestionnaireSurveys: { label: "Questionnaire Surveys", description: "…", grade: "VERSIONED" },
-  // …
-})
-```
+RouteLab also gives each domain a **history grade**, in a table of its own
+(the library has no grades):
 
 - **`CHRONICLE`** — the history is the domain (the world, the field). One
   named act per meaning; an act is never an edit form.
@@ -362,8 +358,8 @@ surveys, devices with identity, method configuration with its method):
 - **`CHANGELOG`** — configuration, latest wins; the history is an audit
   trail, so a coarse `*Updated` is acceptable.
 
-`grades.test.ts` checks that every group declares a grade and that no act (an
-event with an actor) in a CHRONICLE group is a `*Updated` or a payload of
+RouteLab's `grades.test.ts` checks that every domain has a grade and that no act
+(an event with an actor) in a CHRONICLE domain is a `*Updated` or a payload of
 several fields that are all optional. Observations may carry optional
 qualifiers.
 
@@ -402,14 +398,14 @@ qualifiers.
 ## Adding a New Event — Checklist
 
 1. **Name follows convention?** `<Subject><PastTenseVerb>`, no version suffix, past-tense description
-2. **Group assigned?** One of the defined groups
+2. **Domain assigned?** The `domain` label of the context it belongs to
 3. **Description provided?** Especially for non-obvious events
 4. **Payload uses Effect Schema?** `S.Struct`, `S.Literal`, etc.
 5. **Backlinks complete?** Parent entity + `actorAccountCreation` on an act; keys follow the key convention above
 6. **Why-field?** `reason` on an ending or verdict, `note` on a claim
 7. **Evidence required?** Most network model events need it
 8. **Is this truly a domain event?** Not computed/derived data?
-9. **Grade respected?** No edit form among a CHRONICLE group's acts (`grades.test.ts`)
+9. **Grade respected?** No edit form among a CHRONICLE domain's acts (RouteLab's `grades.test.ts`)
 
 ---
 

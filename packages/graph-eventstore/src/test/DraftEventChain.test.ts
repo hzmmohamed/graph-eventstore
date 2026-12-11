@@ -9,19 +9,18 @@ import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { SqliteStoreLayerWith } from "../GraphEventStoreClientSqlite.js"
 
 const testRegistry = new EventRegistry()
-	.defineGroups({ Identity: { label: "Identity", description: "" } })
 	.add("UserAccountCreated", {
-		group: "Identity",
+		domain: "Identity",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},
 	})
 	.add("OrganizationCreated", {
-		group: "Identity",
+		domain: "Identity",
 		payload: S.Struct({ name: S.String }),
 		backlinks: { creator: "UserAccountCreated" },
 	})
 	.add("TeamCreated", {
-		group: "Identity",
+		domain: "Identity",
 		payload: S.Struct({ name: S.String }),
 		backlinks: { organization: "OrganizationCreated" },
 	})
@@ -336,9 +335,8 @@ describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
 
 	it("concat rejects chains built on different registries", () => {
 		const otherRegistry = new EventRegistry()
-			.defineGroups({ Identity: { label: "Identity", description: "" } })
 			.add("UserAccountCreated", {
-				group: "Identity",
+				domain: "Identity",
 				payload: S.Struct({ name: S.String }),
 				backlinks: {},
 			})

@@ -49,9 +49,8 @@ import { raw } from "../../projector/Intent.js"
 import * as ProjectorTesting from "../../projector/testing.js"
 
 const registry = new EventRegistry()
-	.defineGroups({ T: { label: "T", description: "" } })
-	.add("Counted", { group: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
-	.add("Other", { group: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
+	.add("Counted", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
+	.add("Other", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
 
 type StoreContext = Effect.Success<ReturnType<typeof ProjectorTesting.memoryStore>>
 

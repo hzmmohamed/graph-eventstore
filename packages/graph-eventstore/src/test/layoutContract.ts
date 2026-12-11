@@ -19,8 +19,7 @@ import type { Layer } from "effect"
  */
 
 export const layoutRegistry = new EventRegistry()
-	.defineGroups({ Test: { label: "Test", description: "" } })
-	.add("Thing", { group: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
+	.add("Thing", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
 	.seal()
 
 export interface LayoutContractOptions {

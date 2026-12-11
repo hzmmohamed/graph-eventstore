@@ -22,7 +22,6 @@ import type { ConformanceStore } from "./store.js"
 const Named = S.Struct({ name: S.optional(S.String) })
 
 export const registry = new EventRegistry()
-	.defineGroups({})
 	.add("Org", { payload: Named, backlinks: {} })
 	.add("Assignment", { payload: Named, backlinks: { org: "Org" } })
 	.add("Scheduled", { payload: Named, backlinks: { org: "Org" } })

@@ -18,8 +18,7 @@ import type { ConformanceStore } from "./store.js"
 const T0 = 1_700_000_000_000
 
 const pingRegistry = new EventRegistry()
-	.defineGroups({ Test: { label: "Test", description: "" } })
-	.add("Ping", { group: "Test", payload: S.Struct({ n: S.Number }), backlinks: {} })
+	.add("Ping", { domain: "Test", payload: S.Struct({ n: S.Number }), backlinks: {} })
 
 const pings = makeLineageEventFilter(pingRegistry, "Ping")
 

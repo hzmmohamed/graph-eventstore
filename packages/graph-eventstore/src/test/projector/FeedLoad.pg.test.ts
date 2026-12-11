@@ -102,11 +102,8 @@ const payload = S.Struct({
 
 const registry = Arr.reduce(
 	TAGS,
-	new EventRegistry().defineGroups({ B: { label: "B", description: "" } }) as EventRegistry<
-		any,
-		any
-	>,
-	(r, tag) => r.add(tag, { group: "B", payload, backlinks: {} })
+	new EventRegistry() as EventRegistry<any>,
+	(r, tag) => r.add(tag, { domain: "B", payload, backlinks: {} })
 )
 
 const tagsOf = (i: number) =>
