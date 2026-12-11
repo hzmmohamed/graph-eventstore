@@ -244,8 +244,8 @@ describe("readContext", () => {
 				const { streams, distinctReads, context } = yield* readContext(
 					yield* countingCapture(captured),
 					{
-						inv_a_posts: posts(org),
-						inv_b_posts: posts(org),
+						a_posts: posts(org),
+						b_posts: posts(org),
 						query: posts(org, ADVISORY),
 						videos: makeLineageEventFilter(stressRegistry, "Video", {
 							tracesTo: { Organization: [org] },
@@ -254,19 +254,37 @@ describe("readContext", () => {
 				)
 				expect(distinctReads).toBe(2)
 				expect(captured.filters).toBe(2)
-				expect(Object.keys(context.filters)).toEqual(["inv_a_posts", "videos"])
+				expect(Object.keys(context.filters)).toEqual(["a_posts", "videos"])
 
 				const titles = (key: string) =>
 					Effect.map(Stream.runCollect(streams[key]!), (rows) =>
 						rows.map((row) => (row as { payload: { title: string } }).payload.title)
 					)
 				const expected = ["post 0", "post 1", "post 2"]
-				expect(yield* titles("inv_a_posts")).toEqual(expected)
-				expect(yield* titles("inv_b_posts")).toEqual(expected)
+				expect(yield* titles("a_posts")).toEqual(expected)
+				expect(yield* titles("b_posts")).toEqual(expected)
 				expect(yield* titles("query")).toEqual(expected)
-				expect(yield* titles("inv_a_posts")).toEqual(expected)
+				expect(yield* titles("a_posts")).toEqual(expected)
 				// One run of the posts; nobody read the videos.
 				expect(captured.runs).toBe(1)
+			})
+		)
+	})
+
+	it.layer(MemoryTestLayer())("row budget", (it) => {
+		it.effect("takes the budget as an option: past it, every run reads again", () =>
+			Effect.gen(function* () {
+				const org = yield* seedPosts(2)
+				const captured: Captured = { filters: 0, runs: 0 }
+				const { streams } = yield* readContext(
+					yield* countingCapture(captured),
+					{ posts: posts(org) },
+					{ rowBudget: 1 }
+				)
+				expect((yield* Stream.runCollect(streams.posts!)).length).toBe(2)
+				expect((yield* Stream.runCollect(streams.posts!)).length).toBe(2)
+				// The memo's attempt, then one run per consumption.
+				expect(captured.runs).toBe(3)
 			})
 		)
 	})

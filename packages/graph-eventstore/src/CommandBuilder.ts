@@ -5,28 +5,28 @@ import {
 	Duration,
 	Effect,
 	Option,
+	Predicate,
 	Result,
 	Schema as S,
 	Schema,
+	SchemaIssue,
 } from "effect"
 
 import { Stream } from "effect"
 
 import * as Actor from "./Actor.js"
 import { readContext } from "./ContextReads.js"
+import { pinnedPart } from "./FilterLeaves.js"
+import { makeLineageEventFilter } from "./LineageEventFilter.js"
 import { DraftEventChain } from "./DraftEventChain.js"
 import { Sequenced } from "./Sequenced.js"
-import {
-	EventNotFoundError,
-	EventStore,
-	EventStoreReader,
-	makeGetByIdAndTag,
-} from "./GraphEventStoreClient.js"
+import { EventStore, EventStoreReader, makeGetByIdAndTag } from "./GraphEventStoreClient.js"
 
 import type {
 	AnyBoundPrecondition,
 	BoundPrecondition,
 	CombinedContext,
+	FactReader,
 	MaterializedContext,
 	PreconditionDescription,
 	PreconditionMetadata,
@@ -38,12 +38,14 @@ import type {
 	CommutativityViolationError,
 	CycleDetected,
 	DeprecatedEventEmitted,
+	EventNotFoundError,
 	InvalidBacklinkTag,
 	MissingCausalParent,
 	OptimisticLockError,
 	AppendResult,
 	PersistedStorageError,
 } from "./GraphEventStoreClient.js"
+import type { BasicLiveEventNode, EventIdBrand } from "./GraphNode.js"
 import type { FilterExpr, LineageEventFilter } from "./LineageEventFilter.js"
 
 /**
@@ -51,9 +53,11 @@ import type { FilterExpr, LineageEventFilter } from "./LineageEventFilter.js"
  * for business or input reasons. These are returned as Either.Left in the
  * success channel so OTEL spans stay UNSET (not ERROR).
  *
- * - PreconditionViolationError: business rule rejected the command
+ * - PreconditionViolationError: business rules rejected the command (every
+ *   failed one, in declaration order)
  * - OptimisticLockError: concurrent modification, client should refresh and retry (HTTP 409)
- * - Schema.SchemaError: invalid input from the client (HTTP 400)
+ * - Schema.SchemaError: invalid input from the client (HTTP 400), a `.queryById`
+ *   id that names no event of its tag among them
  */
 export type CommandDomainError =
 	| PreconditionViolationError
@@ -79,7 +83,8 @@ export type CommandInfrastructureError = PersistedStorageError | ChainExecutionE
  *   incident; the cast this closes was in the Observer, not a handler, but
  *   the store treats both the same way)
  * - CommutativityViolationError: handler violated commutativity rules
- * - EventNotFoundError: handler references an event that doesn't exist
+ * - EventNotFoundError: the store could not find an event the command needed
+ *   (a `.queryById` miss is a SchemaError, not this)
  * - DeprecatedEventEmitted: handler emitted a deprecated event (the type level
  *   rejects it in `.emits([...])`; this is the runtime backstop)
  * - UndeclaredEventEmitted: handler's chain holds a tag the command does not
@@ -104,6 +109,21 @@ export type CommandExecutionError =
 	| CommandInfrastructureError
 	| CommandHandlerDefect
 
+/** One failed requirement: which, the error it refused with, and why. */
+export const PreconditionViolation = S.Struct({
+	preconditionName: S.NonEmptyString,
+	errorTypeName: S.NonEmptyString,
+	message: S.String.pipe(S.optional),
+	/** The entity the rule ran into, when the rule names one. */
+	subjectId: S.String.pipe(S.optional),
+})
+export type PreconditionViolation = S.Schema.Type<typeof PreconditionViolation>
+
+/**
+ * The command's requirements refused it. Every requirement is evaluated, so
+ * `violations` holds each one that failed, in declaration order; the fields
+ * beside it are the first's.
+ */
 export class PreconditionViolationError extends S.TaggedError<PreconditionViolationError>()(
 	"PreconditionViolationError",
 	{
@@ -114,6 +134,8 @@ export class PreconditionViolationError extends S.TaggedError<PreconditionViolat
 		context: S.Unknown.pipe(S.optional),
 		/** The entity the rule ran into, when the rule names one. */
 		subjectId: S.String.pipe(S.optional),
+		/** Every failed requirement, in declaration order (at least one). */
+		violations: S.Array(PreconditionViolation),
 	}
 ) {}
 
@@ -193,63 +215,110 @@ export interface CommandDefinition<
 	>
 }
 
-/**
- * Helper to reconstruct the nested stream structure for a specific precondition
- * from the flattened capture context.
- */
-const getPreconditionStreams = (
-	key: string,
-	rule: ResolvedPrecondition["rule"],
-	streams: Record<string, unknown>
-) =>
-	Object.fromEntries(Object.keys(rule.filters).map((fKey) => [fKey, streams[`inv_${key}_${fKey}`]]))
+/** Requirements validated at once unless the command sets `requirementConcurrency`. */
+export const DEFAULT_REQUIREMENT_CONCURRENCY = 8
 
-/**
- * Resolves precondition inputs and rules. Extracted to isolate the cast from
- * the generator body so it doesn't widen the Effect error/context types.
- */
-interface ResolvedPrecondition {
+/** How a command runs, set with `.limits(...)`. */
+export interface CommandLimits {
+	/**
+	 * Requirements resolved and validated at once ({@link DEFAULT_REQUIREMENT_CONCURRENCY}
+	 * by default). Every requirement runs either way; the violations come back
+	 * in declaration order.
+	 */
+	readonly requirementConcurrency?: number
+	/** Rows the command's context may memoize (`ContextReads.ts`'s budget by default). */
+	readonly contextRowBudget?: number
+}
+
+interface ExecutionSettings extends CommandLimits {
+	/** Re-runs of the whole pipeline on an `OptimisticLockError`. */
+	readonly retryOnConflict: number
+}
+
+const positiveInteger = (command: string, option: string, value: number, min: number): number => {
+	if (!Number.isInteger(value) || value < min)
+		throw new Error(`Command "${command}": ${option} must be an integer of at least ${min}, got ${value}`)
+	return value
+}
+
+/** A requirement with its input computed and its filters resolved. */
+interface ResolvedPrecondition<EReg extends SealedEventRegistry> {
 	readonly key: string
 	readonly input: unknown
 	readonly rule: {
-		readonly filters: Record<string, unknown>
-		readonly validate: (input: unknown, ctx: unknown) => Effect.Effect<PreconditionOutcome>
+		readonly filters: Readonly<Record<string, FilterExpr<EReg>>>
+		readonly validate: (
+			input: unknown,
+			ctx: MaterializedContext<EReg, Record<string, FilterExpr<EReg>>>
+		) => Effect.Effect<PreconditionOutcome>
 	}
 	readonly metadata: PreconditionMetadata
 }
 
-const resolvePreconditions = (
-	requirements: Record<string, unknown>,
-	payload: unknown
-): Effect.Effect<Array<ResolvedPrecondition>, never, EventStoreReader> =>
+/** Resolves precondition inputs and rules, in declaration order. */
+const resolvePreconditions = <EReg extends SealedEventRegistry>(
+	requirements: Record<string, AnyBoundPrecondition<EReg>>,
+	payload: unknown,
+	facts: FactReader<EReg>,
+	concurrency: number
+): Effect.Effect<Array<ResolvedPrecondition<EReg>>> =>
 	// Concurrently: a precondition whose filters resolve facts first
 	// (`.resolvedFilters`) shares a batching resolver's read with its siblings.
 	Effect.forEach(
 		Object.entries(requirements),
 		([key, bound]) => {
-			const b = bound as {
-				description: {
-					metadata: PreconditionMetadata
-					definition: (input: unknown) => Effect.Effect<
-						{
-							filters: Record<string, unknown>
-							validate: (input: unknown, ctx: unknown) => Effect.Effect<PreconditionOutcome>
-						},
-						never,
-						EventStoreReader
-					>
-				}
-				map: (payload: unknown) => unknown
-			}
-			const input = b.map(payload)
-			return Effect.map(b.description.definition(input), (rule) => ({
+			const { description } = bound
+			const input = bound.map(payload)
+			return Effect.map(description.definition(input, facts), (rule) => ({
 				key,
 				input,
 				rule,
-				metadata: b.description.metadata,
+				metadata: description.metadata,
 			}))
 		},
-		{ concurrency: "unbounded" }
+		{ concurrency }
+	)
+
+/** The reader a requirement's `resolve` gets: events by id and their backlinks (B-14). */
+const makeFactReader = <EReg extends SealedEventRegistry>(
+	registry: EReg,
+	reader: EventStoreReader["Service"]
+): FactReader<EReg> => {
+	const getByIdAndTag = makeGetByIdAndTag(registry)
+	return {
+		getById: (id, tag) => Effect.provideService(getByIdAndTag(id, tag), EventStoreReader, reader),
+		follow: (ghost) => Effect.provideService(ghost.fetch, EventStoreReader, reader),
+		followOptional: (backlink) =>
+			backlink.pipe(
+				Effect.flatMap(
+					Option.match({
+						onNone: () => Effect.succeedNone,
+						onSome: (ghost) => Effect.asSome(ghost.fetch),
+					})
+				),
+				Effect.provideService(EventStoreReader, reader)
+			),
+	}
+}
+
+/**
+ * Where a context read's stream goes: a `.query()` key, a `.queryById` key,
+ * or one of a requirement's own filters (by the requirement's position and
+ * the filter's key). The context is captured under each read's position.
+ */
+type ReadSlot =
+	| { readonly _tag: "Query"; readonly key: string }
+	| { readonly _tag: "ById"; readonly key: string; readonly id: string; readonly tag: string }
+	| { readonly _tag: "Requirement"; readonly requirement: number; readonly key: string }
+
+type ContextStream<EReg extends SealedEventRegistry> = Stream.Stream<BasicLiveEventNode<EReg>>
+
+/** A `.queryById` id that names no event of its tag: invalid input, like `eventIdSchema`'s miss. */
+const queryByIdMiss = (key: string, id: string, tag: string) =>
+	new Schema.SchemaError(
+		new SchemaIssue.InvalidValue({
+			message: `Referenced ${tag} ID ${id} does not exist in the Event Store (.queryById "${key}")`,
+		})
 	)
 
 /**
@@ -385,6 +454,14 @@ type ErasedHandlerRaw<EReg extends SealedEventRegistry, Services> = (
 /** Marker for a command without `.reply(schema)`. */
 type NoReply = undefined
 
+/**
+ * `unknown` when none of `Keys` is already a query key; otherwise an object
+ * type the key lacks, so the call fails to compile naming the taken keys.
+ */
+export type NewQueryKeys<Keys, Taken> = [Extract<Keys, Taken>] extends [never]
+	? unknown
+	: { readonly "query keys already declared": Extract<Keys, Taken> }
+
 export class CommandBuilder<
 	EReg extends SealedEventRegistry,
 	Input extends S.Codec<unknown, unknown, EventStoreReader | never, never>,
@@ -419,8 +496,16 @@ export class CommandBuilder<
 			string,
 			{ readonly id: string; readonly tag: keyof EReg["events"] & string }
 		> = () => ({}),
-		private readonly replySchema: S.Top | undefined = undefined
+		private readonly replySchema: S.Top | undefined = undefined,
+		private readonly execution: ExecutionSettings = { retryOnConflict: 0 }
 	) {}
+
+	/**
+	 * Type only: makes `HandlerState` part of the builder's structure, so a
+	 * builder with a handler is not one without (and `require`, `query`,
+	 * `queryById`, `uses` and `reply` do not compile after `handler`).
+	 */
+	declare private readonly handlerState: HandlerState
 
 	/**
 	 * Declares a service the handler reads with `yield* Tag` (the `Actor`, a
@@ -429,6 +514,17 @@ export class CommandBuilder<
 	 * services; the pipeline runs them without the `Actor`.
 	 */
 	uses<T extends Context.Key<any, any>>(
+		this: CommandBuilder<
+			EReg,
+			Input,
+			Emits,
+			Services,
+			Requirements,
+			Queries,
+			NoHandler,
+			Reply,
+			Named
+		>,
 		_tag: T
 	): CommandBuilder<
 		EReg,
@@ -451,7 +547,8 @@ export class CommandBuilder<
 			this.queryFilters,
 			undefined,
 			this.queryByIdFn,
-			this.replySchema
+			this.replySchema,
+			this.execution
 		)
 	}
 
@@ -474,6 +571,17 @@ export class CommandBuilder<
 	 * only; requirements never read the `Actor` (DR-29).
 	 */
 	require<K extends string, I, F extends Record<string, FilterExpr<EReg>>>(
+		this: CommandBuilder<
+			EReg,
+			Input,
+			Emits,
+			Services,
+			Requirements,
+			Queries,
+			NoHandler,
+			Reply,
+			Named
+		>,
 		key: K,
 		precondition: PreconditionDescription<I, EReg, F>,
 		map: (payload: S.Schema.Type<Input>) => I
@@ -507,15 +615,28 @@ export class CommandBuilder<
 			this.queryFilters,
 			undefined,
 			this.queryByIdFn,
-			this.replySchema
+			this.replySchema,
+			this.execution
 		)
 	}
 
 	/**
-	 * Adds supplementary data fetching.
+	 * Adds supplementary data fetching. A key another `.query()` or a
+	 * `.queryById` already declared does not compile.
 	 */
 	query<C extends Record<string, FilterExpr<EReg>>>(
-		queryFn: (payload: S.Schema.Type<Input>) => C
+		this: CommandBuilder<
+			EReg,
+			Input,
+			Emits,
+			Services,
+			Requirements,
+			Queries,
+			NoHandler,
+			Reply,
+			Named
+		>,
+		queryFn: (payload: S.Schema.Type<Input>) => C & NewQueryKeys<keyof C, keyof Queries>
 	): CommandBuilder<
 		EReg,
 		Input,
@@ -537,7 +658,8 @@ export class CommandBuilder<
 			(p) => ({ ...this.queryFilters(p), ...queryFn(p) }),
 			undefined,
 			this.queryByIdFn,
-			this.replySchema
+			this.replySchema,
+			this.execution
 		)
 	}
 
@@ -550,12 +672,29 @@ export class CommandBuilder<
 	 * to read an event's payload/backlinks to build the emitted chain — e.g.
 	 * resolving a grandparent id from a parent id passed in the input.
 	 *
+	 * The event is read inside the command's captured context, as a `.query()`
+	 * filter on its id and tag. An id that names no event of that tag is a
+	 * domain outcome: `Result.fail(SchemaError)`, as an `eventIdSchema` input
+	 * field that names none. A key a `.query()` already declared does not
+	 * compile (and dies at run time, since `.query()` keys are computed).
+	 *
 	 * `.queryById` results are NOT available to `.require()` preconditions
-	 * (precondition mappers are payload-only). If an invariant needs the resolved
-	 * event, it should fetch it itself via `makeGetByIdAndTag` in `.validate()`.
+	 * (precondition mappers are payload-only). A requirement reads an event by
+	 * id in its `resolve` step (`.resolvedFilters`).
 	 */
 	queryById<K extends string, T extends keyof EReg["events"] & string>(
-		key: K,
+		this: CommandBuilder<
+			EReg,
+			Input,
+			Emits,
+			Services,
+			Requirements,
+			Queries,
+			NoHandler,
+			Reply,
+			Named
+		>,
+		key: K & NewQueryKeys<K, keyof Queries>,
 		getId: (payload: S.Schema.Type<Input>) => string,
 		tag: T
 	): CommandBuilder<
@@ -589,7 +728,8 @@ export class CommandBuilder<
 			) => Queries & { [P in K]: LineageEventFilter<EReg, T> },
 			undefined,
 			(p) => ({ ...this.queryByIdFn(p), [key]: { id: getId(p), tag } }),
-			this.replySchema
+			this.replySchema,
+			this.execution
 		)
 	}
 
@@ -683,7 +823,8 @@ export class CommandBuilder<
 			this.queryFilters,
 			erased,
 			this.queryByIdFn,
-			this.replySchema
+			this.replySchema,
+			this.execution
 		)
 	}
 
@@ -693,6 +834,17 @@ export class CommandBuilder<
 	 * declared, the handler returns `{ chain, reply }`.
 	 */
 	reply<R extends S.Top>(
+		this: CommandBuilder<
+			EReg,
+			Input,
+			Emits,
+			Services,
+			Requirements,
+			Queries,
+			NoHandler,
+			Reply,
+			Named
+		>,
 		schema: R
 	): CommandBuilder<
 		EReg,
@@ -715,7 +867,93 @@ export class CommandBuilder<
 			this.queryFilters,
 			undefined,
 			this.queryByIdFn,
-			schema
+			schema,
+			this.execution
+		)
+	}
+
+	/**
+	 * Re-runs the whole pipeline (parse, requirements, context, handler,
+	 * append) up to `times` more times when the append fails with an
+	 * `OptimisticLockError`; after the last, the conflict is the outcome as
+	 * without retries. Every run reads a fresh context.
+	 */
+	retryOnConflict(
+		times: number
+	): CommandBuilder<
+		EReg,
+		Input,
+		Emits,
+		Services,
+		Requirements,
+		Queries,
+		HandlerState,
+		Reply,
+		Named
+	> {
+		return new CommandBuilder(
+			this.eventRegistry,
+			this.name,
+			this.metadata,
+			this.inputSchema,
+			this.emitTags,
+			this.requirements,
+			this.queryFilters,
+			this.chainHandlerFn,
+			this.queryByIdFn,
+			this.replySchema,
+			{ ...this.execution, retryOnConflict: positiveInteger(this.name, "retryOnConflict", times, 0) }
+		)
+	}
+
+	/**
+	 * Sets how many requirements run at once (default
+	 * {@link DEFAULT_REQUIREMENT_CONCURRENCY}) and the row budget of the
+	 * command's context memo.
+	 */
+	limits(
+		limits: CommandLimits
+	): CommandBuilder<
+		EReg,
+		Input,
+		Emits,
+		Services,
+		Requirements,
+		Queries,
+		HandlerState,
+		Reply,
+		Named
+	> {
+		const { requirementConcurrency, contextRowBudget } = limits
+		return new CommandBuilder(
+			this.eventRegistry,
+			this.name,
+			this.metadata,
+			this.inputSchema,
+			this.emitTags,
+			this.requirements,
+			this.queryFilters,
+			this.chainHandlerFn,
+			this.queryByIdFn,
+			this.replySchema,
+			{
+				...this.execution,
+				...(requirementConcurrency === undefined
+					? {}
+					: {
+							requirementConcurrency: positiveInteger(
+								this.name,
+								"requirementConcurrency",
+								requirementConcurrency,
+								1
+							),
+						}),
+				...(contextRowBudget === undefined
+					? {}
+					: {
+							contextRowBudget: positiveInteger(this.name, "contextRowBudget", contextRowBudget, 0),
+						}),
+			}
 		)
 	}
 
@@ -752,7 +990,10 @@ export class CommandBuilder<
 			chainHandlerFn,
 			queryByIdFn,
 			replySchema,
+			execution,
 		} = this
+		const requirementConcurrency =
+			execution.requirementConcurrency ?? DEFAULT_REQUIREMENT_CONCURRENCY
 
 		const preconditionErrors: PreconditionErrorInfo[] = Object.values(requirements).flatMap(
 			(bound) => [
@@ -802,11 +1043,14 @@ export class CommandBuilder<
 
 					yield* Effect.annotateCurrentSpan({ "command.payload_parsed": true })
 
-					// 1. Resolve Runtime Preconditions & Collect Filters (without the Actor)
-					const runtimePreconditions = yield* resolvePreconditions(requirements, payload).pipe(
-						Effect.provideService(EventStoreReader, store),
-						withoutActor
-					)
+					// 1. Resolve the requirements' inputs and filters (without the
+					// Actor). A `resolve` step reads only immutable facts (B-14).
+					const runtimePreconditions = yield* resolvePreconditions(
+						requirements,
+						payload,
+						makeFactReader(eventRegistry, store),
+						requirementConcurrency
+					).pipe(withoutActor)
 
 					const preconditionNames = runtimePreconditions.map((i) => i.key)
 					yield* Effect.annotateCurrentSpan({
@@ -819,143 +1063,165 @@ export class CommandBuilder<
 						preconditions: preconditionNames,
 					})
 
-					// Combine query filters with namespaced precondition filters
-					const allFilters = {
-						...queryFilters(payload),
-						...Object.fromEntries(
-							runtimePreconditions.flatMap(({ key, rule }) =>
-								Object.entries(rule.filters).map(([fKey, filter]) => [`inv_${key}_${fKey}`, filter])
+					// Every read of the context, by where its stream goes: the
+					// `.query()` filters, the `.queryById` events (a filter on the
+					// id and tag) and each requirement's own filters.
+					const queries = queryFilters(payload)
+					const byId = queryByIdFn(payload)
+					const clash = Object.keys(byId).filter((key) => Object.hasOwn(queries, key))
+					if (clash.length > 0) {
+						return yield* Effect.die(
+							new Error(
+								`Command "${name}": .queryById key(s) ${clash.join(", ")} also declared by .query()`
 							)
-						),
+						)
 					}
+					const reads: ReadonlyArray<{
+						readonly slot: ReadSlot
+						readonly filter: FilterExpr<EReg>
+					}> = [
+						...Object.entries(queries).map(([key, filter]) => ({
+							slot: { _tag: "Query" as const, key },
+							filter,
+						})),
+						...Object.entries(byId).map(([key, { id, tag }]) => ({
+							slot: { _tag: "ById" as const, key, id, tag },
+							filter: makeLineageEventFilter(eventRegistry, tag, {
+								ids: [id as EventIdBrand<typeof tag>],
+							}),
+						})),
+						...runtimePreconditions.flatMap(({ rule }, requirement) =>
+							Object.entries(rule.filters).map(([key, filter]) => ({
+								slot: { _tag: "Requirement" as const, requirement, key },
+								filter,
+							}))
+						),
+					]
+					// A command that pins nothing is checked against nothing: no
+					// `validatedAgainst`, and with no reads at all no capture (B4).
+					const pinsSomething = reads.some(({ filter }) => Option.isSome(pinnedPart(filter)))
 
-					const filterCount = Object.keys(allFilters).length
 					yield* Effect.annotateCurrentSpan({
-						"command.filter_count": filterCount,
+						"command.filter_count": reads.length,
 					})
 
 					// 2. Capture Context. Equal filters are read once and each read runs
 					// at most once (ContextReads.ts): a fold per direction replays the
 					// first run's rows instead of querying again.
-					yield* Effect.logTrace("Capturing causal context", { filterCount })
-					const {
-						context: combinedCausalContext,
-						streams,
-						distinctReads,
-					} = yield* readContext((filters) => store.captureContext(filters), allFilters)
+					yield* Effect.logTrace("Capturing causal context", { filterCount: reads.length })
+					const captured =
+						reads.length === 0
+							? Option.none()
+							: Option.some(
+									yield* readContext(
+										(filters) => store.captureContext(filters),
+										Object.fromEntries(reads.map(({ filter }, index) => [String(index), filter])),
+										execution.contextRowBudget === undefined
+											? undefined
+											: { rowBudget: execution.contextRowBudget }
+									)
+								)
 
-					yield* Effect.annotateCurrentSpan({
-						"command.context_sequence": combinedCausalContext.atSequence,
-						"command.distinct_reads": distinctReads,
-					})
+					if (Option.isSome(captured)) {
+						yield* Effect.annotateCurrentSpan({
+							"command.context_sequence": captured.value.context.atSequence,
+							"command.distinct_reads": captured.value.distinctReads,
+						})
+					}
 
-					// 2b. Resolve by-id queries (`.queryById`). Fetch each event by its
-					// own id and expose it to the handler as a single-element stream.
-					// Errors stay explicit and typed on the execute() channel (no orDie);
-					// EventNotFoundError is already part of the command error union, and
-					// a tag mismatch is surfaced as EventNotFoundError.
-					const getByIdAndTag = makeGetByIdAndTag(eventRegistry)
-					const queryByIdEntries = Object.entries(queryByIdFn(payload))
-					const queryByIdStreams = Object.fromEntries(
-						yield* Effect.forEach(queryByIdEntries, ([key, { id, tag }]) =>
-							getByIdAndTag(id, tag).pipe(
-								Effect.catchTag("EventTagMismatchError", (e) =>
-									Effect.fail(new EventNotFoundError({ id: e.id }))
-								),
-								Effect.map((node) => [key, Stream.succeed(node)] as const)
-							)
-						).pipe(Effect.provideService(EventStoreReader, store))
-					)
+					// Each read's stream, to the slot that declared it.
+					const queryStreams: Record<string, ContextStream<EReg>> = {}
+					const requirementStreams: Array<Record<string, ContextStream<EReg>>> =
+						runtimePreconditions.map(() => ({}))
+					for (const [index, { slot }] of reads.entries()) {
+						// The context's rows are the nodes its filters matched.
+						const stream = Option.match(captured, {
+							onNone: () => Stream.empty,
+							onSome: ({ streams }) => streams[String(index)] ?? Stream.empty,
+						}) as ContextStream<EReg>
+						switch (slot._tag) {
+							case "Query":
+								queryStreams[slot.key] = stream
+								break
+							case "ById": {
+								// 2b. A `.queryById` event must be there: a miss is invalid input.
+								const node = yield* Stream.runHead(stream)
+								if (Option.isNone(node))
+									return yield* Effect.fail(queryByIdMiss(slot.key, slot.id, slot.tag))
+								queryStreams[slot.key] = Stream.succeed(node.value)
+								break
+							}
+							case "Requirement":
+								requirementStreams[slot.requirement]![slot.key] = stream
+						}
+					}
 
-					// 3. Validate Preconditions in Parallel (without the Actor)
+					// 3. Validate every requirement (without the Actor), with bounded
+					// concurrency; the violations keep declaration order.
 					yield* Effect.logTrace("Validating preconditions", {
 						preconditionCount: runtimePreconditions.length,
 					})
 
-					yield* Effect.forEach(
+					const outcomes = yield* Effect.forEach(
 						runtimePreconditions,
-						({ key, input, rule, metadata }) =>
+						({ key, input, rule, metadata }, index) =>
 							Effect.gen(function* () {
-								const precStreams = Object.fromEntries(
-									Object.keys(rule.filters).map((fKey) => [fKey, streams[`inv_${key}_${fKey}`]])
-								)
-
-								const outcome = yield* rule.validate(input, precStreams)
-								if (outcome !== true) {
-									yield* Effect.logTrace("Precondition validation failed", {
-										precondition: key,
-									})
-									const named = outcome === false ? undefined : outcome
-									// The refusal names one of the errors the precondition declares.
-									const refusal = yield* Option.match(Option.fromNullishOr(named?.errorTypeName), {
-										onNone: () => Effect.succeed(metadata),
-										onSome: (errorTypeName) =>
-											Option.match(
-												Arr.findFirst(
-													[metadata, ...(metadata.alsoRefusesWith ?? [])],
-													(error) => error.errorTypeName === errorTypeName
-												),
-												{
-													onNone: () =>
-														Effect.die(
-															new Error(
-																`Precondition "${key}" refused with ${errorTypeName}, which it does not declare.`
-															)
-														),
-													onSome: Effect.succeed,
-												}
-											),
-									})
-									return yield* Effect.fail(
-										new PreconditionViolationError({
-											preconditionName: key,
-											errorTypeName: refusal.errorTypeName,
-											message: named?.message ?? refusal.defaultMessage,
-											...(named?.subjectId === undefined ? {} : { subjectId: named.subjectId }),
-										})
-									)
+								const outcome = yield* rule.validate(input, requirementStreams[index]!)
+								if (outcome === true) {
+									yield* Effect.logTrace("Precondition validated", { precondition: key })
+									return Option.none<PreconditionViolation>()
 								}
-								yield* Effect.logTrace("Precondition validated", {
+								yield* Effect.logTrace("Precondition validation failed", {
 									precondition: key,
 								})
+								const named = outcome === false ? undefined : outcome
+								// The refusal names one of the errors the precondition declares.
+								const refusal = yield* Option.match(Option.fromNullishOr(named?.errorTypeName), {
+									onNone: () => Effect.succeed(metadata),
+									onSome: (errorTypeName) =>
+										Option.match(
+											Arr.findFirst(
+												[metadata, ...(metadata.alsoRefusesWith ?? [])],
+												(error) => error.errorTypeName === errorTypeName
+											),
+											{
+												onNone: () =>
+													Effect.die(
+														new Error(
+															`Precondition "${key}" refused with ${errorTypeName}, which it does not declare.`
+														)
+													),
+												onSome: Effect.succeed,
+											}
+										),
+								})
+								return Option.some<PreconditionViolation>({
+									preconditionName: key,
+									errorTypeName: refusal.errorTypeName,
+									message: named?.message ?? refusal.defaultMessage,
+									...(named?.subjectId === undefined ? {} : { subjectId: named.subjectId }),
+								})
 							}),
-						{ concurrency: "unbounded" }
+						{ concurrency: requirementConcurrency }
 					).pipe(withoutActor)
+
+					const violations = Arr.getSomes(outcomes)
+					if (Arr.isReadonlyArrayNonEmpty(violations)) {
+						return yield* Effect.fail(
+							new PreconditionViolationError({ ...violations[0], violations })
+						)
+					}
 
 					yield* Effect.annotateCurrentSpan({
 						"command.preconditions_validated": true,
 					})
 
 					// 4. Construct Final Handler Context
-					const handlerContext = {
-						// TS limitation, confirmed by removing the cast (TS2322, then TS2352
-						// for a direct `as`, hence `as unknown as`): `Queries` mixes two
-						// sources at the value level — plain-filter streams
-						// (`streams`, keyed by filter name) and by-id
-						// streams (`queryByIdStreams`, keyed by query name) — merged here by
-						// object spread. The spread's inferred type keeps the full, wider
-						// key set `streams` actually has (including
-						// every `inv_${key}_...`-namespaced precondition filter), not the
-						// narrower `Queries` this command's `.query()`/`.queryById()` calls
-						// declared.
-						queries: {
-							...streams,
-							...queryByIdStreams,
-						} as unknown as MaterializedContext<EReg, Queries>,
-						// TS limitation, confirmed by removing the cast (TS2322):
-						// `getPreconditionStreams` rebuilds, per precondition, the slice of
-						// `streams` namespaced under `inv_${key}_...` —
-						// a runtime reshaping `CombinedContext<EReg, Requirements>`'s mapped
-						// type can't be derived from structurally (each precondition's own
-						// `MaterializedContext` is keyed by *its own* filter names, read back
-						// out of a flat `Record<string, unknown>` by string-prefix convention,
-						// not by a type-level relation `Requirements` exposes).
+					const handlerContext: Parameters<typeof chainHandlerFn>[0]["filterResults"] = {
+						queries: queryStreams,
 						preconditions: Object.fromEntries(
-							runtimePreconditions.map(({ key, rule }) => [
-								key,
-								getPreconditionStreams(key, rule, streams),
-							])
-						) as CombinedContext<EReg, Requirements>,
+							runtimePreconditions.map(({ key }, index) => [key, requirementStreams[index]!])
+						),
 					}
 
 					// 5. Build EventChain from handler
@@ -993,9 +1259,13 @@ export class CommandBuilder<
 
 					// 6. Execute the EventChain
 					yield* Effect.logTrace("Executing event chain")
-					const appended = yield* store.append(eventChain, {
-						validatedAgainst: combinedCausalContext,
-					})
+					const appended = yield* Option.match(
+						Option.filter(captured, () => pinsSomething),
+						{
+							onNone: () => store.append(eventChain),
+							onSome: ({ context }) => store.append(eventChain, { validatedAgainst: context }),
+						}
+					)
 					const resolvedIds = appended.ids
 
 					const durationMs = Duration.toMillis(DateTime.distance(startTime, yield* DateTime.now))
@@ -1025,6 +1295,14 @@ export class CommandBuilder<
 				},
 				(effect) =>
 					effect.pipe(
+						// 0. A conflict re-runs the whole pipeline, when the command asks.
+						(self) =>
+							execution.retryOnConflict === 0
+								? self
+								: Effect.retry(self, {
+										times: execution.retryOnConflict,
+										while: (e) => Predicate.isTagged(e, "OptimisticLockError"),
+									}),
 						// 1. Domain errors → Either.left (span stays UNSET)
 						Effect.catchTag("PreconditionViolationError", (e) =>
 							Effect.gen(function* () {

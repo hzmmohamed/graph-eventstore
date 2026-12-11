@@ -6,8 +6,11 @@ export {
 	type CommandDomainError,
 	type CommandInfrastructureError,
 	type CommandHandlerDefect,
+	type CommandLimits,
 	type CommandSuccess,
+	DEFAULT_REQUIREMENT_CONCURRENCY,
 	type PreconditionErrorInfo,
+	PreconditionViolation,
 	PreconditionViolationError,
 	UndeclaredEventEmitted,
 } from "./CommandBuilder.js"

@@ -7,10 +7,20 @@ import type { CommandDefinition, CommandMetadata } from "./CommandBuilder.js"
 import type { DraftEventChain } from "./DraftEventChain.js"
 import type { PreconditionOutcome } from "./DomainPrecondition.js"
 import type { EmittableTag, SealedEventRegistry } from "./EventRegistry.js"
-import type { EventStoreReader } from "./GraphEventStoreClient.js"
-import type { BasicLiveEventNode, LiveEventNode } from "./GraphNode.js"
+import type {
+	EventNotFoundError,
+	EventStoreReader,
+	EventTagMismatchError,
+	PersistedStorageError,
+} from "./GraphEventStoreClient.js"
+import type {
+	BasicLiveEventNode,
+	GhostNode,
+	LiveEventNode,
+	LiveEventNodeSingle,
+} from "./GraphNode.js"
 import type { FilterExpr, TagsOfFilter } from "./LineageEventFilter.js"
-import type { Effect, Schema as S } from "effect"
+import type { Effect, Option, Schema as S } from "effect"
 
 // --- Types & Metadata ---
 
@@ -32,6 +42,38 @@ export interface PreconditionMetadata {
 }
 
 /**
+ * What a requirement's `resolve` step may read (B-14, `queries.md` §5): events
+ * by id and the backlinks they hold. Both are immutable facts, so the filters
+ * built from them need no pin; a read of a mutable answer must be one of the
+ * requirement's own (pinned) filters instead.
+ */
+export interface FactReader<EReg extends SealedEventRegistry> {
+	/** The event `id`, which must be tagged `tag`. */
+	readonly getById: <T extends keyof EReg["events"] & string>(
+		id: string,
+		tag: T
+	) => Effect.Effect<
+		LiveEventNodeSingle<EReg, T>,
+		EventNotFoundError | EventTagMismatchError | PersistedStorageError
+	>
+	/** Follows a required backlink: the event `node.backlinks.<key>` names. */
+	readonly follow: <T extends keyof EReg["events"] & string>(
+		ghost: GhostNode<EReg, T>
+	) => Effect.Effect<LiveEventNode<EReg, T>, EventNotFoundError | PersistedStorageError>
+	/** Follows an optional backlink: the event it names, if it is set. */
+	readonly followOptional: <T extends keyof EReg["events"] & string>(
+		backlink: Effect.Effect<
+			Option.Option<GhostNode<EReg, T>>,
+			EventNotFoundError | PersistedStorageError,
+			EventStoreReader
+		>
+	) => Effect.Effect<
+		Option.Option<LiveEventNode<EReg, T>>,
+		EventNotFoundError | PersistedStorageError
+	>
+}
+
+/**
  * LAYER 1: The Base Blueprint
  * Defined once globally.
  */
@@ -45,11 +87,14 @@ export interface PreconditionDescription<
 	readonly inputSchema: S.Top
 	/**
 	 * A factory that produces the filters and the validation logic.
-	 * This is the "blueprint" of the business rule. It reads the store only
-	 * when the filters are scoped by facts it resolves first
-	 * (`.resolvedFilters`), before the context is captured.
+	 * This is the "blueprint" of the business rule. It reads only when the
+	 * filters are scoped by facts it resolves first (`.resolvedFilters`),
+	 * before the context is captured, and then only through `facts`.
 	 */
-	readonly definition: (input: I) => Effect.Effect<
+	readonly definition: (
+		input: I,
+		facts: FactReader<EReg>
+	) => Effect.Effect<
 		{
 			readonly filters: Filters
 			readonly validate: (
@@ -58,7 +103,7 @@ export interface PreconditionDescription<
 			) => Effect.Effect<PreconditionOutcome>
 		},
 		never,
-		EventStoreReader
+		never
 	>
 	readonly bindToCommand: <Payload>(
 		map: (payload: Payload) => I
