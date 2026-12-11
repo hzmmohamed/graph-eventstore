@@ -42,6 +42,7 @@
  *
  * @module
  */
+import { Sequenced } from "../StoreCapabilities.js"
 import { Arbitrary, Clock, DateTime, Effect, Layer, Option, Result, Schema, Stream } from "effect"
 
 import { isCanonicalValue } from "../EventHash.js"
@@ -501,7 +502,8 @@ const searchSpace = (registry: AnyCommandRegistry, options: ExploreOptions) =>
 		): Effect.Effect<A> =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
-				const position = Effect.orDie(store.getLatestSequenceNumber)
+				const sequenced = yield* Sequenced
+				const position = Effect.orDie(sequenced.getLatestSequenceNumber)
 				if (options.setup !== undefined)
 					yield* Effect.orDie(options.setup).pipe(Effect.provideService(Clock.Clock, fixedClock(0)))
 				const positions = [yield* position]

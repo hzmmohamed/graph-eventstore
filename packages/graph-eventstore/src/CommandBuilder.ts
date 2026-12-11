@@ -21,7 +21,7 @@ import { makeLineageEventFilter } from "./LineageEventFilter.js"
 import { DraftEventChain } from "./DraftEventChain.js"
 import { drawCommandSeed } from "./EventHash.js"
 import { identityOf } from "./EventRegistry.js"
-import { EventStore, EventStoreReader, makeGetByIdAndTag } from "./EventStore.js"
+import { EventStore, EventStoreReader } from "./EventStore.js"
 
 import type {
 	AnyBoundRequirement,
@@ -37,16 +37,17 @@ import type { ChainExecutionError } from "./DraftEventChain.js"
 import type * as Requirement from "./Requirement.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type {
+	AppendResult,
+} from "./EventStore.js"
+import type {
 	CommutativityViolationError,
-	CycleDetected,
 	DeprecatedEventEmitted,
 	EventNotFoundError,
 	InvalidBacklinkTag,
 	MissingCausalParent,
 	OptimisticLockError,
-	AppendResult,
 	PersistedStorageError,
-} from "./EventStore.js"
+} from "./StoreErrors.js"
 import type { BasicLiveEventNode, EventIdBrand } from "./GraphNode.js"
 import type { FilterExpr, LineageEventFilter } from "./LineageEventFilter.js"
 import type { Position } from "./Position.js"
@@ -78,13 +79,10 @@ export type CommandInfrastructureError = PersistedStorageError | ChainExecutionE
  * These are converted to Effect.die (defects) at the command execution boundary.
  * They indicate code that needs fixing, not runtime conditions.
  *
- * - CycleDetected: handler created a circular reference in the DAG
  * - MissingCausalParent: handler referenced a non-existent parent event
  * - InvalidBacklinkTag: handler pointed a backlink at an event of a tag the
  *   registry doesn't declare for that key — the input schema's `eventId()`
- *   brand says what it should be; this is the runtime backstop (2026-11-08
- *   incident; the cast this closes was in the Observer, not a handler, but
- *   the store treats both the same way)
+ *   brand says what it should be; this is the runtime backstop
  * - CommutativityViolationError: handler violated commutativity rules
  * - EventNotFoundError: the store could not find an event the command needed
  *   (a `.queryById` miss is a SchemaError, not this)
@@ -95,7 +93,6 @@ export type CommandInfrastructureError = PersistedStorageError | ChainExecutionE
  *   is the runtime backstop)
  */
 export type CommandHandlerDefect =
-	| CycleDetected
 	| MissingCausalParent
 	| InvalidBacklinkTag
 	| CommutativityViolationError
@@ -195,7 +192,7 @@ export interface CommandDefinition<
 	 *
 	 * Returns Result.succeed(CommandSuccess) on success, Result.fail(CommandDomainError)
 	 * on domain rejection. Infrastructure errors remain in the Effect error channel.
-	 * Handler defects (CycleDetected, MissingCausalParent, etc.) become Effect.die.
+	 * Handler defects (MissingCausalParent, etc.) become Effect.die.
 	 *
 	 * This separation ensures OTEL spans are only marked ERROR for infrastructure
 	 * failures, not business rule rejections (per OTEL semantic conventions).
@@ -281,9 +278,8 @@ const makeFactReader = <EReg extends SealedEventRegistry>(
 	registry: EReg,
 	reader: EventStoreReader["Service"]
 ): FactReader<EReg> => {
-	const getByIdAndTag = makeGetByIdAndTag(registry)
 	return {
-		getById: (id, tag) => Effect.provideService(getByIdAndTag(id, tag), EventStoreReader, reader),
+		getById: (id, tag) => reader.getById<EReg, typeof tag>(id, tag),
 		follow: (ghost) => Effect.provideService(ghost.fetch, EventStoreReader, reader),
 		followOptional: (backlink) =>
 			backlink.pipe(
@@ -1370,7 +1366,6 @@ export class CommandBuilder<
 					),
 					// 2. Developer bugs → defects (span ERROR — correct, it's a bug)
 					Effect.catchTags({
-						CycleDetected: (e) => Effect.die(e),
 						MissingCausalParent: (e) => Effect.die(e),
 						InvalidBacklinkTag: (e) => Effect.die(e),
 						CommutativityViolationError: (e) => Effect.die(e),

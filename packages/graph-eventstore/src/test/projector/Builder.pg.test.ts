@@ -7,6 +7,7 @@
  * of its own names, an insert-only table, a partial index, two views and an
  * escape.
  */
+import { Sequenced } from "../../StoreCapabilities.js"
 import { describe, expect, it } from "@effect/vitest"
 import { SqlClient } from "effect/sql"
 import { DateTime, Effect, Fiber, Option, Schedule, Schema as S, SubscriptionRef } from "effect"
@@ -348,7 +349,7 @@ describePg("builder, catalog diff, .version", () => {
 						Effect.gen(function* () {
 							const checkpoint = yield* o.run
 							const head = yield* Effect.provide(
-								Effect.flatMap(EventStore, (s) => s.getLatestSequenceNumber),
+								Effect.flatMap(Sequenced, (s) => s.getLatestSequenceNumber),
 								store
 							)
 							expect(checkpoint).toBe(head)

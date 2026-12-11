@@ -1,4 +1,5 @@
 import * as SqlClient from "effect/sql/SqlClient"
+import type { Sequenced } from "../StoreCapabilities.js"
 import { DateTime, Effect, Metric, Option, Ref } from "effect"
 import * as Arr from "effect/Array"
 import type * as SqlError from "effect/sql/SqlError"
@@ -185,12 +186,12 @@ export const summaryOf = (projector: {
  * cannot count them (memory) says nothing.
  */
 export const warnUnregistered = (
-	store: Context.Service.Shape<typeof EventStoreReader>,
+	sequenced: Sequenced["Service"],
 	projectorName: string,
 	after: number,
 	upTo: number
 ): Effect.Effect<void> =>
-	Option.match(Option.fromNullishOr(store.unregisteredTagsBetween), {
+	Option.match(Option.fromNullishOr(sequenced.unregisteredTagsBetween), {
 		onNone: () => Effect.void,
 		onSome: (count) =>
 			count(after, upTo).pipe(

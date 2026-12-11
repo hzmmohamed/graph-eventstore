@@ -7,7 +7,7 @@ import { describe, expect, it } from "@effect/vitest"
 
 import { RequirementFailed } from "../CommandBuilder.js"
 import { ErrorCatalogue } from "../ErrorCatalogue.js"
-import { EventNotFoundError, OptimisticLockError } from "../EventStore.js"
+import { EventNotFoundError, OptimisticLockError } from "../StoreErrors.js"
 
 describe("ErrorCatalogue", () => {
 	it("maps a conflict to 409, retryable, and keeps OptimisticLockError internal", () => {

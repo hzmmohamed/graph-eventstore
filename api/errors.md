@@ -10,14 +10,13 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 - **MCP**: `tool-error` is a tool result with `isError: true` carrying the error's tagged JSON; `internal-error` is a JSON-RPC internal error.
 - **Sync verdict**: what a submitted chain gets when this error refuses it (`—`: sync never returns it).
 
-51 tags.
+50 tags.
 
 ## definition
 
 | Tag | Kind | Retryable | Public | HTTP | MCP | Sync verdict | Meaning | Source (entry points) |
 |---|---|---|---|---|---|---|---|---|
-| `CycleDetected` | defect | no | yes | 500 | internal-error | — | A chain's events reference each other in a cycle. | `src/GraphEventStoreClient.ts` (`.`) |
-| `EventStoreSchemaPendingError` | expected | yes | yes | 503 | tool-error | — | A store opened with `migrate: false` found its layout missing or older than its code's, and no owner migrated it in time. | `src/GraphEventStoreClient.ts` (`.`) |
+| `EventStoreSchemaPendingError` | expected | yes | yes | 503 | tool-error | — | A store opened with `migrate: false` found its layout missing or older than its code's, and no owner migrated it in time. | `src/StoreErrors.ts` (`.`) |
 | `JsonLogicError` | expected | no | yes | 400 | tool-error | — | A payload predicate uses an operator or a shape outside the SQL compilers' set, or a field its payload schema does not declare (`json-logic-effect`; raised when the filter is built or compiled). | `src/errors.ts` (`.`) |
 | `StoreLayoutTooNew` | defect | no | yes | 500 | internal-error | — | The store's recorded layout is newer than this build knows: a newer build migrated it. | `src/Migrations.ts` (`.`) |
 
@@ -25,27 +24,27 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 
 | Tag | Kind | Retryable | Public | HTTP | MCP | Sync verdict | Meaning | Source (entry points) |
 |---|---|---|---|---|---|---|---|---|
-| `CommutativityViolationError` | defect | no | yes | 500 | internal-error | — | An event's commutativity rule resolved two paths to different events. | `src/GraphEventStoreClient.ts` (`.`) |
-| `ContentAddressMismatch` | expected | no | yes | 400 | tool-error | refused | An event's content does not hash to the id it claims. | `src/GraphEventStoreClient.ts` (`.`) |
-| `DeprecatedEventEmitted` | defect | no | yes | 500 | internal-error | — | A chain emits an event tag the registry has deprecated (runtime backstop to the type check). | `src/GraphEventStoreClient.ts` (`.`) |
-| `EventDeletionRefused` | expected | no | yes | 409 | tool-error | — | `deleteEvents` refused the call and deleted nothing; lists every refused id with its reason. | `src/GraphEventStoreClient.ts` (`.`) |
-| `InvalidBacklinkTag` | expected | no | yes | 400 | tool-error | refused | A backlink names an event of a tag the registry does not declare for that key. | `src/GraphEventStoreClient.ts` (`.`) |
-| `MissingCausalParent` | expected | no | yes | 409 | tool-error | refused | A backlink names an event that is neither stored nor earlier in the same chain (rule 1); from `append` it names the event's `tag` and the `backlink` key. | `src/GraphEventStoreClient.ts` (`.`) |
-| `OptimisticLockError` | expected | yes | no | 409 | tool-error | — | The events read by a context changed before the append (internal; a command surfaces a conflict that outlived its retries as `ConflictRetryExhausted`). | `src/GraphEventStoreClient.ts` (`.`) |
+| `CommutativityViolationError` | defect | no | yes | 500 | internal-error | — | An event's commutativity rule resolved two paths to different events. | `src/StoreErrors.ts` (`.`) |
+| `ContentAddressMismatch` | expected | no | yes | 400 | tool-error | refused | An event's content does not hash to the id it claims. | `src/StoreErrors.ts` (`.`) |
+| `DeprecatedEventEmitted` | defect | no | yes | 500 | internal-error | — | A chain emits an event tag the registry has deprecated (runtime backstop to the type check). | `src/StoreErrors.ts` (`.`) |
+| `EventDeletionRefused` | expected | no | yes | 409 | tool-error | — | `deleteEvents` refused the call and deleted nothing; lists every refused id with its reason. | `src/StoreErrors.ts` (`.`) |
+| `InvalidBacklinkTag` | expected | no | yes | 400 | tool-error | refused | A backlink names an event of a tag the registry does not declare for that key. | `src/StoreErrors.ts` (`.`) |
+| `MissingCausalParent` | expected | no | yes | 409 | tool-error | refused | A backlink names an event that is neither stored nor earlier in the same chain (rule 1); from `append` it names the event's `tag` and the `backlink` key. | `src/StoreErrors.ts` (`.`) |
+| `OptimisticLockError` | expected | yes | no | 409 | tool-error | — | The events read by a context changed before the append (internal; a command surfaces a conflict that outlived its retries as `ConflictRetryExhausted`). | `src/StoreErrors.ts` (`.`) |
 | `PayloadNotCanonical` | expected | no | yes | 400 | tool-error | refused | A payload has no canonical form (U+0000, a lone surrogate, a non-finite number), or a replicated event breaks the canonical-form rules (`docs/spec/event-id.md` §3, §6). | `src/EventHash.ts` (`.`) |
-| `PersistedStorageError` | expected | yes | yes | 503 | tool-error | — | The underlying storage failed (connection, SQL, or a stored row that cannot be read). | `src/GraphEventStoreClient.ts` (`.`) |
-| `UnregisteredEventTag` | expected | no | yes | 400 | tool-error | refused | A replicated event's tag is not declared by this store's registry (`insertReplicatedEvent`, `replicateFromRemote`). | `src/GraphEventStoreClient.ts` (`.`) |
+| `PersistedStorageError` | expected | yes | yes | 503 | tool-error | — | The underlying storage failed (connection, SQL, or a stored row that cannot be read). | `src/StoreErrors.ts` (`.`) |
+| `UnregisteredEventTag` | expected | no | yes | 400 | tool-error | refused | A replicated event's tag is not declared by this store's registry (`insertReplicatedEvent`, `replicateFromRemote`). | `src/StoreErrors.ts` (`.`) |
 
 ## read
 
 | Tag | Kind | Retryable | Public | HTTP | MCP | Sync verdict | Meaning | Source (entry points) |
 |---|---|---|---|---|---|---|---|---|
-| `BacklinkMigrationError` | defect | no | yes | 500 | internal-error | — | A backlink migration failed on a stored event (surfaces as the cause of a `PersistedStorageError`). | `src/GraphEventStoreClient.ts` (`.`) |
-| `EventNotFoundError` | expected | no | yes | 404 | tool-error | — | No event with the requested id (or the target is masked). | `src/GraphEventStoreClient.ts` (`.`) |
-| `EventTagMismatchError` | expected | no | yes | 404 | tool-error | — | The event with the requested id has a different tag than the caller expected. | `src/GraphEventStoreClient.ts` (`.`) |
+| `BacklinkMigrationError` | defect | no | yes | 500 | internal-error | — | A backlink migration failed on a stored event (surfaces as the cause of a `PersistedStorageError`). | `src/StoreErrors.ts` (`.`) |
+| `EventNotFoundError` | expected | no | yes | 404 | tool-error | — | No event with the requested id (or the target is masked). | `src/StoreErrors.ts` (`.`) |
+| `EventTagMismatchError` | expected | no | yes | 404 | tool-error | — | The event with the requested id has a different tag than the caller expected. | `src/StoreErrors.ts` (`.`) |
 | `PositionFromAnotherInstance` | expected | no | yes | 409 | tool-error | — | A read or a context's append named a position another store instance issued (or one no store issued); positions compare only within the instance that issued them, and a restore from backup is another instance. | `src/Position.ts` (`.`) |
 | `PredicateEvaluationError` | defect | no | yes | 500 | internal-error | — | A payload predicate threw while it was evaluated: a failure of the read, never "no match". | `src/FilterMatch.ts` (`.`) |
-| `StoredPayloadUndecodable` | defect | no | yes | 500 | internal-error | — | A stored payload no longer decodes with its tag's schema (an in-place edit where a revision was needed). | `src/GraphEventStoreClient.ts` (`.`) |
+| `StoredPayloadUndecodable` | defect | no | yes | 500 | internal-error | — | A stored payload no longer decodes with its tag's schema (an in-place edit where a revision was needed). | `src/StoreErrors.ts` (`.`) |
 
 ## command
 

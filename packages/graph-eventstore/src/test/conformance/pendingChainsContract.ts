@@ -70,8 +70,8 @@ const appendGrand = (child: string, name: string) =>
 		)
 	).pipe(Effect.map((r) => String(r.namedIds.grand)))
 
-const chains = (options?: Parameters<EventStore["Service"]["getPendingChains"]>[2]) =>
-	Effect.flatMap(EventStore, (store) => store.getPendingChains("device-1", undefined, options))
+const chains = (options?: Parameters<EventStore["Service"]["getPendingChains"]>[1]) =>
+	Effect.flatMap(EventStore, (store) => store.getPendingChains("device-1", options))
 
 const idsOf = (found: ReadonlyArray<EventChain>) =>
 	found.map((chain) => chain.events.map((e) => String(e.id)))

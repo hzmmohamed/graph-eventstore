@@ -1,3 +1,4 @@
+import { Sequenced, Prunable } from "../StoreCapabilities.js"
 import { describe, expect, it } from "@effect/vitest"
 import { SqliteClient } from "@effect/sql-sqlite-node"
 import { Cause, Effect, Exit, Layer, Schema as S, Stream } from "effect"
@@ -5,7 +6,8 @@ import * as SqlClient from "effect/sql/SqlClient"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventRegistry } from "../EventRegistry.js"
-import { EventStore, StoredPayloadUndecodable } from "../EventStore.js"
+import { EventStore } from "../EventStore.js"
+import { StoredPayloadUndecodable } from "../StoreErrors.js"
 import { make, SqliteStoreLayerWith } from "../EventStoreSqlite.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { runConformance, sqliteCapabilities } from "./conformance/index.js"
@@ -66,6 +68,7 @@ describe("SQLite store", () => {
 	it.effect("ids are bound, never spliced into SQL (B22)", () =>
 		Effect.gen(function* () {
 			const store = yield* EventStore
+			const prunable = yield* Prunable
 			const { ids } = yield* store.append(
 				DraftEventChain.create(registry).add("t", {
 					tag: "Thing",
@@ -78,13 +81,14 @@ describe("SQLite store", () => {
 			expect((yield* store.getPendingLocalEvents()).map((e) => String(e.id))).toEqual(
 				ids.map(String)
 			)
-			expect(yield* store.deleteEvents(["x') OR 1=1 --"])).toBe(0)
+			expect(yield* prunable.deleteEvents(["x') OR 1=1 --"])).toBe(0)
 		}).pipe(Effect.provide(sqliteTestLayer(registry)))
 	)
 
 	it.effect("a long chain is inserted in chunks under the bound-parameter limit", () =>
 		Effect.gen(function* () {
 			const store = yield* EventStore
+			const sequenced = yield* Sequenced
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 25 generated node names
 			let chain: any = DraftEventChain.create(registry)
 			for (let i = 0; i < 25; i++)
@@ -94,7 +98,7 @@ describe("SQLite store", () => {
 				unknown
 			>)
 			expect(result.insertedIds).toHaveLength(25)
-			expect(yield* store.getLatestSequenceNumber).toBe(25)
+			expect(yield* sequenced.getLatestSequenceNumber).toBe(25)
 			const numbers = Array.from(
 				yield* store
 					.queryEncodedStream(makeLineageEventFilter(registry, "Thing"))

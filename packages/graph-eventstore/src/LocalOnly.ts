@@ -9,9 +9,8 @@ import type { SealedEventRegistry } from "./EventRegistry.js"
  *
  * Events of these tags are appended, read, queried, subscribed to and folded
  * like any other. They are never pending: `getPendingLocalEvents`,
- * `getPendingChains`, parking, `scopeProgress` and the pending counts of
- * `localStats` leave them out, and `markEventsSynced` / `recordSyncFailure`
- * ignore their ids. The device's own working state (an interview draft, a
+ * `getPendingChains` and the pending counts of `localStats` leave them out,
+ * and `markEventsSynced` ignores their ids. The device's own working state (an interview draft, a
  * reading it took from the server) is the case: a fact the phone folds over
  * that is not the hub's to hold.
  *

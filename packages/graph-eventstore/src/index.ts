@@ -87,7 +87,32 @@ export {
 export type { ReadContext } from "./ReadContext.js"
 
 export * from "./DraftEventChain.js"
-export * from "./EventStore.js"
+export {
+	EventStore,
+	EventStoreReader,
+	EventStoreWriter,
+	UndecodableEvent,
+	projectLayer,
+	readerOf,
+	writerOf,
+} from "./EventStore.js"
+export type {
+	AppendResult,
+	EncodedEventNode,
+	GetById,
+	OnUndecodable,
+	ReadOptions,
+	UndecodableReason,
+} from "./EventStore.js"
+export * from "./StoreErrors.js"
+export { Prunable, Sequenced } from "./StoreCapabilities.js"
+export type {
+	RangeItem,
+	RangeRead,
+	RangeReadOptions,
+	SequenceNumber,
+	UnregisteredTagCount,
+} from "./StoreCapabilities.js"
 export { StoreLayoutTooNew, type StoreLayout } from "./Migrations.js"
 export { ErrorCatalogue, type ErrorCatalogueEntry, type ErrorLayer } from "./ErrorCatalogue.js"
 // `buildPendingChains` and `isPending` are the stores' own (T19), not exported.

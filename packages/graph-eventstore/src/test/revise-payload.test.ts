@@ -12,6 +12,7 @@ import { DateTime, Effect, Layer, Result, Schema as S, Stream } from "effect"
 import { hashEvent, toWireEventId } from "../EventHash.js"
 import { EventRegistry } from "../EventRegistry.js"
 import { EventStore } from "../EventStore.js"
+import { Sequenced } from "../StoreCapabilities.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { PostgresStoreLayer } from "../EventStorePostgres.js"
 import { SqliteStoreLayerWith } from "../EventStoreSqlite.js"
@@ -104,7 +105,7 @@ describe("revisePayload", () => {
 const stores: ReadonlyArray<{
 	readonly name: string
 	readonly skip: boolean
-	readonly layer: (registry: SealedEventRegistry) => Layer.Layer<EventStore, unknown>
+	readonly layer: (registry: SealedEventRegistry) => Layer.Layer<EventStore | Sequenced, unknown>
 }> = [
 	{ name: "in-memory store", skip: false, layer: (r) => InMemoryStoreLayer(r) },
 	{

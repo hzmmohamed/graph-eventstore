@@ -41,7 +41,7 @@ import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 
 import type { CommutativityRule, PathStep } from "../CommutativityPath.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
-import type { CommutativityViolationError } from "../EventStore.js"
+import type { CommutativityViolationError } from "../StoreErrors.js"
 
 // ============================================================================
 // Plan

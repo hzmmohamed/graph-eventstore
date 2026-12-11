@@ -44,6 +44,7 @@
  * projector's tables, so a crash between the steps and the settle loses
  * nothing: the next run settles it.
  */
+import { Sequenced } from "../StoreCapabilities.js"
 import * as SqlClient from "effect/sql/SqlClient"
 import { Data, DateTime, Duration, Effect, Metric, Option, Order, pipe, Ref, Stream } from "effect"
 import * as Arr from "effect/Array"
@@ -193,12 +194,12 @@ export interface CatchUpUnit<Id extends string = string> {
 	/** One bounded step, in a transaction of the provided `SqlClient` (the unit's target). */
 	readonly step: (
 		bound: StepBound
-	) => Effect.Effect<StepOutcome, StepFailed, SqlClient.SqlClient | EventStoreReader>
+	) => Effect.Effect<StepOutcome, StepFailed, SqlClient.SqlClient | EventStoreReader | Sequenced>
 	/**
 	 * The DDL owner's entry (design §5.1): the projector's setup, gated as the
 	 * runner's (a no-op when unchanged). Never run inline or by the drain.
 	 */
-	readonly setup: Effect.Effect<SetupReport, unknown, SqlClient.SqlClient | EventStoreReader>
+	readonly setup: Effect.Effect<SetupReport, unknown, SqlClient.SqlClient | EventStoreReader | Sequenced>
 	/**
 	 * The work its steps deferred (a composed projector's whole-network
 	 * recomputes), run once after a run's steps: one transaction, the step's
@@ -206,7 +207,7 @@ export interface CatchUpUnit<Id extends string = string> {
 	 */
 	readonly settle?: (bound: {
 		readonly owner?: boolean
-	}) => Effect.Effect<SettleOutcome, StepFailed, SqlClient.SqlClient | EventStoreReader>
+	}) => Effect.Effect<SettleOutcome, StepFailed, SqlClient.SqlClient | EventStoreReader | Sequenced>
 }
 
 /**
@@ -264,7 +265,7 @@ export interface UnitSpec<Id extends string> {
 	readonly freshness: Option.Option<Freshness>
 	readonly setup: Effect.Effect<SetupExpectation, unknown>
 	/** The setup's DDL, gated (the unit's `setup`). */
-	readonly install: Effect.Effect<SetupReport, unknown, SqlClient.SqlClient | EventStoreReader>
+	readonly install: Effect.Effect<SetupReport, unknown, SqlClient.SqlClient | EventStoreReader | Sequenced>
 	/**
 	 * An event whose handler must see the writes before it committed (the
 	 * declared runtime's `sequential`): a step ends before it, and the next
@@ -274,9 +275,9 @@ export interface UnitSpec<Id extends string> {
 	/** Runs the handlers of `events` (sequence order) in the step's transaction, `search_path` set. */
 	readonly apply: (
 		events: Arr.NonEmptyReadonlyArray<AnyEvent>
-	) => Effect.Effect<Applied, unknown, SqlClient.SqlClient | EventStoreReader>
+	) => Effect.Effect<Applied, unknown, SqlClient.SqlClient | EventStoreReader | Sequenced>
 	/** The deferred work (`CatchUpUnit.settle`), in a transaction with `search_path` set. */
-	readonly settle?: Effect.Effect<void, unknown, SqlClient.SqlClient | EventStoreReader>
+	readonly settle?: Effect.Effect<void, unknown, SqlClient.SqlClient | EventStoreReader | Sequenced>
 	/** After the commit: rows of its tags it passed as undecodable (the builder's tracker). */
 	readonly onUndecodable?: (event: UndecodableEvent) => Effect.Effect<void>
 	/** After the commit: the events applied (the builder's counters). */
@@ -405,8 +406,8 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 
 	/** `(after, upTo]` of the tags, at most `limit` rows: a range read where the store has one (Postgres). */
 	const read = (after: number, upTo: number, limit: number) =>
-		Effect.flatMap(EventStoreReader, (store) =>
-			Option.match(Option.fromNullishOr(store.readRange), {
+		Effect.flatMap(Effect.all([EventStoreReader, Sequenced]), ([store, sequenced]) =>
+			Option.match(Option.fromNullishOr(sequenced.readRange), {
 				onSome: (readRange) =>
 					Effect.map(
 						readRange({ after, upTo, tags: spec.tags, limit }),
@@ -466,14 +467,15 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 	 */
 	const preRead = (
 		bound: StepBound
-	): Effect.Effect<Option.Option<PreRead>, never, SqlClient.SqlClient | EventStoreReader> =>
+	): Effect.Effect<Option.Option<PreRead>, never, SqlClient.SqlClient | EventStoreReader | Sequenced> =>
 		Effect.gen(function* () {
 			const state = yield* readCheckpointState(schema, id)
 			const from = Option.match(state, { onNone: () => 0, onSome: (s) => s.checkpoint })
 			const paused = Option.exists(state, (s) => s.paused) && bound.owner !== true
 			if (paused || from >= bound.to) return Option.none<PreRead>()
 			const store = yield* EventStoreReader
-			const upTo = Math.min(bound.to, yield* store.getLatestSequenceNumber)
+			const sequenced = yield* Sequenced
+			const upTo = Math.min(bound.to, yield* sequenced.getLatestSequenceNumber)
 			if (upTo <= from) return Option.none<PreRead>()
 			const taken = cut(yield* read(from, upTo, Math.max(1, bound.maxEvents)))
 			return Option.some<PreRead>({ from, upTo, taken })
@@ -491,6 +493,7 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient
 			const store = yield* EventStoreReader
+			const sequenced = yield* Sequenced
 			if (!(yield* tryLock)) return StepOutcome.Busy()
 			const mismatch = yield* setupMismatch
 			if (Option.isSome(mismatch)) return StepOutcome.SetupMismatch({ detail: mismatch.value })
@@ -507,7 +510,7 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 			// A token is a committed sequence; one above the head (a client's) is read to the head.
 			const upTo = yield* Option.match(ready, {
 				onSome: (p) => Effect.succeed(p.upTo),
-				onNone: () => Effect.map(store.getLatestSequenceNumber, (head) => Math.min(bound.to, head)),
+				onNone: () => Effect.map(sequenced.getLatestSequenceNumber, (head) => Math.min(bound.to, head)),
 			})
 			if (upTo <= state.checkpoint) return StepOutcome.UpToDate({ checkpoint: state.checkpoint })
 
@@ -613,7 +616,7 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 
 	const settleIn = (
 		bound: { readonly owner?: boolean },
-		body: Effect.Effect<void, unknown, SqlClient.SqlClient | EventStoreReader>
+		body: Effect.Effect<void, unknown, SqlClient.SqlClient | EventStoreReader | Sequenced>
 	) =>
 		Effect.gen(function* () {
 			if (!(yield* tryLock)) return SettleOutcome.Busy()

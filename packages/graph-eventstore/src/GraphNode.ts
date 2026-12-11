@@ -13,8 +13,8 @@ import type {
 	EventNotFoundError,
 	EventTagMismatchError,
 	PersistedStorageError,
-} from "./EventStore.js"
-import { EventTagMismatchError as EventTagMismatchErrorValue } from "./EventStore.js"
+} from "./StoreErrors.js"
+import { EventTagMismatchError as EventTagMismatchErrorValue } from "./StoreErrors.js"
 import type { Brand, Schema } from "effect"
 
 // Metrics for ghost node operations

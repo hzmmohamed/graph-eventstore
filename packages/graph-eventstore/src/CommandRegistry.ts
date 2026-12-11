@@ -4,11 +4,13 @@ import type { CommandDefinition, CommandMetadata, NoHandler } from "./CommandBui
 import type * as Requirement from "./Requirement.js"
 import type { EmittableTag, SealedEventRegistry } from "./EventRegistry.js"
 import type {
-	EventNotFoundError,
 	EventStoreReader,
+} from "./EventStore.js"
+import type {
+	EventNotFoundError,
 	EventTagMismatchError,
 	PersistedStorageError,
-} from "./EventStore.js"
+} from "./StoreErrors.js"
 import type {
 	BasicLiveEventNode,
 	GhostNode,

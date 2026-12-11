@@ -14,7 +14,7 @@ import { EventRegistry } from "../../EventRegistry.js"
 import { EventStore, EventStoreReader } from "../../EventStore.js"
 import { stored } from "../registryEvolutionFixtures.js"
 
-import type { CommutativityViolationError } from "../../EventStore.js"
+import type { CommutativityViolationError } from "../../StoreErrors.js"
 import type { DistributedEventIdBrand, EventIdBrand, LiveEventNodeSingle } from "../../GraphNode.js"
 import type { ConformanceStore } from "./store.js"
 

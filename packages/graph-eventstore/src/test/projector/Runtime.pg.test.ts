@@ -6,6 +6,7 @@
  * whose handler is `sequential`, a summary kept by `restate`, deletes, and a
  * tag the projector does not subscribe to.
  */
+import { Sequenced } from "../../StoreCapabilities.js"
 import { describe, expect, it } from "@effect/vitest"
 import { SqlClient } from "effect/sql"
 import { DateTime, Duration, Effect, Option, Ref, Schema as S, Stream } from "effect"
@@ -494,7 +495,7 @@ describePg("runtime: Postgres", () => {
 						const ids = yield* h.withStore(append(Arr.map(Arr.range(1, 5), define)))
 						yield* h.withStore(append(Arr.map(Arr.range(1, 7), unrelated)))
 						const head = yield* h.withStore(
-							Effect.flatMap(EventStoreReader, (s) => s.getLatestSequenceNumber)
+							Effect.flatMap(Sequenced, (s) => s.getLatestSequenceNumber)
 						)
 						const reached = yield* h.projector.checkpointStream.pipe(
 							Stream.filter((cp) => cp !== null && cp >= head),
@@ -545,7 +546,7 @@ describePg("runtime: Postgres", () => {
 						yield* h.withStore(append([unrelated(1)]))
 						const checkpoint = yield* h.run
 						expect(checkpoint).toBe(
-							yield* h.withStore(Effect.flatMap(EventStoreReader, (s) => s.getLatestSequenceNumber))
+							yield* h.withStore(Effect.flatMap(Sequenced, (s) => s.getLatestSequenceNumber))
 						)
 						expect(
 							Arr.map(yield* h.rows("things", { orderBy: ["name"] }), (r) => r["name"])

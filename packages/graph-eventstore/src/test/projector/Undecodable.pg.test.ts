@@ -17,6 +17,7 @@
  * - The old runtime skips it too, and its gap filler advances past the event of
  *   the unknown tag at the head.
  */
+import { Sequenced } from "../../StoreCapabilities.js"
 import { describe, expect, it } from "@effect/vitest"
 import { SqlClient } from "effect/sql"
 import {
@@ -228,6 +229,7 @@ describePg("unreadable stored rows", () => {
 			withHistory((w) =>
 				Effect.gen(function* () {
 					const store = Context.get(w.store, EventStoreReader)
+					const sequenced = Context.get(w.store, Sequenced)
 
 					// Not asked: the read fails, naming the row.
 					const failed = yield* Effect.exit(
@@ -276,7 +278,7 @@ describePg("unreadable stored rows", () => {
 					).toBe(true)
 
 					// No read delivers `Gone`; the store counts it.
-					expect(yield* store.unregisteredTagsBetween!(0, w.head)).toEqual([
+					expect(yield* sequenced.unregisteredTagsBetween!(0, w.head)).toEqual([
 						{ tag: "Gone", count: 1, lastSequenceNumber: w.head },
 					])
 				})

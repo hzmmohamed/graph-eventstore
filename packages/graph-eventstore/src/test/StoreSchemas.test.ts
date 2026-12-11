@@ -1,7 +1,8 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Cause, Effect, Exit, Layer, Schema as S } from "effect"
 
-import { EventStoreReader, PersistedStorageError } from "../EventStore.js"
+import { EventStoreReader } from "../EventStore.js"
+import { PersistedStorageError } from "../StoreErrors.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { eventIdSchema, liveEventNodeSchema } from "../StoreSchemas.js"
 import { libraryRegistry, seedLibrary } from "./conformance/libraryRegistry.js"

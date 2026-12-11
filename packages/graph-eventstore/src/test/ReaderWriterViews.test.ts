@@ -19,18 +19,12 @@ type Store = EventStore["Service"]
 
 type ReaderMembers =
 	| "registry"
-	| "getLatestSequenceNumber"
-	| "safeFrontier"
-	| "unregisteredTagsBetween"
-	| "safeFrontierChanges"
-	| "readRange"
 	| "subscribe"
 	| "getById"
 	| "captureContext"
 	| "queryStream"
 	| "queryEncodedStream"
 	| "queryCount"
-	| "subscribeToLatestSequence"
 	| "getPendingLocalEvents"
 	| "getPendingChains"
 
@@ -50,7 +44,7 @@ const registry = new EventRegistry().add("Ping", {
 describe("reader and writer views", () => {
 	it("EventStoreReader's members equal the pick of EventStore's", () => {
 		expectTypeOf<EventStoreReader["Service"]>().toEqualTypeOf<Pick<Store, ReaderMembers>>()
-		// One signature for getPendingChains, scope and options included.
+		// One signature for getPendingChains, options included.
 		expectTypeOf<EventStoreReader["Service"]["getPendingChains"]>().toEqualTypeOf<
 			Store["getPendingChains"]
 		>()

@@ -23,7 +23,7 @@ import { lineageConditions, pinnedPart } from "./FilterLeaves.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { ReadContext } from "./ReadContext.js"
-import type { PersistedStorageError } from "./EventStore.js"
+import type { PersistedStorageError } from "./StoreErrors.js"
 import type {
 	AdvisoryRead,
 	FilterExpr,

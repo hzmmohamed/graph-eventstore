@@ -1,5 +1,5 @@
 /**
- * What every store shares for `EventStore.deleteEvents`: which tags may hold
+ * What every store shares for `Prunable.deleteEvents`: which tags may hold
  * an event's children, the refusal rules, and the order deletions are written
  * in.
  *
@@ -20,10 +20,10 @@ import { Array as Arr, Order } from "effect"
 
 import { backlinkMigrationsOf } from "./BacklinkMigration.js"
 import { backlinkTargets } from "./EventRegistry.js"
-import { EventDeletionRefused } from "./EventStore.js"
+import { EventDeletionRefused } from "./StoreErrors.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { DeletionRefusalReason } from "./EventStore.js"
+import type { DeletionRefusalReason } from "./StoreErrors.js"
 
 /**
  * For each tag, the tags whose events may backlink it directly: by the

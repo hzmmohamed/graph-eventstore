@@ -1,3 +1,4 @@
+import { Prunable } from "../../StoreCapabilities.js"
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Fiber, Schema as S, Stream } from "effect"
 
@@ -11,6 +12,7 @@ import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import type { Scope } from "effect"
 import type { Position } from "../../Position.js"
 import type { ConformanceStore } from "./store.js"
+import type { Capability } from "./capabilities.js"
 
 /** A login and the location fixes under it: siblings, the widest shape in the real DAG. */
 export const subscribeRegistry = new EventRegistry()
@@ -72,7 +74,7 @@ const ns = (delivered: ReadonlyArray<{ readonly event: any }>) =>
 export const describeSubscribeContract = (subject: ConformanceStore) =>
 	describe(`${subject.name}: subscribe`, () => {
 		// Cases also need a Scope, which it.scopedLive provides.
-		const run = <A, E>(self: Effect.Effect<A, E, EventStore | Scope.Scope>) =>
+		const run = <A, E>(self: Effect.Effect<A, E, EventStore | Capability | Scope.Scope>) =>
 			self.pipe(Effect.provide(subject.layer(subscribeRegistry)))
 
 		it.live("beginning: backlog then arrivals, filtered by tag; attaches before return", () =>
@@ -170,13 +172,14 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 				run(
 					Effect.gen(function* () {
 						const store = yield* EventStore
+						const prunable = yield* Prunable
 						const login = yield* appendLogin(T0)
 						yield* appendFix(login, 1, T0 + 1_000)
 						const head = yield* appendFix(login, 2, T0 + 2_000)
 						const first = yield* takeN(yield* store.subscribe(fixes), 2)
 						const saved: Position = first[1]!.position
 						yield* store.markEventsSynced([head])
-						expect(yield* store.deleteEvents([head])).toBe(1)
+						expect(yield* prunable.deleteEvents([head])).toBe(1)
 						yield* appendFix(login, 3, T0 + 3_000)
 						const resumed = yield* takeN(yield* store.subscribe(fixes, { from: saved }), 1)
 						expect(ns(resumed)).toEqual([3])

@@ -7,7 +7,7 @@ import { EventStore } from "../../EventStore.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import { decodePosition, encodePosition } from "../../Position.js"
 
-import type { PersistedStorageError } from "../../EventStore.js"
+import type { PersistedStorageError } from "../../StoreErrors.js"
 import type { EventIdBrand } from "../../GraphNode.js"
 import type { Position } from "../../Position.js"
 import type { ConformanceStore } from "./store.js"

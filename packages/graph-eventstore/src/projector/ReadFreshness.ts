@@ -16,6 +16,7 @@
  * registry's per-scope materialization by gaining a scope axis, not a new
  * protocol (roadmap W2, interactive scope audit §6).
  */
+import { Sequenced } from "../StoreCapabilities.js"
 import * as SqlClient from "effect/sql/SqlClient"
 import { Clock, Context, Data, Duration, Effect, HashMap, Layer, Option, pipe } from "effect"
 import * as Arr from "effect/Array"
@@ -167,11 +168,12 @@ export const layer = <
 	readonly placement: Placement<Units, T>
 	readonly targets: Targets<T, E, R>
 	readonly concurrency?: number
-}): Layer.Layer<never, E | ReadFreshnessConfigError, R | EventStoreReader> =>
+}): Layer.Layer<never, E | ReadFreshnessConfigError, R | EventStoreReader | Sequenced> =>
 	Layer.effect(
 		ReadFreshness,
 		Effect.gen(function* () {
 			const store = yield* EventStoreReader
+			const sequenced = yield* Sequenced
 			const refused = Arr.filter(options.units, (u) =>
 				Option.exists(u.freshness, (f) => f.tier !== "INTERACTIVE")
 			)
@@ -204,13 +206,14 @@ export const layer = <
 					},
 				])
 			)
-			return make(bound, store, options.concurrency ?? 2)
+			return make(bound, store, sequenced, options.concurrency ?? 2)
 		})
 	)
 
 const make = (
 	bound: HashMap.HashMap<string, Bound>,
 	store: Context.Service.Shape<typeof EventStoreReader>,
+	sequenced: Sequenced["Service"],
 	concurrency: number
 ): ReadFreshnessShape => {
 	/** Steps one unit until it reaches `to`, someone else holds it, or the deadline. */
@@ -231,6 +234,7 @@ const make = (
 					.pipe(
 						Effect.provideService(SqlClient.SqlClient, b.client),
 						Effect.provideService(EventStoreReader, store),
+						Effect.provideService(Sequenced, sequenced),
 						Effect.timeoutOption(Duration.millis(remaining))
 					)
 				return yield* Option.match(outcome, {

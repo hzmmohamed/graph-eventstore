@@ -1,9 +1,10 @@
 import { Array as Arr, Cause, Effect, Stream, SubscriptionRef } from "effect"
+import { Sequenced } from "./StoreCapabilities.js"
 import type { Chunk, Duration, Scope } from "effect"
 
 import { or } from "./Filter.js"
 import { EventStoreReader } from "./EventStore.js"
-import type { PersistedStorageError } from "./EventStore.js"
+import type { PersistedStorageError } from "./StoreErrors.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { LiveEventNode } from "./GraphNode.js"
 import { makeLineageEventFilter } from "./LineageEventFilter.js"
@@ -57,7 +58,7 @@ export interface BuiltInMemoryProjector<A> {
 	) => Effect.Effect<
 		SubscriptionRef.SubscriptionRef<A>,
 		PersistedStorageError,
-		EventStoreReader | Scope.Scope
+		EventStoreReader | Sequenced | Scope.Scope
 	>
 }
 
@@ -275,7 +276,7 @@ const foldLive = <A>(
 ): Effect.Effect<
 	SubscriptionRef.SubscriptionRef<A>,
 	PersistedStorageError,
-	EventStoreReader | Scope.Scope
+	EventStoreReader | Sequenced | Scope.Scope
 > =>
 	Effect.gen(function* () {
 		const store = yield* EventStoreReader
@@ -336,10 +337,11 @@ const makeExecuteLive = <A, R = EventStoreReader>(
 ): Effect.Effect<
 	SubscriptionRef.SubscriptionRef<A>,
 	PersistedStorageError,
-	R | EventStoreReader | Scope.Scope
+	R | EventStoreReader | Sequenced | Scope.Scope
 > =>
 	Effect.gen(function* () {
 		const store = yield* EventStoreReader
+		const sequenced = yield* Sequenced
 		const initialValue = yield* execute
 		const ref = yield* SubscriptionRef.make(initialValue)
 
@@ -402,12 +404,12 @@ const makeExecuteLive = <A, R = EventStoreReader>(
 			)
 
 		if (strategy.mode === "poll") {
-			let lastSeenSeq = yield* store.getLatestSequenceNumber
+			let lastSeenSeq = yield* sequenced.getLatestSequenceNumber
 
 			yield* Effect.forever(
 				Effect.gen(function* () {
 					yield* Effect.sleep(strategy.interval)
-					const currentSeq = yield* store.getLatestSequenceNumber
+					const currentSeq = yield* sequenced.getLatestSequenceNumber
 					if (currentSeq <= lastSeenSeq) return
 					yield* refold
 					lastSeenSeq = currentSeq
@@ -441,7 +443,7 @@ const makeExecuteLive = <A, R = EventStoreReader>(
 			).pipe(forkSupervised)
 		} else {
 			// subscribe mode — use EventStoreReader.subscribeToLatestSequence
-			const seqStream = yield* store.subscribeToLatestSequence
+			const seqStream = yield* sequenced.subscribeToLatestSequence
 			// Skip the first (current) sequence number — we already have initial state
 			const tail = seqStream.pipe(Stream.drop(1))
 

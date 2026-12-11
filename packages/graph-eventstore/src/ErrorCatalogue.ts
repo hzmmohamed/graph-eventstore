@@ -86,7 +86,6 @@ const legacy = { legacy: true } as const
 /** Every error the library can return, keyed by its tag (the class name). */
 export const ErrorCatalogue = {
 	// definition
-	CycleDetected: defect("definition", "A chain's events reference each other in a cycle."),
 	StoreLayoutTooNew: defect("definition", "The store's recorded layout is newer than this build knows: a newer build migrated it."),
 	JsonLogicError: expected(
 		"definition",

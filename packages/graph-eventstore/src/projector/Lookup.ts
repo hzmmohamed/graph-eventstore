@@ -1,3 +1,4 @@
+import type { Sequenced } from "../StoreCapabilities.js"
 import * as SqlClient from "effect/sql/SqlClient"
 import { Data, Effect, Result, HashMap, Option, Request, RequestResolver } from "effect"
 import type { Context } from "effect"
@@ -5,7 +6,7 @@ import * as Arr from "effect/Array"
 import type * as SqlError from "effect/sql/SqlError"
 
 import { EventStoreReader } from "../EventStore.js"
-import type { EventNotFoundError, PersistedStorageError } from "../EventStore.js"
+import type { EventNotFoundError, PersistedStorageError } from "../StoreErrors.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
 import type { LiveEventNode } from "../GraphNode.js"
 import type { TableModel } from "./Declaration.js"
@@ -173,7 +174,7 @@ const eventResolver = (store: Context.Service.Shape<typeof EventStoreReader>) =>
 export const make = (
 	schema: string,
 	tables: HashMap.HashMap<string, TableModel>
-): Effect.Effect<Lookup, never, SqlClient.SqlClient | EventStoreReader> =>
+): Effect.Effect<Lookup, never, SqlClient.SqlClient | EventStoreReader | Sequenced> =>
 	Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const store = yield* EventStoreReader

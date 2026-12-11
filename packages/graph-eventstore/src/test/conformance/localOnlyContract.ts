@@ -152,21 +152,6 @@ export const describeLocalOnlyContract = (subject: ConformanceStore) =>
 			}).pipe(Effect.provide(subject.layer(localOnlyRegistry, {})))
 		)
 
-		it.effect.skipIf(!subject.capabilities.syncStatus)("is never parked and never counted in a scope's progress", () =>
-			Effect.gen(function* () {
-				const store = yield* EventStore
-				const { network, item } = yield* seed
-				const draft = yield* appendDraft(item, "first")
-
-				yield* store.recordSyncFailure([draft], "refused", 1)
-				expect(yield* store.getParkedEvents()).toEqual([])
-				expect([...(yield* pendingIds)].sort()).toEqual([network, item].sort())
-
-				const progress = yield* store.scopeProgress([])
-				expect(progress.unmatched).toMatchObject({ total: 2, pending: 2, blocked: 0 })
-			}).pipe(Effect.provide(subject.layer(localOnlyRegistry, LOCAL_ONLY)))
-		)
-
 		it.effect("layer construction dies when an event backlinks a local-only tag", () =>
 			Effect.gen(function* () {
 				const exit = yield* Effect.exit(

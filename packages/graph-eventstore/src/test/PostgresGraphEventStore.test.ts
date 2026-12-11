@@ -1,3 +1,4 @@
+import { Sequenced } from "../StoreCapabilities.js"
 import { SqlClient, Statement } from "effect/sql"
 import { describe, expect, it } from "@effect/vitest"
 import {
@@ -645,8 +646,9 @@ describePg("live: false", () => {
 					PostgresStoreLayer(stressRegistry, { tableName: table, live: false })
 				)
 				const store = Context.get(context, EventStore)
+				const sequenced = Context.get(context, Sequenced)
 				expect(yield* listenSessions).toBe(before)
-				expect(store.safeFrontier).toBeUndefined()
+				expect(sequenced.safeFrontier).toBeUndefined()
 
 				const appended = yield* store.append(
 					DraftEventChain.create(stressRegistry).add("org", {
@@ -655,8 +657,8 @@ describePg("live: false", () => {
 						backlinks: {},
 					})
 				)
-				const head = yield* store.getLatestSequenceNumber
-				const readRange = store.readRange
+				const head = yield* sequenced.getLatestSequenceNumber
+				const readRange = sequenced.readRange
 				if (readRange === undefined) return yield* Effect.die("the Postgres store reads ranges")
 				const range = yield* readRange({
 					after: head - 1,
@@ -667,7 +669,7 @@ describePg("live: false", () => {
 				expect(range.items.map((i) => i.item.sequenceNumber)).toEqual([head])
 				expect(appended.namedIds.org).toBeDefined()
 
-				const latest = yield* store.subscribeToLatestSequence
+				const latest = yield* sequenced.subscribeToLatestSequence
 				expect(yield* Stream.runCollect(latest)).toEqual([head])
 
 				const subscribed = yield* Effect.exit(
@@ -696,7 +698,8 @@ describePg("readRange per tag", () => {
 				const sql = yield* SqlClient.SqlClient
 				yield* sql`DELETE FROM ${sql(table)}`
 				const store = Context.get(context, EventStore)
-				const readRange = store.readRange
+				const sequenced = Context.get(context, Sequenced)
+				const readRange = sequenced.readRange
 				if (readRange === undefined) return yield* Effect.die("the Postgres store reads ranges")
 				const indexed = yield* sql<{ valid: boolean }>`
 					SELECT i.indisvalid AS valid FROM pg_index i
@@ -733,8 +736,8 @@ describePg("readRange per tag", () => {
 							occurredAt: at(4),
 						}))
 				)
-				const after = (yield* store.getLatestSequenceNumber) - 4
-				const next = yield* store.getLatestSequenceNumber
+				const after = (yield* sequenced.getLatestSequenceNumber) - 4
+				const next = yield* sequenced.getLatestSequenceNumber
 				const read = (limit: number) =>
 					readRange({ after, upTo: next, tags: ["Project", "Organization"], limit })
 				const all = yield* read(10)
@@ -771,7 +774,7 @@ describePg("Postgres smaller defects (T08)", () => {
 			const context = yield* Layer.build(
 				PostgresStoreLayer(stressRegistry, { tableName: table, ...options })
 			)
-			return Context.get(context, EventStore)
+			return { ...Context.get(context, EventStore), ...Context.get(context, Sequenced) }
 		})
 
 	it.layer(TestSqlLayer)((it) => {

@@ -1,4 +1,5 @@
 import * as SqlClient from "effect/sql/SqlClient"
+import { Sequenced } from "./StoreCapabilities.js"
 import * as Arr from "effect/Array"
 import {
 	DateTime,
@@ -49,7 +50,7 @@ import { EventFeed, isUndecodable } from "./projector/Feed.js"
 import type { Summary as UndecodableSummary } from "./projector/Undecodable.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { EventNotFoundError, PersistedStorageError } from "./EventStore.js"
+import type { EventNotFoundError, PersistedStorageError } from "./StoreErrors.js"
 import type { LiveEventNode } from "./GraphNode.js"
 import type { LineageEventFilter } from "./LineageEventFilter.js"
 import type { Context, Schema as S } from "effect"
@@ -83,7 +84,7 @@ export interface BuiltRelationalProjector {
 	readonly execute: Effect.Effect<
 		void,
 		SqlError.SqlError | PersistedStorageError | EventNotFoundError | ProjectorLeaseLostError,
-		EventStoreReader | SqlClient.SqlClient
+		EventStoreReader | Sequenced | SqlClient.SqlClient
 	>
 
 	/** Metrics exported by this projector */
@@ -112,7 +113,7 @@ export interface BuiltRelationalProjector {
 	readonly getLag: Effect.Effect<
 		number,
 		SqlError.SqlError | PersistedStorageError | EventNotFoundError,
-		EventStoreReader | SqlClient.SqlClient
+		EventStoreReader | Sequenced | SqlClient.SqlClient
 	>
 
 	/**
@@ -323,6 +324,7 @@ const makeWithSchemaTransaction = (
  */
 const advanceToFrontierEverySecond = <E, R>(options: {
 	readonly store: Context.Service.Shape<typeof EventStoreReader>
+	readonly sequenced: Sequenced["Service"]
 	readonly projectorName: string
 	readonly filters: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>
 	readonly checkpoint: Effect.Effect<number>
@@ -330,8 +332,8 @@ const advanceToFrontierEverySecond = <E, R>(options: {
 	readonly advance: (seq: number) => Effect.Effect<void, E, R>
 }) =>
 	Effect.gen(function* () {
-		const { store } = options
-		const frontier = yield* store.safeFrontier ?? store.getLatestSequenceNumber
+		const { store, sequenced } = options
+		const frontier = yield* sequenced.safeFrontier ?? sequenced.getLatestSequenceNumber
 		const checkpoint = yield* options.checkpoint
 		if (frontier <= checkpoint) return
 		const own = yield* ownPositions(
@@ -340,7 +342,7 @@ const advanceToFrontierEverySecond = <E, R>(options: {
 		const skipped =
 			options.ownSkipped === undefined ? 0 : yield* options.ownSkipped(checkpoint, frontier)
 		if (own - skipped > 0) return
-		yield* Undecodable.warnUnregistered(store, options.projectorName, checkpoint, frontier)
+		yield* Undecodable.warnUnregistered(sequenced, options.projectorName, checkpoint, frontier)
 		yield* options.advance(frontier)
 	}).pipe(Effect.delay("1 second"), Effect.forever)
 
@@ -817,6 +819,7 @@ export class RelationalProjectorBuilder<
 		const runLeased = Effect.scoped(
 			Effect.gen(function* () {
 				const store = yield* EventStoreReader
+				const sequenced = yield* Sequenced
 				const sql = makeDateTimeSafeSql(yield* SqlClient.SqlClient)
 				const schemaSql = makeSchemaSql(sql, projectorSchema)
 				const withSchemaTransaction = makeWithSchemaTransaction(sql, projectorSchema)
@@ -992,6 +995,7 @@ export class RelationalProjectorBuilder<
 								drainIgnored,
 								advanceToFrontierEverySecond({
 									store,
+									sequenced,
 									projectorName,
 									filters,
 									checkpoint: Ref.get(checkpointRef),
@@ -1048,7 +1052,7 @@ export class RelationalProjectorBuilder<
 									checkpoint: Ref.get(checkpointRef),
 									advance: (seq) => permit(updateCheckpoint(seq)),
 									beforeAdvance: (after, upTo) =>
-										Undecodable.warnUnregistered(store, projectorName, after, upTo),
+										Undecodable.warnUnregistered(sequenced, projectorName, after, upTo),
 								})
 							)
 						)
@@ -1282,10 +1286,11 @@ export class RelationalProjectorBuilder<
 		// Get lag effect
 		const getLag = Effect.gen(function* () {
 			const store = yield* EventStoreReader
+			const sequenced = yield* Sequenced
 			const checkpoint = yield* getCheckpoint
 
 			// Get the latest sequence number from the event store
-			const latestSeq = yield* store.getLatestSequenceNumber
+			const latestSeq = yield* sequenced.getLatestSequenceNumber
 
 			return latestSeq - checkpoint
 		})
@@ -1938,6 +1943,7 @@ export class FreeRelationalProjectorBuilder<
 		const runLeased = Effect.scoped(
 			Effect.gen(function* () {
 				const store = yield* EventStoreReader
+				const sequenced = yield* Sequenced
 				const sql = makeDateTimeSafeSql(yield* SqlClient.SqlClient)
 				const schemaSql = makeSchemaSql(sql, projectorSchema)
 				const withSchemaTransaction = makeWithSchemaTransaction(sql, projectorSchema)
@@ -2132,6 +2138,7 @@ export class FreeRelationalProjectorBuilder<
 								drainIgnored,
 								advanceToFrontierEverySecond({
 									store,
+									sequenced,
 									projectorName,
 									filters,
 									checkpoint: Ref.get(checkpointRef),
@@ -2247,7 +2254,7 @@ export class FreeRelationalProjectorBuilder<
 									checkpoint: Ref.get(checkpointRef),
 									advance: (seq) => permit(updateCheckpoint(seq)),
 									beforeAdvance: (after, upTo) =>
-										Undecodable.warnUnregistered(store, projectorName, after, upTo),
+										Undecodable.warnUnregistered(sequenced, projectorName, after, upTo),
 								})
 							)
 						)
@@ -2346,8 +2353,9 @@ export class FreeRelationalProjectorBuilder<
 		// and this projector's checkpoint — indicates how far behind we are
 		const getLag = Effect.gen(function* () {
 			const store = yield* EventStoreReader
+			const sequenced = yield* Sequenced
 			const currentCheckpoint = yield* getCheckpoint
-			const latestSeq = yield* store.getLatestSequenceNumber
+			const latestSeq = yield* sequenced.getLatestSequenceNumber
 			return latestSeq - currentCheckpoint
 		})
 

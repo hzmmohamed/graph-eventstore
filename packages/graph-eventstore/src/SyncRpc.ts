@@ -3,7 +3,7 @@ import { Schema, SchemaGetter } from "effect"
 
 import { EventChainSchema } from "./EventChain.js"
 import { EventIdSchema } from "./EventHash.js"
-import { PersistedStorageError } from "./EventStore.js"
+import { PersistedStorageError } from "./StoreErrors.js"
 import {
 	AuthzMetadataSchema,
 	BatchTooLargeError,

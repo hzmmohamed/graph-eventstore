@@ -3,38 +3,49 @@
  * names per T28). Contexts are core on every store (contract rule 2), so they
  * are not a capability; neither is a frontier.
  *
+ * `sequenced` and `prunable` come from the store's layer type
+ * ({@link CapabilitiesOf}): a store cannot declare a capability its layer does
+ * not provide, nor leave out one it does. The sync flags stay declared until
+ * the sync ports take those members off the core (T28, part 3).
+ *
  * A case that needs a capability is skipped, visibly, on a store that does not
- * declare it. Today every store still carries every member on its service; a
- * store without a capability makes those members die (pinned by the harness),
- * until T28 takes them off the core.
+ * have it.
  */
+import type { Prunable, Sequenced } from "../../StoreCapabilities.js"
+
+/** The capability services a store layer may provide. */
+export type Capability = Sequenced | Prunable
+
 export interface Capabilities {
-	/** Sequence numbers: `getLatestSequenceNumber`, and `queryStream`'s sequence bounds. */
+	/** {@link Sequenced}: sequence numbers and the head. */
 	readonly sequenced: boolean
-	/** `deleteEvents`. */
+	/** {@link Prunable}: `deleteEvents`. */
 	readonly prunable: boolean
 	/** The outbound queue: `getPendingLocalEvents`, `getPendingChains`, `markEventsSynced`. */
 	readonly syncQueue: boolean
 	/** The inbound side: `insertReplicatedEvent`. */
 	readonly syncInbox: boolean
-	/** Per-event sync status: `recordSyncFailure`, `getParkedEvents`, `scopeProgress`. */
-	readonly syncStatus: boolean
 }
 
-/** The memory store: everything but per-event sync status. */
-export const memoryCapabilities: Capabilities = {
+/** The capabilities of a store whose layer provides `Caps`: `sequenced` and `prunable` are fixed by the type. */
+export type CapabilitiesOf<Caps> = Capabilities & {
+	readonly sequenced: [Sequenced] extends [Caps] ? true : false
+	readonly prunable: [Prunable] extends [Caps] ? true : false
+}
+
+/** The memory store. */
+export const memoryCapabilities: CapabilitiesOf<Sequenced | Prunable> = {
 	sequenced: true,
 	prunable: true,
 	syncQueue: true,
 	syncInbox: true,
-	syncStatus: false,
 }
 
 /** The SQLite store: as memory. */
-export const sqliteCapabilities: Capabilities = memoryCapabilities
+export const sqliteCapabilities: CapabilitiesOf<Sequenced | Prunable> = memoryCapabilities
 
 /** The Postgres store: as memory. */
-export const postgresCapabilities: Capabilities = memoryCapabilities
+export const postgresCapabilities: CapabilitiesOf<Sequenced | Prunable> = memoryCapabilities
 
 /**
  * A divergence from the contract, by its id in `docs/architecture/module-analysis.md` §2.

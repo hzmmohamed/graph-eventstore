@@ -5,7 +5,7 @@ import type { PendingChainsOptions } from "./PendingChains.js"
 import type { LocalOnlyOptions } from "./LocalOnly.js"
 import { resolveLocalOnlyTags } from "./LocalOnly.js"
 import { refusalOf } from "./EventDeletion.js"
-import type { EventDeletionRefused } from "./EventStore.js"
+import type { EventDeletionRefused } from "./StoreErrors.js"
 import {
 	Cache,
 	Chunk,
@@ -46,19 +46,18 @@ import { backlinkPathEntry, presentBacklinks } from "./AppendChecks.js"
 import { backlinkTagMismatch, EventTagSchema } from "./EventRegistry.js"
 import { EventIdSchema, hashEvent } from "./EventHash.js"
 import {
+	EventStore,
+	getByIdWithTag,
+} from "./EventStore.js"
+import { sequencedPrunableLayer } from "./StoreCapabilities.js"
+import {
 	ContentAddressMismatch,
 	EventNotFoundError,
 	InvalidBacklinkTag,
 	MissingCausalParent,
-	EventStore,
-	EventStoreReader,
-	EventStoreWriter,
 	OptimisticLockError,
 	PersistedStorageError,
-	projectLayer,
-	readerOf,
-	writerOf,
-} from "./EventStore.js"
+} from "./StoreErrors.js"
 import { makeUuid7s } from "./Uuid7.js"
 import {
 	buildEncodedEventNode,
@@ -84,13 +83,18 @@ import type { DraftEventChain } from "./DraftEventChain.js"
 import type { EventChain, PersistedEvent } from "./EventChain.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { ReadContext } from "./ReadContext.js"
+import type { SequencedPrunableInstance } from "./StoreCapabilities.js"
 import type {
 	AppendResult,
-	GraphStoreError,
 	ReadOptions,
-	SequenceNumber,
 	UndecodableEvent,
 } from "./EventStore.js"
+import type {
+	GraphStoreError,
+} from "./StoreErrors.js"
+import type {
+	SequenceNumber,
+} from "./StoreCapabilities.js"
 import type { ReplicationResult } from "./SyncPorts.js"
 import type { EventIdBrand, LiveEventNode } from "./GraphNode.js"
 import type { FetchEventResponse } from "./SyncPorts.js"
@@ -332,7 +336,7 @@ export const make = <Reg extends SealedEventRegistry>(
 	eventRegistry: Reg,
 	options?: SqliteStoreOptions
 ): Effect.Effect<
-	Context.Service.Shape<typeof EventStore>,
+	SequencedPrunableInstance,
 	SqlError.SqlError | StoreLayoutTooNew,
 	SqlClient.SqlClient
 > =>
@@ -1159,16 +1163,9 @@ export const make = <Reg extends SealedEventRegistry>(
 			// this store builds every chain anyway, and does not run on a UI thread.
 			const getPendingChains = (
 				deviceId: string,
-				// Scoped selection is a push-prioritisation feature and lands with
-				// the intentional-sync work. Dying is deliberate: silently ignoring
-				// a scope would send the WRONG events first while looking like it
-				// worked.
-				scope?: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>,
 				options?: PendingChainsOptions
 			): Effect.Effect<ReadonlyArray<EventChain>, PersistedStorageError> =>
-				scope !== undefined && scope.length > 0
-					? Effect.die(new Error("getPendingChains(scope) is implemented only by the KV store"))
-					: Effect.gen(function* () {
+				Effect.gen(function* () {
 							// 1. Fetch all unsynced, non-replicated events
 							const rows = yield* sql
 								.unsafe(
@@ -1236,7 +1233,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				)
 
 			/**
-			 * Delete events (EventStore.deleteEvents, rules in EventDeletion.ts):
+			 * Delete events (Prunable.deleteEvents, rules in EventDeletion.ts):
 			 * checked and deleted in one transaction. The descendant check reads
 			 * the `flat_ids` of every row (SQLite has no index into a JSON array),
 			 * so it is O(store); this store runs no phone.
@@ -1310,18 +1307,6 @@ export const make = <Reg extends SealedEventRegistry>(
 				insertReplicatedEvent,
 				getPendingLocalEvents,
 				markEventsSynced,
-				// Parking is push-side bookkeeping and only the KV store — the one
-				// the mobile app pushes from — implements it. Dying is deliberate:
-				// silently accepting a failure record would leave the worker
-				// believing it had backoff when it had none.
-				recordSyncFailure: () =>
-					Effect.die(new Error("recordSyncFailure is implemented only by the KV store")),
-				getParkedEvents: () =>
-					Effect.die(new Error("getParkedEvents is implemented only by the KV store")),
-				unparkEvents: () =>
-					Effect.die(new Error("unparkEvents is implemented only by the KV store")),
-				scopeProgress: () =>
-					Effect.die(new Error("scopeProgress is implemented only by the KV store")),
 				// No parking in this store, so nothing is ever blocked.
 				localStats: () =>
 					sql
@@ -1822,7 +1807,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					)) as any,
 				getLatestSequenceNumber,
 
-				getById: <R extends Reg, T extends keyof R["events"] & string>(id: string) =>
+				getById: getByIdWithTag((id: string) =>
 					Effect.gen(function* () {
 						yield* Effect.logDebug("Getting event by ID", { id })
 						yield* Effect.annotateCurrentSpan({
@@ -1830,9 +1815,8 @@ export const make = <Reg extends SealedEventRegistry>(
 							"cache.key": id,
 						})
 
-						// @ts-expect-error -- Cache.get returns wider type than our specific LiveEventNode<R, T> narrowing
 						const result = yield* Cache.get(cache, id) as Effect.Effect<
-							LiveEventNode<R, T>,
+							LiveEventNode<SealedEventRegistry, string>,
 							PersistedStorageError | EventNotFoundError,
 							never
 						>
@@ -1858,7 +1842,8 @@ export const make = <Reg extends SealedEventRegistry>(
 								"cache.key": id,
 							},
 						})
-					),
+					)
+				),
 
 				captureContext<const F extends Record<string, FilterExpr<Reg>>>(
 					filters: F
@@ -1879,7 +1864,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							"context.filter_keys": filterKeys.join(","),
 						})
 
-						const maxSeq = yield* this.getLatestSequenceNumber
+						const maxSeq = yield* getLatestSequenceNumber
 
 						yield* Effect.logDebug("Captured sequence number", {
 							sequenceNumber: maxSeq,
@@ -1972,21 +1957,13 @@ export const liveNodesCreatedTotal = Metric.counter(
 )
 
 /**
- * Creates a Layer that provides the SQLite implementation of the GraphEventStore,
- * with EventStoreReader and EventStoreWriter as views of the one instance
- * (`readerOf`, `writerOf`). Needs a `SqlClient`.
+ * The SQLite store's layer: `EventStore`, its reader and writer views,
+ * `Sequenced` and `Prunable`, all from one instance. Needs a `SqlClient`.
  */
 export const SqliteStoreLayerWith = (
 	registry: SealedEventRegistry,
 	options?: SqliteStoreOptions
-) => {
-	const base = Layer.effect(EventStore, make(registry, options))
-	return Layer.mergeAll(
-		base,
-		projectLayer(base, EventStore, EventStoreReader, readerOf),
-		projectLayer(base, EventStore, EventStoreWriter, writerOf)
-	)
-}
+) => sequencedPrunableLayer(make(registry, options))
 
 /**
  * A stored row as a `LiveEventNode`, its payload decoded with the registry's

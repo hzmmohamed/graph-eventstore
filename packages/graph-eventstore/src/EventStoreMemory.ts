@@ -38,19 +38,18 @@ import {
 	reportUndecodable,
 } from "./LiveEventNodeBuilder.js"
 import {
+	EventStore,
+	getByIdWithTag,
+} from "./EventStore.js"
+import { sequencedPrunableLayer } from "./StoreCapabilities.js"
+import {
 	ContentAddressMismatch,
 	EventNotFoundError,
 	InvalidBacklinkTag,
 	MissingCausalParent,
-	EventStore,
-	EventStoreReader,
-	EventStoreWriter,
 	OptimisticLockError,
 	PersistedStorageError,
-	projectLayer,
-	readerOf,
-	writerOf,
-} from "./EventStore.js"
+} from "./StoreErrors.js"
 import { makeUuid7s } from "./Uuid7.js"
 import { ID_FORMAT_VERSION } from "./Migrations.js"
 
@@ -59,16 +58,21 @@ import type { EventChain, PersistedEvent } from "./EventChain.js"
 import type { CommutativityReader } from "./AppendChecks.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { ReadContext } from "./ReadContext.js"
+import type { SequencedPrunableInstance } from "./StoreCapabilities.js"
 import type {
 	AppendResult,
 	EncodedEventNode,
-	EventDeletionRefused,
-	GraphStoreError,
 	OnUndecodable,
 	ReadOptions,
-	SequenceNumber,
 	UndecodableEvent,
 } from "./EventStore.js"
+import type {
+	EventDeletionRefused,
+	GraphStoreError,
+} from "./StoreErrors.js"
+import type {
+	SequenceNumber,
+} from "./StoreCapabilities.js"
 import type { ReplicationResult } from "./SyncPorts.js"
 import type { EventIdBrand, LiveEventNode } from "./GraphNode.js"
 import {
@@ -350,7 +354,7 @@ type EventStoreService = Context.Service.Shape<typeof EventStore>
 export const make = <Reg extends SealedEventRegistry>(
 	eventRegistry: Reg,
 	options?: LocalOnlyOptions
-): Effect.Effect<Context.Service.Shape<typeof EventStore>, never, never> =>
+): Effect.Effect<SequencedPrunableInstance, never, never> =>
 	Effect.gen(function* () {
 		/** Kept here, never sent: see {@link LocalOnlyOptions}. */
 		const localOnly = yield* resolveLocalOnlyTags(eventRegistry, options)
@@ -676,16 +680,9 @@ export const make = <Reg extends SealedEventRegistry>(
 		// store builds every chain anyway, and does not run on a UI thread.
 		const getPendingChains = (
 			deviceId: string,
-			// Scoped selection is a push-prioritisation feature and lands with
-			// the intentional-sync work. Dying is deliberate: silently ignoring
-			// a scope would send the WRONG events first while looking like it
-			// worked.
-			scope?: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>,
 			options?: PendingChainsOptions
 		): Effect.Effect<ReadonlyArray<EventChain>, PersistedStorageError> =>
-			scope !== undefined && scope.length > 0
-				? Effect.die(new Error("getPendingChains(scope) is implemented only by the KV store"))
-				: Effect.gen(function* () {
+			Effect.gen(function* () {
 						const state = yield* Effect.tx(TxRef.get(stateRef))
 						const pending = allNodes(state).filter((node) => isPending(node, localOnly))
 						return yield* buildPendingChains(
@@ -1043,7 +1040,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			}) as any
 
 		// ================================================================
-		// Deletion (see EventStore.deleteEvents and EventDeletion.ts)
+		// Deletion (see Prunable.deleteEvents and EventDeletion.ts)
 		// ================================================================
 
 		/**
@@ -1092,7 +1089,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			// Nothing is stored past the process: one layout, always.
 			layout: { version: 1, idFormat: ID_FORMAT_VERSION },
 			getLatestSequenceNumber,
-			getById,
+			getById: getByIdWithTag(getById),
 			queryStream,
 			queryEncodedStream,
 			queryCount,
@@ -1104,17 +1101,6 @@ export const make = <Reg extends SealedEventRegistry>(
 			append,
 			insertReplicatedEvent,
 			markEventsSynced,
-			// Parking is push-side bookkeeping and only the KV store — the one
-			// the mobile app pushes from — implements it. Dying is deliberate:
-			// silently accepting a failure record would leave the worker
-			// believing it had backoff when it had none.
-			recordSyncFailure: () =>
-				Effect.die(new Error("recordSyncFailure is implemented only by the KV store")),
-			getParkedEvents: () =>
-				Effect.die(new Error("getParkedEvents is implemented only by the KV store")),
-			unparkEvents: () => Effect.die(new Error("unparkEvents is implemented only by the KV store")),
-			scopeProgress: () =>
-				Effect.die(new Error("scopeProgress is implemented only by the KV store")),
 			// No parking in this store, so nothing is ever blocked.
 			localStats: () =>
 				Effect.tx(TxRef.get(stateRef)).pipe(
@@ -1151,15 +1137,9 @@ export const make = <Reg extends SealedEventRegistry>(
 // ============================================================================
 
 /**
- * Creates a Layer providing EventStore, EventStoreReader, and EventStoreWriter
- * held in memory with transactional (Effect.tx) concurrency.
- * The reader and writer are views of the one instance (`readerOf`, `writerOf`).
+ * The in-memory store's layer, held with transactional (`Effect.tx`)
+ * concurrency: `EventStore`, its reader and writer views, `Sequenced` and
+ * `Prunable`, all from one instance.
  */
-export const InMemoryStoreLayer = (registry: SealedEventRegistry, options?: LocalOnlyOptions) => {
-	const base = Layer.effect(EventStore, make(registry, options))
-	return Layer.mergeAll(
-		base,
-		projectLayer(base, EventStore, EventStoreReader, readerOf),
-		projectLayer(base, EventStore, EventStoreWriter, writerOf)
-	)
-}
+export const InMemoryStoreLayer = (registry: SealedEventRegistry, options?: LocalOnlyOptions) =>
+	sequencedPrunableLayer(make(registry, options))

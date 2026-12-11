@@ -1,3 +1,4 @@
+import { Prunable } from "../../StoreCapabilities.js"
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema as S, Stream } from "effect"
 
@@ -75,8 +76,8 @@ const idsOf = (tag: "Fix" | "Draft" | "Item", network: EventIdBrand<"Network">) 
 	)
 
 const refusalOf = (ids: ReadonlyArray<string>) =>
-	Effect.flatMap(EventStore, (store) =>
-		store.deleteEvents(ids).pipe(
+	Effect.flatMap(Prunable, (prunable) =>
+		prunable.deleteEvents(ids).pipe(
 			Effect.flip,
 			Effect.map((error) =>
 				error._tag === "EventDeletionRefused"
@@ -94,11 +95,12 @@ export const describeDeleteContract = (subject: ConformanceStore) =>
 		it.effect.skipIf(unable)("deletes synced and local-only leaves; the rest reads as before", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
+				const prunable = yield* Prunable
 				const { network, item, fix1, fix2, draft } = yield* seed
 				yield* store.markEventsSynced([network, item, fix1, fix2])
 				const itemBefore = yield* store.getById(item)
 
-				expect(yield* store.deleteEvents([fix1, draft])).toBe(2)
+				expect(yield* prunable.deleteEvents([fix1, draft])).toBe(2)
 
 				expect(yield* idsOf("Fix", network)).toEqual([fix2])
 				expect(yield* idsOf("Draft", network)).toEqual([])
@@ -119,7 +121,7 @@ export const describeDeleteContract = (subject: ConformanceStore) =>
 				).toBe(1)
 
 				// A retry is a no-op; unknown ids are ignored.
-				expect(yield* store.deleteEvents([fix1, draft, "bunknown"])).toBe(0)
+				expect(yield* prunable.deleteEvents([fix1, draft, "bunknown"])).toBe(0)
 			}).pipe(Effect.provide(subject.layer(deleteRegistry, LOCAL_ONLY)))
 		)
 
@@ -127,10 +129,11 @@ export const describeDeleteContract = (subject: ConformanceStore) =>
 		it.effect.skipIf(unable)("getById after delete fails with EventNotFoundError (B11)", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
+				const prunable = yield* Prunable
 				const { network, item, fix1, fix2 } = yield* seed
 				yield* store.markEventsSynced([network, item, fix1, fix2])
 				expect(String((yield* store.getById(fix1)).id)).toBe(String(fix1)) // now cached
-				expect(yield* store.deleteEvents([fix1])).toBe(1)
+				expect(yield* prunable.deleteEvents([fix1])).toBe(1)
 				expect(
 					yield* store.getById(fix1).pipe(
 						Effect.flip,
@@ -153,6 +156,7 @@ export const describeDeleteContract = (subject: ConformanceStore) =>
 		it.effect.skipIf(unable)("refuses an event with a stored descendant, unless the descendant goes too", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
+				const prunable = yield* Prunable
 				const { network, item, fix1, fix2, draft } = yield* seed
 				yield* store.markEventsSynced([network, item, fix1, fix2])
 
@@ -161,7 +165,7 @@ export const describeDeleteContract = (subject: ConformanceStore) =>
 				expect(yield* refusalOf([network, fix1])).toEqual([`${network}:HAS_DESCENDANTS`])
 				expect(yield* idsOf("Fix", network)).toEqual([fix1, fix2].sort())
 
-				expect(yield* store.deleteEvents([item, draft])).toBe(2)
+				expect(yield* prunable.deleteEvents([item, draft])).toBe(2)
 				expect(yield* idsOf("Item", network)).toEqual([])
 				expect(yield* idsOf("Draft", network)).toEqual([])
 				expect(yield* idsOf("Fix", network)).toEqual([fix1, fix2].sort())

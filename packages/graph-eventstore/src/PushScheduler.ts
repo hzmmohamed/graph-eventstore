@@ -55,7 +55,7 @@ import type { EventChain } from "./EventChain.js"
 import type { ChainBounds, PendingChainsOptions } from "./PendingChains.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { LineageEventFilter } from "./LineageEventFilter.js"
-import type { PersistedStorageError } from "./EventStore.js"
+import type { PersistedStorageError } from "./StoreErrors.js"
 import type { ReplicationStreamDescriptor } from "./ReplicationStream.js"
 
 // ============================================================================
@@ -254,22 +254,6 @@ export class PushScheduler extends Context.Service<PushScheduler, PushSchedulerS
 export const allPending = ReplicationStream.constant("allPending", [])
 
 /**
- * Seeds are wire-shaped (unbranded ids) while the store's selector is the typed
- * `LineageEventFilter`. They are the same structure — the brand exists to stop
- * an id of the wrong tag being written by hand, and these came out of a
- * descriptor that was already built from typed filters.
- *
- * Note the store matches on tag and lineage only, ignoring `payloadPredicate`.
- * For push that is safe in the direction that matters: a predicate-seeded scope
- * *over-selects*, and over-selecting only means some extra work is prioritised
- * alongside it. It can never drop an event — the residual has it regardless.
- */
-const asSelector = (
-	descriptor: ReplicationStreamDescriptor
-): ReadonlyArray<LineageEventFilter<SealedEventRegistry>> =>
-	descriptor.seeds as unknown as ReadonlyArray<LineageEventFilter<SealedEventRegistry>>
-
-/**
  * A chain is in a `since` window if **any** of its events is recent — a live
  * chain that reaches back to an old ancestor is still live work. It is past an
  * `olderThan` deadline if its **earliest** event is, which is what makes the
@@ -309,11 +293,13 @@ export const make = (
 		const requestedRef = yield* Ref.make<ReadonlyArray<ReplicationStreamDescriptor>>([])
 
 		const select = (descriptor: ReplicationStreamDescriptor, options?: PendingChainsOptions) =>
-			store.getPendingChains(
-				deviceId,
-				ReplicationStream.isUnfiltered(descriptor) ? undefined : asSelector(descriptor),
-				options
-			)
+			// No store selects pending chains by scope (it was the key-value
+			// store's, which is out of 0.1): a scoped tier dies, as it did in the
+			// store, rather than send the wrong events first (sync is redesigned
+			// in 0.2).
+			ReplicationStream.isUnfiltered(descriptor)
+				? store.getPendingChains(deviceId, options)
+				: Effect.die(new Error("PushScheduler: no store selects pending chains by scope"))
 
 		/**
 		 * The ladder, top rung first. Built fresh per call — the standing scopes

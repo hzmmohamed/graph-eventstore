@@ -1,36 +1,29 @@
-import { Context, Data, Effect, Layer, Schema } from "effect"
+import { Context, Data, Effect, Layer } from "effect"
+
+import { EventTagMismatchError, StoredPayloadUndecodable } from "./StoreErrors.js"
 
 import type { Delivered, Position, PositionFromAnotherInstance, QueryBounds, SubscribeOptions } from "./Position.js"
 import type { ChainExecutionError, DraftEventChain } from "./DraftEventChain.js"
 import type { EventChain } from "./EventChain.js"
 import type { PayloadNotCanonical } from "./EventHash.js"
 import type { PendingChainsOptions } from "./PendingChains.js"
-import type { SealedEventRegistry, WritePayloadEncoded } from "./EventRegistry.js"
+import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { ReadContext } from "./ReadContext.js"
 import type { StoreLayout } from "./Migrations.js"
 import type { EventIdBrand, LiveEventNode, LiveEventNodeSingle } from "./GraphNode.js"
+import type { FilterExpr, RegistryOfFilter, TagsOfFilter } from "./LineageEventFilter.js"
 import type {
-	FilterExpr,
-	LineageEventFilter,
-	RegistryOfFilter,
-	TagsOfFilter,
-} from "./LineageEventFilter.js"
-import type {
-	Fetcher,
-	FetchEventResponse,
-	LocalTagStats,
-	ParkedEvent,
-	ReplicationResult,
-	ScopeProgressRequest,
-	ScopeProgressResult,
-} from "./SyncPorts.js"
+	ContentAddressMismatch,
+	EventNotFoundError,
+	GraphStoreError,
+	InvalidBacklinkTag,
+	MissingCausalParent,
+	OptimisticLockError,
+	PersistedStorageError,
+	UnregisteredEventTag,
+} from "./StoreErrors.js"
+import type { Fetcher, FetchEventResponse, LocalTagStats, ReplicationResult } from "./SyncPorts.js"
 import type { DateTime, Scope, Stream } from "effect"
-
-// Define a schema for the branded type
-export const SequenceNumberSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
-	Schema.brand("SequenceNumber")
-)
-export type SequenceNumber = Schema.Schema.Type<typeof SequenceNumberSchema>
 
 /**
  * Result of appending events to the store.
@@ -83,179 +76,6 @@ export type AppendResult<
 	readonly position: Position
 }
 
-export type DraftRegistryEventUnionWithNow<
-	Reg extends SealedEventRegistry,
-	Tag extends keyof Reg["events"] & string = keyof Reg["events"] & string,
-> = {
-	[K in keyof Reg["events"] & string]: {
-		readonly tag: K
-		readonly payload: WritePayloadEncoded<Reg["events"][K]>
-		readonly occurredAt: DateTime.Utc
-		readonly backlinks: {
-			readonly [K in keyof Reg["events"][Tag]["backlinks"] &
-				string]: Reg["events"][Tag]["backlinks"][K] extends readonly string[]
-				? EventIdBrand<Reg["events"][Tag]["backlinks"][K][number] & string>
-				: EventIdBrand<Reg["events"][Tag]["backlinks"][K] & string>
-		}
-	}
-}[keyof Reg["events"] & string]
-
-/**
- * A backlink names an event that is neither stored nor earlier in the same
- * chain (contract rule 1). `id` is that parent; `append` also names the event
- * (`tag`) and the backlink key (`backlink`) that point at it. No store accepts
- * such an append and stores a shortened lineage.
- */
-export class MissingCausalParent extends Schema.TaggedError<MissingCausalParent>()(
-	"MissingCausalParent",
-	{
-		id: Schema.String,
-		tag: Schema.optional(Schema.String),
-		backlink: Schema.optional(Schema.String),
-	}
-) {}
-
-/**
- * A backlink resolved to an event that exists — of the wrong tag.
- *
- * `MissingCausalParent` proves a parent is *there*; it says nothing about
- * what it is. The registry declares, per event tag and backlink key, which
- * tag(s) the target may carry (`backlinkTargets`); this is the check that
- * the target's actual tag is one of them. Incident, 2026-11-08: a
- * `RespondentRefused` carried a `scheduledSurveyAssignment` backlink
- * (declared target `ScheduledSurveyAssignedToFR`) whose id was actually a
- * `QuestionnaireSurveyScheduled` — a real id, the wrong kind — and it passed
- * every DAG and requirement check on the way into the store because none of
- * them looks at the target's tag.
- */
-export class InvalidBacklinkTag extends Schema.TaggedError<InvalidBacklinkTag>()(
-	"InvalidBacklinkTag",
-	{
-		eventTag: Schema.String,
-		backlinkKey: Schema.String,
-		targetId: Schema.String,
-		actualTag: Schema.String,
-		expectedTags: Schema.Array(Schema.String),
-	}
-) {
-	get message() {
-		return `backlink "${this.backlinkKey}" on ${this.eventTag} names ${this.targetId}, tagged ${this.actualTag}, but only [${this.expectedTags.join(", ")}] is declared for that key`
-	}
-}
-
-export class CycleDetected extends Schema.TaggedError<CycleDetected>()("CycleDetected", {
-	eventTags: Schema.Array(Schema.String),
-}) {}
-
-export class PersistedStorageError extends Schema.TaggedError<PersistedStorageError>()(
-	"PersistedStorageError",
-	{
-		message: Schema.String.pipe(Schema.optional),
-		cause: Schema.Unknown.pipe(Schema.optional),
-	}
-) {}
-
-/**
- * Why a store would not delete an event (`EventStore.deleteEvents`).
- *
- * - `HAS_DESCENDANTS`: another stored event, outside the ids being deleted,
- *   has it in its causal past. Deleting it would leave that event pointing
- *   at nothing — the DAG's one guarantee (a backlink's parent is there) would
- *   break for every read, rule check and sync of it.
- * - `PENDING`: authored here and not yet synced (and not local-only). It
- *   exists nowhere else, so deleting it would lose data.
- */
-export const DeletionRefusalReason = Schema.Literals(["HAS_DESCENDANTS", "PENDING"])
-export type DeletionRefusalReason = Schema.Schema.Type<typeof DeletionRefusalReason>
-
-/**
- * `deleteEvents` refused the call, and deleted nothing. Lists every refused
- * id with its reason, so a caller can drop them and try the rest again.
- */
-export class EventDeletionRefused extends Schema.TaggedError<EventDeletionRefused>()(
-	"EventDeletionRefused",
-	{
-		refused: Schema.Array(Schema.Struct({ id: Schema.String, reason: DeletionRefusalReason })),
-	}
-) {
-	get message() {
-		return `refused to delete ${this.refused.length} event(s): ${this.refused
-			.slice(0, 5)
-			.map((r) => `${r.id} (${r.reason})`)
-			.join(", ")}`
-	}
-}
-
-/**
- * OptimisticLockError - Context changed during append
- *
- * This error is thrown when CCC validation detects that the event stream
- * has changed between context capture and append, indicating a concurrent
- * modification.
- *
- * @example
- * try {
- *   yield* store.append(events, { validatedAgainst: context })
- * } catch (error) {
- *   if (error instanceof OptimisticLockError) {
- *     // Handle concurrent modification
- *   }
- * }
- */
-export class OptimisticLockError extends Data.TaggedError("OptimisticLockError")<{
-	readonly expectedSequence: number
-	readonly actualSequence: number
-}> {
-	get message() {
-		return `Expected ${this.expectedSequence} sequence number but got ${this.actualSequence}`
-	}
-}
-
-/**
- * A store opened with `migrate: false` found the event table's layout missing
- * or older than its code's, and no owner service migrated it in time.
- */
-export class EventStoreSchemaPendingError extends Data.TaggedError("EventStoreSchemaPendingError")<{
-	readonly table: string
-	readonly expectedLayout: number
-}> {
-	get message() {
-		return `Event store table "${this.table}" is not at layout ${this.expectedLayout} — waiting for a service that owns it to migrate`
-	}
-}
-
-// We define a specialized error for the cache/lookup
-export class EventNotFoundError extends Data.TaggedError("EventNotFoundError")<{
-	readonly id: string
-}> {}
-
-export class EventTagMismatchError extends Data.TaggedError("EventTagMismatchError")<{
-	readonly id: string
-	readonly expectedTag: string
-	readonly actualTag: string
-}> {}
-
-/**
- * StoredPayloadUndecodable - A stored event's payload does not decode with the
- * registry this build carries.
- *
- * Never a user mistake: it means a release changed an event's schema in a way
- * its stored rows no longer satisfy (an in-place edit where a `revisePayload`
- * was needed). Raised as a defect so it cannot be mistaken for "no data", and
- * named so whoever catches it can say which event and why.
- */
-export class StoredPayloadUndecodable extends Schema.TaggedError<StoredPayloadUndecodable>()(
-	"StoredPayloadUndecodable",
-	{
-		eventId: Schema.String,
-		tag: Schema.String,
-		detail: Schema.String,
-	}
-) {
-	get message() {
-		return `Stored ${this.tag} ${this.eventId} does not decode with this build's schema: ${this.detail}`
-	}
-}
 
 /**
  * Why a stored row could not be read: its tag is not in this build's registry
@@ -324,7 +144,7 @@ export interface EncodedEventNode<Tag extends string = string> {
 	readonly tag: Tag
 	readonly encodedPayload: unknown
 	readonly encodedBacklinks: Readonly<Record<string, string>>
-	/** 0 in the KV store, which has no sequence numbers. */
+	/** Where the store placed the event in its order. */
 	readonly sequenceNumber: number
 	readonly occurredAt: DateTime.Utc
 	readonly persistedAt: DateTime.Utc
@@ -337,172 +157,6 @@ export interface EncodedEventNode<Tag extends string = string> {
 	readonly rev?: number | undefined
 }
 
-/**
- * One stored row of a range read (`readRange`): the node, or the marker of a
- * row this build cannot decode, with an estimate of its stored size.
- */
-export interface RangeItem {
-	readonly item: LiveEventNode<SealedEventRegistry, string> | UndecodableEvent
-	/** Stored size of the row's JSON columns (payload, backlinks, flat_ids), in bytes. */
-	readonly storedBytes: number
-}
-
-/** What `readRange` returns: the rows in sequence order, and how far the read is complete. */
-export interface RangeRead {
-	readonly items: ReadonlyArray<RangeItem>
-	/**
-	 * Every stored row (of the asked tags) in `(after, complete]` is in `items`:
-	 * `upTo` when the read returned fewer than `limit` rows, else the last row's
-	 * sequence.
-	 */
-	readonly complete: number
-}
-
-/** Options of `readRange`. */
-export interface RangeReadOptions {
-	readonly after: number
-	readonly upTo: number
-	/** Only these tags; every tag the registry knows when absent (rows of unknown tags are left out). */
-	readonly tags?: ReadonlyArray<string>
-	readonly limit: number
-}
-
-/** Events of tags the registry does not know, between two sequence numbers (`unregisteredTagsBetween`). */
-export interface UnregisteredTagCount {
-	readonly tag: string
-	readonly count: number
-	readonly lastSequenceNumber: number
-}
-
-/**
- * ContentAddressMismatch - A replicated event's content does not hash to its ID.
- *
- * With content-addressed event IDs, an event's ID *is* the hash of its canonical
- * content. When pulling an event from a remote (untrusted) peer, we recompute
- * the hash from the received content and require it to equal the requested ID.
- * A mismatch means the peer sent tampered or corrupted data — the event is
- * rejected rather than stored.
- *
- * This is the trust boundary: local reads trust the store, but data crossing
- * the network is cryptographically verified against its own address.
- */
-export class ContentAddressMismatch extends Schema.TaggedError<ContentAddressMismatch>()(
-	"ContentAddressMismatch",
-	{
-		requested: Schema.String,
-		computed: Schema.String,
-	}
-) {
-	get message() {
-		return `Content-address mismatch: requested ${this.requested} but content hashes to ${this.computed}`
-	}
-}
-
-/**
- * A replicated event (`insertReplicatedEvent`, `replicateFromRemote`) whose
- * tag this store's registry does not declare. The store refuses it rather
- * than hold an event no read can decode (T19).
- */
-export class UnregisteredEventTag extends Schema.TaggedError<UnregisteredEventTag>()(
-	"UnregisteredEventTag",
-	{
-		id: Schema.String,
-		tag: Schema.String,
-	}
-) {
-	get message() {
-		return `Replicated event ${this.id} has tag ${this.tag}, which the registry does not declare`
-	}
-}
-
-export class CommutativityViolationError extends Data.TaggedError("CommutativityViolationError")<{
-	readonly violations: ReadonlyArray<{
-		readonly eventTag: string
-		readonly pathA: string
-		readonly pathB: string
-		readonly resolvedA: string
-		readonly resolvedB: string
-	}>
-}> {
-	get message() {
-		const details = this.violations
-			.map((v) => `${v.eventTag}: ${v.pathA} (${v.resolvedA}) ≠ ${v.pathB} (${v.resolvedB})`)
-			.join("; ")
-		return `Commutativity violation: ${details}`
-	}
-}
-
-/**
- * An append tried to emit an event whose tag the registry has deprecated
- * (`EventRegistry.deprecate`). Deprecated events stay readable — stored and
- * replicated ones decode, and projectors still subscribe to them — but nothing
- * may write a new one. The type level already rejects the tag in
- * `DraftEventChain` and `.emits([...])`; this is the runtime backstop for
- * chains built around the types.
- */
-export class DeprecatedEventEmitted extends Schema.TaggedError<DeprecatedEventEmitted>()(
-	"DeprecatedEventEmitted",
-	{
-		tag: Schema.String,
-		reason: Schema.String,
-		supersededBy: Schema.Array(Schema.String),
-	}
-) {
-	get message() {
-		const instead =
-			this.supersededBy.length > 0 ? ` Emit ${this.supersededBy.join(" or ")} instead.` : ""
-		return `${this.tag} is deprecated and can no longer be emitted: ${this.reason}.${instead}`
-	}
-}
-
-/**
- * A backlink added by `EventRegistry.addBacklink` could not be derived for a
- * stored event that predates it: its `migrate` failed, returned an id outside
- * the event's causal past, or returned an event of the wrong tag. Raised at
- * read time; reads surface it as the `cause` of a `PersistedStorageError`.
- */
-export class BacklinkMigrationError extends Schema.TaggedError<BacklinkMigrationError>()(
-	"BacklinkMigrationError",
-	{
-		eventId: Schema.String,
-		tag: Schema.String,
-		key: Schema.String,
-		detail: Schema.String,
-	}
-) {
-	get message() {
-		return `Backlink "${this.key}" of ${this.tag} ${this.eventId} could not be migrated: ${this.detail}`
-	}
-}
-
-/**
- * AnyEmittableEvent - Represents an event that can be sent to the Event Store.
- * * It extracts the valid Tags from the registry and ensures the payload matches
- * the schema defined for that specific tag.
- */
-export type AnyEmittableEvent<Reg extends SealedEventRegistry> = {
-	[Tag in keyof Reg["events"] & string]: {
-		/** The unique string identifier for the event type */
-		readonly tag: Tag
-
-		/** The business data, typed according to the registry definition */
-		readonly payload: Schema.Schema.Type<Reg["events"][Tag]["payload"]>
-
-		/** * Optional causal backlinks.
-		 * These are IDs of previous events that this event "traces back" to.
-		 */
-		readonly backlinks?: Reg["events"][Tag] extends { backlinks: infer B } ? B : never
-	}
-}[keyof Reg["events"] & string]
-
-export type GraphStoreError =
-	| MissingCausalParent
-	| InvalidBacklinkTag
-	| CycleDetected
-	| PersistedStorageError
-	| EventNotFoundError
-	| CommutativityViolationError
-	| DeprecatedEventEmitted
 
 /**
  * Derives one service from another a layer provides (v3's `Layer.project`):
@@ -517,70 +171,61 @@ export const projectLayer = <A, E, R, I extends A, S, I2, S2>(
 ): Layer.Layer<I2, E, R> =>
 	Layer.flatMap(self, (context) => Layer.succeed(to, f(Context.get(context, from))))
 
-// Declaring a tag for the Config service
+/** `getById`: by id alone, or by id and the tag the caller expects. */
+export interface GetById {
+	/** The stored event with this id; fails {@link EventNotFoundError} when the store holds none. */
+	<Reg extends SealedEventRegistry, T extends keyof Reg["events"] & string>(
+		id: string
+	): Effect.Effect<LiveEventNode<Reg, T>, EventNotFoundError | PersistedStorageError>
+	/**
+	 * The stored event with this id, of tag `tag`; fails
+	 * {@link EventNotFoundError} when the store holds none and
+	 * {@link EventTagMismatchError} when the event it holds has another tag.
+	 */
+	<Reg extends SealedEventRegistry, T extends keyof Reg["events"] & string>(
+		id: string,
+		tag: T
+	): Effect.Effect<
+		LiveEventNodeSingle<Reg, T>,
+		EventNotFoundError | EventTagMismatchError | PersistedStorageError
+	>
+}
+
+/**
+ * The core store service: what every store implements. A store's layer
+ * provides it with its reader and writer views and with each capability the
+ * store implements (`Sequenced`, `Prunable`: `StoreCapabilities.ts`), so a
+ * program that needs a capability a store does not have fails to compile
+ * against that store's layer instead of failing when it runs.
+ *
+ * The sync members (`replicateFromRemote` through `getPendingChains`) stay
+ * here until the sync ports take them (T28, part 3).
+ */
 export class EventStore extends Context.Service<
 	EventStore,
 	{
-		/** The event registry this store was created with. */
+		/** The registry the store was opened with: it decodes every read, and the store refuses tags it does not declare. */
 		readonly registry: SealedEventRegistry
 
 		/**
-		 * The store's layout: the version of its stored structure, after its
-		 * numbered migration steps, and its id format version (MG01). The SQL
-		 * stores refuse to open a layout newer than this (`StoreLayoutTooNew`);
-		 * the memory store's is constant.
+		 * The store's layout: the version of its stored structure after its
+		 * numbered migration steps, and its id format version (MG01). A store
+		 * refuses to open a layout newer than its code (`StoreLayoutTooNew`).
 		 */
 		readonly layout: StoreLayout
 
-		readonly getLatestSequenceNumber: Effect.Effect<number, PersistedStorageError>
-
 		/**
-		 * The safe frontier, when the store has one (Postgres): every sequence
-		 * number at or below it is committed or will never appear, so nothing
-		 * can still be inserted below it. Stores that commit synchronously
-		 * (memory) leave it out; their head is already safe.
-		 */
-		readonly safeFrontier?: Effect.Effect<number, PersistedStorageError>
-
-		/**
-		 * Events of tags this registry does not know, per tag, in `(after, upTo]`,
-		 * when the store can count them (Postgres). No read delivers them; the
-		 * projector runtimes call it when they advance past such a range, to say so.
-		 */
-		readonly unregisteredTagsBetween?: (
-			after: number,
-			upTo: number
-		) => Effect.Effect<ReadonlyArray<UnregisteredTagCount>, PersistedStorageError>
-
-		/**
-		 * The safe frontier as it advances (the live tracker's changes; the
-		 * current value first), when the store has one (Postgres). The shared
-		 * feed (`projector/Feed.ts`) wakes on it.
-		 */
-		readonly safeFrontierChanges?: Stream.Stream<number>
-
-		/**
-		 * Rows in `(after, upTo]`, ascending by sequence, at most `limit`, decoded
-		 * as `subscribe` decodes them (added backlinks migrated). A row that does
-		 * not decode is its marker, in its place. Never reads past `upTo`; the
-		 * caller passes a sequence at or below the safe frontier. Postgres only.
-		 */
-		readonly readRange?: (
-			options: RangeReadOptions
-		) => Effect.Effect<RangeRead, PersistedStorageError>
-
-		/**
-		 * Appends a DraftEventChain to the store.
+		 * Appends a chain whose input slots are all satisfied (`Required` is
+		 * `{}`; otherwise the call does not compile), all or nothing.
 		 *
-		 * The chain must have all input slots satisfied (Required = {}).
-		 * If inputs remain unsatisfied, the return type resolves to `never`
-		 * and the call cannot compile.
-		 *
-		 * @example
-		 * ```typescript
-		 * yield* store.append(readyChain)           // ✅ Required = {}
-		 * yield* store.append(unsatisfiedChain)     // ❌ Type 'never' is not assignable...
-		 * ```
+		 * Ids are content addresses ({@link AppendResult}): an event the store
+		 * already holds is skipped, not written again. With `validatedAgainst`,
+		 * fails {@link OptimisticLockError} when an event a pinned filter of
+		 * that context matches was stored after the context's position, and
+		 * {@link PositionFromAnotherInstance} when another store instance
+		 * captured the context. Every backlink names a stored event or an
+		 * earlier event of the chain ({@link MissingCausalParent}) of a tag the
+		 * registry declares for that key ({@link InvalidBacklinkTag}).
 		 */
 		readonly append: <
 			Reg extends SealedEventRegistry,
@@ -610,7 +255,7 @@ export class EventStore extends Context.Service<
 		/**
 		 * Matching events as they are held: the backlog, then arrivals.
 		 *
-		 * Delivers NEW events only; a rewrite of an event already held (sync
+		 * Delivers new events only; a rewrite of an event already held (sync
 		 * bookkeeping) is never delivered. It attaches before returning, so a
 		 * write after this resolves is delivered however late the stream is
 		 * first pulled, and the backlog/tail seam neither drops nor repeats an
@@ -634,55 +279,19 @@ export class EventStore extends Context.Service<
 			Scope.Scope
 		>
 
-		/**
-		 * Fetch a specific node by ID.
-		 * Essential for the lazy-loading 'parent' calls.
-		 */
-		readonly getById: <Reg extends SealedEventRegistry, T extends keyof Reg["events"] & string>(
-			id: string
-		) => Effect.Effect<LiveEventNode<Reg, T>, EventNotFoundError | PersistedStorageError, never>
+		/** One stored event by id, optionally of an expected tag ({@link GetById}). */
+		readonly getById: GetById
 
 		/**
-		 * Captures a point-in-time snapshot of the event stream for optimistic concurrency control.
+		 * A snapshot for a command: the store's current position (`at`, issued
+		 * by this store) and, per named filter, the matching events up to and
+		 * including `at`. Each stream reads the snapshot however late it is
+		 * consumed, and each can be consumed on its own.
 		 *
-		 * **Purpose**: Creates a ReadContext representing the state of filtered event streams
-		 * at the current moment (a store position, `at`). This context is used with `append()` to
-		 * detect concurrent modifications between context capture and event append operations.
-		 *
-		 * **How it works**:
-		 * 1. Captures the store's current position as a "consistency fence"
-		 * 2. For each named filter in the record, creates a separate queryStream up to that position
-		 * 3. Returns a ReadContext with:
-		 *    - `at`: The store position at capture time, issued by this store
-		 *    - `streams`: A record of named streams, one per filter
-		 *    - `filters`: The original filters for validation
-		 *
-		 * **Use case**: Optimistic concurrency control (detect concurrent writes)
-		 *
-		 * @example
-		 * ```typescript
-		 * // Capture current state
-		 * const context = yield* store.captureContext({
-		 *   existingTrips: makeLineageEventFilter(registry, "TripCreated", { tracesTo: {} })
-		 * })
-		 *
-		 * // Read from context streams to validate business rules
-		 * const existingTrips = yield* context.streams.existingTrips.pipe(Stream.runCollect)
-		 *
-		 * // Later, append with validation - will fail if events matching filters were added
-		 * yield* store.append(newTripChain, { validatedAgainst: context })
-		 * ```
-		 *
-		 * **Implementation notes**:
-		 * - Reads each stream with `upTo: at`, so it holds the snapshot
-		 * - `append` fails when an event a pinned filter matches landed after `at`,
-		 *   and refuses a context another store instance captured
-		 *   (`PositionFromAnotherInstance`)
-		 * - Optimized using Postgres JSONB operators (@>) for lineage filtering
-		 * - Each stream in the context is independent and can be consumed separately
-		 * - A filter marked `advisory` is read like any other but left out of the
-		 *   conflict check at append (`pinnedFilters`): an event it matches landing
-		 *   after the snapshot does not fail the append
+		 * Passed to `append` as `validatedAgainst`, it makes the append fail
+		 * when an event one of its filters matches was stored after `at`. A
+		 * filter marked `advisory` is read like any other but left out of that
+		 * check (`pinnedFilters`).
 		 */
 		readonly captureContext: <
 			Reg extends SealedEventRegistry,
@@ -692,53 +301,14 @@ export class EventStore extends Context.Service<
 		) => Effect.Effect<ReadContext<Reg, F>, PersistedStorageError, never>
 
 		/**
-		 * Queries the event store and returns a stream of events matching the provided filters.
-		 *
-		 * **Purpose**: Efficiently retrieve filtered events from storage as a stream, with optional
-		 * position bounds for time-range queries or point-in-time snapshots.
-		 *
-		 * **How it works**:
-		 * 1. Applies the filter expression (each leaf: event tag, payload predicate, lineage, window, ids)
-		 * 2. Returns events in sequence number order (ascending)
-		 * 3. Decodes payloads lazily as events are consumed from the stream
-		 * 4. Optionally bounds results by sequence number range
-		 *
-		 * **Filtering capabilities**:
-		 * - **Event tag**: Only events matching `filter.eventTag`
-		 * - **Payload predicates**: JsonLogic rules on event payload (converted to SQL WHERE)
-		 * - **Lineage (tracesTo)**: Only events that trace back to specified ancestors (JSONB @> operator)
-		 * - **Bounds**: Optional positions (`from`, exclusive; `upTo`, inclusive)
-		 *
-		 * **Use cases**:
-		 * - Building read models by replaying historical events
-		 * - Point-in-time queries (set `upTo`, e.g. a context's `at`)
-		 * - Range queries (set both `from` and `upTo`)
-		 * - Full history replay (no bounds)
-		 *
-		 * @param filter - A filter expression (a leaf, or `Filter.or` / `Filter.and` of expressions)
-		 * @param bounds - The read's bounds as positions ({@link QueryBounds}: after
-		 *   `from`, up to and including `upTo`)
-		 *
-		 * @example
-		 * ```typescript
-		 * // Query all trips for a specific network model
-		 * const tripFilter = makeLineageEventFilter(registry, "TripCreated", {
-		 *   tracesTo: { networkModel: networkModelId }
-		 * })
-		 * const tripStream = yield* store.queryStream(tripFilter)
-		 * const trips = yield* tripStream.pipe(Stream.runCollect)
-		 *
-		 * // Point-in-time query: all trips in a captured snapshot
-		 * const historicalTrips = yield* store.queryStream(tripFilter, { upTo: context.at })
-		 *
-		 * // Range query: trips after one append, up to a snapshot
-		 * const rangeTrips = yield* store.queryStream(tripFilter, { from: appended.position, upTo: context.at })
-		 * ```
-		 *
-		 * **Performance notes**:
-		 * - Optimized with GIN index on `flat_ids` for fast lineage filtering
-		 * - Payload predicates use JSONB operators for efficient filtering
-		 * - Stream processing allows handling large result sets without loading all into memory
+		 * The stored events a filter expression matches, in the store's order,
+		 * decoded by the registry (added backlinks derived, revised payloads
+		 * upcast), within `bounds` ({@link QueryBounds}: after `from`, up to
+		 * and including `upTo`) when given. A bound another store instance
+		 * issued fails {@link PositionFromAnotherInstance}. A stored event that
+		 * does not decode fails the read (the defect
+		 * {@link StoredPayloadUndecodable}) unless `readOptions.onUndecodable`
+		 * is given, which is told of it instead and the read goes on.
 		 */
 		readonly queryStream: {
 			/** Unbounded: every matching event. */
@@ -761,12 +331,9 @@ export class EventStore extends Context.Service<
 		}
 
 		/**
-		 * `queryStream` without the payload decode: the same filters (tag,
-		 * payload predicates over the stored payload, lineage, windows, ids),
-		 * sequence bounds and order, but each event comes back as stored
-		 * ({@link EncodedEventNode}). For reads that need a few fields of a
-		 * payload whose decode is expensive — a published questionnaire version
-		 * decodes by compiling its XLSForm — so the caller decodes only those.
+		 * `queryStream` without the decode: the same matches, bounds and order,
+		 * each event as stored ({@link EncodedEventNode}), so a caller decodes
+		 * only the part it needs.
 		 */
 		readonly queryEncodedStream: {
 			/** Unbounded: every matching event. */
@@ -786,57 +353,8 @@ export class EventStore extends Context.Service<
 		}
 
 		/**
-		 * Efficiently counts events matching the provided filters without materializing a stream.
-		 *
-		 * **Purpose**: Returns the count of events matching filters by executing a `SELECT COUNT(*)`
-		 * query directly in the database, avoiding the overhead of streaming and decoding events.
-		 *
-		 * **How it works**:
-		 * 1. Constructs the same WHERE clause as `queryStream` (tag, payload, lineage, sequence bounds)
-		 * 2. Executes `SELECT COUNT(*)` instead of selecting event data
-		 * 3. Returns the count as a number
-		 *
-		 * **Why use this instead of `queryStream` + `Stream.runCount`**:
-		 * - **Performance**: Database can count rows without fetching/decoding payloads
-		 * - **Memory**: No event data loaded into memory
-		 * - **Network**: Only the count (single integer) is transferred
-		 *
-		 * **Filtering capabilities** (same as queryStream):
-		 * - Event tag matching
-		 * - Payload predicates (JsonLogic → SQL WHERE)
-		 * - Lineage filtering (JSONB @> operator)
-		 * - Sequence number bounds
-		 *
-		 * **Use cases**:
-		 * - Pagination: "How many total results for this filter?"
-		 * - Existence checks: "Are there any events matching this criteria?"
-		 * - Metrics/stats: "How many trips were created today?"
-		 * - Validation: "Ensure exactly N events exist before proceeding"
-		 *
-		 * @param filter - A filter expression, as for `queryStream`
-		 * @param bounds - The read's bounds as positions ({@link QueryBounds}: after
-		 *   `from`, up to and including `upTo`)
-		 *
-		 * @example
-		 * ```typescript
-		 * // Count all trips for a network model
-		 * const tripFilter = makeLineageEventFilter(registry, "TripCreated", {
-		 *   tracesTo: { networkModel: networkModelId }
-		 * })
-		 * const tripCount = yield* store.queryCount(tripFilter)
-		 * console.log(`Found ${tripCount} trips`)
-		 *
-		 * // Count trips appended after a position (e.g., since a saved one)
-		 * const newCount = yield* store.queryCount(tripFilter, { from: saved })
-		 *
-		 * // Check existence (more efficient than queryStream when you only need boolean)
-		 * const hasTrips = (yield* store.queryCount(tripFilter)) > 0
-		 * ```
-		 *
-		 * **Performance notes**:
-		 * - Database can use index-only scans for COUNT queries
-		 * - No payload deserialization overhead
-		 * - Minimal network transfer (single integer)
+		 * How many events `queryStream` would return for the same filter and
+		 * bounds, without reading or decoding them.
 		 */
 		readonly queryCount: {
 			/** Unbounded: every matching event. */
@@ -849,36 +367,14 @@ export class EventStore extends Context.Service<
 			): Effect.Effect<number, PersistedStorageError | PositionFromAnotherInstance>
 		}
 
-		/**
-		 * Returns a stream of the latest sequence numbers as events are appended, starting with the current latest sequence number as the first item in the stream.
-		 * This uses PG NOTIFY to efficiently push sequence numbers without polling.
-		 * The stream emits the sequence number of each event as it is appended.
-		 *
-		 * Useful for projectors that need to track their "last seen" position
-		 * independent of which events they actually process.
-		 */
-		readonly subscribeToLatestSequence: Effect.Effect<
-			Stream.Stream<number, PersistedStorageError>,
-			PersistedStorageError
-		>
-
 		// ================================================================
-		// Distributed Sync Capabilities
+		// Sync members (move to the sync ports in T28, part 3)
 		// ================================================================
 
 		/**
-		 * Replicate an event from the remote store into the local store.
-		 *
-		 * Returns a discriminated result:
-		 * - `{ _tag: "Fetched", event }` — event was fetched from remote and stored locally
-		 * - `{ _tag: "AlreadyExists", event }` — event already existed locally, no fetch needed
-		 *
-		 * The remote is untrusted: the fetched event's content is re-hashed and
-		 * must equal the requested `eventId`, else the call fails with
-		 * `ContentAddressMismatch` and nothing is stored. This is the network
-		 * trust boundary — local reads do not re-verify.
-		 *
-		 * Requires a `Fetcher` in context.
+		 * Holds the event `eventId` locally: `AlreadyExists` when the store
+		 * holds it, else `Fetched` after the `Fetcher` fetched it and
+		 * `insertReplicatedEvent` stored it (with that member's checks).
 		 */
 		readonly replicateFromRemote: (
 			eventId: string
@@ -894,28 +390,16 @@ export class EventStore extends Context.Service<
 		>
 
 		/**
-		 * Insert a pre-fetched replicated event into the local store.
-		 *
-		 * @deprecated Use `replicateFromRemote` instead — it handles fetching,
-		 * local dedup, and insertion in a single call. This method requires
-		 * callers to manually fetch and construct the event, which is error-prone.
-		 */
-		/**
-		 * Insert an event received from a remote.
-		 *
-		 * Runs `checkReplicated` (`Replication.ts`) before the "already held"
-		 * shortcut: fails {@link PayloadNotCanonical} when the event breaks the
-		 * canonical-form rules (`docs/spec/event-id.md` §6),
-		 * {@link ContentAddressMismatch} when the content does
-		 * not hash to `event.id`, {@link UnregisteredEventTag} when the registry
-		 * does not declare its tag, {@link MissingCausalParent} when a parent is
-		 * not local, and {@link InvalidBacklinkTag} when a parent is local but
-		 * of a tag the registry does not declare for that backlink key
-		 * (2026-11-08 incident). The ancestor closure is DERIVED from those parents rather
-		 * than taken from the sender — reachability is what scopes are built
-		 * on, so a store that restated a remote's claim about it would let a
-		 * peer place an event in scopes it does not belong to, and out of ones
-		 * it does.
+		 * Stores an event received from a remote, which is untrusted. Fails,
+		 * storing nothing, with {@link PayloadNotCanonical} when the event
+		 * breaks the canonical-form rules (`docs/spec/event-id.md` §6),
+		 * {@link ContentAddressMismatch} when its content does not hash to its
+		 * id, {@link UnregisteredEventTag} when the registry does not declare
+		 * its tag, {@link MissingCausalParent} when a parent is not stored, and
+		 * {@link InvalidBacklinkTag} when a parent's tag is not one the
+		 * registry declares for that backlink key; these checks run before the
+		 * "already held" shortcut. The event's ancestors are derived from its
+		 * parents, never taken from the sender.
 		 */
 		readonly insertReplicatedEvent: (
 			event: FetchEventResponse
@@ -929,147 +413,54 @@ export class EventStore extends Context.Service<
 			| InvalidBacklinkTag
 		>
 
-		/**
-		 * Get all local events that have not yet been synced to remotes.
-		 * Returns locally originated (non-replicated) events not yet marked
-		 * synced, ordered by sequence number ascending.
-		 */
+		/** Events authored here, not replicated, not local-only and not yet marked synced, in the store's order. */
 		readonly getPendingLocalEvents: <Reg extends SealedEventRegistry>() => Effect.Effect<
 			ReadonlyArray<LiveEventNode<Reg>>,
 			PersistedStorageError
 		>
 
-		/**
-		 * Mark the given events as successfully synced to remotes.
-		 * Matching event IDs no longer appear in `getPendingLocalEvents`.
-		 */
+		/** Marks these events synced: they leave `getPendingLocalEvents` and `getPendingChains`. */
 		readonly markEventsSynced: (
 			eventIds: ReadonlyArray<string>
 		) => Effect.Effect<void, PersistedStorageError>
 
 		/**
-		 * Record that the hub refused these events, and park them once they have
-		 * failed `parkAfter` times.
-		 *
-		 * Without this there is no backoff at all: an event the server
-		 * *permanently* rejects — broken lineage, an authz refusal — is retried
-		 * every idle interval forever, logged at warn level, invisible to the FR.
-		 * Worse, it sits in every batch and head-of-line blocks the backlog behind
-		 * it, which turns the deadline promise into a lie.
-		 *
-		 * Parking is local bookkeeping and is never hashed, same rule as
-		 * `is_synced`: it is a fact about *this device's* attempts to send, not
-		 * about the event.
-		 */
-		readonly recordSyncFailure: (
-			eventIds: ReadonlyArray<string>,
-			error: string,
-			parkAfter?: number
-		) => Effect.Effect<void, PersistedStorageError>
-
-		/**
-		 * The events this device has given up on, with why — the input to the
-		 * sync screen's `blocked` row.
-		 */
-		readonly getParkedEvents: () => Effect.Effect<ReadonlyArray<ParkedEvent>, PersistedStorageError>
-
-		/**
-		 * Clear parking so discovery picks these up again. The manual "try again"
-		 * path, and the only way out of `blocked` short of the event becoming
-		 * sendable on its own.
-		 */
-		readonly unparkEvents: (
-			eventIds: ReadonlyArray<string>
-		) => Effect.Effect<void, PersistedStorageError>
-
-		/**
-		 * Count locally authored events into named buckets — sent, pending and
-		 * blocked per bucket, plus everything that matched nothing.
-		 *
-		 * **One pass over many buckets, deliberately.** The caller is a dated list
-		 * of surveys; asking per row would re-scan the index on every scroll. Each
-		 * event is assigned to at most one bucket, so the counts partition rather
-		 * than overlap and the residual is exact by construction rather than by
-		 * arithmetic on possibly-overlapping sums.
-		 *
-		 * Replicated events are excluded entirely. They arrived *from* the hub and
-		 * were never ours to send, so counting them would drift every bar toward
-		 * 100% for reasons having nothing to do with this device.
-		 */
-		readonly scopeProgress: (
-			requests: ReadonlyArray<ScopeProgressRequest>
-		) => Effect.Effect<ScopeProgressResult, PersistedStorageError>
-
-		/**
-		 * What this store holds, per event tag, by sync state — the device's
-		 * "what is on my phone" breakdown. Counted from metadata only; no
-		 * payload is read, so it is cheap enough to show on a settings screen.
+		 * What the store holds, per event tag, by sync state, counted without
+		 * reading any payload.
 		 */
 		readonly localStats: () => Effect.Effect<ReadonlyArray<LocalTagStats>, PersistedStorageError>
 
 		/**
-		 * Delete stored events, all or none. The one way an event leaves a
-		 * store: a device bounding its own growth (the Observer prunes synced
-		 * location fixes and the drafts of closed interviews). Never a domain
-		 * act — what happened is never un-happened, and the hub never deletes.
-		 *
-		 * Refused, with nothing deleted ({@link EventDeletionRefused}), when an
-		 * id is `PENDING` (authored here, unsynced and not local-only: it exists
-		 * nowhere else) or `HAS_DESCENDANTS` (a stored event outside `eventIds`
-		 * has it in its causal past). Ids are content addresses, so deleting an
-		 * event changes no other event's id; with no stored descendant, no read
-		 * of a remaining event changes either. A replicated event may go: the
-		 * hub holds it.
-		 *
-		 * Ids not in the store are ignored (a retry is a no-op). Returns how
-		 * many events were deleted. Local bookkeeping (sync and parking state)
-		 * goes with the event.
-		 */
-		readonly deleteEvents: (
-			eventIds: ReadonlyArray<string>
-		) => Effect.Effect<number, EventDeletionRefused | PersistedStorageError>
-
-		/**
-		 * Discover ready-to-sync chains from unsynced local events.
-		 *
-		 * Builds a DAG from all unsynced non-replicated events, finds roots
-		 * (events whose backlinks all point to synced or external events),
-		 * and traverses forward to form independent chains in topological order.
-		 *
-		 * @param deviceId - Device identifier for the EventChain wire format
-		 * @param scope - Optional selector restricting which pending events to
-		 *   package. See the note below: this is a PRIORITISATION selector, and
-		 *   it is always widened by the unsynced-ancestor closure.
-		 * @returns Array of EventChain objects ready for submission
-		 *
-		 * **On `scope`.** Intentional sync needs to choose *which* pending work
-		 * goes first — the active survey before last week's backlog. That is a
-		 * selector over a queue, not a scope in the replication sense, and it
-		 * cannot be applied naively: selecting by lineage can cut a causal chain
-		 * (a survey observation is in the survey's scope, its `userLogin`
-		 * ancestor is not), and pushing the child first earns a
-		 * `MissingParentError` forever. So a scoped selection is always closed
-		 * over its still-unsynced ancestors, regardless of the selector.
-		 *
-		 * Chain granularity cannot substitute for this, which is worth recording
-		 * because it looks like it should: a chain is already a causally-closed
-		 * component, so "send chains that intersect the scope" would give the
-		 * closure for free — except that a locally-appended `UserLoggedInOnDevice`
-		 * starts unsynced and everything descends from it, so on a device that
-		 * has not synced the entire pending set is ONE component and the
-		 * selection degenerates to all-or-nothing.
-		 *
-		 * `options` bounds the selection — a time window and a batch budget —
-		 * so a caller that will send one batch does not pay to materialise the
-		 * whole backlog (see {@link PendingChainsOptions}).
+		 * The pending events (`getPendingLocalEvents`) as chains ready to send:
+		 * each chain is causally closed over its pending ancestors and lists
+		 * its events in topological order. `options` bounds the selection by a
+		 * time window and a batch budget ({@link PendingChainsOptions}).
 		 */
 		readonly getPendingChains: (
 			deviceId: string,
-			scope?: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>,
 			options?: PendingChainsOptions
 		) => Effect.Effect<ReadonlyArray<EventChain>, PersistedStorageError>
 	}
 >()("EventStore") {}
+
+/** Every member of {@link EventStore}: what a store layer puts in the core service. */
+const coreMembers = [
+	"registry",
+	"layout",
+	"append",
+	"subscribe",
+	"getById",
+	"captureContext",
+	"queryStream",
+	"queryEncodedStream",
+	"queryCount",
+	"replicateFromRemote",
+	"insertReplicatedEvent",
+	"getPendingLocalEvents",
+	"markEventsSynced",
+	"localStats",
+	"getPendingChains",
+] as const satisfies ReadonlyArray<keyof EventStore["Service"]>
 
 /**
  * The members of {@link EventStore} a reader sees: reads, subscriptions and the
@@ -1077,18 +468,12 @@ export class EventStore extends Context.Service<
  */
 const readerMembers = [
 	"registry",
-	"getLatestSequenceNumber",
-	"safeFrontier",
-	"unregisteredTagsBetween",
-	"safeFrontierChanges",
-	"readRange",
 	"subscribe",
 	"getById",
 	"captureContext",
 	"queryStream",
 	"queryEncodedStream",
 	"queryCount",
-	"subscribeToLatestSequence",
 	"getPendingLocalEvents",
 	"getPendingChains",
 ] as const satisfies ReadonlyArray<keyof EventStore["Service"]>
@@ -1126,7 +511,7 @@ export class EventStoreWriter extends Context.Service<
 >()("EventStoreWriter") {}
 
 /** The named members of `store` that it defines (an optional member it leaves out stays out). */
-const pickMembers = <S extends object, K extends keyof S>(
+export const pickMembers = <S extends object, K extends keyof S>(
 	store: S,
 	keys: ReadonlyArray<K>
 ): Pick<S, K> => {
@@ -1137,6 +522,10 @@ const pickMembers = <S extends object, K extends keyof S>(
 	return view as Pick<S, K>
 }
 
+/** The core service of a store instance: its {@link coreMembers}, the same functions. */
+export const coreOf = (store: EventStore["Service"]): EventStore["Service"] =>
+	pickMembers(store, coreMembers)
+
 /** The reader view of a store instance: its {@link readerMembers}, the same functions. */
 export const readerOf = (store: EventStore["Service"]): EventStoreReader["Service"] =>
 	pickMembers(store, readerMembers)
@@ -1146,51 +535,27 @@ export const writerOf = (store: EventStore["Service"]): EventStoreWriter["Servic
 	pickMembers(store, writerMembers)
 
 /**
- * Creates a registry-scoped `getByIdAndTag` function that provides
- * intellisense for event tags.
- *
- * Pass your concrete registry to capture its event tags, then call
- * the returned function with an id and tag to get a narrowed
- * `LiveEventNodeSingle`.
- *
- * @example
- * ```typescript
- * const getByIdAndTag = makeGetByIdAndTag(routeLabEventsRegistry)
- * const node = yield* getByIdAndTag(someId, "UserAccountCreated")
- * //                                        ^ autocomplete for all tags
- * // node is LiveEventNodeSingle<Reg, "UserAccountCreated">
- * ```
+ * `getById` with the optional expected tag, over a store's by-id lookup:
+ * each store implements the lookup, and this adds the tag check every store
+ * shares.
  */
-export const makeGetByIdAndTag =
-	<Reg extends SealedEventRegistry>(_registry: Reg) =>
-	<T extends keyof Reg["events"] & string>(
-		id: string,
-		tag: T
-	): Effect.Effect<
-		LiveEventNodeSingle<Reg, T>,
-		EventNotFoundError | EventTagMismatchError | PersistedStorageError,
-		EventStoreReader
-	> =>
-		Effect.gen(function* () {
-			const store = yield* EventStoreReader
-			const node = yield* store.getById(id)
-
-			if (node.tag !== tag) {
-				return yield* Effect.fail(
-					new EventTagMismatchError({
-						id,
-						expectedTag: tag,
-						actualTag: node.tag,
+export const getByIdWithTag = (
+	lookup: (
+		id: string
+	) => Effect.Effect<
+		LiveEventNode<SealedEventRegistry, string>,
+		EventNotFoundError | PersistedStorageError
+	>
+): GetById =>
+	((id: string, tag?: string) =>
+		tag === undefined
+			? lookup(id)
+			: Effect.flatMap(lookup(id), (node) =>
+					node.tag === tag
+						? Effect.succeed(node)
+						: Effect.fail(new EventTagMismatchError({ id, expectedTag: tag, actualTag: node.tag }))
+				).pipe(
+					Effect.withSpan("graph_eventstore.getByIdAndTag", {
+						attributes: { "eventstore.event_id": id, "eventstore.expected_tag": tag },
 					})
-				)
-			}
-
-			return node as LiveEventNodeSingle<Reg, T>
-		}).pipe(
-			Effect.withSpan("graph_eventstore.getByIdAndTag", {
-				attributes: {
-					"eventstore.event_id": id,
-					"eventstore.expected_tag": tag,
-				},
-			})
-		)
+				)) as GetById
