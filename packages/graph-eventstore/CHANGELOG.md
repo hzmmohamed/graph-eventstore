@@ -57,6 +57,16 @@ has used in production since 2026. Not yet published to npm — see README
 - `eventId`'s span is named `EventRegistry.eventId` (was
   `CommandRegistry.validateEventId`); it and `liveEventNode`'s span drop the
   `domain.entity` attribute (`event.tag` carries the tag).
+- The SQLite and Postgres stores record a layout (layout version, id format
+  version, applied steps) in `<table>_schema_meta` and change their tables only
+  through numbered migration steps, each run once in its own transaction under
+  the setup lock (MG01). Layout 1 is the baseline: a table a previous build left
+  at today's DDL hash reaches it without a statement. A store whose recorded
+  layout is newer than its code knows fails to open with `StoreLayoutTooNew`
+  (new), naming both versions; `ddl_hash` no longer gates the DDL. Every store
+  reports `EventStore.layout` (new, `StoreLayout`; memory: constant 1).
+- `EventStoreSchemaPendingError` carries `expectedLayout` (a layout version)
+  instead of `expectedHash`; a `migrate: false` reader waits for the layout.
 
 ### Known gaps before a real release
 

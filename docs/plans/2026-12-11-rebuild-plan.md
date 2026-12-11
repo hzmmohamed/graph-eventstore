@@ -380,6 +380,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** M · **depends on** T02 · **detail** [`architecture/evolution.md`](../architecture/evolution.md) §4
 - **Review round 1:** Lands before T06, T07, T09 so their schema changes are numbered steps; the layout record also stamps the id format version.
+- **Done in PR17:** `src/Migrations.ts` is the runner (its own, not `@effect/sql`'s `Migrator`, which runs every step in one transaction and keeps no layout record): numbered steps 1…n, each in its own transaction under the store's setup lock, recorded in `<table>_schema_meta` (`layout_version`, `id_format_version`, `migration:<n>`). Step 1 is the baseline (today's DDL; nothing for a table at today's `ddl_hash`). A newer recorded layout fails with `StoreLayoutTooNew`; `EventStore.layout` reports `{ version, idFormat }` (memory: constant 1). The id format is stamped as 1; refusing a registry with another one waits for `Registry.idFormat`, which no todo has added yet.
 
 #### T05. Postgres: stop running every query twice
 
