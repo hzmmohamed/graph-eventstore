@@ -13,7 +13,7 @@
  *     })
  *
  * `Queries.run` answers one. `Model.kit` (MD01) assembles this kit with the
- * command and requirement kits later.
+ * command and requirement kits.
  */
 import { Schema as S } from "effect"
 
@@ -58,6 +58,17 @@ export interface Query<
 	/** How the sources' events, in `(occurredAt, id)` order, become the answer. */
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the event type is the sources', erased here
 	readonly fold: Fold<A, any>
+	/**
+	 * The most events the query may fold (`queries.md` §6), if it declares one.
+	 * Declared only in 0.1: `Model.make` warns about a query without one;
+	 * `run` does not yet refuse beyond it.
+	 */
+	readonly bound?: QueryBound
+}
+
+/** A query's bound (`queries.md` §6): the most source events it folds. */
+export interface QueryBound {
+	readonly events: number
 }
 
 /**
@@ -129,6 +140,8 @@ export interface QueryKit<Reg extends SealedEventRegistry> {
 				readonly params: P
 				readonly sources: (params: P["Type"]) => F
 				readonly fold: (f: FoldKit<SourceEvent<Reg, F>>) => Fold<A, SourceEvent<Reg, F>>
+				/** The most events it may fold (`queries.md` §6); `Model.make` warns without one. */
+				readonly bound?: QueryBound
 			}
 		) => Query<Name, P["Type"], A, Reg>
 	}
@@ -151,6 +164,7 @@ export const queryKit = <Reg extends SealedEventRegistry>(registry: Reg): QueryK
 			params: definition.params,
 			sources: definition.sources,
 			fold: definition.fold(foldKit()),
+			...(definition.bound === undefined ? {} : { bound: definition.bound }),
 		}),
 	},
 })

@@ -13,12 +13,13 @@
 import { Effect, Schema as S, Stream } from "effect"
 
 import { CommandRegistry } from "../src/CommandRegistry.js"
-import * as Requirement from "../src/Requirement.js"
 import { DraftEventChain } from "../src/DraftEventChain.js"
 import { EventStore } from "../src/GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../src/GraphEventStoreClientMemory.js"
 import type { EventIdBrand } from "../src/GraphNode.js"
 import { makeLineageEventFilter } from "../src/LineageEventFilter.js"
+import * as Model from "../src/Model.js"
+import * as Queries from "../src/Queries.js"
 import { libraryRegistry } from "../src/test/conformance/libraryRegistry.js"
 
 // ---------------------------------------------------------------------------
@@ -39,14 +40,16 @@ const registry = libraryRegistry
 //    expressed as a payload-based requirement, not as aggregate state.
 // ---------------------------------------------------------------------------
 
-const cmdRegistry = new CommandRegistry(registry)
+// Definitions come from the registry's kit, so they are typed by it: a tag
+// the registry does not hold does not compile.
+const { Command, Requirement, Query, Filter, Id } = Model.kit(registry)
 
 const openLoansForBook = (book: string) =>
 	makeLineageEventFilter(registry, "BookLoaned", {
 		tracesTo: { BookAdded: [book as EventIdBrand<"BookAdded">] },
 	})
 
-const BookIsAvailable = Requirement.make(cmdRegistry, {
+const BookIsAvailable = Requirement.make({
 		name: "Book is available",
 		description: "The book has no open loan (a BookLoaned with no matching BookReturned).",
 		errorTypeName: "BookAlreadyLoaned",
@@ -64,8 +67,7 @@ const BookIsAvailable = Requirement.make(cmdRegistry, {
 		})
 	)
 
-const loanBookCmd = cmdRegistry
-	.defineCommand("LoanBook", { version: "1.0.0" })
+const loanBookCmd = Command.make("LoanBook", { version: "1.0.0" })
 	.withInput(S.Struct({ book: S.String, member: S.String }))
 	.emits(["BookLoaned"])
 	.require("available", BookIsAvailable, (p) => ({ book: p.book }))
@@ -80,7 +82,19 @@ const loanBookCmd = cmdRegistry
 
 // The command registry is a value: `add` returns a new one whose type records
 // the command by name (its input, errors, emitted tags and reply).
-const commands = cmdRegistry.add(loanBookCmd)
+const commands = new CommandRegistry(registry).add(loanBookCmd)
+
+// A query: sources computed from its parameters, and a fold.
+const LoansOfBook = Query.make("LoansOfBook", {
+	params: S.Struct({ book: Id("BookAdded") }),
+	sources: ({ book }) => Filter.tag("BookLoaned", { tracesTo: { BookAdded: [book] } }),
+	fold: (f) => f.count(),
+	bound: { events: 10_000 },
+})
+
+// The model checks itself when it is made: a command emitting, or a query
+// selecting, a tag outside the registry throws; an unbounded query warns.
+const Library = Model.make("Library", { registry, commands, queries: [LoansOfBook] })
 
 // ---------------------------------------------------------------------------
 // 3. Run it: append a DraftEventChain, run the command, query by lineage.
@@ -137,12 +151,9 @@ const program = Effect.gen(function* () {
 	)
 
 	// Query by lineage: every BookLoaned event that traces back to this book.
-	const filter = makeLineageEventFilter(registry, "BookLoaned", {
-		tracesTo: { BookAdded: [namedIds.book] },
-	})
-	const stream = yield* store.queryStream(filter)
-	const loans = yield* Stream.runCollect(stream)
-	console.log(`Loans traced to "${namedIds.book}":`, loans.length)
+	const loans = yield* Queries.run(LoansOfBook, { book: namedIds.book })
+	console.log(`Loans traced to "${namedIds.book}":`, loans.value)
+	console.log(`Model "${Library.name}" warnings:`, Library.warnings.length)
 })
 
 Effect.runPromise(program.pipe(Effect.provide(InMemoryStoreLayer(registry))))

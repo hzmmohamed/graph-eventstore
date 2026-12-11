@@ -1,0 +1,5 @@
+---
+"graph-eventstore": minor
+---
+
+`Model.kit` and `Model.make` (MD01): the `Model` namespace (new). `Model.kit(registry)` returns `Query`, `Filter` and `Id` (the query kit) with `Command.make` and `Requirement.make` (the command registry's builders), all typed by that registry, so a definition made from one domain's kit cannot name another domain's tag. `Model.make(name, { registry, commands, queries, rules?, horizonOnly? })` checks the model when it is made: a command that emits, or a query that selects, a tag not in `registry` throws `ModelInvalid` (new) listing every problem; it warns, on `model.warnings`, about a query with no bound (`QueryUnbounded`), a query selecting a tag a copy holds only as stubs (`BeyondHorizon`) and a query whose sources could not be probed (`QuerySourcesUnprobed`). A query's tags are found by calling its sources with parameters generated from its `params` schema. A query definition takes an optional `bound: { events }`, stored on the query (`run` does not refuse beyond it yet). `rules` is stored unchecked until V06.
