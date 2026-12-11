@@ -2300,12 +2300,11 @@ export const make = <Reg extends SealedEventRegistry>(
 			 *
 			 * One transaction under the append lock, so no child can be appended
 			 * between the check and the delete. The descendant check (`flat_ids
-			 * ?| ids`) can use a GIN index on `flat_ids` only where one exists:
-			 * `idx_lineage` is one name per schema, so only the first store table
-			 * of a schema has it, and on every other table the check scans the
-			 * table. A per-table index is a schema change, left for T06 or later.
-			 * Pending = a sync-status row on a
-			 * non-local-only tag; the row cascades. Migrated backlinks of the
+			 * ?| ids`) scans the table: no index covers bare `flat_ids` (the
+			 * lineage index is on (tag, ancestor) pairs, `jsonb_path_ops`, which
+			 * has no `?|`). An index for it is a schema change, left for a later
+			 * layout. Pending = a sync-status row on a non-local-only tag; the
+			 * row cascades. Migrated backlinks of the
 			 * deleted events go too, and both caches forget them after commit.
 			 * A reader that has not reached a deleted row's sequence number sees
 			 * a gap, closed after `gapTimeout` like any other.
