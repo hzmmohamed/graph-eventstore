@@ -1,8 +1,10 @@
 /**
- * The command explorer (V05, first half) on the library fixture: stale
- * snapshots give `Conflict` exactly when the requirement pins its filter,
- * refusals carry every violation, ids come from the store by tag, and the
- * reductions and the budget do what they say.
+ * The command explorer (V05) on the library fixture: stale snapshots give
+ * `Conflict` exactly when the requirement pins its filter, refusals carry
+ * every violation, ids come from the store by tag, the reductions and the
+ * budget do what they say, the outcomes table finds each event and refusal
+ * with its shortest sequence (or none), and a walk is reproducible from its
+ * seed.
  */
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema as S, Stream } from "effect"
@@ -134,7 +136,7 @@ const sameSnapshotPairs = (exploration: Explore.Exploration) =>
 
 const tags = (sequence: ReadonlyArray<Explore.Step>) => sequence.map((step) => step.outcome._tag)
 
-describe("Explore (V05, first half)", () => {
+describe("Explore (V05)", () => {
 	it.effect("two LoanBook commands for one book against the same snapshot: one Accepted, one Conflict", () =>
 		Effect.gen(function* () {
 			const exploration = yield* Explore.run(commands.add(loanBookCommand(false)), {
@@ -283,4 +285,115 @@ describe("Explore (V05, first half)", () => {
 		expect(Explore.snapshotAt([3, 4, 4, 6], 1)).toBe(4)
 		expect(Explore.snapshotAt([3, 4, 4, 6], 3)).toBe(3)
 	})
+
+	it.effect("the outcomes table: each event and refusal with its shortest sequence", () =>
+		Effect.gen(function* () {
+			const exploration = yield* Explore.run(commands.add(loanBookCommand(false)).add(returnBook), {
+				setup,
+				depth: 3,
+				staleness: 0,
+			})
+			const lengths = exploration.outcomes.map((row) => ({
+				command: row.command,
+				events: row.events.map((event) => [event.name, event.shortest?.length]),
+				refusals: row.refusals.map((refusal) => [refusal.name, refusal.shortest?.length]),
+				conflict: row.conflict,
+			}))
+			expect(lengths).toEqual([
+				{ command: "LoanBook", events: [["BookLoaned", 1]], refusals: [["BookAlreadyLoaned", 2]], conflict: undefined },
+				{ command: "ReturnBook", events: [["BookReturned", 2]], refusals: [["LoanAlreadyReturned", 3]], conflict: undefined },
+			])
+			expect(Explore.report(exploration)).toBe(
+				[
+					`Explored ${exploration.sequences.length} sequences, ${exploration.states} states`,
+					"LoanBook",
+					"  emits BookLoaned: LoanBook {book: #0, member: #0}",
+					"  refuses BookAlreadyLoaned: LoanBook {book: #0, member: #0} → LoanBook {book: #0, member: #0}",
+					"ReturnBook",
+					"  emits BookReturned: LoanBook {book: #0, member: #0} → ReturnBook {loan: #0}",
+					"  refuses LoanAlreadyReturned: LoanBook {book: #0, member: #0} → ReturnBook {loan: #0} → ReturnBook {loan: #0}",
+				].join("\n")
+			)
+		})
+	)
+
+	it.effect("a refusal no sequence reaches shows as unreachable", () =>
+		Effect.gen(function* () {
+			// The scratch edit: two commands deep, a loan cannot be returned twice.
+			const exploration = yield* Explore.run(commands.add(loanBookCommand(false)).add(returnBook), {
+				setup,
+				depth: 2,
+				staleness: 0,
+			})
+			const returns = exploration.outcomes.find((row) => row.command === "ReturnBook")!
+			expect(returns.refusals).toEqual([{ name: "LoanAlreadyReturned", shortest: undefined }])
+			expect(Explore.report(exploration)).toContain("  refuses LoanAlreadyReturned: unreachable")
+		})
+	)
+
+	it.effect("a conflict is a row, with its stale step marked", () =>
+		Effect.gen(function* () {
+			const exploration = yield* Explore.run(commands.add(loanBookCommand(false)), { setup, depth: 2, staleness: 1 })
+			expect(exploration.outcomes[0]!.conflict).toHaveLength(2)
+			expect(Explore.report(exploration)).toContain(
+				"  conflict: LoanBook {book: #0, member: #0} → LoanBook {book: #0, member: #0} (stale 1)"
+			)
+		})
+	)
+
+	it.effect("a truncated search says not reached, not unreachable", () =>
+		Effect.gen(function* () {
+			const exploration = yield* Explore.run(commands.add(loanBookCommand(false)).add(returnBook), {
+				setup,
+				depth: 3,
+				staleness: 0,
+				budget: 2,
+			})
+			const text = Explore.report(exploration)
+			expect(text).toContain("(truncated at the budget)")
+			expect(text).toContain("  refuses LoanAlreadyReturned: not reached")
+			expect(text).not.toContain("unreachable")
+		})
+	)
+
+	// Live clock: the walk's ids must not depend on when it runs.
+	it.live("a seeded walk is reproducible from its seed", () =>
+		Effect.gen(function* () {
+			const explored = commands.add(strictLoanBook).add(returnBook).add(registerMember)
+			const options = {
+				setup,
+				depth: 6,
+				staleness: 1,
+				walks: 8,
+				inputs: { RegisterMember: { values: { name: ["Cleo", "Dan"] } } },
+			}
+			const first = yield* Explore.walk(explored, { ...options, seed: 42 })
+			yield* Effect.sleep("5 millis")
+			const again = yield* Explore.walk(explored, { ...options, seed: 42 })
+			const other = yield* Explore.walk(explored, { ...options, seed: 7 })
+			expect(again.sequences).toEqual(first.sequences)
+			expect(Explore.report(again)).toBe(Explore.report(first))
+			expect(other.sequences).not.toEqual(first.sequences)
+			expect(first.seed).toBe(42)
+			expect(first.sequences.some((sequence) => sequence.length === 6)).toBe(true)
+			expect(Explore.report(first)).toMatch(/^Walked \d+ sequences from seed 42/)
+		})
+	)
+
+	it.effect("a walk's prefixes are its sequences, each once", () =>
+		Effect.gen(function* () {
+			const walked = yield* Explore.walk(commands.add(loanBookCommand(false)).add(returnBook), {
+				setup,
+				depth: 4,
+				staleness: 1,
+				walks: 5,
+				seed: 1,
+			})
+			const keys = walked.sequences.map((sequence) => JSON.stringify(sequence.map((step) => step.plan)))
+			expect(new Set(keys).size).toBe(keys.length)
+			for (const sequence of walked.sequences)
+				if (sequence.length > 1) expect(keys).toContain(JSON.stringify(sequence.slice(0, -1).map((step) => step.plan)))
+			expect(Explore.report(walked)).not.toContain("unreachable")
+		})
+	)
 })
