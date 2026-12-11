@@ -159,6 +159,16 @@ has used in production since 2026. Not yet published to npm — see README
   `withUserData`, the handler's `userData`, `defineUserScopedPrecondition` and
   the `UserScoped*` types. Migration: `withUserData(schema)` becomes a
   `Context.Service` the host provides per request (see the changeset).
+- Command execution (T34): every requirement runs, with bounded concurrency
+  (8 by default; `.limits({ requirementConcurrency, contextRowBudget })`, new),
+  and `PreconditionViolationError.violations` lists every failure in
+  declaration order. `.queryById` reads inside the captured context; a miss is
+  `Result.fail(SchemaError)`. Query keys declared twice, and builder calls in
+  the wrong order around `handler`, no longer compile. A command that reads
+  nothing skips `captureContext`; one that pins nothing appends without
+  `validatedAgainst`. `.retryOnConflict(n)` (new) re-runs the pipeline on an
+  `OptimisticLockError`. A requirement's `resolve` gets a `FactReader` (new:
+  `getById`, `follow`, `followOptional`) instead of the full reader (B-14).
 
 ### Fixed
 

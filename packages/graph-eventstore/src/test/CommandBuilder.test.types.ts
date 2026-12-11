@@ -1,12 +1,15 @@
 /** @effect-diagnostics floatingEffect:skip-file */
 // Type tests for T32: a handler's chain appends only tags in `.emits([...])`,
-// and `execute` returns the chain's names typed. Checked by `pnpm typecheck`.
+// and `execute` returns the chain's names typed; for T33's services and T34's
+// builder order, query keys and facts reader. Checked by `pnpm typecheck`.
 
 import { Effect, Schema as S } from "effect"
 
 import * as Actor from "../Actor.js"
 
 import { CommandRegistry } from "../CmdRegistry.js"
+import { EventStoreReader } from "../GraphEventStoreClient.js"
+import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { stressRegistry } from "./fixtures.js"
 
 import type { CommandSuccess } from "../CommandBuilder.js"
@@ -161,3 +164,82 @@ registry
 			return true
 		})
 	)
+
+// T34: builder methods that shape the handler's input do not compile after `.handler`.
+const handled = registry
+	.defineCommand("Handled", {})
+	.withInput(S.Struct({ org: S.String }))
+	.emits(["Organization"])
+	.handler((_input, chain) => chain.add("org", { tag: "Organization", payload: {}, backlinks: {} }))
+const anyRule = registry
+	.definePrecondition({ name: "Any", description: "", errorTypeName: "AnyError", defaultMessage: "" })
+	.input(S.Struct({}))
+	.validate(() => Effect.succeed(true))
+// @ts-expect-error -- require after handler
+void (() => handled.require("late", anyRule, () => ({})))
+// @ts-expect-error -- query after handler
+void (() => handled.query(() => ({})))
+// @ts-expect-error -- queryById after handler
+void (() => handled.queryById("org", (p) => p.org, "Organization"))
+// @ts-expect-error -- uses after handler
+void (() => handled.uses(AppActor))
+// @ts-expect-error -- reply after handler
+void (() => handled.reply(S.String))
+// @ts-expect-error -- build before handler
+void (() => registry.defineCommand("NoHandler", {}).withInput(S.Struct({})).emits(["Organization"]).build())
+// Execution settings may come after it.
+void handled.retryOnConflict(2).limits({ requirementConcurrency: 4 }).build()
+
+// T34: a `.queryById` key equal to a `.query` key does not compile, either way round.
+const postsOf = (org: string) =>
+	makeLineageEventFilter(stressRegistry, "Post", {
+		tracesTo: { Organization: [org as EventIdBrand<"Organization">] },
+	})
+const withQuery = registry
+	.defineCommand("Keys", {})
+	.withInput(S.Struct({ org: S.String }))
+	.emits(["Organization"])
+	.query((p) => ({ posts: postsOf(p.org) }))
+// @ts-expect-error -- "posts" is already a query key
+void withQuery.queryById("posts", (p) => p.org, "Organization")
+void withQuery.queryById("org", (p) => p.org, "Organization")
+// @ts-expect-error -- "org" is already a query key
+void withQuery.queryById("org", (p) => p.org, "Organization").query((p) => ({ org: postsOf(p.org) }))
+// @ts-expect-error -- "posts" is already a query key
+void withQuery.query((p) => ({ posts: postsOf(p.org) }))
+
+// T34 (B-14): a requirement's `resolve` reads only events by id and their backlinks.
+registry
+	.definePrecondition({ name: "Facts", description: "", errorTypeName: "FactsError", defaultMessage: "" })
+	.input(S.Struct({ project: S.String }))
+	.resolvedFilters(
+		({ project }, facts) =>
+			Effect.orDie(
+				Effect.gen(function* () {
+					const node = yield* facts.getById(project, "Project")
+					const org = yield* facts.follow(node.backlinks.org)
+					const orgId: string = org.id
+					// @ts-expect-error -- no query through the facts reader
+					void facts.queryStream
+					// @ts-expect-error -- no captureContext either
+					void facts.captureContext
+					return orgId
+				})
+			),
+		(_input, org) => ({ posts: postsOf(org) })
+	)
+	.validate(() => Effect.succeed(true))
+
+registry
+	.definePrecondition({ name: "Reader", description: "", errorTypeName: "ReaderError", defaultMessage: "" })
+	.input(S.Struct({}))
+	.resolvedFilters(
+		() =>
+			// @ts-expect-error -- the full reader is not in a resolve's environment
+			Effect.gen(function* () {
+				const reader = yield* EventStoreReader
+				return reader.registry
+			}),
+		() => ({})
+	)
+	.validate(() => Effect.succeed(true))

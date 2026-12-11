@@ -1,10 +1,10 @@
 import type {
+	FactReader,
 	MaterializedContext,
 	PreconditionDescription,
 	PreconditionMetadata,
 } from "./CmdRegistry.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { EventStoreReader } from "./GraphEventStoreClient.js"
 import type { FilterExpr } from "./LineageEventFilter.js"
 import { Data, Effect } from "effect"
 
@@ -34,7 +34,7 @@ export class PreconditionBuilder<
 		private readonly metadata: PreconditionMetadata,
 		private readonly reg: EReg,
 		private readonly _input?: S.Codec<I, unknown, unknown, unknown>,
-		private readonly _filtersFn?: (input: I) => Effect.Effect<F, never, EventStoreReader>
+		private readonly _filtersFn?: (input: I, facts: FactReader<EReg>) => Effect.Effect<F>
 	) {}
 
 	/**
@@ -63,17 +63,17 @@ export class PreconditionBuilder<
 	/**
 	 * Step 2, in place of `.filters()`: filters scoped by facts `resolve` reads
 	 * first (e.g. the network a direction is in, to scope its folds by). The
-	 * read runs before the context is captured, so it is not pinned: only for
-	 * facts no later event can change, as an event's own backlinks. The
-	 * resolves of a command's preconditions run concurrently, so a batching
-	 * resolver shares one read between them.
+	 * read runs before the context is captured, so it is not pinned: `facts`
+	 * reads only what no later event can change, events by id and their
+	 * backlinks (B-14). The resolves of a command's preconditions run
+	 * concurrently, so a batching resolver shares one read between them.
 	 */
 	resolvedFilters<R, const NewF extends Record<string, FilterExpr<EReg>>>(
-		resolve: (input: I) => Effect.Effect<R, never, EventStoreReader>,
+		resolve: (input: I, facts: FactReader<EReg>) => Effect.Effect<R>,
 		fn: (input: I, resolved: R) => NewF
 	): PreconditionBuilder<I, EReg, NewF> {
-		return new PreconditionBuilder(this.metadata, this.reg, this._input, (input) =>
-			Effect.map(resolve(input), (resolved) => fn(input, resolved))
+		return new PreconditionBuilder(this.metadata, this.reg, this._input, (input, facts) =>
+			Effect.map(resolve(input, facts), (resolved) => fn(input, resolved))
 		)
 	}
 
@@ -90,8 +90,8 @@ export class PreconditionBuilder<
 		// validate purely from `input`). In that case there are no lineage filters
 		// to materialize — default to an empty filter set instead of crashing.
 		const filtersFn = this._filtersFn ?? (() => Effect.succeed({} as F))
-		const definition = (input: I) =>
-			Effect.map(filtersFn(input), (filters) => ({ filters, validate: fn }))
+		const definition = (input: I, facts: FactReader<EReg>) =>
+			Effect.map(filtersFn(input, facts), (filters) => ({ filters, validate: fn }))
 		const inputSchema = this._input
 		if (inputSchema === undefined)
 			throw new Error(

@@ -32,13 +32,8 @@ import type {
 } from "./LineageEventFilter.js"
 
 /**
- * Rows one context may memoize, across all its reads. The largest context
- * today is `CommitDispatchPlan`'s: project-scoped schedulings and designations
- * (thousands) and the direction folds (`directionInNetworkFilters`: the named
- * directions and routes by id, their network's ending acts; until §5 step 5
- * these read the whole store, ~15–30k rows in production, §2.3). At ~2–4 KB per
- * decoded node, 100k rows is ~200–400 MB, well inside a 3 GB Lambda. Past it,
- * reads stream as before.
+ * Rows one context may memoize, across all its reads, unless the caller sets
+ * `rowBudget` ({@link ReadContextOptions}). Past it, reads stream as before.
  */
 export const CONTEXT_MEMO_ROW_BUDGET = 100_000
 
@@ -230,9 +225,15 @@ export interface ContextReads<Reg extends SealedEventRegistry> {
 	readonly distinctReads: number
 }
 
+/** Options of {@link readContext}. */
+export interface ReadContextOptions {
+	/** Rows the context may memoize; {@link CONTEXT_MEMO_ROW_BUDGET} by default. */
+	readonly rowBudget?: number
+}
+
 /**
  * Captures `filters` through `capture` (a store's `captureContext`), reading
- * each distinct filter once and each read at most once, within `budget` rows.
+ * each distinct filter once and each read at most once, within the row budget.
  */
 export const readContext = <Reg extends SealedEventRegistry>(
 	capture: (
@@ -242,12 +243,12 @@ export const readContext = <Reg extends SealedEventRegistry>(
 		PersistedStorageError
 	>,
 	filters: Readonly<Record<string, FilterExpr<Reg>>>,
-	budget: number = CONTEXT_MEMO_ROW_BUDGET
+	options?: ReadContextOptions
 ): Effect.Effect<ContextReads<Reg>, PersistedStorageError> =>
 	Effect.gen(function* () {
 		const { distinct, readOf } = dedupeContextFilters(filters)
 		const context = yield* capture({ ...distinct })
-		const remaining = yield* Ref.make(budget)
+		const remaining = yield* Ref.make(options?.rowBudget ?? CONTEXT_MEMO_ROW_BUDGET)
 		const captured: Readonly<Record<string, Stream.Stream<unknown>>> = context.streams
 		const memoized = Object.fromEntries(
 			yield* Effect.forEach(Object.entries(captured), ([key, stream]) =>
