@@ -448,7 +448,8 @@ export const make = <Reg extends SealedEventRegistry>(
 
 			/** Layout 4's back-fill: every row's `backlink_paths`, from its stored backlinks. */
 			const backfillBacklinkPaths = Effect.gen(function* () {
-				const batchSize = 500
+				// A batch's parents are read back in one bound list.
+				const batchSize = Math.min(500, maxBound)
 				let after = 0
 				for (;;) {
 					const rows = yield* sql<{
