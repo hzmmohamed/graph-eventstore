@@ -21,7 +21,6 @@ import {
 	Layer,
 	Metric,
 	Option,
-	PubSub,
 	Ref,
 	Request,
 	RequestResolver,
@@ -75,6 +74,7 @@ import {
 	UndecodableEvent,
 	coreOf,
 	getByIdWithTag,
+	queryOf,
 	projectLayer,
 	readerOf,
 	writerOf,
@@ -91,7 +91,7 @@ import {
 } from "./StoreErrors.js"
 import type {
 	OnUndecodable,
-	ReadOptions,
+	QueryOptions,
 } from "./EventStore.js"
 import type {
 	RangeItem,
@@ -195,13 +195,6 @@ const decodeOrReport = <
 	onUndecodable: OnUndecodable | undefined
 ): Effect.Effect<Option.Option<LiveEventNode<Reg, Tag>>> =>
 	reportUndecodable(decodeLiveEventNode<Reg, Tag>(registry, row), onUndecodable)
-
-/** Minimal payload sent via pg_notify — only id and sequence_number */
-const NotifyPayload = Schema.Struct({
-	id: EventIdSchema,
-	sequence_number: Schema.Union([Schema.NumberFromString, Schema.Number, NumberFromBigInt]),
-})
-const decodeNotifyPayload = Schema.decodeUnknownEffect(NotifyPayload)
 
 /** Ids read by one statement of the batched cache lookup. */
 const BATCHED_LOOKUP_MAX_IDS = 1000
@@ -527,10 +520,10 @@ export interface PostgresStoreOptions extends LocalOnlyOptions {
 	 *
 	 * `false`, for short-lived hosts that only append and read by sequence (a
 	 * Lambda: gql-api, the sync server, the drain): none of them. No LISTEN,
-	 * no poll, no DDL and no schema-version check at start; `subscribe` and
-	 * `safeFrontier` are unavailable (a step reads a committed token, which is
-	 * settled without a frontier), and `subscribeToLatestSequence` emits the
-	 * head once. The schema migration and the backfill then run only when
+	 * no poll, no DDL and no schema-version check at start; `subscribe` is
+	 * unavailable, and `Sequenced.head` is the highest sequence number (a step
+	 * reads a committed token, which is settled without a frontier), its
+	 * `changes` emitting it once. The schema migration and the backfill then run only when
 	 * asked for explicitly (`migrate: true`, `backfillBacklinkMigrations:
 	 * true`), and the backfill runs before the layer is built rather than in
 	 * the background: the deploy step owns them.
@@ -1322,7 +1315,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				}
 			})
 
-			const queryCount = Effect.fn("queryCount")(function* <
+			const countMatching = Effect.fn("countMatching")(function* <
 				R extends Reg,
 				T extends keyof R["events"] & string,
 				F extends FilterExpr<R, T>,
@@ -1335,7 +1328,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				const allEventTags = leaves.map((f) => f.eventTag)
 
 				yield* Effect.annotateCurrentSpan({
-					"eventstore.operation": "queryCount",
+					"eventstore.operation": "count",
 					"query.event_tag": allEventTags,
 					"query.has_lineage_filter": allAncestors.length > 0,
 					"query.ancestor_count": allAncestors.length,
@@ -1361,7 +1354,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				)
 
 				// The compiled text, not `query.raw`: that would run the statement again.
-				yield* Effect.logDebug("queryCount statement", {
+				yield* Effect.logDebug("countMatching statement", {
 					filterCount: leaves.length,
 					query: query.compile()[0],
 				})
@@ -1370,7 +1363,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			})
 
 			/**
-			 * The statement `queryStream` and `queryEncodedStream` run: the
+			 * The statement `queryDecoded` and `queryEncoded` run: the
 			 * compiled filter within the sequence bounds, in sequence order.
 			 */
 			const matchingRows = (
@@ -1386,14 +1379,14 @@ export const make = <Reg extends SealedEventRegistry>(
 				`
 			}
 
-			const queryStream = Effect.fn("queryStream")(function* <
+			const queryDecoded = Effect.fn("queryDecoded")(function* <
 				R extends Reg,
 				T extends keyof R["events"] & string,
 				F extends FilterExpr<R, T>,
 			>(
 				filter: F,
 				bounds?: QueryBounds,
-				readOptions?: ReadOptions
+				readOptions?: QueryOptions
 			) {
 				const { to: maxSequenceNumber, from: fromSequenceNumber } = yield* Effect.fromResult(
 					sequenceBounds(bounds, instanceId)
@@ -1403,7 +1396,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				const allEventTags = leaves.map((f) => f.eventTag)
 
 				yield* Effect.annotateCurrentSpan({
-					"eventstore.operation": "queryStream",
+					"eventstore.operation": "query",
 					"query.event_tag": allEventTags,
 					"query.has_lineage_filter": allAncestors.length > 0,
 					"query.ancestor_count": allAncestors.length,
@@ -1421,7 +1414,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				// Logged once per query, before it runs, and only at Debug: the
 				// compiled text, not `query.raw` (which would run the statement
 				// again), and no per-row work.
-				yield* Effect.logDebug("queryStream statement", {
+				yield* Effect.logDebug("queryDecoded statement", {
 					filterCount: leaves.length,
 					query: query.compile()[0],
 					payloadFilters: leaves.map((f) => ({
@@ -1429,7 +1422,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						payloadPredicate: f.payloadPredicate,
 					})),
 				})
-				yield* Effect.logDebug("Starting queryStream", {
+				yield* Effect.logDebug("Starting queryDecoded", {
 					eventTag: allEventTags,
 					hasLineageFilter: allAncestors.length > 0,
 					ancestorCount: allAncestors.length,
@@ -1493,8 +1486,8 @@ export const make = <Reg extends SealedEventRegistry>(
 				)
 			})
 
-			/** `queryStream`'s rows as stored: the payload is never decoded, added backlinks not derived. */
-			const queryEncodedStream = Effect.fn("queryEncodedStream")(function* <
+			/** `queryDecoded`'s rows as stored: the payload is never decoded, added backlinks not derived. */
+			const queryEncoded = Effect.fn("queryEncoded")(function* <
 				R extends Reg,
 				T extends keyof R["events"] & string,
 				F extends FilterExpr<R, T>,
@@ -1504,7 +1497,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				)
 				const expr = filter as FilterExpr<SealedEventRegistry, string>
 				yield* Effect.annotateCurrentSpan({
-					"eventstore.operation": "queryEncodedStream",
+					"eventstore.operation": "query",
 					"query.event_tag": leavesOf(expr).map((f) => f.eventTag),
 					"query.at_sequence": maxSequenceNumber,
 				})
@@ -1693,7 +1686,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						)
 					)
 				)
-			const getLatestSequenceNumber = Effect.gen(function* () {
+			const latestSequenceNumber = Effect.gen(function* () {
 				const [{ max_seq }] =
 					yield* sql`SELECT COALESCE(MAX(sequence_number), 0) as max_seq FROM ${sql(table)}`
 				return Number(max_seq)
@@ -1934,8 +1927,6 @@ export const make = <Reg extends SealedEventRegistry>(
 			// store's layer. forkChild died with the short-lived construction fiber
 			// (live delivery silently stopped); forkDetach outlived the store, and
 			// the LISTEN loop's open socket kept a finished CLI process alive.
-			// Raw notifications, for subscribeToLatestSequence (lag reporting).
-			const notificationPubSub = yield* PubSub.unbounded<typeof NotifyPayload.Type>()
 
 			// Retry schedule for transient DB errors during live reads.
 			// Exponential backoff capped at 30s, with jitter. If all retries
@@ -1963,19 +1954,8 @@ export const make = <Reg extends SealedEventRegistry>(
 					Effect.forkScoped({ startImmediately: true })
 				)
 
-				const onNotification = (raw: string) =>
-					Effect.gen(function* () {
-						yield* liveFrontier.wake
-						const parsed = yield* Effect.try(() => JSON.parse(raw)).pipe(
-							Effect.flatMap(decodeNotifyPayload),
-							Effect.option
-						)
-						yield* Option.match(parsed, {
-							onNone: () =>
-								Effect.logDebug(`LISTEN: ignoring unreadable payload (${raw.length} chars)`),
-							onSome: (n) => PubSub.publish(notificationPubSub, n),
-						})
-					})
+				// A notification only wakes the frontier: it reads what committed.
+				const onNotification = (_raw: string) => liveFrontier.wake
 
 				// Resolved by the first LISTEN session, so a fresh store hears
 				// appends made right after it is built.
@@ -2727,9 +2707,8 @@ export const make = <Reg extends SealedEventRegistry>(
 					) as any,
 
 				// Each read fails with `PositionFromAnotherInstance` only in its position form.
-				queryStream: queryStream as Context.Service.Shape<typeof EventStore>["queryStream"],
-				queryEncodedStream: queryEncodedStream as Context.Service.Shape<typeof EventStore>["queryEncodedStream"],
-				queryCount: queryCount as Context.Service.Shape<typeof EventStore>["queryCount"],
+				query: queryOf(queryDecoded, queryEncoded),
+				count: countMatching as Context.Service.Shape<typeof EventStore>["count"],
 				subscribe: ((
 					filter: FilterExpr<SealedEventRegistry>,
 					options?: SubscribeOptions
@@ -2896,7 +2875,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							table,
 							hwm,
 							view: liveFrontier.view,
-							globalMax: getLatestSequenceNumber,
+							globalMax: latestSequenceNumber,
 							stallAfter: stallWarnAfter,
 						}).pipe(Effect.forkScoped)
 
@@ -2921,16 +2900,25 @@ export const make = <Reg extends SealedEventRegistry>(
 						// & string`) cannot narrow to the caller's own F without this cast.
 						// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see above
 					}).pipe(Effect.withSpan("graph_eventstore.subscribe"))) as any,
-				getLatestSequenceNumber,
-				// Read-only: the live tracker's safe frontier (PostgresLiveDelivery).
-				// Every sequence number at or below it is committed or will never
-				// appear, so a projector may checkpoint up to it without passing
-				// over an in-flight write. Lags the head by at most a poll interval.
-				...Option.match(liveFrontier, {
-					onNone: () => ({}),
+				// The safe head. With `live`, the live tracker's frontier
+				// (PostgresLiveDelivery): every sequence number at or below it is
+				// committed or will never appear, so a projector may checkpoint up to
+				// it without passing over an in-flight write. `current` scans now;
+				// `changes` follows the tracker, which lags the highest number by at
+				// most a poll interval. Without `live` (a step reads a committed
+				// token), the highest number, once.
+				head: Option.match(liveFrontier, {
 					onSome: (f) => ({
-						safeFrontier: SubscriptionRef.get(f.frontier),
-						safeFrontierChanges: SubscriptionRef.changes(f.frontier),
+						current: f.refresh.pipe(
+							Effect.mapError(
+								(e) => new PersistedStorageError({ message: describeSqlError(e), cause: e })
+							)
+						),
+						changes: SubscriptionRef.changes(f.frontier),
+					}),
+					onNone: () => ({
+						current: latestSequenceNumber,
+						changes: Stream.fromEffect(latestSequenceNumber),
 					}),
 				}),
 				readRange,
@@ -3020,7 +3008,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						})
 
 						// 1. Get the consistency fence
-						const maxSeq = yield* getLatestSequenceNumber
+						const maxSeq = yield* latestSequenceNumber
 
 						yield* Effect.logDebug("Captured sequence number", {
 							sequenceNumber: maxSeq,
@@ -3073,7 +3061,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							else bucket.push(entry)
 						}
 
-						/** A batch's rows, decoded exactly as `queryStream` decodes them
+						/** A batch's rows, decoded exactly as `queryDecoded` decodes them
 						 * (an undecodable row dies, as captureContext's unbatched reads
 						 * already do — it passes no `onUndecodable`). */
 						const decodeBatchRows = (
@@ -3106,7 +3094,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						for (const members of groups.values()) {
 							if (members.length === 1) {
 								const [key, filter] = members[0]!
-								streamEntries.push([key, yield* ownPositions(queryStream(filter, { upTo: sequencePosition(maxSeq) }))])
+								streamEntries.push([key, yield* ownPositions(queryDecoded(filter, { upTo: sequencePosition(maxSeq) }))])
 								continue
 							}
 							// Each member's own compiled condition, evaluated per row by
@@ -3191,30 +3179,6 @@ export const make = <Reg extends SealedEventRegistry>(
 					)
 				},
 
-				subscribeToLatestSequence: Effect.gen(function* () {
-					yield* Effect.logDebug("Creating subscription to latest sequence numbers")
-
-					const currentSequenceNumber = yield* getLatestSequenceNumber
-
-					// The notifications of this table's channel (`notifyChannelOf`),
-					// only their sequence numbers
-					const liveSequenceStream = Stream.fromPubSub(notificationPubSub).pipe(
-						Stream.map((n) => n.sequence_number),
-						Stream.tapError(Effect.logError),
-						Stream.mapError(
-							(e) =>
-								new PersistedStorageError({
-									cause: e,
-									message: "error in subscribeToLatestSequence",
-								})
-						)
-					)
-
-					// Without `live` nothing publishes: the head, once.
-					return live
-						? Stream.make(currentSequenceNumber).pipe(Stream.concat(liveSequenceStream))
-						: Stream.make(currentSequenceNumber)
-				}),
 			}
 		})
 	)

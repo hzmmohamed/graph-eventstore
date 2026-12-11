@@ -104,7 +104,7 @@ describe("addBacklink: read-time migration", () => {
 			Effect.gen(function* () {
 				const store = yield* seed
 				const filter = makeLineageEventFilter(registry, "TripObserved")
-				const queried = yield* (yield* store.queryStream(filter)).pipe(Stream.runCollect)
+				const queried = yield* (yield* store.query(filter)).pipe(Stream.runCollect)
 				const subscribed = yield* Effect.scoped(
 					Effect.flatMap(
 						store.subscribe(makeLineageEventFilter(registry, "TripObserved"), {
@@ -130,7 +130,7 @@ describe("addBacklink: read-time migration", () => {
 			Effect.gen(function* () {
 				const store = yield* seed
 				const count = (ids: ReadonlyArray<string>) =>
-					store.queryCount(
+					store.count(
 						makeLineageEventFilter(registry, "TripObserved", {
 							tracesTo: {
 								// Reachable directly and through the route (DR-06): any role.
@@ -343,7 +343,7 @@ describe("deprecate", () => {
 
 				const held = yield* store.getById(oldThing.id)
 				expect(held.payload).toEqual({ name: "legacy" })
-				expect(yield* store.queryCount(makeLineageEventFilter(registry, "OldThing"))).toBe(1)
+				expect(yield* store.count(makeLineageEventFilter(registry, "OldThing"))).toBe(1)
 			}).pipe(Effect.provide(layer(registry)))
 		)
 	)

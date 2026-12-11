@@ -212,7 +212,7 @@ const reference = (rule: JsonLogicValue): ReadonlyArray<Label> =>
 
 const sorted = (ls: ReadonlyArray<string>) => [...ls].sort()
 
-/** Appends the table, then answers each rule through the store's `queryStream`. */
+/** Appends the table, then answers each rule through the store's `query`. */
 const throughStore = (rules: ReadonlyArray<JsonLogicValue>) =>
 	Effect.gen(function* () {
 		const store = yield* EventStore
@@ -230,7 +230,7 @@ const throughStore = (rules: ReadonlyArray<JsonLogicValue>) =>
 		const answers: Array<ReadonlyArray<string>> = []
 		for (const rule of rules) {
 			const filter = makeLineageEventFilter(registry, "Row", { payload: rule as never })
-			const nodes = yield* store.queryStream(filter).pipe(Effect.flatMap(Stream.runCollect))
+			const nodes = yield* store.query(filter).pipe(Effect.flatMap(Stream.runCollect))
 			answers.push(sorted(Array.from(nodes, (node) => labelOf.get(String(node.id))!)))
 		}
 		return answers

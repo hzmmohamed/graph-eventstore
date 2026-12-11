@@ -200,7 +200,7 @@ describe("CommandBuilder - what execute returns (T32)", () => {
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const sequenced = yield* Sequenced
-				const before = yield* sequenced.getLatestSequenceNumber
+				const before = yield* sequenced.head.current
 				const cmd = registry
 					.defineCommand("SneaksAProject", { version: "1.0.0" })
 					.withInput(S.Struct({}))
@@ -229,7 +229,7 @@ describe("CommandBuilder - what execute returns (T32)", () => {
 					tags: ["Project"],
 					emits: ["Organization"],
 				})
-				expect(yield* sequenced.getLatestSequenceNumber).toBe(before)
+				expect(yield* sequenced.head.current).toBe(before)
 			})
 		)
 	)
@@ -320,7 +320,7 @@ describe("CommandBuilder - execution (T34)", () => {
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const sequenced = yield* Sequenced
-				const before = yield* sequenced.getLatestSequenceNumber
+				const before = yield* sequenced.head.current
 				const cmd = registry
 					.defineCommand("Rejected", {})
 					.withInput(S.Struct({}))
@@ -339,7 +339,7 @@ describe("CommandBuilder - execution (T34)", () => {
 						{ requirementName: "closed", errorTypeName: "ClosedError", message: "Closed refused." },
 					],
 				})
-				expect(yield* sequenced.getLatestSequenceNumber).toBe(before)
+				expect(yield* sequenced.head.current).toBe(before)
 			})
 		)
 

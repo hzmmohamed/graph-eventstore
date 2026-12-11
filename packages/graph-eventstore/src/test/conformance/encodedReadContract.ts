@@ -14,8 +14,8 @@ import type { LineageEventFilter } from "../../LineageEventFilter.js"
 import type { ConformanceStore } from "./store.js"
 
 /**
- * `queryEncodedStream`, the same in every store: for the same filters and
- * bounds it returns the same events in the same order as `queryStream`, each
+ * `query` with `decode: false`, the same in every store: for the same filters and
+ * bounds it returns the same events in the same order as `query`, each
  * with the payload exactly as stored (the encoded form) and the same metadata,
  * and it never runs the payload's decode.
  */
@@ -104,13 +104,13 @@ const bothReads = (
 		const store = yield* EventStore
 		const live = Array.from(
 			yield* store
-				.queryStream(or(...filters), bounds as QueryBounds)
+				.query(or(...filters), bounds as QueryBounds)
 				.pipe(Effect.flatMap(Stream.runCollect))
 		)
 		const before = decodes.count
 		const encoded = Array.from(
 			yield* store
-				.queryEncodedStream(or(...filters), bounds as QueryBounds)
+				.query(or(...filters), { ...(bounds as QueryBounds), decode: false })
 				.pipe(Effect.flatMap(Stream.runCollect))
 		)
 		return { live, encoded, decodesDuringEncodedRead: decodes.count - before }
@@ -118,7 +118,7 @@ const bothReads = (
 
 export const describeEncodedReadContract = (subject: ConformanceStore) =>
 	describe(`${subject.name}: encoded read`, () => {
-		it.effect("returns queryStream's events, in its order, for the same filters", () =>
+		it.effect("returns query's events, in its order, for the same filters", () =>
 			Effect.gen(function* () {
 				const { n1, items } = yield* seed
 				const cases: ReadonlyArray<ReadonlyArray<LineageEventFilter<Reg>>> = [
@@ -153,7 +153,7 @@ export const describeEncodedReadContract = (subject: ConformanceStore) =>
 			}).pipe(Effect.provide(subject.layer(encodedRegistry)))
 		)
 
-		it.effect("returns each payload as stored, with queryStream's metadata, decoding none", () =>
+		it.effect("returns each payload as stored, with query's metadata, decoding none", () =>
 			Effect.gen(function* () {
 				const { n1 } = yield* seed
 				const { live, encoded, decodesDuringEncodedRead } = yield* bothReads([
@@ -196,7 +196,7 @@ export const describeEncodedReadContract = (subject: ConformanceStore) =>
 			}).pipe(Effect.provide(subject.layer(encodedRegistry)))
 		)
 
-		it.effect.skipIf(!subject.capabilities.sequenced)("honours queryStream's sequence bounds", () =>
+		it.effect.skipIf(!subject.capabilities.sequenced)("honours query's sequence bounds", () =>
 			Effect.gen(function* () {
 				yield* seed
 				const all = [makeLineageEventFilter(encodedRegistry, "Item")]

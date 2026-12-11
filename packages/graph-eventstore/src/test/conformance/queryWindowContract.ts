@@ -20,7 +20,7 @@ const T0 = 1_700_000_000_000
 
 export const describeQueryWindowContract = (subject: ConformanceStore) =>
 	describe(`${subject.name}: query window`, () => {
-		it.effect("queryStream and queryCount honour a half-open occurredAt window", () =>
+		it.effect("query and count honour a half-open occurredAt window", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				yield* Effect.forEach([0, 1, 2, 3], (n) =>
@@ -36,12 +36,12 @@ export const describeQueryWindowContract = (subject: ConformanceStore) =>
 				const filter = makeLineageEventFilter(windowRegistry, "Tick", {
 					occurredAt: { from: at(T0 + 1_000), to: at(T0 + 3_000) },
 				})
-				const got = yield* store.queryStream(filter).pipe(
+				const got = yield* store.query(filter).pipe(
 					Effect.flatMap(Stream.runCollect),
 					Effect.map((xs) => Array.from(xs))
 				)
 				expect(got.map((e) => (e.payload as { n: number }).n)).toEqual([1, 2])
-				expect(yield* store.queryCount(filter)).toBe(2)
+				expect(yield* store.count(filter)).toBe(2)
 			}).pipe(Effect.provide(subject.layer(windowRegistry)))
 		)
 	})

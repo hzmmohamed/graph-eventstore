@@ -149,7 +149,7 @@ describe("Requirements are queries (Q04)", () => {
 			// A store whose live reads die: the command reads only its context.
 			const contextOnly = {
 				...store,
-				queryStream: () => Effect.die(new Error("a requirement read the live store")),
+				query: () => Effect.die(new Error("a requirement read the live store")),
 			} as typeof store
 			const second = yield* commands.commands.LoanBook.execute({ book, member: tom }).pipe(
 				Effect.provideService(EventStore, contextOnly),

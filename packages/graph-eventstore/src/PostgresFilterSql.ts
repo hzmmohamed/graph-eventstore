@@ -1,6 +1,6 @@
 /**
  * The Postgres filter compiler (T23): one WHERE clause for a filter
- * expression, used by `queryStream`, `queryCount`, the conflict check and
+ * expression, used by `query`, `count`, the conflict check and
  * `captureContext`, so a read and the check of what it read select the same
  * events. It follows the reference semantics of `filterMatcher` (contract
  * rule 3): `or` is `OR`, `and` is `AND`, and each leaf is its own tag,

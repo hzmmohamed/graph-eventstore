@@ -165,7 +165,7 @@ const sortById = (events: ReadonlyArray<StoredEvent>): ReadonlyArray<StoredEvent
 const snapshot = (registry: SealedEventRegistry) =>
 	Effect.gen(function* () {
 		const store = yield* EventStore
-		const stream = yield* store.queryStream(tagFilter(registry, Object.keys(registry.events)))
+		const stream = yield* store.query(tagFilter(registry, Object.keys(registry.events)))
 		const nodes = yield* Stream.runCollect(stream)
 		return sortById(
 			Array.from(nodes, (node) => ({
@@ -649,9 +649,9 @@ interface Answer {
 const answer = (expr: Expr, full: boolean, until: string | undefined) =>
 	Effect.gen(function* () {
 		const store = yield* EventStore
-		const read = Array.from(yield* Stream.runCollect(yield* store.queryStream(expr)), (node) => String(node.id)).sort()
+		const read = Array.from(yield* Stream.runCollect(yield* store.query(expr)), (node) => String(node.id)).sort()
 		if (!full) return { read } satisfies Answer
-		const count = yield* store.queryCount(expr)
+		const count = yield* store.count(expr)
 		const subscribed =
 			until === undefined
 				? []
@@ -707,7 +707,7 @@ const identities = (a: Expr, b: Expr, c: Expr): ReadonlyArray<{ readonly name: s
  * - `"algebra"`: for three expressions `a`, `b`, `c` and each of `or`, `and`:
  *   `op(a, b)` reads as `op(b, a)`; `op(a, op(b, c))` as `op(op(a, b), c)`
  *   and as `op(a, b, c)`; `op(a, a)` as `a`.
- * - `"agreement"`: each expression's `queryStream` ids, `queryCount` and
+ * - `"agreement"`: each expression's `query` ids, `count` and
  *   `subscribe` ids (up to the last held event) are exactly what
  *   `filterMatcher` selects from the plan's events — on a SQL store, its
  *   filter compiler agrees with the reference.
@@ -1088,7 +1088,7 @@ const backlinkIds = (value: unknown): ReadonlyArray<string> =>
  * A history written under registry revision n reads under n+1: the plan
  * resolved under `before` (ids, encoded payloads and backlinks as a build of
  * revision n writes them) is stored with `insertReplicatedEvent` in a fresh
- * store of `after`, in plan order. Then `queryStream` and `subscribe` under
+ * store of `after`, in plan order. Then `query` and `subscribe` under
  * `after` each give every event, every payload decoding, the stored bytes and
  * closures as written; and every backlink of the current view
  * (`immediateBacklinkIds`, the keys `addBacklink` added derived at read time)
@@ -1158,13 +1158,13 @@ export const evolution = <R>(
 					return yield* violation(`storing event ${i} (${event.tag}) as revision n wrote it failed: ${describeFailure(result.failure)}`)
 				}
 			}
-			const read = yield* store.queryStream(filter).pipe(
+			const read = yield* store.query(filter).pipe(
 				Effect.flatMap(Stream.runCollect),
 				Effect.mapError((e) => violation(`reading under revision n+1 failed: ${describeFailure(e)}`))
 			)
 			const diff = differ(yield* snapshot(after), want)
 			if (diff !== undefined) return yield* violation(`the stored events changed: ${diff}`)
-			const migrated = yield* check("queryStream", Array.from(read) as unknown as ReadonlyArray<Node>)
+			const migrated = yield* check("query", Array.from(read) as unknown as ReadonlyArray<Node>)
 			const until = history.events[history.events.length - 1]?.id
 			if (until !== undefined) {
 				const delivered = yield* Effect.scoped(

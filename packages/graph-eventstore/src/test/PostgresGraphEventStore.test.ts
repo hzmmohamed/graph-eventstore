@@ -114,7 +114,7 @@ describePg("PostgresGraphEventStore Integration Tests", () => {
 				const filter = makeLineageEventFilter(stressRegistry, "Project", {
 					tracesTo: { Organization: [orgId] },
 				})
-				const stream = yield* store.queryStream(filter)
+				const stream = yield* store.query(filter)
 				const results = yield* stream.pipe(Stream.runCollect)
 				expect(results.length).toBe(1)
 			})
@@ -142,7 +142,7 @@ const countingStatements = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 describePg("reads run their statement once (T05)", () => {
 	it.layer(MainTestLayer)((it) =>
-		it.effect("queryStream and queryCount execute one statement each", () =>
+		it.effect("query and count execute one statement each", () =>
 			Effect.gen(function* () {
 				yield* truncate
 				const store = yield* EventStore
@@ -158,12 +158,12 @@ describePg("reads run their statement once (T05)", () => {
 				const filter = makeLineageEventFilter(stressRegistry, "Project", { tracesTo: {} })
 
 				const streamed = yield* countingStatements(
-					Effect.flatMap(store.queryStream(filter), Stream.runCollect)
+					Effect.flatMap(store.query(filter), Stream.runCollect)
 				)
 				expect(streamed.result.length).toBe(1)
 				expect(streamed.executed).toHaveLength(1)
 
-				const counted = yield* countingStatements(store.queryCount(filter))
+				const counted = yield* countingStatements(store.count(filter))
 				expect(counted.result).toBe(1)
 				expect(counted.executed).toHaveLength(1)
 			})
@@ -221,7 +221,7 @@ describePg("PostgresGraphEventStore Performance", () => {
 				const filter = makeLineageEventFilter(stressRegistry, "Validation", {
 					tracesTo: {},
 				})
-				const stream = yield* store.queryStream(filter)
+				const stream = yield* store.query(filter)
 				const allValidations = yield* stream.pipe(Stream.runCollect)
 				expect(allValidations.length).toBe(TOTAL_CHAINS)
 			}))
@@ -329,7 +329,7 @@ describePg("PostgresGraphEventStore concurrency", () => {
 	)
 })
 
-// T23: `subscribe` matches what is stored, as `queryStream` does: a payload
+// T23: `subscribe` matches what is stored, as `query` does: a payload
 // predicate sees the stored (encoded) payload, not the decoded one.
 const casedRegistry = new EventRegistry()
 	.add("Code", {
@@ -351,7 +351,7 @@ const casedRegistry = new EventRegistry()
 	.seal()
 
 describePg("subscribe matches the stored payload", () => {
-	it.live("an event selected by queryStream is delivered by subscribe", () =>
+	it.live("an event selected by query is delivered by subscribe", () =>
 		Effect.gen(function* () {
 			const store = yield* EventStore
 			const append = (code: string) =>
@@ -365,7 +365,7 @@ describePg("subscribe matches the stored payload", () => {
 				payload: { "==": [{ var: "code" }, "abc"] },
 			})
 			const read = Array.from(
-				yield* store.queryStream(filter).pipe(Effect.flatMap(Stream.runCollect))
+				yield* store.query(filter).pipe(Effect.flatMap(Stream.runCollect))
 			).map((e) => e.payload.code)
 			expect(read).toEqual(["ABC"])
 			const stream = yield* store.subscribe(filter)
@@ -648,7 +648,6 @@ describePg("live: false", () => {
 				const store = Context.get(context, EventStore)
 				const sequenced = Context.get(context, Sequenced)
 				expect(yield* listenSessions).toBe(before)
-				expect(sequenced.safeFrontier).toBeUndefined()
 
 				const appended = yield* store.append(
 					DraftEventChain.create(stressRegistry).add("org", {
@@ -657,7 +656,7 @@ describePg("live: false", () => {
 						backlinks: {},
 					})
 				)
-				const head = yield* sequenced.getLatestSequenceNumber
+				const head = yield* sequenced.head.current
 				const readRange = sequenced.readRange
 				if (readRange === undefined) return yield* Effect.die("the Postgres store reads ranges")
 				const range = yield* readRange({
@@ -669,7 +668,7 @@ describePg("live: false", () => {
 				expect(range.items.map((i) => i.item.sequenceNumber)).toEqual([head])
 				expect(appended.namedIds.org).toBeDefined()
 
-				const latest = yield* sequenced.subscribeToLatestSequence
+				const latest = sequenced.head.changes
 				expect(yield* Stream.runCollect(latest)).toEqual([head])
 
 				const subscribed = yield* Effect.exit(
@@ -736,8 +735,8 @@ describePg("readRange per tag", () => {
 							occurredAt: at(4),
 						}))
 				)
-				const after = (yield* sequenced.getLatestSequenceNumber) - 4
-				const next = yield* sequenced.getLatestSequenceNumber
+				const after = (yield* sequenced.head.current) - 4
+				const next = yield* sequenced.head.current
 				const read = (limit: number) =>
 					readRange({ after, upTo: next, tags: ["Project", "Organization"], limit })
 				const all = yield* read(10)
@@ -798,7 +797,7 @@ describePg("Postgres smaller defects (T08)", () => {
 						orgs: makeLineageEventFilter(stressRegistry, "Organization", { tracesTo: {} }),
 					})
 				)
-				const head = yield* Effect.flip(store.getLatestSequenceNumber)
+				const head = yield* Effect.flip(store.head.current)
 				yield* sql.unsafe(`ALTER TABLE "${table}_gone" RENAME TO "${table}"`)
 				expect(capture._tag).toBe("PersistedStorageError")
 				expect(capture.message).toContain(table)

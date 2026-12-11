@@ -471,7 +471,7 @@ export const make = Effect.gen(function* () {
 				})
 
 				// Get the latest sequence number after insertion
-				const serverSeq = yield* sequenced.getLatestSequenceNumber
+				const serverSeq = yield* sequenced.head.current
 
 				return {
 					chainId: chain.chainId,
@@ -806,7 +806,7 @@ export const make = Effect.gen(function* () {
 			// TS limitation, confirmed by removing the cast (TS2345, then TS2352 for
 			// a direct `as`): `filters` is built at runtime from the wire request
 			// (any registry, any tag, any JsonLogic predicate), but
-			// `queryCount`/`queryStream` each infer their own `Reg`/`T` per call
+			// `count`/`query` each infer their own `Reg`/`T` per call
 			// from a statically-known filter array — there is no `Reg` this dynamic
 			// construction can name. Same "registry generic narrowing requires
 			// cast" family the store clients already carry (takes 2/3): "Types of
@@ -817,12 +817,12 @@ export const make = Effect.gen(function* () {
 
 			// 3. Count matching events
 			const totalCount = yield* eventStore
-				.queryCount(or(...(filters as unknown as AnyLineageFilters)), bounds)
+				.count(or(...(filters as unknown as AnyLineageFilters)), bounds)
 				.pipe(
 					Effect.catch(
 						(e) =>
 							new PersistedStorageError({
-								message: `queryCount failed for tags=[${filterTags.join(", ")}]: ${String(e)}`,
+								message: `count failed for tags=[${filterTags.join(", ")}]: ${String(e)}`,
 								cause: e,
 							})
 					)
@@ -830,12 +830,12 @@ export const make = Effect.gen(function* () {
 
 			// 4. Stream matching events up to limit
 			const stream = yield* eventStore
-				.queryStream(or(...(filters as unknown as AnyLineageFilters)), bounds)
+				.query(or(...(filters as unknown as AnyLineageFilters)), bounds)
 				.pipe(
 					Effect.catch(
 						(e) =>
 							new PersistedStorageError({
-								message: `queryStream failed for tags=[${filterTags.join(", ")}]: ${String(e)}`,
+								message: `query failed for tags=[${filterTags.join(", ")}]: ${String(e)}`,
 								cause: e,
 							})
 					)

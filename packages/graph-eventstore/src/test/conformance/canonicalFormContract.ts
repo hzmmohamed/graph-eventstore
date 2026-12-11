@@ -48,7 +48,7 @@ export const describeCanonicalFormContract = (subject: ConformanceStore) =>
 			self.pipe(Effect.provideServiceEffect(EventStoreReader, EventStore), Effect.provide(subject.layer(registry)))
 
 		const count = (tag: "Named" | "Revised") =>
-			Effect.flatMap(EventStore, (store) => store.queryCount(makeLineageEventFilter(registry, tag)))
+			Effect.flatMap(EventStore, (store) => store.count(makeLineageEventFilter(registry, tag)))
 
 		describe("append", () => {
 			it.effect("NFC-normalises payload strings before hashing and storing", () =>
@@ -152,7 +152,7 @@ export const describeCanonicalFormContract = (subject: ConformanceStore) =>
 						// Read back as stored: rev 3 is newer than this registry
 						// knows, so a decoding read reports it (NEWER_REVISION).
 						const [node] = yield* store
-							.queryEncodedStream(makeLineageEventFilter(registry, "Named"))
+							.query(makeLineageEventFilter(registry, "Named"), { decode: false })
 							.pipe(Effect.flatMap(Stream.runCollect))
 						expect(node?.rev).toBe(3)
 					})

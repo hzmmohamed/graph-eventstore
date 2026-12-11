@@ -153,7 +153,7 @@ for (const subject of stores) {
 			Effect.gen(function* () {
 				const store = yield* insertOld
 				const [read] = yield* store
-					.queryStream(makeLineageEventFilter(registry, "ThingCreated"))
+					.query(makeLineageEventFilter(registry, "ThingCreated"))
 					.pipe(Effect.flatMap(Stream.runCollect))
 				const byId = yield* store.getById(oldId)
 				const upcast = { ...old.payload, area: { _tag: "LegacyCity", city: "Cairo" } }

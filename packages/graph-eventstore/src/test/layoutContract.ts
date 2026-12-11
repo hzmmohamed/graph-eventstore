@@ -91,7 +91,7 @@ export const describeLayoutContract = (name: string, options: LayoutContractOpti
 
 	const countThings = Effect.gen(function* () {
 		const store = yield* EventStore
-		return yield* store.queryCount(makeLineageEventFilter(layoutRegistry, "Thing"))
+		return yield* store.count(makeLineageEventFilter(layoutRegistry, "Thing"))
 	})
 
 	const withDb = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>

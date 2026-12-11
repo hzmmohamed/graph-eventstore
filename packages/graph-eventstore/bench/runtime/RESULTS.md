@@ -46,7 +46,7 @@ Numbers are medians of 3 runs unless marked ¹ (one run). Each cell shows the bu
   it. Memory keeps nothing, so its cold query is the first one after seeding a new instance.
 - **Start-up**: from building the store layer to the end of the first read (the latest sequence number, then the
   lineage query), over a file (SQLite) or database (Postgres) already holding N events. Memory keeps nothing, so
-  its start-up loads a snapshot of N events (read with `queryEncodedStream`) through `insertReplicatedEvent`,
+  its start-up loads a snapshot of N events (read with `query` with `decode: false`) through `insertReplicatedEvent`,
   the store's way of taking in existing events, then reads.
 - **Bundle**: each `exports` path's `dist` entry bundled by esbuild (minified, ESM, Node), gzipped. *own*
   keeps `effect` and every dependency external; *with deps* bundles the dependencies too (only `effect`

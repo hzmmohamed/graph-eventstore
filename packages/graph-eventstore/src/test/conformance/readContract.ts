@@ -68,7 +68,7 @@ const describeReadOrder = (subject: ConformanceStore) =>
 						}))
 				)
 				const events = yield* store
-					.queryStream(
+					.query(
 						or(
 							makeLineageEventFilter(libraryRegistry, "BookLoaned"),
 							makeLineageEventFilter(libraryRegistry, "BookAdded")
@@ -86,14 +86,14 @@ const describeStoredRows = (subject: ConformanceStore) =>
 	describe.skipIf(!subject.capabilities.syncInbox)(`${subject.name}: stored rows`, () => {
 		// Rule 4: every read decodes through the registry.
 		itEffectUnless(subject, "B10")(
-			"a payload stored in an older shape is read upcast, by queryStream and getById (B10)",
+			"a payload stored in an older shape is read upcast, by query and getById (B10)",
 			() =>
 				Effect.gen(function* () {
 					const store = yield* EventStore
 					const old = stored("Thing", { name: "kept" }, {})
 					yield* store.insertReplicatedEvent(old)
 					const events = yield* store
-						.queryStream(makeLineageEventFilter(revisedRegistry, "Thing"))
+						.query(makeLineageEventFilter(revisedRegistry, "Thing"))
 						.pipe(Effect.flatMap(Stream.runCollect))
 					const byId = yield* store.getById(old.id)
 					expect([...Array.from(events).map((e) => e.payload), byId.payload]).toEqual([
@@ -115,7 +115,7 @@ const describeStoredRows = (subject: ConformanceStore) =>
 					yield* store.insertReplicatedEvent(good)
 					const reports: Array<UndecodableEvent> = []
 					const events = yield* store
-						.queryStream(makeLineageEventFilter(revisedRegistry, "Thing"), undefined, {
+						.query(makeLineageEventFilter(revisedRegistry, "Thing"), {
 							onUndecodable: (e) => Effect.sync(() => void reports.push(e)),
 						})
 						.pipe(Effect.flatMap(Stream.runCollect))
@@ -162,7 +162,7 @@ const describeStoredRows = (subject: ConformanceStore) =>
 					yield* store.insertReplicatedEvent(good)
 					const reports: Array<UndecodableEvent> = []
 					const events = yield* store
-						.queryStream(makeLineageEventFilter(revisedRegistry, "Thing"), undefined, {
+						.query(makeLineageEventFilter(revisedRegistry, "Thing"), {
 							onUndecodable: (e) => Effect.sync(() => void reports.push(e)),
 						})
 						.pipe(Effect.flatMap(Stream.runCollect))
@@ -182,7 +182,7 @@ const describeStoredRows = (subject: ConformanceStore) =>
 					const bad = stored("Thing", { name: 42 }, {})
 					yield* store.insertReplicatedEvent(bad)
 					const read = yield* store
-						.queryStream(makeLineageEventFilter(revisedRegistry, "Thing"))
+						.query(makeLineageEventFilter(revisedRegistry, "Thing"))
 						.pipe(Effect.flatMap(Stream.runCollect), Effect.exit)
 					const byId = yield* store.getById(bad.id).pipe(Effect.exit)
 					expect([defectOf(read), defectOf(byId)]).toEqual([

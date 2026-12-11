@@ -3,7 +3,7 @@
  * expressions (leaves with tag, payload predicate, window, ids and lineage,
  * role paths through a union backlink included, under `or` and `and`). The
  * reference is `filterMatcher` over a model of the stored events; every
- * store's `queryStream` and `queryCount` must select exactly what it selects.
+ * store's `query` and `count` must select exactly what it selects.
  * Memory and SQLite always run; Postgres when `GES_PG_URL` is set.
  *
  * `GES_DIFF_SEEDS` (default 5) datasets × `GES_DIFF_EXPRESSIONS` (default 40)
@@ -238,11 +238,11 @@ const differential = (layer: () => Layer.Layer<EventStore, unknown>) =>
 					const matches = filterMatcher(expr)
 					const expected = stored.filter((e) => matches(e)).map((e) => e.id).sort()
 					const read = Array.from(
-						yield* store.queryStream(expr).pipe(Effect.flatMap(Stream.runCollect))
+						yield* store.query(expr).pipe(Effect.flatMap(Stream.runCollect))
 					)
 						.map((e) => String(e.id))
 						.sort()
-					const count = yield* store.queryCount(expr)
+					const count = yield* store.count(expr)
 					const context = { seed, expression: i, expr: describeExpr(expr) }
 					expect({ ...context, ids: read }).toEqual({ ...context, ids: expected })
 					expect({ ...context, count }).toEqual({ ...context, count: expected.length })

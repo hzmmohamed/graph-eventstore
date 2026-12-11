@@ -458,7 +458,7 @@ export const make = <const Id extends string = string>(
 			yield* setPhase("setup")
 			const outcome = yield* installSetup
 			const replayUntil = outcome.replay
-				? Option.some(yield* sequenced.safeFrontier ?? sequenced.getLatestSequenceNumber)
+				? Option.some(yield* sequenced.head.current)
 				: Option.none<number>()
 			yield* SubscriptionRef.set(statusRef, {
 				phase: outcome.replay ? "replaying" : "live",
@@ -778,7 +778,8 @@ export const make = <const Id extends string = string>(
 			const store = yield* EventStoreReader
 			const unreadable = yield* Ref.make<ReadonlyArray<UndecodableEvent>>([])
 			const events = yield* store
-				.queryStream(or(...filters), sequenceRange({ after: from, upTo: to }), {
+				.query(or(...filters), {
+					...sequenceRange({ after: from, upTo: to }),
 					onUndecodable: (undecodable) => Ref.update(unreadable, Arr.append(undecodable)),
 				})
 				.pipe(ownPositions, Effect.flatMap(Stream.runCollect))
@@ -793,7 +794,7 @@ export const make = <const Id extends string = string>(
 			const store = yield* EventStoreReader
 			const sequenced = yield* Sequenced
 			const tenure = yield* openTenure
-			const head = yield* sequenced.safeFrontier ?? sequenced.getLatestSequenceNumber
+			const head = yield* sequenced.head.current
 			const events = yield* backlog(yield* tenure.checkpoint, head)
 			yield* Effect.forEach(Arr.chunksOf(events, batchSize), tenure.process, { discard: true })
 			const checkpoint = yield* tenure.checkpoint
@@ -812,10 +813,10 @@ export const make = <const Id extends string = string>(
 		Effect.gen(function* () {
 			const store = yield* EventStoreReader
 			const sequenced = yield* Sequenced
-			const frontier = yield* sequenced.safeFrontier ?? sequenced.getLatestSequenceNumber
+			const frontier = yield* sequenced.head.current
 			const checkpoint = yield* tenure.checkpoint
 			if (frontier <= checkpoint) return
-			const pending = yield* ownPositions(store.queryCount(or(...filters), sequenceRange({ after: checkpoint, upTo: frontier })))
+			const pending = yield* ownPositions(store.count(or(...filters), sequenceRange({ after: checkpoint, upTo: frontier })))
 			if (pending > 0) return
 			yield* Undecodable.warnUnregistered(sequenced, projectorName, checkpoint, frontier)
 			yield* tenure.advanceTo(frontier)
@@ -889,7 +890,7 @@ export const make = <const Id extends string = string>(
 	 * a cursor instead of a subscription and a queue. Take `(cursor, position]`
 	 * from the window or the database, process it, move the cursor to the
 	 * take's `upTo`. When caught up, the checkpoint follows the cursor at most
-	 * once per `idleTick` (the idle advance, without `queryCount`).
+	 * once per `idleTick` (the idle advance, without `count`).
 	 */
 	const runLeasedOnFeed = (feed: Context.Service.Shape<typeof Feed.EventFeed>) =>
 		Effect.scoped(
@@ -1137,7 +1138,7 @@ export const make = <const Id extends string = string>(
 			const store = yield* EventStoreReader
 			const sequenced = yield* Sequenced
 			const checkpoint = yield* getCheckpoint
-			return (yield* sequenced.getLatestSequenceNumber) - checkpoint
+			return (yield* sequenced.head.current) - checkpoint
 		}),
 		checkpointStream: Stream.concat(Stream.make(null), Stream.fromQueue(cpMailbox)),
 		openTenure,

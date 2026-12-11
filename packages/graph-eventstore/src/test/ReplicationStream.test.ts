@@ -413,7 +413,7 @@ describe("convergence", () => {
 			const stateLayer = Layer.effect(StreamStateStore, makeMemoryStreamStateStore)
 			const localTerminals = Effect.gen(function* () {
 				const store = yield* EventStore
-				return yield* store.queryCount(makeLineageEventFilter(registry, "TerminalDocumented"))
+				return yield* store.count(makeLineageEventFilter(registry, "TerminalDocumented"))
 			})
 
 			const outcome = yield* Effect.gen(function* () {

@@ -1,7 +1,7 @@
 /**
  * The SQLite filter compiler (T23, SQLite half): role paths on the stored
  * `backlink_paths` (layout 4), the migration that adds and back-fills them,
- * and a differential test of `queryStream`, `queryCount` and the reference
+ * and a differential test of `query`, `count` and the reference
  * matcher (`filterMatcher`) against the memory store over random events and
  * random filter expressions.
  */
@@ -84,7 +84,7 @@ const sqliteLayer = (options?: { readonly maxBoundParameters?: number }) =>
 const namesOf = (filter: FilterExpr<Reg>) =>
 	Effect.gen(function* () {
 		const store = yield* EventStore
-		const events = yield* store.queryStream(filter).pipe(Effect.flatMap(Stream.runCollect))
+		const events = yield* store.query(filter).pipe(Effect.flatMap(Stream.runCollect))
 		return Array.from(events).map((e) => (e.payload as { name: string }).name)
 	})
 
@@ -341,12 +341,12 @@ const toFilter = (
 	}) as FilterExpr<Reg>
 }
 
-/** What a store answers for each filter: the names `queryStream` returns, in order, and `queryCount`. */
+/** What a store answers for each filter: the names `query` returns, in order, and `count`. */
 const answers = (filters: ReadonlyArray<FilterExpr<Reg>>) =>
 	Effect.forEach(filters, (filter) =>
 		Effect.gen(function* () {
 			const store = yield* EventStore
-			return { names: yield* namesOf(filter), count: yield* store.queryCount(filter) }
+			return { names: yield* namesOf(filter), count: yield* store.count(filter) }
 		})
 	)
 
@@ -378,7 +378,7 @@ const referenceAnswers = (filters: ReadonlyArray<FilterExpr<Reg>>) =>
 	})
 
 describe("SQLite filter compiler: differential (T23)", () => {
-	it("queryStream and queryCount answer as the memory store and the reference matcher", async () => {
+	it("query and count answer as the memory store and the reference matcher", async () => {
 		await fc.assert(
 			fc.asyncProperty(planArbitrary, fc.array(exprArbitrary, { minLength: 1, maxLength: 12 }), async (plan, specs) => {
 				const memory = await Effect.runPromise(

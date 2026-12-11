@@ -128,7 +128,7 @@ export const buildLiveEventNode = <
 }
 
 /**
- * The stored form of one raw record, for `queryEncodedStream`: no payload
+ * The stored form of one raw record, for `query` with `decode: false`: no payload
  * decode, no ghosts, no backlink derivation. Every store maps its row to a
  * {@link RawEventRecord} first, as for {@link buildLiveEventNode}.
  */

@@ -99,14 +99,17 @@ export {
 export type {
 	AppendResult,
 	EncodedEventNode,
+	EncodedQueryOptions,
 	GetById,
 	OnUndecodable,
-	ReadOptions,
+	QueryOptions,
+	Unbounded,
 	UndecodableReason,
 } from "./EventStore.js"
 export * from "./StoreErrors.js"
 export { Prunable, Sequenced } from "./StoreCapabilities.js"
 export type {
+	Head,
 	RangeItem,
 	RangeRead,
 	RangeReadOptions,

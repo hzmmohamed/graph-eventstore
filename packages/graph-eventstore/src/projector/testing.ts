@@ -277,7 +277,7 @@ export const withOldProjector = <A, E, R>(
 		const lastOwn = Effect.provide(
 			Effect.flatMap(EventStoreReader, (reader) =>
 				reader
-					.queryStream(
+					.query(
 						or(
 							...Arr.map(projector.eventTags, (tag) =>
 								makeLineageEventFilter(reader.registry, tag, { tracesTo: {} })

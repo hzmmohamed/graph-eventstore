@@ -79,7 +79,7 @@ const append = (
 
 const head = (store: StoreContext) =>
 	Effect.provide(
-		Effect.flatMap(Sequenced, (s) => s.getLatestSequenceNumber),
+		Effect.flatMap(Sequenced, (s) => s.head.current),
 		store
 	)
 
@@ -161,7 +161,7 @@ const slowHead = (store: StoreContext, delay: Duration.Duration): StoreContext =
 	const sequenced = Context.get(store, Sequenced)
 	return Context.add(store, Sequenced, {
 		...sequenced,
-		getLatestSequenceNumber: Effect.delay(sequenced.getLatestSequenceNumber, delay),
+		head: { ...sequenced.head, current: Effect.delay(sequenced.head.current, delay) },
 	})
 }
 

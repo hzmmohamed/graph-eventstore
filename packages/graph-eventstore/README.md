@@ -144,7 +144,7 @@ const filter = makeLineageEventFilter(registry, "BookLoaned", {
 	tracesTo: { BookAdded: [namedIds.book] },
 })
 
-const loans = yield * store.queryStream(filter).pipe(Effect.flatMap(Stream.runCollect))
+const loans = yield * store.query(filter).pipe(Effect.flatMap(Stream.runCollect))
 ```
 
 This returns every `BookLoaned` event whose backlinks trace back (directly
@@ -195,7 +195,7 @@ const history = Filter.tag(registry, ["BookLoaned", "BookReturned"], {
   `makeLineageEventFilter` refuses a bare list there. Until the SQL filter
   compilers land, SQLite and Postgres match a role path as `anyRole` (a
   superset).
-- **No `not`.** Absence is an answer (`queryCount` is 0), not a filter.
+- **No `not`.** Absence is an answer (`count` is 0), not a filter.
 - **A predicate that throws fails the read**; it is never taken as "no match".
 - `filterMatcher(expr)` is the reference semantics every store follows.
 

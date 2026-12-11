@@ -66,18 +66,23 @@ export const describeDeliveryContract = (subject: ConformanceStore) =>
 						Effect.gen(function* () {
 							const store = yield* EventStore
 							const sequenced = yield* Sequenced
-							const numbers = yield* sequenced.subscribeToLatestSequence
+							const numbers = sequenced.head.changes
 							const seen: Array<number> = []
 							const collected = yield* Stream.runForEach(numbers, (n) =>
 								Effect.sync(() => void seen.push(n))
 							).pipe(Effect.forkScoped)
+							// The head comes first: the stream hears appends once it is there.
+							yield* Effect.sync(() => seen.length > 0).pipe(
+								Effect.repeat({ until: (done) => done, schedule: Schedule.spaced("10 millis") }),
+								Effect.timeout("3 seconds")
+							)
 							const held = stored("Ping", { n: 1 }, {})
 							yield* store.insertReplicatedEvent(held)
 							yield* store.insertReplicatedEvent(held) // already held: ignored
 							yield* store.append(ping(2)) // sentinel
 							// The numbers the two stored events hold.
 							const assigned = Array.from(
-								yield* store.queryEncodedStream(pings).pipe(Effect.flatMap(Stream.runCollect))
+								yield* store.query(pings, { decode: false }).pipe(Effect.flatMap(Stream.runCollect))
 							).map((e) => e.sequenceNumber)
 							// Wait until the sentinel's number has been announced.
 							yield* Effect.sync(() => seen.includes(assigned[1]!)).pipe(
@@ -85,8 +90,12 @@ export const describeDeliveryContract = (subject: ConformanceStore) =>
 								Effect.timeout("3 seconds")
 							)
 							yield* Fiber.interrupt(collected)
-							// Each assigned number once, in order; nothing else.
-							expect(seen.filter((n) => n > 0)).toEqual(assigned)
+							// Rising, ending at the sentinel, and never a number no event holds
+							// (a head may skip numbers, never name one that is not there).
+							const announced = seen.filter((n) => n > 0)
+							expect(announced.every((n) => assigned.includes(n))).toBe(true)
+							expect(announced).toEqual([...new Set(announced)].sort((a, b) => a - b))
+							expect(announced.at(-1)).toBe(assigned[1])
 						}).pipe(Effect.scoped, Effect.provide(subject.layer(pingRegistry)))
 				)
 			})
@@ -101,7 +110,7 @@ export const describeDeliveryContract = (subject: ConformanceStore) =>
 						const writer = yield* EventStoreWriter
 						yield* writer.append(ping(1))
 						const backlog = yield* reader
-							.queryStream(pings)
+							.query(pings)
 							.pipe(Effect.flatMap(Stream.runCollect))
 						const stream = yield* reader.subscribe(pings, { from: "now" })
 						yield* writer.append(ping(2))

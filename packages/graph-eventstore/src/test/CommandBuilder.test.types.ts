@@ -218,7 +218,7 @@ Requirement.make(registry, { name: "Facts", description: "", errorTypeName: "Fac
 					const org = yield* facts.follow(node.backlinks.org)
 					const orgId: string = org.id
 					// @ts-expect-error -- no query through the facts reader
-					void facts.queryStream
+					void facts.query
 					// @ts-expect-error -- no captureContext either
 					void facts.captureContext
 					return orgId
