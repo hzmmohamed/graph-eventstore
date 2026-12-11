@@ -472,6 +472,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** L · **depends on** T23; DR-02 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Review round 2:** Making `json-logic-effect` publishable moves to T47 (R2C-27); this todo keeps the semantics and the operator set.
+- **Done in PR45 (first half):** `packages/json-logic-effect/src/operators.ts`. The operator set is the SQL compilers' (`SUPPORTED_OPERATORS`: `and`, `or`, `!`, `==`, `===`, `!=`, `!==`, `>`, `>=`, `<`, `<=`, `in`, `var`); `TypedRulesLogic<T>` admits only those, in the compilers' shapes (a field on the left of a comparison; exactly two operands, so the three-operand `<`/`<=` is refused by the type, the compilers and the evaluator); `validateJsonLogic` refuses anything else in untyped input with `JsonLogicError` (exported, extends `Error`, catalogued), and `makeLineageEventFilter` runs it. The Postgres literal-key case is `jsonLogicToPostgresWhere(…, { literalKeys: true })`, passed by the Postgres store; keys are bound by default. Sample constants and the unreachable `date` branch deleted. Still open for PR51: one semantics for null, missing fields, numeric strings and dates in the three engines, and the conformance table test.
 
 #### T32. A command returns what it created (ids and a commit token)
 
