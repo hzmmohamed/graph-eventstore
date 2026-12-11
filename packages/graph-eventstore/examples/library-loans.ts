@@ -111,14 +111,14 @@ const program = Effect.gen(function* () {
 	// Mary borrows the book. `execute` returns what the command created: the
 	// chain's ids by name, and a commit token (`position`).
 	const marysLoan = yield* loanBookCmd
-		.execute({ book: namedIds.book, member: namedIds.mary }, undefined)
+		.execute({ book: namedIds.book, member: namedIds.mary })
 		.pipe(Effect.provideService(EventStore, store))
 
 	// Tom tries to borrow the same (still out) book — a genuinely different
 	// fact (a different member), so it is not deduplicated by content address;
 	// the "Book is available" precondition rejects it instead.
 	const secondAttempt = yield* loanBookCmd
-		.execute({ book: namedIds.book, member: namedIds.tom }, undefined)
+		.execute({ book: namedIds.book, member: namedIds.tom })
 		.pipe(Effect.provideService(EventStore, store))
 
 	console.log(

@@ -1,9 +1,10 @@
 import { MutableHashMap, Stream } from "effect"
 
 import { CommandBuilder } from "./CommandBuilder.js"
-import { PreconditionBuilder, UserScopedPreconditionBuilder } from "./DomainPrecondition.js"
+import { PreconditionBuilder } from "./DomainPrecondition.js"
 
 import type { CommandDefinition, CommandMetadata } from "./CommandBuilder.js"
+import type { DraftEventChain } from "./DraftEventChain.js"
 import type { PreconditionOutcome } from "./DomainPrecondition.js"
 import type { EmittableTag, SealedEventRegistry } from "./EventRegistry.js"
 import type { EventStoreReader } from "./GraphEventStoreClient.js"
@@ -65,40 +66,6 @@ export interface PreconditionDescription<
 }
 
 /**
- * A user-scoped invariant receives the acting user's identity
- * in addition to the standard input. The `definition` factory
- * receives `(input, userData)` so filters can use the user ID
- * in `tracesTo` queries.
- */
-export interface UserScopedPreconditionDescription<
-	I,
-	U,
-	EReg extends SealedEventRegistry,
-	Filters extends Record<string, LineageEventFilter<EReg>>,
-> {
-	readonly _tag: "UserScoped"
-	readonly metadata: PreconditionMetadata
-	readonly inputSchema: S.Top
-	readonly definition: (
-		input: I,
-		userData: U
-	) => Effect.Effect<
-		{
-			readonly filters: Filters
-			readonly validate: (
-				input: I,
-				context: MaterializedContext<EReg, Filters>
-			) => Effect.Effect<PreconditionOutcome>
-		},
-		never,
-		EventStoreReader
-	>
-	readonly bindToCommand: <Payload>(
-		map: (payload: Payload, userData: U) => I
-	) => BoundUserScopedPrecondition<Payload, U, I, EReg, Filters>
-}
-
-/**
  * LAYER 2: The Binding
  * Created during command registration. Allows static introspection.
  */
@@ -112,26 +79,13 @@ export interface BoundPrecondition<
 	readonly map: (payload: Payload) => I
 }
 
-export interface BoundUserScopedPrecondition<
-	Payload,
-	U,
-	I,
-	EReg extends SealedEventRegistry,
-	Filters extends Record<string, LineageEventFilter<EReg>>,
-> {
-	readonly description: UserScopedPreconditionDescription<I, U, EReg, Filters>
-	readonly map: (payload: Payload, userData: U) => I
-}
-/** Union of both bound invariant types for use in Requirements constraints. */
-export type AnyBoundPrecondition<EReg extends SealedEventRegistry> =
-	| BoundPrecondition<unknown, unknown, EReg, Record<string, LineageEventFilter<EReg>>>
-	| BoundUserScopedPrecondition<
-			unknown,
-			unknown,
-			unknown,
-			EReg,
-			Record<string, LineageEventFilter<EReg>>
-	  >
+/** A bound requirement, for use in Requirements constraints. */
+export type AnyBoundPrecondition<EReg extends SealedEventRegistry> = BoundPrecondition<
+	unknown,
+	unknown,
+	EReg,
+	Record<string, LineageEventFilter<EReg>>
+>
 
 /**
  * Materializes the raw filters into highly-typed Streams of event results.
@@ -175,8 +129,12 @@ export type PreconditionsBinder<P> = <
 // --- The Command Registry ---
 
 export class CommandRegistry<EReg extends SealedEventRegistry> {
-	// Storage for sync scripts to introspect without execution
-	readonly commandSpecs = MutableHashMap.empty<string, CommandDefinition<EReg>>()
+	// Storage for sync scripts to introspect without execution. Looked up by
+	// name, a command's services (`.uses`) are not known: `R` is `unknown`.
+	readonly commandSpecs = MutableHashMap.empty<
+		string,
+		CommandDefinition<EReg, S.Top, DraftEventChain.Defined, unknown, unknown>
+	>()
 
 	constructor(readonly eventRegistry: EReg) {}
 	/**
@@ -185,13 +143,6 @@ export class CommandRegistry<EReg extends SealedEventRegistry> {
 	 */
 	definePrecondition(metadata: PreconditionMetadata) {
 		return new PreconditionBuilder<unknown, EReg, {}>(metadata, this.eventRegistry)
-	}
-
-	defineUserScopedPrecondition(metadata: PreconditionMetadata) {
-		return new UserScopedPreconditionBuilder<unknown, unknown, EReg, {}>(
-			metadata,
-			this.eventRegistry
-		)
 	}
 
 	/**
@@ -211,7 +162,9 @@ export class CommandRegistry<EReg extends SealedEventRegistry> {
 		}
 	}
 
-	registerCommand(commandDef: CommandDefinition<EReg>) {
+	registerCommand<R>(
+		commandDef: CommandDefinition<EReg, S.Top, DraftEventChain.Defined, unknown, R>
+	) {
 		const { name } = commandDef
 		if (MutableHashMap.has(this.commandSpecs, name)) {
 			throw new Error(`Command "${name}" already exists.`)

@@ -371,7 +371,7 @@ describe("CommandBuilder context reads", () => {
 
 				const captured: Captured = { filters: 0, runs: 0 }
 				const counted = yield* countingStore(captured)
-				yield* command.execute({ org }, {}).pipe(Effect.provideService(EventStore, counted))
+				yield* command.execute({ org }).pipe(Effect.provideService(EventStore, counted))
 
 				expect([...seen].sort()).toEqual(["first:2:2", "handler:2", "second:2:2"])
 				expect(captured).toEqual({ filters: 1, runs: 1 })

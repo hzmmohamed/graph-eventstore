@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Cause, Effect, Exit, MutableHashMap, Option, Schema as S } from "effect"
+import { Cause, Effect, Exit, Option, Schema as S } from "effect"
 
+import * as Actor from "../Actor.js"
 import { CommandRegistry } from "../CmdRegistry.js"
 import { UndeclaredEventEmitted } from "../CommandBuilder.js"
 import { DraftEventChain } from "../DraftEventChain.js"
@@ -11,136 +12,91 @@ import { MemoryTestLayer, stressRegistry } from "./fixtures.js"
 // Use the stressRegistry from fixtures which has proper versioned events
 const cmdRegistry = new CommandRegistry(stressRegistry)
 
-describe("CommandBuilder - UserDataSchema", () => {
-	it.layer(MemoryTestLayer())("test layer", (it) =>
-		it.effect("should work without UserDataSchema (default empty object)", () =>
-			Effect.gen(function* () {
-				const store = yield* EventStore
+describe("CommandBuilder - services and the Actor (T33)", () => {
+	const AppActor = Actor.Service<{ readonly userId: string }>()
 
-				// Define command without user data - handler returns DraftEventChain
+	it.layer(MemoryTestLayer())("test layer", (it) =>
+		it.effect("a command without services runs with its input alone", () =>
+			Effect.gen(function* () {
 				const registerOrgCmd = cmdRegistry
 					.defineCommand("RegisterOrg", { version: "1.0.0" })
-					.withInput(
-						S.Struct({
-							name: S.String,
-						})
-					)
+					.withInput(S.Struct({ name: S.String }))
 					.emits(["Organization"])
 					.handler((_input, chain) =>
-						chain.add("org", {
-							tag: "Organization",
-							payload: {},
-							backlinks: {},
-						})
+						chain.add("org", { tag: "Organization", payload: {}, backlinks: {} })
 					)
 					.build()
 
-				// Execute command without userData
-				const result = cmdRegistry.registerCommand(registerOrgCmd)
-				const cmd = Option.getOrThrow(MutableHashMap.get(cmdRegistry.commandSpecs, result))
-
-				yield* cmd
-					.execute({ name: "Test Org" }, undefined)
-					.pipe(Effect.provideService(EventStore, store))
-
-				expect(result).toBe("RegisterOrg")
+				expect(cmdRegistry.registerCommand(registerOrgCmd)).toBe("RegisterOrg")
+				const result = yield* registerOrgCmd.execute({ name: "Test Org" })
+				expect(result._tag).toBe("Success")
 			})
 		)
 	)
 
 	it.layer(MemoryTestLayer())("test layer", (it) =>
-		it.effect("should work with explicit UserDataSchema", () =>
+		it.effect("the handler reads the Actor with yield*; a requirement does not see it", () =>
 			Effect.gen(function* () {
-				const store = yield* EventStore
-
-				// First create an organization using DraftEventChain
-				const orgChain = DraftEventChain.create(stressRegistry).add("org", {
-					tag: "Organization",
-					payload: {},
-					backlinks: {},
-				})
-				const orgResult = yield* store.append(orgChain)
-				const orgId = orgResult.namedIds.org
-
-				// Define user data schema
-				const UserDataSchema = S.Struct({
-					userId: S.String,
-					role: S.Literals(["admin", "user"]),
-				})
-
-				// Define command with user data - handler returns DraftEventChain
-				const createProjectCmd = cmdRegistry
-					.defineCommand("CreateProject", { version: "1.0.0" })
-					.withInput(
-						S.Struct({
-							orgId: S.String,
-						})
-					)
-					.emits(["Project"])
-					.withUserData(UserDataSchema)
-					.handler(({ payload, userData }, chain) => {
-						// Verify userData is typed correctly
-						const typedUserData = userData as S.Schema.Type<typeof UserDataSchema>
-						expect(typedUserData.role).toBeDefined()
-						expect(typedUserData.userId).toBeDefined()
-
-						return chain.add("project", {
-							tag: "Project",
-							payload: {},
-							backlinks: { org: payload.orgId as any },
-						})
+				const seenByRequirement: Array<boolean> = []
+				const noActorRule = cmdRegistry
+					.definePrecondition({
+						name: "Actor-free",
+						description: "Records whether the Actor is in its context.",
+						errorTypeName: "ActorSeenError",
+						defaultMessage: "A requirement saw the Actor.",
 					})
+					.input(S.Struct({}))
+					.validate(() =>
+						// `serviceOption` needs nothing in the environment, so its type
+						// lets a requirement ask; the pipeline removes the slot.
+						Effect.map(Effect.serviceOption(Actor.Any), (actor) => {
+							seenByRequirement.push(Option.isSome(actor))
+							return Option.isNone(actor)
+						})
+					)
+
+				const cmd = cmdRegistry
+					.defineCommand("OpenOrgAsActor", {})
+					.withInput(S.Struct({}))
+					.emits(["Organization"])
+					.uses(AppActor)
+					.require("actorFree", noActorRule, () => ({}))
+					.reply(S.String)
+					.handlerEffect((_input, chain) =>
+						Effect.gen(function* () {
+							const actor = yield* AppActor
+							return {
+								chain: chain.add("org", { tag: "Organization", payload: {}, backlinks: {} }),
+								reply: actor.userId,
+							}
+						})
+					)
 					.build()
 
-				// Execute command with userData
-				const result = cmdRegistry.registerCommand(createProjectCmd)
-				const cmd = Option.getOrThrow(MutableHashMap.get(cmdRegistry.commandSpecs, result))
-
-				yield* cmd
-					.execute({ orgId }, { userId: "user-123", role: "admin" })
-					.pipe(Effect.provideService(EventStore, store))
-
-				expect(result).toBe("CreateProject")
+				const result = yield* cmd
+					.execute({})
+					.pipe(Effect.provideService(AppActor, { userId: "user-123" }))
+				expect(result._tag).toBe("Success")
+				if (result._tag !== "Success") return
+				expect(result.success.reply).toBe("user-123")
+				expect(seenByRequirement).toEqual([false])
 			})
 		)
 	)
 
 	it.layer(MemoryTestLayer())("test layer", (it) =>
-		it.effect("should fail when invalid userData is provided", () =>
+		it.effect("invalid input is a domain outcome, not a failure", () =>
 			Effect.gen(function* () {
-				const store = yield* EventStore
-
-				const UserDataSchema = S.Struct({
-					userId: S.String,
-					role: S.Literals(["admin", "user"]),
-				})
-
 				const cmd = cmdRegistry
 					.defineCommand("FailCommand", { version: "1.0.0" })
 					.withInput(S.Struct({ data: S.String }))
 					.emits(["Organization"])
-					.withUserData(UserDataSchema)
 					.handler((_input, chain) =>
-						chain.add("org", {
-							tag: "Organization",
-							payload: {},
-							backlinks: {},
-						})
+						chain.add("org", { tag: "Organization", payload: {}, backlinks: {} })
 					)
 					.build()
 
-				const cmdName = cmdRegistry.registerCommand(cmd)
-				const cmdDef = Option.getOrThrow(MutableHashMap.get(cmdRegistry.commandSpecs, cmdName))
-
-				// Execute with invalid userData (missing required fields)
-				const result = yield* Effect.result(
-					cmdDef
-						.execute(
-							{ data: "test" },
-							{ userId: "user-123" } // Missing 'role'
-						)
-						.pipe(Effect.provideService(EventStore, store))
-				)
+				const result = yield* Effect.result(cmd.execute({ data: 42 }))
 
 				// Invalid input is a domain outcome: `Result.fail(SchemaError)` in the
 				// success channel (HTTP 400), never an infrastructure failure.
@@ -151,40 +107,6 @@ describe("CommandBuilder - UserDataSchema", () => {
 						expect(result.success.failure._tag).toBe("SchemaError")
 					}
 				}
-			})
-		)
-	)
-
-	it.layer(MemoryTestLayer())("test layer", (it) =>
-		it.effect("should work with default empty userData when withUserData is not called", () =>
-			Effect.gen(function* () {
-				const store = yield* EventStore
-
-				const cmd = cmdRegistry
-					.defineCommand("SimpleCommand", { version: "1.0.0" })
-					.withInput(S.Struct({ name: S.String }))
-					.emits(["Organization"])
-					.handler(({ userData }, chain) => {
-						// userData should be an empty object {}
-						expect(userData).toEqual({})
-
-						return chain.add("org", {
-							tag: "Organization",
-							payload: {},
-							backlinks: {},
-						})
-					})
-					.build()
-
-				const cmdName = cmdRegistry.registerCommand(cmd)
-				const cmdDef = Option.getOrThrow(MutableHashMap.get(cmdRegistry.commandSpecs, cmdName))
-
-				// Execute without providing userData (should default to {})
-				yield* cmdDef
-					.execute({ name: "charlie" }, undefined)
-					.pipe(Effect.provideService(EventStore, store))
-
-				expect(cmdName).toBe("SimpleCommand")
 			})
 		)
 	)
@@ -213,7 +135,7 @@ describe("CommandBuilder - what execute returns (T32)", () => {
 					)
 					.build()
 
-				const first = yield* cmd.execute({}, undefined)
+				const first = yield* cmd.execute({})
 				expect(first._tag).toBe("Success")
 				if (first._tag !== "Success") return
 				const { ids, namedIds, insertedIds, position, reply } = first.success
@@ -225,7 +147,7 @@ describe("CommandBuilder - what execute returns (T32)", () => {
 				expect(yield* store.getById(namedIds.project)).toMatchObject({ tag: "Project" })
 
 				// Run again: the same ids, nothing inserted (the chain converged).
-				const again = yield* cmd.execute({}, undefined)
+				const again = yield* cmd.execute({})
 				expect(again._tag).toBe("Success")
 				if (again._tag !== "Success") return
 				expect(again.success.namedIds).toEqual(namedIds)
@@ -248,7 +170,7 @@ describe("CommandBuilder - what execute returns (T32)", () => {
 					}))
 					.build()
 
-				const result = yield* cmd.execute({ label: "org" }, undefined)
+				const result = yield* cmd.execute({ label: "org" })
 				expect(result._tag).toBe("Success")
 				if (result._tag !== "Success") return
 				expect(result.success.reply).toEqual({ greeting: "hello org" })
@@ -280,7 +202,7 @@ describe("CommandBuilder - what execute returns (T32)", () => {
 					)
 					.build()
 
-				const exit = yield* Effect.exit(cmd.execute({}, undefined))
+				const exit = yield* Effect.exit(cmd.execute({}))
 				expect(Exit.isFailure(exit)).toBe(true)
 				if (!Exit.isFailure(exit)) return
 				const defect = Cause.squash(exit.cause)

@@ -1,5 +1,6 @@
 import {
 	Array as Arr,
+	Context,
 	DateTime,
 	Duration,
 	Effect,
@@ -11,6 +12,7 @@ import {
 
 import { Stream } from "effect"
 
+import * as Actor from "./Actor.js"
 import { readContext } from "./ContextReads.js"
 import { DraftEventChain } from "./DraftEventChain.js"
 import { Sequenced } from "./Sequenced.js"
@@ -24,12 +26,10 @@ import {
 import type {
 	AnyBoundPrecondition,
 	BoundPrecondition,
-	BoundUserScopedPrecondition,
 	CombinedContext,
 	MaterializedContext,
 	PreconditionDescription,
 	PreconditionMetadata,
-	UserScopedPreconditionDescription,
 } from "./CmdRegistry.js"
 import type { ChainExecutionError } from "./DraftEventChain.js"
 import type { PreconditionOutcome } from "./DomainPrecondition.js"
@@ -163,6 +163,7 @@ export interface CommandDefinition<
 	Input extends S.Top = S.Top,
 	Named extends DraftEventChain.Defined = DraftEventChain.Defined,
 	Reply = unknown,
+	R = never,
 > {
 	readonly name: string
 	readonly metadata: CommandMetadata
@@ -179,14 +180,16 @@ export interface CommandDefinition<
 	 *
 	 * This separation ensures OTEL spans are only marked ERROR for infrastructure
 	 * failures, not business rule rejections (per OTEL semantic conventions).
+	 *
+	 * `R` is the services the command declares with `.uses(Tag)`: the caller
+	 * provides them (the `Actor` among them, per request) besides the store.
 	 */
 	readonly execute: (
-		_payload: unknown,
-		_userData: unknown
+		input: unknown
 	) => Effect.Effect<
 		Result.Result<CommandSuccess<EReg, Named, Reply>, CommandDomainError>,
 		CommandInfrastructureError,
-		EventStore
+		EventStore | R
 	>
 }
 
@@ -202,9 +205,8 @@ const getPreconditionStreams = (
 	Object.fromEntries(Object.keys(rule.filters).map((fKey) => [fKey, streams[`inv_${key}_${fKey}`]]))
 
 /**
- * Resolves precondition inputs and rules, handling both global and user-scoped
- * preconditions. Extracted to isolate the `any` cast from the generator body
- * so it doesn't widen the Effect error/context types.
+ * Resolves precondition inputs and rules. Extracted to isolate the cast from
+ * the generator body so it doesn't widen the Effect error/context types.
  */
 interface ResolvedPrecondition {
 	readonly key: string
@@ -218,8 +220,7 @@ interface ResolvedPrecondition {
 
 const resolvePreconditions = (
 	requirements: Record<string, unknown>,
-	payload: unknown,
-	userData: unknown
+	payload: unknown
 ): Effect.Effect<Array<ResolvedPrecondition>, never, EventStoreReader> =>
 	// Concurrently: a precondition whose filters resolve facts first
 	// (`.resolvedFilters`) shares a batching resolver's read with its siblings.
@@ -228,9 +229,8 @@ const resolvePreconditions = (
 		([key, bound]) => {
 			const b = bound as {
 				description: {
-					_tag: "Global" | "UserScoped"
 					metadata: PreconditionMetadata
-					definition: (...args: unknown[]) => Effect.Effect<
+					definition: (input: unknown) => Effect.Effect<
 						{
 							filters: Record<string, unknown>
 							validate: (input: unknown, ctx: unknown) => Effect.Effect<PreconditionOutcome>
@@ -239,17 +239,25 @@ const resolvePreconditions = (
 						EventStoreReader
 					>
 				}
-				map: (...args: unknown[]) => unknown
+				map: (payload: unknown) => unknown
 			}
-			const input = b.description._tag === "UserScoped" ? b.map(payload, userData) : b.map(payload)
-			const rule =
-				b.description._tag === "UserScoped"
-					? b.description.definition(input, userData)
-					: b.description.definition(input)
-			return Effect.map(rule, (rule) => ({ key, input, rule, metadata: b.description.metadata }))
+			const input = b.map(payload)
+			return Effect.map(b.description.definition(input), (rule) => ({
+				key,
+				input,
+				rule,
+				metadata: b.description.metadata,
+			}))
 		},
 		{ concurrency: "unbounded" }
 	)
+
+/**
+ * Runs a requirement's effect in a context without the `Actor` (DR-29):
+ * requirements never read it, not even through `Effect.serviceOption`.
+ */
+const withoutActor = <A, E>(self: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+	Effect.updateContext(self, (context: Context.Context<never>) => Context.omit(Actor.Any)(context))
 
 // Type-state markers for tracking handler definition
 export type HasHandler = { readonly _tag: "HasHandler" }
@@ -259,38 +267,38 @@ export type NoHandler = { readonly _tag: "NoHandler" }
  * Handler function that builds a DraftEventChain.
  *
  * The handler receives:
- * - input: The parsed payload, filter results, and user data
+ * - input: The parsed payload and filter results
  * - chain: An EventChainBuilder pre-configured with the registry
+ *
+ * Services the command declares with `.uses(Tag)` (the `Actor`, say) are
+ * read with `yield* Tag` in a `.handlerEffect` handler.
  *
  * Returns an EventChain that will be executed atomically.
  *
  * @example
  * ```typescript
  * // Single event
- * .handler(({ payload, userData }, chain) =>
- *   chain
- *     .add("evt", {
- *       tag: "SomethingHappened",
- *       payload: { name: payload.name },
- *       backlinks: { createdBy: userData.id }
- *     })
- *     .build()
+ * .handler(({ payload }, chain) =>
+ *   chain.add("evt", {
+ *     tag: "SomethingHappened",
+ *     payload: { name: payload.name },
+ *     backlinks: { owner: payload.ownerId }
+ *   })
  * )
  *
  * // Multiple events with references
- * .handler(({ payload, userData }, chain) =>
+ * .handler(({ payload }, chain) =>
  *   chain
  *     .add("parent", {
  *       tag: "ParentCreated",
  *       payload: { name: payload.name },
- *       backlinks: { createdBy: userData.id }
+ *       backlinks: { owner: payload.ownerId }
  *     })
- *     .add("child", (refs) => ({
+ *     .add("child", (c) => ({
  *       tag: "ChildCreated",
  *       payload: { description: "Child of parent" },
- *       backlinks: { parent: refs.parent, createdBy: userData.id }
+ *       backlinks: { parent: c.refs.parent }
  *     }))
- *     .build()
  * )
  * ```
  */
@@ -298,13 +306,12 @@ export type ChainHandler<
 	EReg extends SealedEventRegistry,
 	Input,
 	Emits extends keyof EReg["events"] & string,
-	UserDataSchema,
 	Requirements extends Record<string, AnyBoundPrecondition<EReg>>,
 	Queries extends Record<string, LineageEventFilter<EReg>>,
 	C extends SatisfiedChain<EReg> = SatisfiedChain<EReg>,
 	Reply = undefined,
 > = (
-	input: HandlerInput<EReg, Input, UserDataSchema, Requirements, Queries>,
+	input: HandlerInput<EReg, Input, Requirements, Queries>,
 	chain: DraftEventChain<EReg, {}, {}>
 ) => HandlerOutput<C, Emits, Reply>
 
@@ -312,22 +319,19 @@ export type ChainHandlerEffect<
 	EReg extends SealedEventRegistry,
 	Input,
 	Emits extends keyof EReg["events"] & string,
-	UserDataSchema,
 	Requirements extends Record<string, AnyBoundPrecondition<EReg>>,
 	Queries extends Record<string, LineageEventFilter<EReg>>,
 	C extends SatisfiedChain<EReg> = SatisfiedChain<EReg>,
 	Reply = undefined,
+	Services = never,
 > = (
-	...args: Parameters<
-		ChainHandler<EReg, Input, Emits, UserDataSchema, Requirements, Queries, C, Reply>
-	>
-) => Effect.Effect<HandlerOutput<C, Emits, Reply>, never, never>
+	...args: Parameters<ChainHandler<EReg, Input, Emits, Requirements, Queries, C, Reply>>
+) => Effect.Effect<HandlerOutput<C, Emits, Reply>, never, Services>
 
 /** What a handler receives besides the chain. */
 export interface HandlerInput<
 	EReg extends SealedEventRegistry,
 	Input,
-	UserDataSchema,
 	Requirements extends Record<string, AnyBoundPrecondition<EReg>>,
 	Queries extends Record<string, LineageEventFilter<EReg>>,
 > {
@@ -336,7 +340,6 @@ export interface HandlerInput<
 		readonly preconditions: CombinedContext<EReg, Requirements>
 		readonly queries: MaterializedContext<EReg, Queries>
 	}
-	userData: UserDataSchema
 }
 
 /** A chain with every input slot filled: one a handler may return. */
@@ -370,14 +373,14 @@ export type HandlerOutput<C, Emits extends string, Reply> = [Reply] extends [und
 	: { readonly chain: C & EmitsWithin<C, Emits>; readonly reply: Reply }
 
 /** The handler as the builder stores it: types erased, output normalized. */
-type ErasedHandler<EReg extends SealedEventRegistry> = (
-	input: HandlerInput<EReg, unknown, unknown, Record<string, AnyBoundPrecondition<EReg>>, {}>,
+type ErasedHandler<EReg extends SealedEventRegistry, Services> = (
+	input: HandlerInput<EReg, unknown, Record<string, AnyBoundPrecondition<EReg>>, {}>,
 	chain: DraftEventChain<EReg, {}, {}>
-) => Effect.Effect<{ readonly chain: SatisfiedChain<EReg>; readonly reply: unknown }>
+) => Effect.Effect<{ readonly chain: SatisfiedChain<EReg>; readonly reply: unknown }, never, Services>
 
-type ErasedHandlerRaw<EReg extends SealedEventRegistry> = (
-	...args: Parameters<ErasedHandler<EReg>>
-) => Effect.Effect<unknown>
+type ErasedHandlerRaw<EReg extends SealedEventRegistry, Services> = (
+	...args: Parameters<ErasedHandler<EReg, Services>>
+) => Effect.Effect<unknown, never, Services>
 
 /** Marker for a command without `.reply(schema)`. */
 type NoReply = undefined
@@ -386,7 +389,8 @@ export class CommandBuilder<
 	EReg extends SealedEventRegistry,
 	Input extends S.Codec<unknown, unknown, EventStoreReader | never, never>,
 	Emits extends keyof EReg["events"] & string,
-	UserDataSchema extends S.Codec<unknown, unknown, EventStoreReader | never, never> = S.Struct<{}>,
+	/** The services declared with `.uses(Tag)`, by their identifiers. */
+	Services = never,
 	Requirements extends Record<string, AnyBoundPrecondition<EReg>> = {},
 	Queries extends Record<string, LineageEventFilter<EReg>> = {},
 	HandlerState extends HasHandler | NoHandler = NoHandler,
@@ -399,11 +403,10 @@ export class CommandBuilder<
 		private readonly metadata: CommandMetadata,
 		private readonly inputSchema: Input,
 		private readonly emitTags: ReadonlyArray<Emits>,
-		private readonly UserDataSchema: UserDataSchema = S.Struct({}) as unknown as UserDataSchema,
 		private readonly requirements: Requirements = {} as Requirements,
 		private readonly queryFilters: (payload: S.Schema.Type<Input>) => Queries = () =>
 			({}) as Queries,
-		private readonly chainHandlerFn?: ErasedHandler<EReg>,
+		private readonly chainHandlerFn?: ErasedHandler<EReg, Services>,
 		/**
 		 * By-id fetch specs, keyed by query name. Each resolves a single event by
 		 * its own id (from the payload) and exposes the resolved node to the
@@ -420,20 +423,30 @@ export class CommandBuilder<
 	) {}
 
 	/**
-	 * Sets the user data schema for this command.
-	 * User data is typically extracted from authentication tokens on the server side.
+	 * Declares a service the handler reads with `yield* Tag` (the `Actor`, a
+	 * clock, a mailer): it joins the environment of `execute`, so running the
+	 * command without providing it does not compile. Requirements never read
+	 * services; the pipeline runs them without the `Actor`.
 	 */
-	withUserData<U extends S.Codec<unknown, unknown, EventStoreReader | never, never>>(
-		schema: U
-	): CommandBuilder<EReg, Input, Emits, U, Requirements, Queries, HandlerState, Reply> {
-		this.assertNoHandlerYet("withUserData")
+	uses<T extends Context.Key<any, any>>(
+		_tag: T
+	): CommandBuilder<
+		EReg,
+		Input,
+		Emits,
+		Services | Context.Service.Identifier<T>,
+		Requirements,
+		Queries,
+		HandlerState,
+		Reply
+	> {
+		this.assertNoHandlerYet("uses")
 		return new CommandBuilder(
 			this.eventRegistry,
 			this.name,
 			this.metadata,
 			this.inputSchema,
 			this.emitTags,
-			schema,
 			this.requirements,
 			this.queryFilters,
 			undefined,
@@ -444,10 +457,10 @@ export class CommandBuilder<
 
 	/**
 	 * `chainHandlerFn`'s type is parameterized by every type parameter a
-	 * builder method can still change (`UserDataSchema`, `Requirements`,
+	 * builder method can still change (`Services`, `Requirements`,
 	 * `Queries`), so it cannot be forwarded across one of those changes except
 	 * when it is still unset — exactly the chain order this builder's own
-	 * tests and every caller use (`require`/`query`/`queryById`/`withUserData`,
+	 * tests and every caller use (`require`/`query`/`queryById`/`uses`,
 	 * then `handler`/`handlerEffect`, then `build`). This turns that into a
 	 * checked precondition instead of an unchecked cast.
 	 */
@@ -457,11 +470,8 @@ export class CommandBuilder<
 	}
 
 	/**
-	 * Adds a business rule requirement.
-	 *
-	 * Accepts both global and user-scoped preconditions. When a user-scoped
-	 * precondition is passed, the map function receives `(payload, userData)`
-	 * and userData is forwarded to the precondition's filters at runtime.
+	 * Adds a business rule requirement. Its input is computed from the payload
+	 * only; requirements never read the `Actor` (DR-29).
 	 */
 	require<K extends string, I, F extends Record<string, LineageEventFilter<EReg>>>(
 		key: K,
@@ -471,67 +481,28 @@ export class CommandBuilder<
 		EReg,
 		Input,
 		Emits,
-		UserDataSchema,
+		Services,
 		Requirements & {
 			[P in K]: BoundPrecondition<S.Schema.Type<Input>, I, EReg, F>
 		},
 		Queries,
 		HandlerState,
 		Reply
-	>
-	require<K extends string, I, U, F extends Record<string, LineageEventFilter<EReg>>>(
-		key: K,
-		precondition: UserScopedPreconditionDescription<I, U, EReg, F>,
-		map: (payload: S.Schema.Type<Input>, userData: S.Schema.Type<UserDataSchema>) => I
-	): CommandBuilder<
-		EReg,
-		Input,
-		Emits,
-		UserDataSchema,
-		Requirements & {
-			[P in K]: BoundUserScopedPrecondition<
-				S.Schema.Type<Input>,
-				S.Schema.Type<UserDataSchema>,
-				I,
-				EReg,
-				F
-			>
-		},
-		Queries,
-		HandlerState,
-		Reply
-	>
-	// The implementation signature below cannot be typed more precisely than
-	// `any` throughout (params and return): the two overloads above each bind
-	// their own `I`/`F` (and, for the user-scoped one, `U`) and return a
-	// different, precise `Requirements & { [P in K]: ... }` intersection, with
-	// `I` appearing in both a covariant and a contravariant position across
-	// `PreconditionDescription`/`BoundPrecondition`. Confirmed by trying
-	// `unknown`-based params and a widened `Record<string,
-	// AnyBoundPrecondition<EReg>>` return instead (TS2394, "This overload
-	// signature is not compatible with its implementation signature" —
-	// unresolvable for an implementation meant to serve two overloads with
-	// independent generics, not a single caller's concrete types).
-	/* eslint-disable @typescript-eslint/no-explicit-any -- see above */
-	require(
-		key: string,
-		precondition:
-			| PreconditionDescription<any, EReg, any>
-			| UserScopedPreconditionDescription<any, any, EReg, any>,
-		map: (...args: any[]) => any
-	): any {
-		/* eslint-enable @typescript-eslint/no-explicit-any */
+	> {
 		this.assertNoHandlerYet("require")
+		const bound: BoundPrecondition<S.Schema.Type<Input>, I, EReg, F> = {
+			description: precondition,
+			map,
+		}
 		return new CommandBuilder(
 			this.eventRegistry,
 			this.name,
 			this.metadata,
 			this.inputSchema,
 			this.emitTags,
-			this.UserDataSchema,
-			{
-				...this.requirements,
-				[key]: { description: precondition, map },
+			// The computed key `[key]` widens to `{ [x: string]: … }`; it is `K`.
+			{ ...this.requirements, [key]: bound } as Requirements & {
+				[P in K]: BoundPrecondition<S.Schema.Type<Input>, I, EReg, F>
 			},
 			this.queryFilters,
 			undefined,
@@ -549,7 +520,7 @@ export class CommandBuilder<
 		EReg,
 		Input,
 		Emits,
-		UserDataSchema,
+		Services,
 		Requirements,
 		Queries & C,
 		HandlerState,
@@ -562,7 +533,6 @@ export class CommandBuilder<
 			this.metadata,
 			this.inputSchema,
 			this.emitTags,
-			this.UserDataSchema,
 			this.requirements,
 			(p) => ({ ...this.queryFilters(p), ...queryFn(p) }),
 			undefined,
@@ -592,7 +562,7 @@ export class CommandBuilder<
 		EReg,
 		Input,
 		Emits,
-		UserDataSchema,
+		Services,
 		Requirements,
 		Queries & { [P in K]: LineageEventFilter<EReg, T> },
 		HandlerState,
@@ -605,7 +575,6 @@ export class CommandBuilder<
 			this.metadata,
 			this.inputSchema,
 			this.emitTags,
-			this.UserDataSchema,
 			this.requirements,
 			// TS limitation, confirmed by removing the cast (TS2345): `Queries`
 			// grows by this call's by-id key on the *type* level (consumed by
@@ -625,26 +594,26 @@ export class CommandBuilder<
 	}
 
 	/**
-	 * Defines the command handler that builds a DraftEventChain.
+	 * Defines the command handler that builds a DraftEventChain. A handler
+	 * that reads a service declared with `.uses(Tag)` is a `.handlerEffect`.
 	 *
 	 * The handler receives an EventChainBuilder and must return a DraftEventChain.
 	 * Events in the chain can reference each other using the refs object.
 	 *
 	 * @example
 	 * ```typescript
-	 * .handler(({ payload, userData }, chain) =>
+	 * .handler(({ payload }, chain) =>
 	 *   chain
 	 *     .add("zone", {
 	 *       tag: "ZoneCreated",
 	 *       payload: { name: payload.name },
-	 *       backlinks: { module: payload.moduleId, createdBy: userData.id }
+	 *       backlinks: { module: payload.moduleId }
 	 *     })
-	 *     .add("segment", (refs) => ({
+	 *     .add("segment", (c) => ({
 	 *       tag: "SegmentAdded",
 	 *       payload: { name: "Default" },
-	 *       backlinks: { zone: refs.zone, addedBy: userData.id }
+	 *       backlinks: { zone: c.refs.zone }
 	 *     }))
-	 *     .build()
 	 * )
 	 * ```
 	 */
@@ -653,7 +622,6 @@ export class CommandBuilder<
 			EReg,
 			S.Schema.Type<Input>,
 			Emits,
-			S.Schema.Type<UserDataSchema>,
 			Requirements,
 			Queries,
 			C,
@@ -663,7 +631,7 @@ export class CommandBuilder<
 		EReg,
 		Input,
 		Emits,
-		UserDataSchema,
+		Services,
 		Requirements,
 		Queries,
 		HasHandler,
@@ -677,17 +645,17 @@ export class CommandBuilder<
 			EReg,
 			S.Schema.Type<Input>,
 			Emits,
-			S.Schema.Type<UserDataSchema>,
 			Requirements,
 			Queries,
 			C,
-			Reply
+			Reply,
+			Services
 		>
 	): CommandBuilder<
 		EReg,
 		Input,
 		Emits,
-		UserDataSchema,
+		Services,
 		Requirements,
 		Queries,
 		HasHandler,
@@ -697,9 +665,9 @@ export class CommandBuilder<
 		const hasReply = this.replySchema !== undefined
 		// The handler's own types are checked at its definition (above); stored,
 		// it sees erased inputs and its output is normalized to `{ chain, reply }`.
-		const erased: ErasedHandler<EReg> = (input, chain) =>
+		const erased: ErasedHandler<EReg, Services> = (input, chain) =>
 			Effect.map(
-				(fn as unknown as ErasedHandlerRaw<EReg>)(input, chain),
+				(fn as unknown as ErasedHandlerRaw<EReg, Services>)(input, chain),
 				(output) =>
 					hasReply
 						? (output as { chain: SatisfiedChain<EReg>; reply: unknown })
@@ -711,7 +679,6 @@ export class CommandBuilder<
 			this.metadata,
 			this.inputSchema,
 			this.emitTags,
-			this.UserDataSchema,
 			this.requirements,
 			this.queryFilters,
 			erased,
@@ -731,7 +698,7 @@ export class CommandBuilder<
 		EReg,
 		Input,
 		Emits,
-		UserDataSchema,
+		Services,
 		Requirements,
 		Queries,
 		HandlerState,
@@ -744,7 +711,6 @@ export class CommandBuilder<
 			this.metadata,
 			this.inputSchema,
 			this.emitTags,
-			this.UserDataSchema,
 			this.requirements,
 			this.queryFilters,
 			undefined,
@@ -761,14 +727,14 @@ export class CommandBuilder<
 			EReg,
 			Input,
 			Emits,
-			UserDataSchema,
+			Services,
 			Requirements,
 			Queries,
 			HasHandler,
 			Reply,
 			Named
 		>
-	): CommandDefinition<EReg, Input, Named, Reply> {
+	): CommandDefinition<EReg, Input, Named, Reply, Services> {
 		if (!this.chainHandlerFn) {
 			throw new Error(
 				`Cannot build command "${this.name}": handler() must be called before build()`
@@ -781,7 +747,6 @@ export class CommandBuilder<
 			metadata,
 			inputSchema,
 			emitTags,
-			UserDataSchema,
 			requirements,
 			queryFilters,
 			chainHandlerFn,
@@ -807,7 +772,7 @@ export class CommandBuilder<
 			replySchema,
 			preconditionErrors,
 			execute: Effect.fn(`command.${name}.execute`)(
-				function* (_payload: unknown, _userData: unknown = {}) {
+				function* (_payload: unknown) {
 					const startTime = yield* DateTime.now
 
 					yield* Effect.annotateCurrentSpan({
@@ -823,8 +788,8 @@ export class CommandBuilder<
 
 					const store = yield* EventStore
 
-					// 0. Parse the command payload and user data
-					yield* Effect.logTrace("Parsing command payload and user data")
+					// 0. Parse the command payload
+					yield* Effect.logTrace("Parsing command payload")
 					// The schemas may need the reader (`eventId(tag)` looks the id up);
 					// their service channel is generic here, so it is fixed to the reader
 					// and provided in full. The fields decode concurrently, so the lookups
@@ -835,21 +800,13 @@ export class CommandBuilder<
 						{ concurrency: "unbounded" }
 					)(_payload).pipe(Effect.provideService(EventStoreReader, store))
 
-					const userData = yield* Schema.decodeUnknownEffect(
-						UserDataSchema as S.Codec<S.Schema.Type<UserDataSchema>, unknown, EventStoreReader>
-					)(_userData).pipe(Effect.provideService(EventStoreReader, store))
+					yield* Effect.annotateCurrentSpan({ "command.payload_parsed": true })
 
-					yield* Effect.annotateCurrentSpan({
-						"command.payload_parsed": true,
-						"command.user_data_parsed": true,
-					})
-
-					// 1. Resolve Runtime Preconditions & Collect Filters
-					const runtimePreconditions = yield* resolvePreconditions(
-						requirements,
-						payload,
-						userData
-					).pipe(Effect.provideService(EventStoreReader, store))
+					// 1. Resolve Runtime Preconditions & Collect Filters (without the Actor)
+					const runtimePreconditions = yield* resolvePreconditions(requirements, payload).pipe(
+						Effect.provideService(EventStoreReader, store),
+						withoutActor
+					)
 
 					const preconditionNames = runtimePreconditions.map((i) => i.key)
 					yield* Effect.annotateCurrentSpan({
@@ -910,7 +867,7 @@ export class CommandBuilder<
 						).pipe(Effect.provideService(EventStoreReader, store))
 					)
 
-					// 3. Validate Preconditions in Parallel
+					// 3. Validate Preconditions in Parallel (without the Actor)
 					yield* Effect.logTrace("Validating preconditions", {
 						preconditionCount: runtimePreconditions.length,
 					})
@@ -963,7 +920,7 @@ export class CommandBuilder<
 								})
 							}),
 						{ concurrency: "unbounded" }
-					)
+					).pipe(withoutActor)
 
 					yield* Effect.annotateCurrentSpan({
 						"command.preconditions_validated": true,
@@ -1009,7 +966,6 @@ export class CommandBuilder<
 						{
 							payload,
 							filterResults: handlerContext,
-							userData,
 						},
 						chainBuilder
 					)
