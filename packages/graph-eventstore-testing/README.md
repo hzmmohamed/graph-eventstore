@@ -12,7 +12,12 @@ What a store needs to prove itself, and what an application's tests can reuse:
 - **The library fixture**: `libraryRegistry` (books, members, loans, returns), `seedLibrary`, `MARY`, `BOOK`.
 - **The laws**, from `graph-eventstore-testing/laws`: `History` (generated histories), `Orders`,
   `OrderIndependence`, `Explore` (the command explorer), `Rules`, `Replicas` (rules under merge) and
-  `StoreLaws`.
+  `StoreLaws`, and `Report` (the model report's sections and summary).
+- **`Verify.model(model, options)`**: every law over one model in one call (the rules on one store, the
+  queries' order-independence, the store laws on each store, the rules under merge, seeded walks), with
+  the report: *By construction*, *Checked*, *Under merge*, *Reached*, *Sampled*, *Left out*, *Assumed*,
+  *Not done*, as text and as a `Schema`-typed summary a gate can read. A pass means the whole check was
+  done: a search cut short at its budget fails unless `allow: { truncated: true }`.
 
 The suite runs under vitest with `@effect/vitest` (peer dependencies) and imports nothing Node-only.
 

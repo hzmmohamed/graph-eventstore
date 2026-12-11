@@ -1,0 +1,234 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Verify.model > the library fixture passes, with the report of §3.5 1`] = `
+"Library: 3 commands, 3 queries, 3 rules; stores memory
+
+By construction
+  ✓ MemberCount          order-independent: a count fold
+  ✓ event sets converge  ids are content hashes; append is idempotent (checked on each store below)
+
+Checked: every history of up to 3 commands from the setup, each snapshot up to 1 command stale (114 sequences, 14 distinct states)
+  ✓ OneOpenLoanPerBook          always: on one store (115 checks, 8 distinct answers)
+  ✓ AReturnedLoanStaysReturned  stable: on one store (107 checks, 10 distinct down-set pairs)
+  ✓ OpenLoans                   order-independent at each BookAdded, as OneOpenLoanPerBook reads it: 9 checks (9 exhaustive, 0 sampled): ran 11 orders of 1214 possible, 11 fold runs with batchings
+  ✓ LoanStatus                  order-independent at each BookLoaned, as AReturnedLoanStaysReturned reads it: 4 checks (4 exhaustive, 0 sampled): ran 5 orders of 1116 possible, 5 fold runs with batchings
+  ✓ memory                      idempotence, order, missing parent, filters, convergence, positions on 6 generated histories (22 events)
+      order: exhaustive on 6 histories (119 orders, up to 6 events), sampled on 0 (0 orders, 20 samples + 3 adversarial, seed 0)
+      missing parent: 9 non-extension orders; 3 histories without a backlink
+      filter algebra: 36 identities, 19 with a non-empty read
+      convergence: 6 pairs of replicas converged
+      positions: 78 subscriptions resumed, 28 of them before the tail arrived
+
+Under merge: 6 pairs of branches of up to 1 command from the setup; 4 sampled schedules of 3 replicas (partition {r0, r1} | {r2}, healed) re-checked after convergence
+  ✗ OneOpenLoanPerBook          always, coordinated: needs coordination
+      common past   BookAdded ba1 · MemberRegistered mr1 · MemberRegistered mr2
+      replica A     LoanBook {"book":ba1,"member":mr1}  → BookLoaned bl1    OpenLoans {"book":ba1} = 1
+      replica B     LoanBook {"book":ba1,"member":mr2}  → BookLoaned bl2    OpenLoans {"book":ba1} = 1
+      merged        OpenLoans {"book":ba1} = 2
+      On one store, replica A's commands then replica B's: LoanBook {"book":ba1,"member":mr2} is refused (BookAlreadyLoaned).
+  ✓ AReturnedLoanStaysReturned  stable, required: holds under merge
+
+Reached
+  ✓ ABookCanBeLoaned  LoanBook {book: #0, member: #0}
+      at {"book":"bciqlfkkdpsjwoirfk7qb5rxdrmmswyrqlnzou7ym46udjzbjuxsdr5i"}: 1
+  ✓ LoanBook          2 of 2 declared outcomes reached
+      emits BookLoaned: LoanBook {book: #0, member: #0}
+      refuses BookAlreadyLoaned: LoanBook {book: #0, member: #0} → LoanBook {book: #0, member: #0}
+  ✓ ReturnBook        2 of 2 declared outcomes reached
+      emits BookReturned: LoanBook {book: #0, member: #0} → ReturnBook {loan: #0}
+      refuses LoanAlreadyReturned: LoanBook {book: #0, member: #0} → ReturnBook {loan: #0} → ReturnBook {loan: #0}
+  ✓ RegisterMember    1 of 1 declared outcomes reached
+      emits MemberRegistered: RegisterMember {name: ""}
+
+Sampled: 8 walks of up to 5 commands, each snapshot up to 1 command stale (seed 1; 33 sequences)
+  ✓ OneOpenLoanPerBook          always: in every walk (34 checks, 7 distinct answers)
+  ✓ AReturnedLoanStaysReturned  stable: in every walk (32 checks, 9 distinct down-set pairs)
+
+Left out
+  - query MemberCount   no rule reads it (its order-independence is checked)
+  - registry evolution  needs two registry revisions (StoreLaws.evolution)
+
+Assumed
+  - payload values are sampled from their schemas, not solved for: a boundary no sample hits is not tried
+  - an event-id input ranges over the ids its snapshot holds; other fields over the given values and seeds
+  - a command's time is fixed per command; clock skew between replicas is not explored
+  - skipping and the unpinned-filter lint read tag-level footprints, probed over the setup
+  - the store laws run on generated histories of the registry, not only those the commands reach
+
+Passed: every check was done and held."
+`;
+
+exports[`Verify.model > the machine-readable summary is a Schema value, round-tripped and snapshot-tested 1`] = `
+{
+  "coverage": {
+    "mergedPairs": 6,
+    "orderChecks": 13,
+    "schedules": 4,
+    "sequences": 114,
+    "states": 14,
+    "storeHistories": 6,
+    "truncated": false,
+    "walked": 33,
+  },
+  "failures": 0,
+  "lines": [
+    {
+      "detail": "order-independent: a count fold",
+      "fails": false,
+      "mark": "✓",
+      "section": "By construction",
+      "subject": "MemberCount",
+    },
+    {
+      "detail": "ids are content hashes; append is idempotent (checked on each store below)",
+      "fails": false,
+      "mark": "✓",
+      "section": "By construction",
+      "subject": "event sets converge",
+    },
+    {
+      "detail": "always: on one store (115 checks, 8 distinct answers)",
+      "fails": false,
+      "mark": "✓",
+      "section": "Checked",
+      "subject": "OneOpenLoanPerBook",
+    },
+    {
+      "detail": "stable: on one store (107 checks, 10 distinct down-set pairs)",
+      "fails": false,
+      "mark": "✓",
+      "section": "Checked",
+      "subject": "AReturnedLoanStaysReturned",
+    },
+    {
+      "detail": "order-independent at each BookAdded, as OneOpenLoanPerBook reads it: 9 checks (9 exhaustive, 0 sampled): ran 11 orders of 1214 possible, 11 fold runs with batchings",
+      "fails": false,
+      "mark": "✓",
+      "section": "Checked",
+      "subject": "OpenLoans",
+    },
+    {
+      "detail": "order-independent at each BookLoaned, as AReturnedLoanStaysReturned reads it: 4 checks (4 exhaustive, 0 sampled): ran 5 orders of 1116 possible, 5 fold runs with batchings",
+      "fails": false,
+      "mark": "✓",
+      "section": "Checked",
+      "subject": "LoanStatus",
+    },
+    {
+      "detail": "idempotence, order, missing parent, filters, convergence, positions on 6 generated histories (22 events)",
+      "fails": false,
+      "mark": "✓",
+      "section": "Checked",
+      "subject": "memory",
+    },
+    {
+      "detail": "always, coordinated: needs coordination",
+      "fails": false,
+      "mark": "✗",
+      "section": "Under merge",
+      "subject": "OneOpenLoanPerBook",
+    },
+    {
+      "detail": "stable, required: holds under merge",
+      "fails": false,
+      "mark": "✓",
+      "section": "Under merge",
+      "subject": "AReturnedLoanStaysReturned",
+    },
+    {
+      "detail": "LoanBook {book: #0, member: #0}",
+      "fails": false,
+      "mark": "✓",
+      "section": "Reached",
+      "subject": "ABookCanBeLoaned",
+    },
+    {
+      "detail": "2 of 2 declared outcomes reached",
+      "fails": false,
+      "mark": "✓",
+      "section": "Reached",
+      "subject": "LoanBook",
+    },
+    {
+      "detail": "2 of 2 declared outcomes reached",
+      "fails": false,
+      "mark": "✓",
+      "section": "Reached",
+      "subject": "ReturnBook",
+    },
+    {
+      "detail": "1 of 1 declared outcomes reached",
+      "fails": false,
+      "mark": "✓",
+      "section": "Reached",
+      "subject": "RegisterMember",
+    },
+    {
+      "detail": "always: in every walk (34 checks, 7 distinct answers)",
+      "fails": false,
+      "mark": "✓",
+      "section": "Sampled",
+      "subject": "OneOpenLoanPerBook",
+    },
+    {
+      "detail": "stable: in every walk (32 checks, 9 distinct down-set pairs)",
+      "fails": false,
+      "mark": "✓",
+      "section": "Sampled",
+      "subject": "AReturnedLoanStaysReturned",
+    },
+    {
+      "detail": "no rule reads it (its order-independence is checked)",
+      "fails": false,
+      "mark": "-",
+      "section": "Left out",
+      "subject": "query MemberCount",
+    },
+    {
+      "detail": "needs two registry revisions (StoreLaws.evolution)",
+      "fails": false,
+      "mark": "-",
+      "section": "Left out",
+      "subject": "registry evolution",
+    },
+    {
+      "detail": "",
+      "fails": false,
+      "mark": "-",
+      "section": "Assumed",
+      "subject": "payload values are sampled from their schemas, not solved for: a boundary no sample hits is not tried",
+    },
+    {
+      "detail": "",
+      "fails": false,
+      "mark": "-",
+      "section": "Assumed",
+      "subject": "an event-id input ranges over the ids its snapshot holds; other fields over the given values and seeds",
+    },
+    {
+      "detail": "",
+      "fails": false,
+      "mark": "-",
+      "section": "Assumed",
+      "subject": "a command's time is fixed per command; clock skew between replicas is not explored",
+    },
+    {
+      "detail": "",
+      "fails": false,
+      "mark": "-",
+      "section": "Assumed",
+      "subject": "skipping and the unpinned-filter lint read tag-level footprints, probed over the setup",
+    },
+    {
+      "detail": "",
+      "fails": false,
+      "mark": "-",
+      "section": "Assumed",
+      "subject": "the store laws run on generated histories of the registry, not only those the commands reach",
+    },
+  ],
+  "model": "Library",
+  "notDone": 0,
+  "passed": true,
+}
+`;
