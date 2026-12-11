@@ -449,6 +449,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** M · **depends on** T11 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Review round 1:** No deprecated delegate for `registry.eventId` before 0.1 (C-05): RouteLab's checkpoint A lists the replacement.
+- **Done in PR25:** `registry.eventId` and `registry.liveEventNode` are removed with no delegate; `eventIdSchema(registry, tag)` and `liveEventNodeSchema(registry, tag)` in `src/StoreSchemas.ts` replace them (exported from the package entry). A missing id is "not found"; the wrong tag names the event's tag and is not re-wrapped; a storage failure or defect becomes a defect of the decode carrying the store's error (a schema getter can fail only with a `SchemaIssue`, which has no cause), never "does not exist". The path builder and its types are `src/CommutativityPath.ts`; `Commutativity.ts` is `src/AppendChecks.ts` and also holds `ensureEmittable` (it was the registry's last value import of `GraphEventStoreClient.ts`). `EventRegistry.ts` imports `GraphEventStoreClient.ts` not at all.
 
 #### T22. Filter combinators, role paths and their reference matcher
 

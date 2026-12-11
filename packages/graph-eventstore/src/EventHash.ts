@@ -44,7 +44,7 @@ const BASE32_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567"
 /**
  * Runtime shape of a content-addressed event id — multibase 'b' + base32 — with
  * NO brand. Use this as the base when the caller supplies its own (tag) brand,
- * e.g. `EventRegistry.eventId(tag)` returns `EventIdBrand<Tag>`, not a double
+ * e.g. `eventIdSchema(registry, tag)` returns `EventIdBrand<Tag>`, not a double
  * `Brand<"EventId"> & Brand<Tag>`. It still enforces the same runtime pattern.
  */
 export const EventIdString = Schema.String.check(Schema.isPattern(/^b[a-z2-7]+$/)).annotate({

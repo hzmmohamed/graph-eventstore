@@ -38,8 +38,8 @@ import { filterMatcher } from "./FilterMatch.js"
 import { decodeFailureOf } from "./ChainDecodeFailure.js"
 import { ChainExecutionError, isInputSlot, isNodeRef } from "./DraftEventChain.js"
 import { makeBacklinkMigrator } from "./BacklinkMigration.js"
-import { enforceCommutativity, presentBacklinks } from "./Commutativity.js"
-import { backlinkTagMismatch, ensureEmittable, EventTagSchema } from "./EventRegistry.js"
+import { enforceCommutativity, ensureEmittable, presentBacklinks } from "./AppendChecks.js"
+import { backlinkTagMismatch, EventTagSchema } from "./EventRegistry.js"
 import { EventIdSchema, hashEvent } from "./EventHash.js"
 import {
 	ContentAddressMismatch,
@@ -66,7 +66,7 @@ import {
 import { Fetcher } from "./SyncPorts.js"
 
 import type { SubscribeOptions } from "./Cursor.js"
-import type { CommutativityReader } from "./Commutativity.js"
+import type { CommutativityReader } from "./AppendChecks.js"
 import type { DraftEventChain } from "./DraftEventChain.js"
 import type { EventChain, PersistedEvent } from "./EventChain.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"

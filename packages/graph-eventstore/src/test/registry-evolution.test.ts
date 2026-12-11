@@ -402,8 +402,9 @@ describe("seal", () => {
 	it("keeps the read surface", () => {
 		expect(Object.keys(sealed.events)).toEqual(["A", "B"])
 		expect("groups" in sealed).toBe(false)
-		expect(S.isSchema(sealed.eventId("A"))).toBe(true)
-		expect(S.isSchema(sealed.liveEventNode("B"))).toBe(true)
+		// The store-backed schemas are free functions now (`StoreSchemas.ts`).
+		expect("eventId" in sealed).toBe(false)
+		expect("liveEventNode" in sealed).toBe(false)
 	})
 
 	it("freezes the object, its maps and its definitions", () => {
