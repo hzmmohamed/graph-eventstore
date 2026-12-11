@@ -130,8 +130,9 @@ export const transientRetrySchedule: Schedule.Schedule<unknown, unknown> = Sched
 
 /**
  * v3's `Schedule.resetAfter`: the schedule starts over when more than
- * `duration` has passed since its previous recurrence. v4 has no built-in; a
- * fresh step is acquired from the inner schedule when the gap is exceeded.
+ * `duration` has passed since its previous recurrence. v4 has no built-in
+ * (checked again in 4.2.1); a fresh step is acquired from the inner schedule
+ * when the gap is exceeded.
  */
 function resetAfter(duration: Duration.Input) {
 	const resetMs = Duration.toMillis(duration)

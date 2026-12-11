@@ -427,7 +427,7 @@ in two stores).
 - **Request context replaces `userData`.** Remove the second argument of `execute` (`:622`), `withUserData`,
   `UserDataSchema`, `defineUserScopedPrecondition`, `UserScopedPreconditionBuilder` (whose `.userData(schema)` is
   stored and never read, and whose `validate` never receives the user data: `DomainPrecondition.ts:123, 153-158,
-  173-180`). A command declares the services it needs (`.requires(CurrentActor)`), and they appear in `execute`'s
+  173-180`). A command declares the services it needs (`.uses(Actor)`; review round 1, A-05), and they appear in `execute`'s
   requirement channel.
 - **One immutable, typed registry.** `defineCommand(...).build()` plus `registerCommand` into a `MutableHashMap`
   becomes `commands.add(definition)` returning a more precisely typed registry, as `EventRegistry.add` does. Rename
@@ -440,7 +440,9 @@ in two stores).
   `CommandExecutionError`, `CommandMetadata.deprecated`, `PreconditionViolationError.description` and `.context`,
   the unused `reg` fields and `_EReg`, the `inv_<key>_<name>` string-prefix lookup (key preconditions by a
   structured key and drop the two apologetic casts).
-- **One word.** "Precondition" everywhere; "invariant" is reserved for the law of section 5.3 of the evaluation.
+- **One word.** ~~"Precondition" everywhere~~ **Superseded by `../decisions/2026-12-domains-and-vocabulary.md` item 4:**
+  "requirement" everywhere (`Requirement.ts`, `RequirementFailed`, `Requirement.make`); "invariant" and
+  "precondition" are both retired, and the rule kind is `Rule.always`.
 - **Tests that do not exist and must:** a precondition rejection through `execute`; `PreconditionViolated`;
   `alsoRefusesWith`; `.queryById`; a conflict producing `OptimisticLockError`; each defect mapping.
 - **`ContextReads.ts` stays**, loses the "3 GB Lambda" sizing comment, and takes its row budget as an option.
@@ -709,7 +711,7 @@ Target names refer to section 6. "core" = `graph-eventstore`.
 | `FineGrainedContext.ts` | Rename `ReadContext.ts`; position, not sequence | core |
 | `CmdRegistry.ts` | Rename; immutable typed registry; delete dead members | core `CommandRegistry.ts` |
 | `CommandBuilder.ts` | Keep; result with ids; `emits` enforced; request context; fixes of `B28` | core |
-| `DomainPrecondition.ts` | Keep the plain builder; delete the user-scoped one | core `Precondition.ts` |
+| `DomainPrecondition.ts` | Keep the plain builder; delete the user-scoped one | core `Requirement.ts` |
 | `ContextReads.ts` | Keep; budget as an option | core |
 | `GraphEventStoreClient.ts` | Split in four; sync members leave | core `EventStore.ts`, `StoreErrors.ts`, `StoreCapabilities.ts`; sync `Ports.ts` |
 | `GraphEventStoreClientMemory.ts` | Keep in core as the reference; on `AppendPlan`; maps instead of `Graph`; strict | core `store-memory/` |
@@ -801,7 +803,7 @@ src/
   Position.ts  ReadContext.ts
   EventStore.ts  StoreErrors.ts  StoreCapabilities.ts  EventDeletion.ts
   AppendChecks.ts  AppendPlan.ts
-  CommandRegistry.ts  CommandBuilder.ts  Precondition.ts  ContextReads.ts
+  CommandRegistry.ts  CommandBuilder.ts  Requirement.ts  ContextReads.ts
   InMemoryProjector.ts            (until the query module replaces it)
   Failure.ts
   store-memory/                   (the reference store)

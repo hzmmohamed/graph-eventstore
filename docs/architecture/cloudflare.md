@@ -2,6 +2,15 @@
 
 **Date:** 2026-12-10. **Status:** investigation and proposal for the owner. No library code was changed.
 
+> **Superseded on placement (2026-12-11).** Topology A's "one Durable Object per scope", the declared `scopeRoot`
+> and `home` registry additions, and the router that copies ancestors in after `MissingCausalParent` are
+> superseded: the owner rejected declared scopes, placement is derived ([`dynamic-placement.md`](dynamic-placement.md)),
+> and copies follow contract rule 1′ (stubs), not copy-on-refusal. What stands: the runtime and driver findings
+> (section 1), the storage fit (section 2.1), the platform limits (section 4) and the todos C02–C05, C08–C16, which
+> serve **one unit** on a Durable Object in milestone 0.3 (decision register DR-32). C01 and C20 are withdrawn; C06
+> is "the unit store", C07 "the unit router" under P11/P16 (later); C17 and C18 are merged into L10 and L09; C19 into
+> L05 and L06. The plan ([`../plans/2026-12-11-rebuild-plan.md`](../plans/2026-12-11-rebuild-plan.md)) governs.
+
 **Read for this:** the library source, the installed packages under `node_modules`, the module map and analysis in
 this folder, and the design history (`packages/graph-eventstore/docs/history/`, notably
 `2026-10-28-alchemy-domain-serverless-mechanics.md`). Bundle sizes were measured with the installed esbuild.
@@ -184,7 +193,7 @@ client ── HTTP / WebSocket ──> Worker (router: auth; scope = home(comman
   scope costs storage only.
 - **Limits**‡. 10 GB and 128 MB per scope; a soft ceiling near a thousand requests per second per object.
 
-**Scope and the home rule (a proposal; todo C01 is the decision).** The registry declares scope roots and, per
+**Scope and the home rule (superseded: see the banner).** The registry declares scope roots and, per
 tag, which backlink leads home:
 
 ```ts

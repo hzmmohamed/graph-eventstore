@@ -103,10 +103,10 @@ const INT4_MIN = -2_147_483_648
 const INT4_MAX = 2_147_483_647
 
 /**
- * The element type `@effect/sql-pg` 4.1.1 infers for one array element
- * (`inferScalar`, PgConnection.ts): a number is int4, int8 or float8 by its
- * value. `other` for what a literal cannot carry (a `Date`, bytes, a typed
- * `PgTypes` parameter): those stay native.
+ * The element type `@effect/sql-pg` infers for one array element
+ * (`inferScalar`, PgConnection.ts; same in 4.1.1 and 4.2.1): a number is
+ * int4, int8 or float8 by its value. `other` for what a literal cannot carry
+ * (a `Date`, bytes, a typed `PgTypes` parameter): those stay native.
  */
 const inferredElementType = (
 	value: unknown
@@ -130,18 +130,21 @@ const literalElement = (value: unknown): string =>
 	value === null ? "NULL" : `"${String(value).replace(/["\\]/g, (c) => `\\${c}`)}"`
 
 /**
- * An array as `@effect/sql-pg` 4.1.1 can bind it. The driver infers an array
+ * An array as `@effect/sql-pg` can bind it. The driver infers an array
  * parameter's element OID from its values, never from the statement's
  * `::type[]` cast or column (`inferParameter`, PgConnection.ts), and throws
- * when the elements disagree ("Array parameter elements must have the same
+ * when typed elements disagree ("Array parameter elements must have the same
  * inferred OID": `[31, 31.25]` is int4 then float8, `[1, 5e9]` int4 then
  * int8 — GPS coordinates, accuracies and speeds in production's backfill,
- * 2026-11-06) or when every element is null ("Cannot infer the type of an
- * array containing only null values": an optional column's batch of one
- * all-null row, often). Such an array goes over as the Postgres array
- * literal instead (a plain, untyped string), which the backend parses
- * against the placeholder's `::type[]` or the column like any other untyped
- * string parameter. An array the driver binds as it is stays native.
+ * 2026-11-06). Such an array goes over as the Postgres array literal instead
+ * (a plain, untyped string), which the backend parses against the
+ * placeholder's `::type[]` or the column like any other untyped string
+ * parameter. An array the driver binds as it is stays native.
+ *
+ * Since `@effect/sql-pg` 4.2.0 the driver does the same itself for an array
+ * of only strings and nulls (4.1.1 threw "Cannot infer the type of an array
+ * containing only null values" for the all-null case, which this function
+ * used to cover), so only the mixed-number case is left here.
  */
 export const bindableArray = (elements: ReadonlyArray<unknown>): unknown => {
 	const types = Arr.dedupe(
@@ -150,8 +153,7 @@ export const bindableArray = (elements: ReadonlyArray<unknown>): unknown => {
 			inferredElementType
 		)
 	)
-	const literal =
-		elements.length > 0 && (types.length === 0 || (types.length > 1 && !types.includes("other")))
+	const literal = types.length > 1 && !types.includes("other")
 	return literal ? `{${Arr.map(elements, literalElement).join(",")}}` : elements
 }
 

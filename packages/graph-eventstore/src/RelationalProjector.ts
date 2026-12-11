@@ -192,7 +192,7 @@ export type WithSchemaTransaction = <A, E, R>(
  *
  * `PgConnection.ts` infers a parameter's Postgres type from `instanceof Date`
  * (binds `timestamptz`) but has no case for an Effect `DateTime.Utc` — a gap
- * in `@effect/sql-pg` (confirmed still present in 4.1.1, 2026-11-02), not a
+ * in `@effect/sql-pg` (confirmed still present in 4.2.1, 2026-12-10), not a
  * RouteLab type — so interpolating one
  * raises `PgTypesCodecError: Cannot infer a PostgreSQL type for
  * DateTime.Utc(...)`. `LiveEventNode.occurredAt` (`GraphNode.ts`) and decoded
@@ -202,7 +202,7 @@ export type WithSchemaTransaction = <A, E, R>(
  * `event.occurredAt`), so every handler hits this. Converts one level into
  * an array too, for a row of values built from event fields, and binds an
  * array the driver cannot type from its elements (numbers mixing int4,
- * int8 and float8; only nulls) as its Postgres literal (`bindableArray`).
+ * int8 and float8) as its Postgres literal (`bindableArray`).
  */
 const toSqlScalar = (value: unknown): unknown =>
 	DateTime.isDateTime(value) ? new Date(DateTime.toEpochMillis(value)) : value

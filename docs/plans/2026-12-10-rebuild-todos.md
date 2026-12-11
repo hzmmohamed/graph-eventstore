@@ -1,4 +1,11 @@
-# graph-eventstore: rebuild todos
+# graph-eventstore: rebuild todos (detailed bodies)
+
+> **The plan is now [`2026-12-11-rebuild-plan.md`](2026-12-11-rebuild-plan.md)** (review round 1). It holds every
+> todo of every set with its id, milestone, dependencies and size, and folds in the scope notes below and the
+> Alchemy study's amendments. This file keeps the **detailed bodies** of the T, E, C, V and U todos (files, scope,
+> "done when"); where it and the plan differ, the plan wins. The waves, the scope-note tables and the dependency
+> picture below are kept as the record of how the plan was first ordered, and are superseded. Todos withdrawn or
+> merged in review round 1 are marked at their heading.
 
 **Date:** 2026-12-10. **Status:** proposed. Nothing here is started.
 
@@ -11,12 +18,19 @@ block below.
 
 ## For every todo
 
+> **Superseded** (review round 2, R2A-29, R2C-23): the plan's "For every todo" block is the one threads follow. Two
+> facts below are stale: the Postgres requirement ends with **T02**, not T01, and the suite is now 56 files and 661
+> tests; and "keep the four stores in step" is three stores in 0.1 (the key-value store leaves the build, KV00).
+
 - **Repository:** `/home/hfahmi/work/oss/graph-eventstore`, a pnpm workspace. The library is
   `packages/graph-eventstore` (source in `src/`, tests in `src/test/`); its sibling is
-  `packages/json-logic-effect`. Effect 4 (`effect` 4.1.1).
+  `packages/json-logic-effect`. Effect 4 (`effect` and `@effect/sql-pg` 4.2.1 since 2026-12-10; what changed from
+  4.1.1 is in [`../architecture/effect-4.2-changelog.md`](../architecture/effect-4.2-changelog.md)).
 - **Checks:** in `packages/graph-eventstore`: `pnpm typecheck` (TypeScript Go, also checks the `*.test.types.ts`
   files) and `pnpm test` (vitest). Until T01 lands, six test files fail without a Postgres at
-  `localhost:5432/routelab`; that is expected. Do not install or download anything without saying so.
+  `localhost:5432/routelab`; that is expected. With one (user `postgres`, password `password`) and
+  `PROJECTOR_IT=1` the whole suite runs: 55 files, 658 tests on 2026-12-10. Do not install or download anything
+  without saying so.
 - **Read first:** the module-map file for the area you touch (named in the todo) and the analysis section named in
   the todo. They hold the line references; verify each against the current code before relying on it, because
   earlier todos move lines.
@@ -38,10 +52,18 @@ block below.
 | 4 | Commands and the intent algebra | T32–T40 | Two tracks (commands, projection), parallel with wave 3 |
 | 5 | Split the big files, then the packages; publishable | T41–T48 | Sequential within; after waves 2–4 |
 | 6 | Cloudflare: a scope store on Durable Objects; Postgres through Hyperdrive | C01–C16 | C02, C15 now; C13 after wave 1; the rest after waves 2–3 |
-| any | Second-pass additions: an Effect feature, the API report | E01, T49 | Independent |
+| any | Second-pass additions: Effect features, the API report | E01, E02, E03, T49 | Independent |
 
 After wave 5 the evaluation's stage 2 (the query registry) can start; its three prerequisites are T22 (one filter
 rule), T27 (positions) and T36 (a closed intent algebra).
+
+The Alchemy comparison adds three more (details at the end of this file):
+
+| Wave | Purpose | Todos | Parallel? |
+|---|---|---|---|
+| 6+ | The Alchemy host and deploy experience | C17–C20 | C20 with C01; C17–C19 after C01 |
+| 7 | Verified rules over the DAG: generators, laws, explorer, `Verify.model` | V01–V10 | V01–V04 before the query registry; V10 is a boxed spike |
+| 8 | Generated surfaces: `Api`, RPC client, HTTP/OpenAPI, MCP, CLI | U01–U03 (were S01–S03) | After T35 |
 
 ---
 
@@ -515,7 +537,7 @@ the same four store files: run one todo of each at a time and rebase. T17 is ind
 
 ## Wave 3: the store contract
 
-### T26. Design note: positions
+### T26. Design note: positions (withdrawn: absorbed by Q01, `docs/architecture/queries.md` §4)
 
 - **Goal:** a short design, agreed before code, for the largest contract change.
 - **Files:** new `docs/decisions/2026-12-positions.md`.
@@ -549,9 +571,12 @@ the same four store files: run one todo of each at a time and rebase. T17 is ind
 
 - **Goal:** no member that dies. A store's layer type says what it can do.
 - **Read first:** analysis 3.5 and the capability table in section 6.
-- **Files:** GESC splits into `EventStore.ts` (members `registry`, `append`, `getById`, `queryStream`,
-  `queryEncodedStream`, `queryCount`, `subscribe`, `captureContext`), `StoreErrors.ts`, `StoreCapabilities.ts`
-  (`Sequenced`, `Frontier`, `Prunable`); `SyncPorts.ts` gains `SyncQueue`, `SyncInbox`, `SyncStatus`; the four
+> Review round 2 (R2A-18): the plan's T28 entry wins. The members take the 16-member shape (`query`, `count`,
+> `head`), the capabilities are `Sequenced` (with `head`) and `Prunable`, and there is **no `Frontier`
+> capability**; sync members are moved, not redesigned, in 0.1 (DR-15); the key-value store is out of 0.1 (KV00).
+
+- **Files:** GESC splits into `EventStore.ts` (members `registry`, `append`, `getById`, `query`, `count`,
+  `subscribe`, `captureContext`), `StoreErrors.ts`, `StoreCapabilities.ts` (`Sequenced`, `Prunable`); `SyncPorts.ts` gains `SyncQueue`, `SyncInbox`, `SyncStatus`; the four
   stores (each layer provides the services it implements); every caller: `SyncServer.ts`, `SyncClient.ts`,
   `PushScheduler.ts`, `Replicator.ts`, `projector/Feed.ts`, `Runtime.ts`, `CatchUp.ts`, `Drain.ts`,
   `RelationalProjector.ts`, `InMemoryProjector.ts`; conformance suite (capabilities come from the layer type).
@@ -563,8 +588,8 @@ the same four store files: run one todo of each at a time and rebase. T17 is ind
   files `GraphEventStoreClient*.ts` → `EventStore{Postgres,Sqlite,KV,Memory}.ts`.
 - **Depends on:** T19, T20, T27.
 - **Done when:** `grep -n "Effect.die" src/EventStore*.ts` finds no "not supported" or "implemented only by";
-  a type test asserts that requiring `Frontier` from the memory layer does not compile; the conformance suite
-  derives its skips from the layer type.
+  a type test asserts that requiring a capability the memory layer does not provide (`Prunable`) does not
+  compile; the conformance suite derives its skips from the layer type.
 - **Size:** L. **Risk:** high (every consumer's imports change; keep the old `EventStore` name for the core
   service).
 
@@ -639,12 +664,13 @@ T37 → T38; T39 and T40 independent.
   mapping near 883-892), `DomainPrecondition.ts` (delete `defineUserScopedPrecondition`,
   `UserScopedPreconditionBuilder`, `UserScopedPreconditionDescription`, `BoundUserScopedPrecondition`),
   `CmdRegistry.ts`, `index.ts`, tests.
-- **In scope:** `.requires(Tag)` adds a service to the command's requirement channel; the handler and
-  preconditions read it with `yield* Tag`. `execute(input)` has one argument. Provide a migration note for a
+- **In scope:** `.uses(Tag)` adds a service to the command's environment (review round 1, A-05: `require` and
+  "requirement" mean domain rules only); the handler reads it with `yield* Tag`; requirements never read the
+  `Actor`. `execute(input)` has one argument. Provide a migration note for a
   consumer: `withUserData(schema)` becomes a `Context.Service` the host provides per request.
 - **Depends on:** T32 (same file).
-- **Done when:** no `userData` identifier remains in `src`; a test command requires a `CurrentActor` service and
-  fails to compile when it is not provided.
+- **Done when:** no `userData` identifier remains in `src`; a test command uses the `Actor` service and fails to
+  compile when it is not provided.
 - **Size:** M. **Risk:** medium (every RouteLab command changes; the note must be exact).
 
 ### T34. Command execution: all violations, reads in the context, optional retry
@@ -668,17 +694,19 @@ T37 → T38; T39 and T40 independent.
 ### T35. An immutable, typed command registry
 
 - **Goal:** the command registry can be used to derive a typed client later.
-- **Files:** `CmdRegistry.ts` → `CommandRegistry.ts`; `DomainPrecondition.ts` → `Precondition.ts`;
+- **Files:** `CmdRegistry.ts` → `CommandRegistry.ts`; `DomainPrecondition.ts` → `Requirement.ts` (review round 1,
+  A-04: "requirement", decided, not "precondition");
   `CommandBuilder.ts`; `index.ts`; tests; `README.md`.
 - **In scope:** `commands.add(definition)` returns a registry whose type records the command's name, input,
   errors, emitted tags and reply; no `MutableHashMap`, no throw on duplicate at run time (a duplicate name is a
   type error and a construction error). Delete `materializeStreamContext`, `PreconditionsBinder`,
   `PreconditionDescription.bindToCommand`, `CommandExecutionError`, `CommandMetadata.deprecated`,
-  `PreconditionViolationError.description`/`.context`, the unread `reg` fields. "Precondition" replaces
-  "invariant" in every identifier, comment and README line.
+  `PreconditionViolationError.description`/`.context`, the unread `reg` fields. "Requirement" replaces both
+  "invariant" and "precondition" in every identifier, comment and README line (`PreconditionViolationError` →
+  `RequirementFailed`, `definePrecondition` → `Requirement.make`).
 - **Depends on:** T34; T04 for the cost of the accumulated type.
-- **Done when:** a type test extracts `InputOf<typeof commands, "LoanBook">` and `ErrorsOf<…>`; `grep -ri
-  invariant src README.md` finds only the sentence that distinguishes the two words.
+- **Done when:** a type test extracts `InputOf<typeof commands, "LoanBook">` and `ErrorsOf<…>`; `grep -riE
+  "invariant|precondition" src README.md` finds nothing (the rule kind is `Rule.always`).
 - **Size:** L. **Risk:** medium.
 
 ### T36. Close the intent algebra: stamped deletes, a reference applier, the permutation law
@@ -782,7 +810,7 @@ T37 → T38; T39 and T40 independent.
 
 ## Wave 5: files, packages, publishing
 
-### T41. Split the Postgres store file
+### T41. Split the Postgres store file (withdrawn: merged into T44a)
 
 - **Goal:** `EventStorePostgres.ts` (3,677 lines when this was written) becomes the nine files of analysis 3.7.
 - **Files:** new folder `src/store-postgres/`: `Schema.ts`, `FilterSql.ts`, `Decode.ts`, `Caches.ts`, `Append.ts`,
@@ -797,7 +825,7 @@ T37 → T38; T39 and T40 independent.
   `postgres.ts` are the layers, the options type and `describeSqlError`.
 - **Size:** M. **Risk:** low.
 
-### T42. Split the SQLite and key-value store files
+### T42. Split the SQLite and key-value store files (withdrawn: merged into T44a and T44b)
 
 - **Goal:** the same for `EventStoreSqlite.ts` and `EventStoreKV.ts`.
 - **Files:** `src/store-sqlite/` (`Schema.ts`, `FilterSql.ts`, `Append.ts`, `Read.ts`, `Subscribe.ts`,
@@ -909,6 +937,9 @@ They add two independent todos, one wave, and scope notes to existing todos.
 
 ### Scope notes for existing todos
 
+> Folded into the plan's entries (each row appears under its todo as "Also (second-pass scope note)"). Kept here as
+> the record.
+
 | Todo | Add to its scope | Source |
 |---|---|---|
 | T08 | Replace the hand-written event-cache resolver (PG:173-329) with `SqlResolver.findById` + `RequestResolver.batchN(1000)`; first write a test with two concurrent transactions calling `getById` (a batch must not run on another transaction's connection). Decode per entry; map `NoSuchElementError` to `EventNotFoundError` | effect-features 1.1 |
@@ -925,6 +956,77 @@ They add two independent todos, one wave, and scope notes to existing todos.
 | T39, T40 | A built projector is `{ run, step, status }`; one freshness constructor; classify transient errors through `SqlError.reason`, keeping a short SQLSTATE list; make `projector/Parse.ts`'s parser load lazy and `projector/testing.ts` free of import-time reads | redundancy 8; effect-features 4; cloudflare 1.1 |
 | T43–T45 | Namespaces only from the projection packages; no symbol exported from two entry points; an `export` that reaches no entry point is removed or marked `@internal` | redundancy 8, 10 |
 
+### Scope notes from the Effect 4.2.1 upgrade (2026-12-10)
+
+Source for every row: [`effect-4.2-changelog.md`](../architecture/effect-4.2-changelog.md). Two new todos follow
+(E02, E03). Folded into the plan's entries ("Also (Effect 4.2.1 note)").
+
+| Todo | Add to its scope | Changelog section |
+|---|---|---|
+| T05 | When measuring the read path, try `PgClient.queryTextValues` (4.1.6) for `queryEncodedStream` and the feed, which decode rows only to encode them again. Adopt only with a benchmark | 2 |
+| T06, T09 | If `Migrator` is taken, a baseline migration may be numbered `0`: the skip of id `0` was fixed in 4.1.6 | 3 |
+| T08 | Since 4.1.3 a statement under a transaction that has ended fails with `SqlError` "the transaction has already ended". Add two cases to the concurrent-transaction test: (1) a caller inside a transaction is interrupted while a caller outside waits on the same id: the outside caller gets the event, not that error; (2) a failed lookup is not cached (`timeToLive` as a function returning zero for a failure; today PG:306 caches failures for five minutes, as SQ:240 does). Use `SqlClient.activeTransactionConnection` where the code asks "is there a live transaction" (PG:318, PG:2744). `SqlResolver` is unchanged in 4.2.1, so the replacement stands | 1 |
+| T12 | In `SyncRpc.ts`, drop the middleware's errors from each RPC's own `error` schema: since 4.1.3 a handler may fail with them directly. Document for hosts that `RpcServer.make({ onInvalidRequest })` (4.2.0) reports requests rejected before dispatch | 2 |
+| T18 | In the Postgres `append`, send the insert and the `MAX(sequence_number)` read as one `sql.batch` (PG:2876, 2915), and the advisory lock with the first read. The pending-row insert depends on `RETURNING`; after T07 it is off by default, and when on it becomes a CTE of the insert. The property test uses `Arbitrary.checkEffect`, which hung on non-blank string filters before 4.2.1 | 2, 3 |
+| T38 | `bindableArray` now covers only arrays mixing `int4`, `int8` and `float8`: the all-null branch was deleted on the upgrade branch because sql-pg 4.2.0 binds arrays of only strings and nulls as an untyped literal itself. Typed parameters are still the goal. Plain string arrays are no longer `text[]`: keep the explicit `::type[]` cast on every array placeholder the emitter writes | 1, 3 |
+| T39 | A gauge per pool from `PgClient.poolStats` (`used`, `pending`, and `acquiring`, new in 4.2.0), so an exhausted pool is visible instead of silent. Optional: `Semaphore.withPermitsTraced` around the batch permits | 2 |
+| T40 | E03 does the connection-error part now; T40 finishes the move to `SqlError.reason`. Note for hosts: `PgClient.layer({ connectRetrySchedule })` (4.2.0) retries a failed connect before any statement is sent, which makes `retryTransient`'s connect cases a second line of defence | 1, 2 |
+| T46 | Same `Arbitrary` note as T18 | 3 |
+| T47 | The peer range `effect: ^4.0.0` is wider than what is tested and than the pinned `@effect/sql-pg` 4.2.1 allows. Set it to the tested floor (`^4.2.1`; `sql.batch` in E02 needs 4.2.0) | 5 |
+| C01 | Read `@effect/platform-cloudflare` (experimental, 4.1.3) as a second source for the Durable Object glue: one alarm per object, SQLite mailboxes, a length-prefixed name codec | 2 |
+| C03 | The check is answered: `@effect/sql-sqlite-do` 4.2.1 is on npm (`latest`, seen 2026-12-10). Adopt it; record how it treats transactions (the 4.2.1 `SqlClient` docs say it does not start one with a SQL statement). If a client is hand-built after all, pass `isTransaction` (statements after a rollback are then refused, 4.2.1) and implement `Connection.executeBatch` (4.2.0) so `sql.batch` is one synchronous commit, which is what C04 needs | 1, 2 |
+
+### E02. The projector step commit in one or two round trips
+
+- **Goal:** stop paying one network round trip per statement inside a projector step. Today a step that renders
+  N statements costs N + 5: `BEGIN`, `SET LOCAL search_path`, the N statements, the checkpoint write,
+  `pg_notify`, `COMMIT`.
+- **Read first:** `effect-4.2-changelog.md` section 2 and `effect-features.md` section 1 (the `SqlClient.batch`
+  table: unnamed statements, one implicit transaction, no dependent results).
+- **Files:** `projector/Emit.ts` (`execute`, near 816), `projector/Runtime.ts` (`inTransaction`, `checkpointWrite`,
+  `commit`, near 489-545, and the restate path near 414), `projector/Checkpoint.ts` (`advanceCheckpoint`,
+  `advanceCheckpointMeasured`, `notifyAdvanced`), `RelationalProjector.ts` (`makeSchemaSql`, near 231: the old
+  builders wrap every handler statement in its own `BEGIN; SET LOCAL; stmt; COMMIT`), a new case in
+  `src/test/projector/Emit.pg.test.ts` or `Runtime.pg.test.ts`.
+- **In scope:** (1) `execute` sends the rendered statements of a segment as one `sql.batch` and maps each
+  statement's `touched` / `missed` row as today. (2) Step two, only if step one measures well: the whole commit
+  (`SET LOCAL`, statements, checkpoint, notify) as one batch outside `withTransaction`, which Postgres runs as one
+  implicit transaction. The checkpoint statement must then raise when the lease epoch does not match (today the
+  caller reads its row count and fails), because a batch cannot branch on a result. (3) `makeSchemaSql` uses
+  `sql.batch([setLocal, statement])` instead of a transaction per statement. (4) Keep the failing statement
+  identifiable: a batch fails as a whole, so a poison event is found by re-running the segment statement by
+  statement on failure (the slow path already exists as today's code).
+- **Out of scope:** the store's `append` (T18 scope note); typed array parameters (T38); the measured-checkpoint
+  read from the event store, which is another database.
+- **Depends on:** nothing. Rebase over T15 and T38 if they land first. **Parallel with:** anything outside
+  `projector/Emit.ts` and `projector/Runtime.ts`.
+- **Done when:** a test with a counting `SqlClient` wrapper (or `pg_stat_statements`) shows a step of 20 rendered
+  statements issuing at most 5 client round trips (step one) or 2 (step two); the emitter snapshot and the
+  `PROJECTOR_IT=1` suites are unchanged; a failing statement still yields `ProjectorPoisonError` with the right
+  sequence number and tag; a note records the before and after of `FeedLoad.pg.test.ts` (`FEED_LOAD=1`), since a
+  batch skips the prepared-statement cache and could lose on a local database what it gains on a remote one.
+- **Size:** M. **Risk:** medium (the commit path of every declared projector; step one alone is low).
+
+### E03. A connection error from the driver is transient
+
+- **Goal:** `retryTransient` retries what `@effect/sql-pg` itself marks as retryable connection loss.
+- **Why now:** since sql-pg 4.2.0 a connection is retired when a cancelled statement is not confirmed by the
+  backend, and later queries on it fail with `SqlError(ConnectionError)`, message "Connection retired after
+  unconfirmed cancellation", with no SQLSTATE and no socket code. `isTransientError` (`TransientError.ts:73`)
+  finds no code and no known message (`:40`, node-postgres wording), so a projector under `retryTransient` ends
+  on an error whose `isRetryable` is `true`.
+- **Files:** `TransientError.ts`, `src/test/TransientError.test.ts`.
+- **In scope:** `isTransientError` returns true for a `SqlError` whose `reason._tag` is `ConnectionError` (walk the
+  existing `cause` chain; the `SqlError`'s `cause` is its reason). Keep the SQLSTATE and message tables as they
+  are. `transientCode` reports `ConnectionError` when there is no code.
+- **Out of scope:** replacing the SQLSTATE table by `SqlError.reason` everywhere, bounding `retryTransient`,
+  deleting the schedules (all T40). `SqlError(UnknownError)` "the transaction has already ended" stays
+  non-transient: retrying the same fibre cannot cure it.
+- **Depends on:** nothing. **Parallel with:** everything; T40 rebases over it.
+- **Done when:** tests: the retired-connection error is transient; an `AuthenticationError` and the
+  transaction-ended error are not; the existing cases pass.
+- **Size:** S. **Risk:** low (it widens what is retried, by one reason the driver already calls retryable).
+
 ### E01. Batch the backlink-migration side table
 
 - **Goal:** remove the one query per event on reads of a migrated tag.
@@ -936,6 +1038,8 @@ They add two independent todos, one wave, and scope notes to existing todos.
   a `SqlResolver.void` (one multi-row insert); `apply` runs with `Stream.mapEffect(…, { concurrency: 16 })`, order
   kept.
 - **Out of scope:** the other stores (in-process, nothing to batch).
+- **Effect 4.2.1:** unchanged. `SqlResolver.ts` is identical to 4.1.1; `sql.batch` (4.2.0) runs a fixed list of
+  statements and does not collect requests from different fibres, so it is not a substitute here.
 - **Depends on:** nothing; rebase over T08. **Parallel with:** anything not touching those regions.
 - **Done when:** a test reading 500 events of a tag with an added backlink issues at most 40 side-table reads
   (counted with a wrapping `SqlClient`); results equal the unbatched path.
@@ -964,7 +1068,10 @@ coming from memory; **each todo here starts by checking the limits it relies on 
 documentation** and correcting the document. Installing `wrangler`, Miniflare or `@cloudflare/vitest-pool-workers`
 needs the owner's agreement (network).
 
-### C01. Design note: scopes and the home rule
+### C01. Design note: scopes and the home rule (withdrawn)
+
+> Withdrawn in review round 1 (A-01): the owner rejected declared scope roots and the home rule. The decision is
+> recorded by P01 (`docs/architecture/dynamic-placement.md`). Kept as the record of what was proposed.
 
 - **Goal:** settle what a scope is, which scope an event lives in, what is copied across, and how positions and
   cursors are scoped.
@@ -1022,29 +1129,45 @@ needs the owner's agreement (network).
   (`EXPLAIN QUERY PLAN` or the port's row counter) and shows the table probing an index.
 - **Size:** M. **Risk:** medium.
 
-### C06. `graph-eventstore-do`: the scope store
+### C06. `graph-eventstore-do`: the unit store (reworded)
 
-- **Goal:** a store layer for one Durable Object.
-- **Files:** new package `packages/graph-eventstore-do/`: `ScopeStoreLayer(registry, ctx)`, building one store
-  instance in the object's constructor on C03 and C04; capabilities `Sequenced`, `Frontier` (frontier = head),
-  `Prunable`, `SyncInbox`; a post-commit hook; a restore epoch in the cursor's instance id; cache sizes as options
+- **Goal:** a store layer for one Durable Object: one unit holding everything in 0.3 (review round 1, A-01; there
+  are no scopes).
+- **Files:** new package `packages/graph-eventstore-do/`: `UnitStoreLayer(registry, ctx)`, building one store
+  instance in the object's constructor on C03 and C04; capabilities `Sequenced` (with `head`), `Prunable`,
+  `SyncInbox`; a post-commit hook; a restore epoch in the cursor's instance id; cache sizes as options
   with small defaults; the synchronous Effect scheduler.
-- **Depends on:** T24, T28, C03, C04, C05.
+- **Depends on:** T24, T28, C03, C04 (C05 is an option, not a dependency).
 - **Done when:** the conformance suite passes on the shim with no skip beyond the capability types.
 - **Size:** L. **Risk:** medium.
 
-### C07. Scope router and the `ScopeObject` class
+### C07. The unit router and outbox (split into C07a and C07b in review round 2; later, under P11 and P16)
 
-- **Goal:** commands reach the right object; ancestors from other scopes are copied in.
-- **Files:** `packages/graph-eventstore-do/src/Router.ts` (home scope from the registry declaration and a
-  command's input ids), `ScopeObject.ts` (runs `CommandBuilder.execute`; exposes reads), `Fetcher` over object
-  stubs that returns a whole closure in one call, `Outbox.ts` (rows written in the commit; delivered after it to
-  other scopes or a Queue; retried from an alarm).
-- **Depends on:** C01, C06, T19, T32, T33. Split into router and outbox if it grows.
-- **Done when:** a two-scope example (a library and a member registry) runs a command whose parent lives in the
-  other scope: the first attempt fails with `MissingCausalParent`, the router copies the closure in, the retry
-  succeeds, and the copied events re-hash to their ids.
-- **Size:** XL. **Risk:** high.
+> Rewritten in review round 2 (R2A-22, R2A-30) to the plan's wording; the original body (a home declaration in
+> the registry, copy-on-`MissingCausalParent`) described the rejected design and is in git history.
+
+**C07a. The unit router.**
+
+- **Goal:** a command reaches the unit that owns its conflict keys.
+- **Files:** `packages/graph-eventstore-do/src/Router.ts` (the owning unit from the placement map, P11, and a
+  command's footprint, P03), `UnitObject.ts` (runs the command pipeline; exposes reads).
+- **In scope:** copies follow contract rule 1′: a unit holds stubs and known ids past horizons and fails reads of
+  their bodies with `BeyondHorizon`, which the router answers by fetching from the owning unit.
+- **Depends on:** C06, P11, P16a.
+- **Done when:** a two-unit example runs a command whose keys live on the other unit, routed there on the first
+  attempt; a read past a horizon is answered by fetching, never "not found".
+- **Size:** L. **Risk:** high.
+
+**C07b. The unit outbox.**
+
+- **Goal:** events committed on one unit reach the units and read models that follow them.
+- **Files:** `Outbox.ts` (rows written in the commit; delivered after it through a `FeedTransport`).
+- **In scope:** the Queue binding is `Cloudflare.Queues.QueueSink`; retries are an `Alchemy.Callbacks` job, not a
+  hand-set alarm; an object-stub `Fetcher` that returns a closure in one call.
+- **Depends on:** C07a, P08.
+- **Done when:** a crash after commit and before delivery delivers exactly once after restart; every delivered
+  event re-hashes to its id.
+- **Size:** L. **Risk:** high.
 
 ### C08. WebSocket subscription bridge
 
@@ -1142,7 +1265,274 @@ needs the owner's agreement (network).
 
 ---
 
-## Dependencies in one picture
+## From the Alchemy comparison (2026-12-10): waves 7 and 8, wave 6 additions
+
+Source: `docs/evaluation/2026-12-10-alchemy-domain-comparison.md` (section 5; the reasoning is in sections 3 and 4). V01–V04 need no query registry; U01–U03 (were S01–S03) come after T35.
+
+## Wave 7: rules
+
+V01–V04 depend only on waves 0–2 and can run alongside waves 3–5. V05–V09 follow wave 4. In the dependency
+picture: `T03 → V01 → V02 → V03`, `T36 → V04`, `V02 → V04`, `T21 → V05`, `T35 → V05`, `V05 → V06 → V07 → V08 →
+V09`, `V06 → V10`.
+
+### V01. History generator from the registry
+
+- **Goal:** random well-formed histories from any registry, shrinkable, as the input to every law.
+- **Read first:** this document, 3.3 (G1); module-map `01`; `effect-features.md` (the `Arbitrary.schema` row).
+- **Files:** new `laws/History.ts`, `laws/History.test.ts`. Reads `EventRegistry.ts` (`backlinkTargets:127`,
+  `isOptionalBacklink:117`, `isUnionBacklink:136`, `CommutativityRule:334`, `deprecationOf:1333`).
+- **In scope:** `History.arbitrary(registry, { maxEvents, maxRootsPerTag, sharing })` producing a *plan* (tags,
+  parent picks as indices, payload seeds, logical times) and `History.realise(plan)` producing a satisfied
+  `DraftEventChain` list; payloads from `Arbitrary.schema`; optional and union backlinks; structural
+  commutativity rules satisfied by choosing the meeting ancestor first, with rejection through the memory store
+  as the fallback and a reported discard rate; deprecated tags never generated.
+- **Out of scope:** commands (V05); old registry revisions (V03).
+- **Depends on:** T03 (the neutral library fixture), T11 (the registry refuses bad definitions).
+- **Done when:** every realised history appends to the memory store without error for the library fixture and
+  for `unionCommutativityContract.ts`'s registry; the discard rate is under 20% on both; a shrunk plan is still
+  valid (property test).
+- **Size:** L. **Risk:** medium (commutativity constraints; the type cost of a registry-generic signature).
+
+### V02. Linear extensions: enumerate, sample, reduce to one swap
+
+- **Goal:** "every legal arrival order" as a library function.
+- **Files:** new `laws/Orders.ts`, `laws/Orders.test.ts`.
+- **In scope:** `Orders.all(history)` (backtracking, lazy, with a count cap); `Orders.sample(history, n, seed)`;
+  the three adversarial orders of 3.3; `Orders.batchings(order)`; `Orders.singleSwap(orderA, orderB, differs)`
+  returning the adjacent pair of causally unrelated events at which `differs` flips; `Orders.downSets(history)`
+  (downward-closed subsets, capped).
+- **Out of scope:** uniform sampling.
+- **Depends on:** V01.
+- **Done when:** on DAGs of up to 7 events `all` returns exactly the linear extensions (checked against a naive
+  permutation filter); `singleSwap` is exercised by a deliberately order-dependent fold.
+- **Size:** M. **Risk:** low.
+
+### V03. Store laws: convergence, conformance, contract, evolution
+
+- **Goal:** the convergence and contract rules over generated histories, on every store.
+- **Read first:** `docs/decisions/2026-12-contract-rules.md`; module-map `11`; analysis 3.17.
+- **Files:** new `laws/StoreLaws.ts`; the four store test files call it; reads `FilterMatch.ts`,
+  `EventHash.ts`, `test/registryEvolutionFixtures.ts`.
+- **In scope:** *idempotence* (appending a history twice changes nothing); *order* (every linear extension
+  yields the same event set, ids and ancestor closures); *missing parent* (any non-extension order fails with
+  `MissingCausalParent` and stores nothing); *convergence* (two stores given two halves and then each other's
+  half, in any legal order, are equal, through `insertReplicatedEvent` and through the sync path); *conformance*
+  (reads, counts and subscriptions for generated filter expressions equal the memory store's); *filter algebra*
+  (`or`/`and` commutative, associative, idempotent; each SQL compiler agrees with `filterMatcher`); *positions*
+  (a subscription resumed from any position has no gap and no repeat); *evolution* (a history written under
+  registry revision n reads under n+1 with every payload decoding and every migrated backlink inside the
+  event's ancestor closure).
+- **Out of scope:** fixing what it finds (mark with the bug id, as T03 does).
+- **Depends on:** V02, T03; the filter laws on T22; the position law on T27. Land in parts as those land.
+- **Done when:** each law runs at 200 histories per store in `pnpm test`; every known divergence it reproduces
+  carries its bug id; removing a marker fails.
+- **Size:** L. **Risk:** medium (it will find more divergences).
+
+### V04. Order-independence as a user-facing law
+
+- **Goal:** `Verify.orderIndependent(fold)` for `InMemoryProjector` folds and declared projectors, with the
+  one-swap report; and the by-construction class stated in types.
+- **Files:** new `laws/OrderIndependence.ts`; reads `InMemoryProjector.ts`, `projector/Intent.ts`,
+  `projector/Combine.ts`, `projector/ModelTable.ts` (after T36), `projector/Lookup.ts`.
+- **In scope:** run a fold over sampled and (to 8 events) all linear extensions and batchings of generated
+  histories; compare answers; on a difference, `Orders.singleSwap` and print the two events and the row;
+  footprint-based reduction (3.4, item 2) so independent swaps are skipped; a classification function
+  `orderClass(projector)` returning `"by-construction"` (handlers return only `Upsert`, `Delta`, stamped
+  `Delete`, read no lookup) or `"searched"` (anything using `Restate`, `Raw`, `Undo`, a lookup, or a reducer).
+- **Out of scope:** the query registry's folds (they get the same function when they exist).
+- **Depends on:** V02, T36 (without stamped deletes the law fails on `B12` by design; ship with that case marked).
+- **Done when:** a deliberately order-dependent fold is caught and reduced to one swap; the fixture's folds pass;
+  the reduction's saving is printed (orders run versus orders possible).
+- **Size:** M. **Risk:** low.
+
+### V05. Command explorer with stale snapshots
+
+- **Goal:** every sequence of up to `depth` commands, each decided against a snapshot up to `staleness` back, on
+  the memory store; the reachable histories for the always, stable and sometimes rules.
+- **Read first:** this document 3.3 (G2), 3.4; module-map `02`.
+- **Files:** new `laws/Explore.ts`; reads `CommandBuilder.ts` (execution pipeline), `ContextReads.ts`,
+  `FineGrainedContext.ts`, `GraphEventStoreClientMemory.ts`, `FilterMatch.ts`.
+- **In scope:** command plans (3.3); event-id inputs drawn from the store by tag; command-fixed logical time;
+  staleness by capturing the context at an earlier position and appending with `validatedAgainst`; outcomes
+  `Accepted`, `Refused` (with all violations), `Conflict`; visited states keyed by the hash of the sorted ids;
+  independence of two commands via `filterMatcher` to skip redundant orders; `budget`, `truncated`, and an
+  *outcomes* table (each command's events and each declared refusal with the shortest sequence that reaches it,
+  as `Explore.report` prints) so an unreachable refusal is visible; seeded walks.
+- **Out of scope:** replicas (V07); rules (V06).
+- **Depends on:** T21 (`B3`: the memory store's lock check must be inside the write, or every stale-snapshot run
+  is meaningless), T32 (a command returns its ids), T34 (all violations), T35 (typed registry to enumerate).
+- **Done when:** on the library fixture, two `LoanBook` commands for one book against the same snapshot yield
+  one `Accepted` and one `Conflict`; removing the pinned filter from the precondition yields two `Accepted`.
+- **Size:** L. **Risk:** medium.
+
+### V06. Rules: always, stable, sometimes; the static checks
+
+- **Goal:** the declarations of 3.7 and their checking over V05's histories; the static cone of influence and
+  the unpinned-filter lint.
+- **Files:** new `Rule.ts` in the core package (declarations are pure data), `laws/Rules.ts`. `Footprint` comes
+  from P03 (review round 1, A-20), not a `laws/Footprint.ts` of its own.
+- **In scope:** `Rule.always`, `Rule.stable`, `Rule.sometimes` over a fold (a query, Q02) with `forEach: <tag>`;
+  checking "always" at every reachable history, "stable" across `Orders.downSets` pairs, "sometimes" by first hit;
+  `Footprint.of(rule)` and P03's `Footprint.of(command)` (source tags, emitted tags, pinned-filter tags); skip
+  commands that cannot affect a rule; lint "command C can break rule R and pins no filter over R's sources". (The
+  home-rule check is dropped with C01.)
+- **Out of scope:** merge (V07); reporting (V08).
+- **Depends on:** V05, P03, Q02.
+- **Done when:** the fixture's three rules are checked; the lint fires on the fixture with the pin removed,
+  before any history is generated.
+- **Size:** L. **Risk:** medium (the footprint is tag-level and therefore conservative; say so in the report).
+
+### V07. Replicas and rules under merge
+
+- **Goal:** the under-merge rule and the replica half of convergence: classify each rule as *holds under merge* or
+  *needs coordination*.
+- **Files:** new `laws/Replicas.ts`; reads `SyncServer.ts` (`insertReplicatedEvent` path near 363),
+  `Replicator.ts`, `PendingChains.ts`.
+- **In scope:** `k` memory stores; commands placed on replicas; sync steps moving downward-closed sets; one
+  partition by default; children-before-parents delivery asserted to park and later apply; after quiescence all
+  replicas equal (R6) and each rule re-checked (R4); `merge: "required" | "coordinated"` on a rule and
+  `offline: true | false` on a command, with the test failing only on a contradiction (a `required` rule
+  broken, or a `coordinated` rule breakable by commands that are all `offline: true`); the two-branch
+  counterexample.
+- **Out of scope:** clock skew; more than one partition by default; the real transport.
+- **Depends on:** V06, T19 (in-memory replicas through `insertReplicatedEvent`; review round 1, C-05). The variant
+  through the real sync path is V11 (0.2, after T12).
+- **Done when:** on the fixture, `OneOpenLoanPerBook` is reported as needing coordination with the counterexample
+  of 3.5, and `AReturnedLoanStaysReturned` as holding under merge.
+- **Size:** L. **Risk:** medium.
+
+### V08. `Verify.model`: one call, the report, shrinking, stories
+
+- **Goal:** the single test of 3.7 and the report of 3.5.
+- **Files:** new `Verify.ts`, `laws/Report.ts`, `laws/Shrink.ts`, `Story.ts` in the testing package.
+- **In scope:** `Verify.model(model, options)` composing V03–V07; the report sections *By construction*,
+  *Checked*, *Under merge*, *Reached*, *Sampled*, *Left out*, *Assumed*, *Not done*; a pass means the whole
+  check was done, with `allow: { truncated }`; shrinking by descendant-closed removal and the order of 3.5; a
+  minimal `Story` (given a chain, when a command, then events or a refusal, strict about unasserted events) and
+  every counterexample rendered as one; a Mermaid rendering of the counterexample DAG.
+- **Out of scope:** clocks, stubs and the rest of Alchemy's `Story`.
+- **Depends on:** V07.
+- **Done when:** a snapshot test of the report on the fixture passes (review round 1, C-19); a counterexample's
+  story, pasted into a test, fails the same way.
+- **Size:** L. **Risk:** low.
+
+### V09. Rule lock and `require`
+
+- **Goal:** a rule cannot be deleted, weakened or silently downgraded.
+- **Files:** `laws/Lock.ts`.
+- **In scope:** a lock file per model holding each rule's name, kind, footprint, `merge` class and source text;
+  failure on a missing rule, a narrower footprint, a changed class or changed text; `UPDATE_VERIFY_LOCK=1`
+  outside `CI` only; `require: { byConstruction: [...], underMerge: [...] }`.
+- **Out of scope:** semantic comparison of predicates (Alchemy uses the solver for it).
+- **Depends on:** V08.
+- **Done when:** weakening a fixture rule fails the test with the rule named.
+- **Size:** S. **Risk:** low.
+
+### V10. Spike: can Alchemy's prover read a fold?
+
+- **Goal:** find out, in a time box, whether `Verify.aggregate` can prove a rule of this library unbounded.
+- **Files:** `docs/evaluation/` note only; a throwaway example outside the workspace packages.
+- **In scope:** write the library fixture's `OpenLoans` fold and `LoanBook`/`ReturnBook` by hand as a
+  `Domain.Aggregate` (state = fold state, `evolve` = handlers, `decide` = precondition and handler), with
+  `OneOpenLoanPerBook` as an invariant; run `Verify.aggregate`; record what was proved, what the prover refused
+  to read, and whether such a facade could be generated from a query definition.
+- **Out of scope:** any dependency on Alchemy in the library.
+- **Depends on:** V06 (for the rule to compare with). Needs the owner's agreement to install
+  `@alchemy.run/domain` and `z3-solver` (network).
+- **Done when:** the note says yes, no, or under which restrictions, with the report output.
+- **Size:** S (two days, boxed). **Risk:** high that the answer is no; low cost.
+
+## Wave 6 additions: the Alchemy host and the deploy experience
+
+### C17. Scope object on `alchemy/Workers/ObjectHost` (withdrawn: merged into L10)
+
+> Merged into L10 in review round 1 (A-16), with the Alchemy study's corrections: the adapter from `ObjectStorage`
+> to the key-value port is a write-through mirror with its own commit rule, and the neutral host is a second
+> declaration, not the foundation.
+
+- **Goal:** one scope-object implementation that runs on Cloudflare, Rivet, Effect Cluster and memory.
+- **Read first:** this document 4.2 (I1); `alchemy/src/Workers/ObjectHost.ts` at the pinned tag; module-map `03`.
+- **Files:** new `packages/graph-eventstore-alchemy/`: `ObjectStorageKv.ts` (an adapter from `ObjectStorage` to
+  `ListenableKeyValueStore`), `Scopes.ts` (`layerScopes()` calling `ObjectHost.declare`), tests on Alchemy's
+  in-memory host.
+- **In scope:** methods `execute`, `read`, `append`, `pull`, `push`, and `fetch` for live reads over
+  `ObjectState.sockets`; `exclusive` around the commit; per-scope layout version in storage.
+- **Out of scope:** SQL storage (C02–C10); cross-scope commands.
+- **Depends on:** C01, T27 (contexts on the key-value store), T31 (atomic chains), T28. Needs the owner's
+  agreement to add `alchemy` as a dev dependency.
+- **Done when:** the conformance suite passes against a scope object on the in-memory host; the memory index at
+  start is measured for a 10,000-event scope and recorded.
+- **Size:** L. **Risk:** medium (Alchemy's contract is a fortnightly beta; the key-value store's start-up index).
+
+### C18. `GraphCloudflare.layerScopes()` and `providers()` (withdrawn: merged into L09)
+
+> Merged into L09 in review round 1 (A-16): declared with `declareHostClass`, providers registered with
+> `ProviderLayer.dual`, one unit in 0.3.
+
+- **Goal:** the SQLite scope store of C06–C08 declared through `@alchemy.run/cloudflare`, with no `wrangler` file.
+- **Files:** `packages/graph-eventstore-alchemy/Cloudflare.ts`; `examples/cloudflare/alchemy.run.ts`.
+- **In scope:** the Durable Object class declared in code; `providers()` that stamps the layout version, refuses
+  a newer one, and on a new or changed projection replays the affected scopes before the deploy finishes, with
+  progress.
+- **Out of scope:** Rivet and Cluster (C17 covers them).
+- **Depends on:** C07, C08, C10. **Replaces** the "same as an Alchemy resource" half of C16.
+- **Done when:** `alchemy deploy` deploys the example from four files; adding a projection and deploying again
+  fills it from history.
+- **Size:** L. **Risk:** medium.
+
+### C19. Function and Postgres constructs, extracted from RouteLab's stack (withdrawn: split into L05 and L06)
+
+- **Goal:** a second one-command target: a stateless function, a Postgres store with `live: false`, the drain
+  behind a queue.
+- **Files:** `packages/graph-eventstore-alchemy/Aws.ts` (or `Function.ts`); `examples/aws/`. Source of the
+  pattern: RouteLab `infra/stack` (not copied wholesale; RouteLab names removed).
+- **Depends on:** T15 (the drain reports what happened), T39, C13 for the Cloudflare variant.
+- **Done when:** the example deploys to an AWS account and to the local emulator with one command.
+- **Size:** M. **Risk:** low.
+
+### C20. Add to C01: the cross-scope protocol and the home-rule law (withdrawn with C01)
+
+- **Goal:** C01's note takes a position on cross-scope commands and states the checks.
+- **Files:** `docs/decisions/2026-12-scopes.md` (C01's file).
+- **Content to add:** first cut: pinned filters in one scope, others advisory, parent scope as writer; second
+  cut: prepare (hold appends matching the pinned filters), one committing write at the home scope, idempotent
+  tell, recovery by re-running, no timeouts, with Alchemy's measured costs as the expectation; the home-rule
+  check of V06; the mapping table of 4.1.
+- **Depends on:** C01. **Size:** S. **Risk:** low; needs the owner.
+
+## Wave 8: surfaces (now U01–U03)
+
+### U01 (was S01). `Api`: a typed, exposed subset, and an RPC group with a typed client
+
+- **Goal:** one declaration that names which commands (and later queries) a client may reach, and serves them.
+- **Files:** new `packages/graph-eventstore-api/`: `Api.ts`, `Rpc.ts`.
+- **In scope:** `Api(name, { commands, expose })`, nothing exposed by default; an Effect `RpcGroup` (a procedure
+  per command, with its declared refusals as typed errors); `clientHttp`, `clientInProcess`; request context
+  through middleware (T33).
+- **Depends on:** T32–T35.
+- **Done when:** the example's web page calls `LoanBook` through the generated client with typed refusals.
+- **Size:** L. **Risk:** medium (type cost; measure with T04's benchmark).
+
+### U02 (was S02). HTTP with OpenAPI, and MCP tools
+
+- **Goal:** the same Api for scripts and agents.
+- **Files:** `packages/graph-eventstore-api/Http.ts`, `Ai.ts`.
+- **In scope:** `toHttpApi(api)` on Effect `HttpApi`; `toToolkit(api)` and `toMcp(api)` on `effect/ai`; a
+  `description` annotation feeding all three; a refusal as a tagged JSON result. State the same limits Alchemy
+  states (no per-caller tool listing, no approval prompt).
+- **Depends on:** U01.
+- **Done when:** an MCP client lists and calls `LoanBook`; `/openapi.json` validates.
+- **Size:** M. **Risk:** low.
+
+### U03 (was S03). Live reads and the CLI
+
+- **Goal:** `watch` over a WebSocket or Server-Sent Events; a command-line tool from the Api.
+- **Depends on:** U01; Q03 for `watch`; C08 for sockets on Cloudflare.
+- **Size:** M. **Risk:** low.
+
+---
+
+## Dependencies in one picture (superseded by the plan's per-milestone graphs)
 
 ```mermaid
 flowchart LR
@@ -1191,7 +1581,7 @@ flowchart LR
   T45 --> T48
 ```
 
-## What is deliberately not here
+## What is deliberately not here (superseded: the plan now contains all of these)
 
 - **The query registry, generated surfaces, stories and laws, materialisation policies, deployment targets**
   (stages 2 to 6 of the evaluation). They start after wave 5. Their prerequisites in this list are T22 (one filter

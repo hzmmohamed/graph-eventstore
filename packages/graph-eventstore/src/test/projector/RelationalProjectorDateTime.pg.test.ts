@@ -83,8 +83,9 @@ const buildOld = (schema: string) =>
 // sql-pg 4.1.1 infers an array parameter's element OID per element: 31 is
 // int4, 31.25 float8, 5e9 int8, and a mix failed with "Array parameter
 // elements must have the same inferred OID" (production's backfill,
-// 2026-11-06); only nulls failed with "Cannot infer the type of an array
-// containing only null values". `makeDateTimeSafeSql` binds those as literals.
+// 2026-11-06); `makeDateTimeSafeSql` binds those as literals. Only nulls
+// failed with "Cannot infer the type of an array containing only null
+// values" until sql-pg 4.2.0, which binds them itself.
 const measured = [
 	[31, 31.25, 5_000_000_000, null, -0.5],
 	[null, null],

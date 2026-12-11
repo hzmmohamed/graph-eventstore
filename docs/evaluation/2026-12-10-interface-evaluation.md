@@ -2,6 +2,15 @@
 
 **Date:** 2026-12-10. **Status:** evaluation for the owner. No code was changed.
 
+> **Superseded on placement (2026-12-11):** where this evaluation recommends declared scopes or "one actor per
+> scope" (sections 2.9 and 5.4), it is superseded: the owner rejected declared scopes, and placement is derived
+> ([`../architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)). Its stage 2 (the query registry)
+> is designed in [`../architecture/queries.md`](../architecture/queries.md).
+>
+> **Superseded on Alchemy:** this compares with Alchemy's domain package at beta.84. Since then beta.85 added generated
+> HTTP, MCP and CLI surfaces and beta.88 added Verify (proved, explored and sampled rules). See
+> [`2026-12-10-alchemy-domain-comparison.md`](./2026-12-10-alchemy-domain-comparison.md) for the current comparison.
+
 **Read for this:** the package source at commit `af5be21` (`packages/graph-eventstore/src`, about 38,000 lines outside
 tests), its tests and example, the design record now in `packages/graph-eventstore/docs/` (115 documents, indexed in
 its `README.md`), and Alchemy's `@alchemy.run/domain` 2.0.0-beta.84 as vendored in the RouteLab monorepo (commit
@@ -288,7 +297,8 @@ fast-check). Freshness as a declared latency requirement is a good idea that gen
 side is `SyncServer` behind an Effect RPC group with an auth middleware.
 
 **Assessment.** The ideas are strong: a scope is closed under ancestors; a replicated event's closure is derived
-locally and never accepted from the peer; content is re-hashed at the trust boundary. But the shape is one
+locally from a device and accepted only from an authenticated server source (contract rule 1′); content is
+re-hashed at the trust boundary. But the shape is one
 application's: a hub and phones, `deviceId`, a `CurrentUser` with `sub` and `email`, a sync screen's counters on the
 store interface. It should leave the core package entirely and return later as its own package on top of the
 narrowed store contract.

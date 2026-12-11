@@ -1,0 +1,2045 @@
+# graph-eventstore: the rebuild plan
+
+**Date:** 2026-12-11, revised after review round 2. **Status:** the one plan every implementation thread starts from
+(review round 1, finding C-01; owner decisions in `../decisions/2026-12-review-round-1.md` and
+`../decisions/2026-12-review-round-2.md`). It replaces the index, waves, scope-note tables and dependency picture of
+[`2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) and the todo lists inside each architecture study.
+**Where this plan and a todo's detailed body differ, this plan wins**: ids, milestone, dependencies, size, the
+review notes and amendments listed under each todo, and any **"Done when (0.1)"** line, which replaces the body's
+done-when for milestone 0.1. Bodies stay where they were written (the "Detail" link) and hold files and scope.
+
+Words follow [`../decisions/2026-12-domains-and-vocabulary.md`](../decisions/2026-12-domains-and-vocabulary.md);
+owner decisions are `DR-…` ids and owner actions `OA-…` ids in [`../decisions/README.md`](../decisions/README.md).
+The package layout's one picture is [`../architecture/module-restructure.html`](../architecture/module-restructure.html)
+(T44a updates it). Milestone 0.1 is cut into pull requests in the section "0.1 PR sequence" below.
+
+## For every todo
+
+- **Repository:** `~/work/oss/graph-eventstore`, a pnpm workspace. The library is `packages/graph-eventstore`
+  (source in `src/`, tests in `src/test/`); its sibling is `packages/json-logic-effect`. Effect 4 (`effect` and
+  `@effect/sql-pg` 4.2.1; what changed from 4.1.1 is in
+  [`../architecture/effect-4.2-changelog.md`](../architecture/effect-4.2-changelog.md)). Branch from `main`, after
+  `plan/integration` is merged (OA-5).
+- **Checks:** at the root, `pnpm typecheck`, `pnpm lint`, `pnpm build` and `pnpm test` (CI runs the same, from
+  RD01). Until T02 lands, six test files need a Postgres at `localhost:5432/routelab`; after it, set `GES_PG_URL`.
+  A PR that touches a SQL store runs the suite with `GES_PG_URL` against `compose.yaml`'s Postgres 16 and 17 and
+  pastes the summary line. Do not install or download anything without saying so.
+- **Read first:** this plan's entry (its notes, amendments and "Done when (0.1)" line), then the detailed body it
+  links, then the module-map file and analysis section the body names. Line references move; verify each against
+  the code. No brief needs RouteLab's source; where a body cites `RL:` paths, the facts needed are quoted in the
+  entry or the study.
+- **Rules:** change only what the todo names. A behaviour change comes with a test that fails before it. A todo
+  that changes the store contract changes every store in the milestone (in 0.1: memory, SQLite and Postgres; the
+  key-value store is out until 0.2, KV00) and the contract tests in the same pull request, **unless this plan
+  names its parts**: then each part keeps every store compiling, marks what it cannot yet answer `it.fails` with
+  the id of the part that will, and the part that removes old signatures depends on every store's part (T22 and
+  T23's halves; T27a, T27b, T27c). A todo that needs an owner decision cites its `DR-…` id and does not decide it
+  alone. A todo that changes the sync wire edits `docs/spec/sync-protocol.md` (after SP01). A todo that changes
+  stored structure adds a numbered migration (after MG01). No compatibility aliases are kept: the library owes
+  today's code and RouteLab no compatibility (round-2 decision 1, DR-15). A PR that changes an API report adds a
+  changeset (from REL01). Short names: PG, SQ, KV, Mem, GESC as in the detailed bodies.
+- **Sizes:** S = under a day; M = one to three days; L = three to five days; XL = more than a week, which this plan
+  splits (no XL remains). In 0.1 **one PR is one row of the PR sequence**; a todo may take several rows, and a PR
+  names the todo (and half) it closes. Later milestones get their PR tables when they start.
+- **Upkeep:** a pull request that finishes, splits or adds a todo updates this file in the same pull request;
+  `scripts/plan-graph.ts` (RD01) checks it in CI.
+
+## Milestones
+
+| Milestone | What ships | Todos |
+|---|---|---|
+| **0.1** the case, on one machine | the store contract on memory, SQLite and Postgres; queries without materialisation; `Verify` with rules under merge; generated RPC, HTTP and MCP; docs with the side-by-side; one Cloudflare Worker over Neon Postgres through Alchemy, deployed once and destroyed | 82 |
+| **0.2** sync and phones | the key-value store rebuilt on the 0.1 contract, sync with a versioned protocol, admission by authoring class with quarantine, skew and layout upgrades, the actor and its authentication port (DR-27), live queries, client atoms | 30 |
+| **0.3** materialisation and serverless | the intent algebra, projectors as queries, fold caches, the drain and wake, AWS, reactions, backups, one Durable Object unit | 43 |
+| **0.4** identity, access and personal data | relations, permissions and the policy; identity facts, credentials, devices, sign-in; personal fields and erasure | 30 |
+| **later**, on evidence | placement, storage classes, blobs, domain modules, boxed notes | 56 |
+| **RouteLab migration** | once the library's APIs have settled: RouteLab's canary, audit, migration tool and steps, all in RouteLab's repository (round-2 decision 1) | 10 |
+
+Each milestone ends with a tag, a changelog and the decisions it needed cleared. No RouteLab step gates a library
+milestone. Within a milestone the tables list todos in an order that respects every dependency (computed from the
+"Depends on" column; a todo may start as soon as its dependencies are merged, so many run in parallel). **Gates**
+are todos that are not agent threads in this repository: owner acceptances (Q01, PD01), owner actions (REL02), and
+the RouteLab milestone's steps (RouteLab's repository).
+
+## Milestone 0.1: the case, on one machine
+
+Decisions to clear at the start: DR-01 to DR-05, DR-07 to DR-11, DR-14, DR-19 and DR-29 (`../decisions/README.md`; DR-06, DR-12, DR-15 to DR-18 are decided). Owner actions: OA-5 before RD01, OA-1 after it, OA-2 and OA-3 before REL03, OA-4 before DEP01. The first threads: RD01, then (once it is merged) KV00, T02, T04 with R05, T05, T08, T10, T11, T16, T32, T49 and the owner session (Q01, PD01, L01).
+
+### Index
+
+| Id | Goal | Depends on | Size |
+|---|---|---|---|
+| RD01 | Repository readiness: CI, lint, toolchain pins, Postgres for threads, changesets, the plan-graph check | — (OA-5: `plan/integration` merged to `main`) | M |
+| KV00 | The key-value store leaves the build until 0.2 rebuilds it | RD01 | S |
+| Q01 | Owner accepts the query design, which also settles positions (absorbs T26) | T01; DR-07 | S |
+| PD01 | Owner accepts the personal-data design | DR-08 | S |
+| T02 | Make `pnpm test` self-contained (`GES_PG_URL`) | RD01 | S |
+| T03 | One conformance suite driven by capabilities, pinning today's behaviour | T01, T02, KV00 | L |
+| T04 | Type-cost benchmark for the registry, at realistic size and with the rebuild's type features | RD01 | M |
+| R05 | Composition in the type-cost benchmark | T04 | M |
+| MG01 | One layout version per store and one migration runner | T02 | M |
+| T05 | Postgres: stop running every query twice | RD01 | S |
+| T06 | Postgres: every owned object named per table; payload indexes an option | MG01 | M |
+| T07 | Postgres: the sync side table is opt-in | MG01 | M |
+| T08 | Postgres: smaller defects, and the event-cache resolver as `SqlResolver` | RD01 | M |
+| E01 | Batch the backlink-migration side table, and bound its cache | T08 | S |
+| T09 | SQLite: delivery, sequence numbers, cache, parameters | MG01, T03 | M |
+| T10 | Chains: `provide`, `compose`, `concatAllIndexed`, typed decode failures | RD01 | M |
+| T11 | Registry: refuse bad definitions, real `seal`, `group` → `domain`, delete what nothing reads | RD01 | M |
+| T16 | Sync ports leave the files the stores import (break the type cycle) | RD01 | S |
+| T17 | The registry stops importing a service | T11 | M |
+| T22 | Filter combinators, role paths and their reference matcher | T01, T03; DR-01, DR-06 | M |
+| T23 | One SQL filter compiler per SQL store, following the rule | T22, T05, T09 | L |
+| T25 | One predicate language with one semantics in three engines | T23; DR-02 | L |
+| T32 | A command returns what it created (ids and a commit token) | RD01 | M |
+| T33 | Request context replaces `userData`; the `Actor` service | T32; DR-29 | M |
+| T34 | Command execution: all violations, reads in the context, optional retry | T33 | M |
+| T35 | An immutable, typed command registry; "requirement" everywhere | T34, T04 | L |
+| R04 | `.require` accepts a requirement of another registry | T35 | S |
+| T49 | An API report per package, including the error catalogue | — | S |
+| Q02 | `Query` and `Fold`, and the reference engine (one-shot) | Q01, T22; DR-07 | M |
+| Q04 | Requirements are queries | Q02, T34, T35 | M |
+| Q05 | A typed query registry | Q02, T35 | M |
+| V01 | History generator from the registry | T03, T11 | L |
+| V02 | Linear extensions: enumerate, sample, reduce to one swap | V01 | M |
+| V04 | Order-independence as a user-facing law (query folds first) | V02, Q02 | M |
+| P03 | `Footprint`: watch shapes and free tags from the command registry (the one owner) | T35, V01 | M |
+| R01 | The domain map | T11 | S |
+| R02 | The domain lint and its baseline | R01 | S |
+| R03 | Guide: one file per domain on today's API | R01 | S |
+| ER01 | The error catalogue, generated, with wire mappings | T49; DR-14 | S |
+| U01 | `Api`: an exposed subset of commands and queries, an RPC group and a typed client | T32–T35, Q05, ER01; DR-10 | L |
+| PF01 | Benchmarks: append, query, start-up, bundle size on memory, SQLite and Postgres, with budgets | T02 | M |
+| REL01 | Release policy: versions, changesets, provenance, runtimes, peers | T49; DR-11 | S |
+| REL02 | Reserve the package names on npm, including `create-graph-eventstore` (owner action OA-2) | DR-12 (the owner's account) | S |
+| DOC01 | Docs site skeleton: reference from the API reports, examples type-checked | T49 | M |
+| L01 | Decision note: ports and a manifest, never Alchemy in the core | DR-09 | S |
+| ID01 | The event id format v1 as a normative spec with test vectors | T02; DR-04, DR-05 | S |
+| ID02 | Canonical form v1 in `EventHash`: JCS, NFC, refused strings, the reserved commitment form, golden vectors | ID01; DR-04, DR-08 | M |
+| ID03 | Identity modes per tag (`content`, `occurrence` with a nonce) and the `seal()` lint | ID02, T11; DR-05 | S |
+| T18 | One chain resolver and one append plan; missing parents refused everywhere | T01, T03, T10, T17, PF01, KV00 | L |
+| T19 | Replication and pending chains as shared functions | T16, T18 | L |
+| T20 | Reader and writer are derived; no second store instance | T19 | M |
+| T21 | Memory store: strict, and simple inside | T18, T20 | M |
+| T24 | SQLite decodes; every store reports undecodable rows the same way | T01, T09, T21 | M |
+| T27a | Positions in the contract and the memory store | Q01, T21, T23, T24 | L |
+| T27b | Positions in the Postgres store | T27a | M |
+| T27c | Positions in the SQLite store | T27a, T27b | M |
+| T28 | The store service becomes a core plus capabilities | T19, T20, T27c | L |
+| T29 | One plain event type; ghosts are opt-in; `stored.persistedAt` as recorded time | T28 | L |
+| T30 | A store typed by its registry once | T04, T28, T29; DR-03 | L |
+| T43 | The root entry exports the core only | T16, T17, T28 | M |
+| T44a | Workspace packages for the Postgres and SQLite stores, split into files on the way | T43, T23, T27c, T28 | L |
+| T46 | The testing package | T03, T28, T44a | M |
+| T48a | The leftover sweep: no application names in source | T44a | S |
+| Q03 | Read-your-writes by token on one store | Q02, T32, T27a | S |
+| V03 | Store laws: convergence, conformance, contract, evolution | V02, T03; T22 and T27a for their laws | L |
+| V05 | Command explorer with stale snapshots | T21, T32, T34, T35 | L |
+| U02 | HTTP with OpenAPI, and MCP tools | U01, ER01 | M |
+| L04 | The Alchemy package skeleton, peer range and the canary | L01, T44a | S |
+| T47 | Publishable packages | T25, T44a, T46, U01, L04; DR-12 | M |
+| REL03 | Release workflow in CI with changesets, provenance and a licence check | T47, REL01, REL02 | M |
+| L05a | The Postgres store as a Layer in a Cloudflare Worker (Neon) | L04, T05–T08; DR-19 | M |
+| L13 | `serve`: one `fetch` for HTTP, RPC and MCP | U01, U02, T33, L05a | M |
+| MD01 | `Model.make` and `Model.kit` | Q05, T35 | M |
+| L02 | `Deployment.manifest(model)` | L01, Q05, MD01; DR-09 | M |
+| V06 | Rules (`always`, `stable`, `sometimes`) and the static checks | V05, P03, Q02, MD01 | L |
+| V07 | Replicas and rules under merge (in-memory replicas) | V06, T19 | L |
+| V08 | `Verify.model`: one call, the report, shrinking, stories | V07, T46, MD01, V03, V04 | L |
+| V09 | Rule lock and `require` | V08 | S |
+| DOC02 | The same domain in Alchemy's package and in this library, side by side | V08, U02 | M |
+| L07 | `Graph.StoreSchema` and `Graph.gate` | L02, L04, T06, MG01, V09, R02 | M |
+| DEP01 | The 0.1 deploy: one Cloudflare Worker over Neon, deployed once, smoke-tested over HTTP and MCP, destroyed | L05a, L07, L13; DR-18, DR-19 (OA-4) | M |
+| DOC03 | Getting started, one tested page per step, and the `create-graph-eventstore` template | U02, L13, V08, T47, DOC01, DEP01 | M |
+
+### Dependencies inside the milestone
+
+```mermaid
+flowchart LR
+  RD01 --> KV00
+  RD01 --> T02
+  T02 --> T03
+  KV00 --> T03
+  RD01 --> T04
+  T04 --> R05
+  T02 --> MG01
+  RD01 --> T05
+  MG01 --> T06
+  MG01 --> T07
+  RD01 --> T08
+  T08 --> E01
+  MG01 --> T09
+  T03 --> T09
+  RD01 --> T10
+  RD01 --> T11
+  RD01 --> T16
+  T11 --> T17
+  T03 --> T22
+  T22 --> T23
+  T05 --> T23
+  T09 --> T23
+  T23 --> T25
+  RD01 --> T32
+  T32 --> T33
+  T33 --> T34
+  T34 --> T35
+  T04 --> T35
+  T35 --> R04
+  Q01 --> Q02
+  T22 --> Q02
+  Q02 --> Q04
+  T34 --> Q04
+  T35 --> Q04
+  Q02 --> Q05
+  T35 --> Q05
+  T03 --> V01
+  T11 --> V01
+  V01 --> V02
+  V02 --> V04
+  Q02 --> V04
+  T35 --> P03
+  V01 --> P03
+  T11 --> R01
+  R01 --> R02
+  R01 --> R03
+  T49 --> ER01
+  T32 --> U01
+  T33 --> U01
+  T34 --> U01
+  T35 --> U01
+  Q05 --> U01
+  ER01 --> U01
+  T02 --> PF01
+  T49 --> REL01
+  T49 --> DOC01
+  T02 --> ID01
+  ID01 --> ID02
+  ID02 --> ID03
+  T11 --> ID03
+  T03 --> T18
+  T10 --> T18
+  T17 --> T18
+  PF01 --> T18
+  KV00 --> T18
+  T16 --> T19
+  T18 --> T19
+  T19 --> T20
+  T18 --> T21
+  T20 --> T21
+  T09 --> T24
+  T21 --> T24
+  Q01 --> T27a
+  T21 --> T27a
+  T23 --> T27a
+  T24 --> T27a
+  T27a --> T27b
+  T27a --> T27c
+  T27b --> T27c
+  T19 --> T28
+  T20 --> T28
+  T27c --> T28
+  T28 --> T29
+  T04 --> T30
+  T28 --> T30
+  T29 --> T30
+  T16 --> T43
+  T17 --> T43
+  T28 --> T43
+  T43 --> T44a
+  T23 --> T44a
+  T27c --> T44a
+  T28 --> T44a
+  T03 --> T46
+  T28 --> T46
+  T44a --> T46
+  T44a --> T48a
+  Q02 --> Q03
+  T32 --> Q03
+  T27a --> Q03
+  V02 --> V03
+  T03 --> V03
+  T21 --> V05
+  T32 --> V05
+  T34 --> V05
+  T35 --> V05
+  U01 --> U02
+  ER01 --> U02
+  L01 --> L04
+  T44a --> L04
+  T25 --> T47
+  T44a --> T47
+  T46 --> T47
+  U01 --> T47
+  L04 --> T47
+  T47 --> REL03
+  REL01 --> REL03
+  REL02 --> REL03
+  L04 --> L05a
+  T05 --> L05a
+  T06 --> L05a
+  T07 --> L05a
+  T08 --> L05a
+  U01 --> L13
+  U02 --> L13
+  T33 --> L13
+  L05a --> L13
+  Q05 --> MD01
+  T35 --> MD01
+  L01 --> L02
+  Q05 --> L02
+  MD01 --> L02
+  V05 --> V06
+  P03 --> V06
+  Q02 --> V06
+  MD01 --> V06
+  V06 --> V07
+  T19 --> V07
+  V07 --> V08
+  T46 --> V08
+  MD01 --> V08
+  V03 --> V08
+  V04 --> V08
+  V08 --> V09
+  V08 --> DOC02
+  U02 --> DOC02
+  L02 --> L07
+  L04 --> L07
+  T06 --> L07
+  MG01 --> L07
+  V09 --> L07
+  R02 --> L07
+  L05a --> DEP01
+  L07 --> DEP01
+  L13 --> DEP01
+  U02 --> DOC03
+  L13 --> DOC03
+  V08 --> DOC03
+  T47 --> DOC03
+  DOC01 --> DOC03
+  DEP01 --> DOC03
+```
+
+### Todos
+
+#### RD01. Repository readiness: CI, lint, toolchain pins, Postgres for threads, changesets, the plan-graph check
+
+- **Milestone** 0.1 · **size** M · **depends on** — (OA-5: `plan/integration` merged to `main`) · **detail** this plan, "0.1 PR sequence"
+- **Review round 2:** New (R2C-01, R2C-02, R2C-07, R2C-08, R2C-09, R2C-24). A GitHub Actions workflow on Node 22 and 24: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test`, plus a job with a Postgres 16 and 17 service that sets `GES_PG_URL` (advisory until T02 lands, then required). Fix `pnpm lint` (both `.oxlintrc.json` extend a missing `../oxlint-config/base.json`: inline the rules). Pin the toolchain: `engines` and `.nvmrc` (Node 22), one `packageManager` pnpm version that exists and matches CI's corepack. `compose.yaml` with Postgres 16 and 17 for threads. `.changeset/` initialised. `scripts/plan-graph.ts` (parse this plan's index tables, expand ranges, check dangling ids, cycles, milestone order and table order) run in CI. A pull-request template asking for the plan upkeep line. Branch protection is owner action OA-1.
+- **Done when (0.1):** CI is green on `main` with every job above; the plan-graph check fails on a dangling id in a scratch edit.
+
+#### KV00. The key-value store leaves the build until 0.2 rebuilds it
+
+- **Milestone** 0.1 · **size** S · **depends on** RD01 · **detail** decision register DR-15
+- **Review round 2:** New (R2C-04, DR-15). Delete `GraphEventStoreClientKV.ts`, `kv.ts`, `KVStoreMetrics.ts`, `ListenableKeyValueStore*.ts` and `KVGraphEventStore.test.ts`, and the `./kv` entry; keep `PendingChains.ts` (sync uses it). Git history keeps the code for T31. From here "every store" in 0.1 means memory, SQLite and Postgres.
+- **Done when (0.1):** the package builds and tests with no key-value store; no 0.1 todo body's "four stores" applies to it.
+
+#### Q01. Owner accepts the query design, which also settles positions (absorbs T26)
+
+- **Milestone** 0.1 · **size** S · **depends on** T01; DR-07 · **detail** [`architecture/queries.md`](../architecture/queries.md)
+- **Review round 1:** Writing it was done in review round 1; what remains is acceptance and listing every signature T27 changes.
+- **Review round 2:** An owner acceptance (a gate, not an agent thread), though an agent writes its PR: the list of every signature T27 changes is written in that PR (R2C-21).
+
+#### PD01. Owner accepts the personal-data design
+
+- **Milestone** 0.1 · **size** S · **depends on** DR-08 · **detail** [`architecture/personal-data.md`](../architecture/personal-data.md)
+- **Review round 1:** Written in review round 1.
+- **Review round 2:** An owner acceptance (gate). The design as amended in round 2 (erasure ledger, separate key-store database, writers encrypt to the hub, opaque `Personal<A>`).
+
+#### T02. Make `pnpm test` self-contained (`GES_PG_URL`)
+
+- **Milestone** 0.1 · **size** S · **depends on** RD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Alchemy amendment):** The self-contained `pnpm test` is also what `GraphTest.stack` runs under `Test.make({ dev: true })`: keep the Postgres start-up behind one Layer the Alchemy test can replace
+
+#### T03. One conformance suite driven by capabilities, pinning today's behaviour
+
+- **Milestone** 0.1 · **size** L · **depends on** T01, T02, KV00 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Capped (C-19): pin today's behaviour and record new divergences in the analysis table; do not fix them here. Capability names per T28 (`sequenced`, `prunable`, `syncQueue`, `syncInbox`, `syncStatus`; no `frontier`, and no `contexts`, which contract rule 2 makes core on every store).
+- **Review round 2:** Lands as two PRs: the harness, capabilities and library fixture with the nine contract files moved and today's behaviour pinned; then the new cases pinned with bug ids. The fixture registry is `examples/library-loans.ts`'s.
+
+#### T04. Type-cost benchmark for the registry, at realistic size and with the rebuild's type features
+
+- **Milestone** 0.1 · **size** M · **depends on** RD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Extended (B-16): realistic payloads from a generator that scales the synthetic shipping-company model to RouteLab's size (about 260 tags; RouteLab's registry stays out of the repository, DR-17), revisions, a 5-tag leaf, a two-hop relation leg, a `Path` of depth 4; a budget (under 2× baseline per command file) and a fallback per feature. Done with R05 in the same folder.
+- **Review round 2:** Also measures the shapes that decide the API's form (R2B-10): a fold kit (`fold: (f) => f.reduce(…)`) against the curried `Query.make(…).fold(…)`, definitions from `Model.kit(registry)`, and a `PathRef` type for requirement parameters. R05 lands in the same PR.
+
+#### R05. Composition in the type-cost benchmark
+
+- **Milestone** 0.1 · **size** M · **depends on** T04 · **detail** [`architecture/composable-registries.md`](../architecture/composable-registries.md)
+- **Review round 2:** Same PR as T04 (one PR per row of the 0.1 PR sequence).
+
+#### MG01. One layout version per store and one migration runner
+
+- **Milestone** 0.1 · **size** M · **depends on** T02 · **detail** [`architecture/evolution.md`](../architecture/evolution.md) §4
+- **Review round 1:** Lands before T06, T07, T09 so their schema changes are numbered steps; the layout record also stamps the id format version.
+
+#### T05. Postgres: stop running every query twice
+
+- **Milestone** 0.1 · **size** S · **depends on** RD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Effect 4.2.1 note):** When measuring the read path, try `PgClient.queryTextValues` (4.1.6) for `queryEncodedStream` and the feed, which decode rows only to encode them again. Adopt only with a benchmark
+
+#### T06. Postgres: every owned object named per table; payload indexes an option
+
+- **Milestone** 0.1 · **size** M · **depends on** MG01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Effect 4.2.1 note):** If `Migrator` is taken, a baseline migration may be numbered `0`: the skip of id `0` was fixed in 4.1.6
+- **Also (Alchemy amendment):** Every owned object named per table means `Graph.StoreSchema` can host two stores in one database: expose the object list and the DDL hash as data for the manifest
+
+#### T07. Postgres: the sync side table is opt-in
+
+- **Milestone** 0.1 · **size** M · **depends on** MG01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Alchemy amendment):** The opt-in sync side table is a field of the manifest (`store.syncTable`), so the schema resource creates it only when asked
+
+#### T08. Postgres: smaller defects, and the event-cache resolver as `SqlResolver`
+
+- **Milestone** 0.1 · **size** M · **depends on** RD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (second-pass scope note):** Replace the hand-written event-cache resolver (PG:173-329) with `SqlResolver.findById` + `RequestResolver.batchN(1000)`; first write a test with two concurrent transactions calling `getById` (a batch must not run on another transaction's connection). Decode per entry; map `NoSuchElementError` to `EventNotFoundError`
+- **Also (Effect 4.2.1 note):** Since 4.1.3 a statement under a transaction that has ended fails with `SqlError` "the transaction has already ended". Add two cases to the concurrent-transaction test: (1) a caller inside a transaction is interrupted while a caller outside waits on the same id: the outside caller gets the event, not that error; (2) a failed lookup is not cached (`timeToLive` as a function returning zero for a failure; today PG:306 caches failures for five minutes, as SQ:240 does). Use `SqlClient.activeTransactionConnection` where the code asks "is there a live transaction" (PG:318, PG:2744). `SqlResolver` is unchanged in 4.2.1, so the replacement stands
+- **Also (Alchemy amendment):** Add a test for the per-execution pool: a store built, used and closed inside one scope, twice, leaves no cached transaction state
+
+#### E01. Batch the backlink-migration side table, and bound its cache
+
+- **Milestone** 0.1 · **size** S · **depends on** T08 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Also owns the migration-cache bound moved from T29 (A-32); rebased explicitly on T08's resolver change.
+- **Review round 2:** Also lands T08's second half in the same PR (the `SqlResolver` change it rebases on).
+
+#### T09. SQLite: delivery, sequence numbers, cache, parameters
+
+- **Milestone** 0.1 · **size** M · **depends on** MG01, T03 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Its sequence-number and delivery fixes are needed for the SQLite store published in 0.1, whatever C04 later rewrites (C-05 considered and kept).
+- **Also (second-pass scope note):** SQLite append as one bound `sql.insert(rows)`, chunked by bound-parameter count (make the chunk size an option; a Durable Object allows 100)
+- **Also (Effect 4.2.1 note):** If `Migrator` is taken, a baseline migration may be numbered `0`: the skip of id `0` was fixed in 4.1.6
+- **Review round 2:** Depends on T03, which creates the `it.fails` markers for `B8` its done-when turns green (R2C-11).
+
+#### T10. Chains: `provide`, `compose`, `concatAllIndexed`, typed decode failures
+
+- **Milestone** 0.1 · **size** M · **depends on** RD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** `concatAllScoped` is renamed `concatAllIndexed` (A-25: "scope" is retired).
+- **Also (second-pass scope note):** One `add` (overloaded with a name) and one `concat(chains, { names })`; un-export `NodeRef`, `InputSlot`, `nodeRef`, `inputSlot`, `BacklinkValue`, `DraftNode`, `ConstrainedBacklinks`, `BuilderContext` and the four free concat functions
+
+#### T11. Registry: refuse bad definitions, real `seal`, `group` → `domain`, delete what nothing reads
+
+- **Milestone** 0.1 · **size** M · **depends on** RD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Renames `group` to `domain` (vocabulary decision 1); the per-tag options slot of `target-api.md` §1 is the target shape.
+- **Review round 2:** `group` is renamed `domain` (an optional label); delete `defineGroups`' typing and `grade`; un-export the helper types listed in redundancy section 3. Defines `Registry.fingerprint` (order-independent over tags; R06 extends it over modules), which L02 and EV02 consume (R2A-25). Lands as two PRs: refusals, real `seal` and deletions; then the rename and un-exports.
+
+#### T16. Sync ports leave the files the stores import (break the type cycle)
+
+- **Milestone** 0.1 · **size** S · **depends on** RD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+
+#### T17. The registry stops importing a service
+
+- **Milestone** 0.1 · **size** M · **depends on** T11 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** No deprecated delegate for `registry.eventId` before 0.1 (C-05): RouteLab's checkpoint A lists the replacement.
+
+#### T22. Filter combinators, role paths and their reference matcher
+
+- **Milestone** 0.1 · **size** M · **depends on** T01, T03; DR-01, DR-06 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Adds role paths: `tracesTo(x, { via })`, path-free written `anyRole` (B-10, DR-06). `not` does not ship (DR-01).
+- **Review round 2:** Sized M (R2C-25). Changes the filter type in every read, count, subscription and context signature on memory, SQLite and Postgres and their callers; until T23's two halves land, the SQL stores compile an `or` by evaluating leaves through today's builder, and cases they cannot yet answer are `it.fails` with T23's id (the parts rule, "For every todo").
+
+#### T23. One SQL filter compiler per SQL store, following the rule
+
+- **Milestone** 0.1 · **size** L · **depends on** T22, T05, T09 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Lineage leaves match on stored backlink paths when they name a role path; SQLite gains `backlink_paths` (B-10).
+- **Review round 2:** Lands as two PRs, one per SQL store (Postgres; SQLite with `backlink_paths` as a numbered migration).
+
+#### T25. One predicate language with one semantics in three engines
+
+- **Milestone** 0.1 · **size** L · **depends on** T23; DR-02 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 2:** Making `json-logic-effect` publishable moves to T47 (R2C-27); this todo keeps the semantics and the operator set.
+
+#### T32. A command returns what it created (ids and a commit token)
+
+- **Milestone** 0.1 · **size** M · **depends on** RD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (second-pass scope note):** `.read` and `.require` only (`.queryById` as sugar with the same semantics), plus `.uses(Tag)` for services (T33); three failure names; `version` optional
+- **Review round 2:** Until positions land (T27a) the result carries `lastSequenceNumber` and the commit token wraps it as a `Sequenced` value; T27a replaces both with a position (R2C-16).
+
+#### T33. Request context replaces `userData`; the `Actor` service
+
+- **Milestone** 0.1 · **size** M · **depends on** T32; DR-29 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Services a command needs are declared with `.uses(Tag)`, not `.requires` (A-05); the test service is `Actor`, not `CurrentActor` (A-06).
+- **Also (second-pass scope note):** `.read` and `.require` only (`.queryById` as sugar with the same semantics), plus `.uses(Tag)` for services (T33); three failure names; `version` optional
+- **Also (Alchemy amendment):** The request context is built by host middleware: name the two adapters (Lambda function URL, Worker `fetch`) as the Alchemy package's
+- **Review round 2:** `Actor` in 0.1 is a `Context.Service` whose value type the application declares (DR-29); the pipeline only provides it and removes it for requirements. I02 (0.2) gives the library's own value.
+
+#### T34. Command execution: all violations, reads in the context, optional retry
+
+- **Milestone** 0.1 · **size** M · **depends on** T33 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Requirement parameters may be computed only from `getById` and backlink walks; `resolve`'s reader type is narrowed so (B-14, `queries.md` §5). Requirements run in a context without `Actor` (identity-and-access item 7).
+- **Also (second-pass scope note):** `.read` and `.require` only (`.queryById` as sugar with the same semantics), plus `.uses(Tag)` for services (T33); three failure names; `version` optional
+
+#### T35. An immutable, typed command registry; "requirement" everywhere
+
+- **Milestone** 0.1 · **size** L · **depends on** T34, T04 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Renames to **requirement**, not precondition (A-04): `DomainPrecondition.ts` → `Requirement.ts`, `PreconditionViolationError` → `RequirementFailed`, `definePrecondition` → `Requirement.make`. The rule kind is `Rule.always`, so the `grep -ri invariant` check has no exception (A-27).
+- **Also (second-pass scope note):** `.read` and `.require` only (`.queryById` as sugar with the same semantics), plus `.uses(Tag)` for services (T33); three failure names; `version` optional
+- **Review round 2:** Commands are defined from the registry they are typed by (`Model.kit(registry).Command.make`, or `registry.command`), never as free functions (R2B-10). Lands as two PRs: the immutable typed registry with R04; then the "requirement" renames.
+
+#### R04. `.require` accepts a requirement of another registry
+
+- **Milestone** 0.1 · **size** S · **depends on** T35 · **detail** [`architecture/composable-registries.md`](../architecture/composable-registries.md)
+- **Review round 1:** Fold into T32–T35 if in flight.
+- **Review round 2:** Lands in the same PR as T35's first half.
+
+#### T49. An API report per package, including the error catalogue
+
+- **Milestone** 0.1 · **size** S · **depends on** — · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Alchemy amendment):** An API report for the Alchemy package too: a beta bump that changes its surface is then visible in review
+
+#### Q02. `Query` and `Fold`, and the reference engine (one-shot)
+
+- **Milestone** 0.1 · **size** M · **depends on** Q01, T22; DR-07 · **detail** [`architecture/queries.md`](../architecture/queries.md) §1–3
+- **Review round 2:** `Query.make` is reached from the registry's kit; the fold takes a kit typed by the sources (`fold: (f) => f.reduce(…)`, R2B-10). Until T27a, `Answer.frontier` carries the store head as a `Sequenced` value (DR-07). `Fold.rows` (the intent algebra, T36a) is out of scope. Written on `queryStream`; T28 renames the call.
+
+#### Q04. Requirements are queries
+
+- **Milestone** 0.1 · **size** M · **depends on** Q02, T34, T35 · **detail** [`architecture/queries.md`](../architecture/queries.md) §5
+- **Review round 2:** Depends on T35, which introduces `Requirement.make` (R2C-11).
+
+#### Q05. A typed query registry
+
+- **Milestone** 0.1 · **size** M · **depends on** Q02, T35 · **detail** [`architecture/queries.md`](../architecture/queries.md) §10
+- **Review round 2:** A typed registry only in 0.1; merging with modules is R07, later (R2C-20).
+
+#### V01. History generator from the registry
+
+- **Milestone** 0.1 · **size** L · **depends on** T03, T11 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+
+#### V02. Linear extensions: enumerate, sample, reduce to one swap
+
+- **Milestone** 0.1 · **size** M · **depends on** V01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** States per use what is exhaustive (bound, count printed), sampled (seed, count) or reduced; reports "sampled k of N" (B-17).
+
+#### V04. Order-independence as a user-facing law (query folds first)
+
+- **Milestone** 0.1 · **size** M · **depends on** V02, Q02 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Query folds in 0.1; the declared-projector half after T36a (0.3), whose creating-event rule decides "by construction" (B-09).
+- **Review round 2:** Depends on Q02 for query folds; the body's T36 dependency and `projector/ModelTable.ts` belong to the declared-projector half after T36a (0.3).
+
+#### P03. `Footprint`: watch shapes and free tags from the command registry (the one owner)
+
+- **Milestone** 0.1 · **size** M · **depends on** T35, V01 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+- **Review round 1:** Moved to 0.1 because V06's lint needs it; it replaces V06's planned `laws/Footprint.ts` (A-20).
+- **Review round 2:** Defines the watch-shape type it needs itself; P02 extends it with role paths and refinements later (R2A-27).
+
+#### R01. The domain map
+
+- **Milestone** 0.1 · **size** S · **depends on** T11 · **detail** [`architecture/composable-registries.md`](../architecture/composable-registries.md)
+
+#### R02. The domain lint and its baseline
+
+- **Milestone** 0.1 · **size** S · **depends on** R01 · **detail** [`architecture/composable-registries.md`](../architecture/composable-registries.md)
+- **Also (Alchemy amendment):** The domain lint runs in `Graph.gate` as well as in CI
+
+#### R03. Guide: one file per domain on today's API
+
+- **Milestone** 0.1 · **size** S · **depends on** R01 · **detail** [`architecture/composable-registries.md`](../architecture/composable-registries.md)
+
+#### ER01. The error catalogue, generated, with wire mappings
+
+- **Milestone** 0.1 · **size** S · **depends on** T49; DR-14 · **detail** [`architecture/operations.md`](../architecture/operations.md) §3
+
+#### U01. `Api`: an exposed subset of commands and queries, an RPC group and a typed client
+
+- **Milestone** 0.1 · **size** L · **depends on** T32–T35, Q05, ER01; DR-10 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (S01)
+- **Review round 1:** Renamed from S01 (A-14). Takes queries from Q05 from the start (C-19).
+- **Also (Alchemy amendment):** `Api` exposes a single `fetch` (Effect `HttpApp`) so one host mounts HTTP, RPC, MCP and sync
+- **Review round 2:** Signatures (R2C-17): `Api.make(model, { expose: { commands, queries }, access? })`; `Api.clientHttp(api, { baseUrl })` and `Api.clientInProcess(api)`; one `HttpApp` (`fetch`); a refusal travels as the error catalogue's tagged JSON with the status from ER01. New package `packages/graph-eventstore-api`, scaffolded from the core's `tsconfig` and `tsup` settings. Lands as two PRs: the declaration and RPC group; then the clients and the request-context middleware.
+- **Done when (0.1):** a test calls a fixture command and a query through `clientHttp` against the `HttpApp`, and through `clientInProcess`, with the same results; a refusal arrives as its catalogue tag (the body's "web page" is not in 0.1).
+
+#### PF01. Benchmarks: append, query, start-up, bundle size on memory, SQLite and Postgres, with budgets
+
+- **Milestone** 0.1 · **size** M · **depends on** T02 · **detail** [`architecture/operations.md`](../architecture/operations.md) §4
+- **Review round 2:** The sync and key-value rows of `operations.md` §4 move to PF02 (0.2) (R2C-19).
+
+#### REL01. Release policy: versions, changesets, provenance, runtimes, peers
+
+- **Milestone** 0.1 · **size** S · **depends on** T49; DR-11 · **detail** [`architecture/release.md`](../architecture/release.md) §2–3
+- **Review round 2:** The changeset-per-API-change check is wired to T49's report here, right after T49, not at REL03 (R2C-09).
+
+#### REL02. Reserve the package names on npm, including `create-graph-eventstore` (owner action OA-2)
+
+- **Milestone** 0.1 · **size** S · **depends on** DR-12 (the owner's account) · **detail** [`architecture/release.md`](../architecture/release.md) §4
+- **Review round 2:** An owner gate, not an agent thread (R2C-21, R2C-27).
+
+#### DOC01. Docs site skeleton: reference from the API reports, examples type-checked
+
+- **Milestone** 0.1 · **size** M · **depends on** T49 · **detail** [`architecture/release.md`](../architecture/release.md) §5
+- **Review round 2:** The "Deploying" page is DOC03's (one owner, R2C-26).
+
+#### L01. Decision note: ports and a manifest, never Alchemy in the core
+
+- **Milestone** 0.1 · **size** S · **depends on** DR-09 · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
+
+#### ID01. The event id format v1 as a normative spec with test vectors
+
+- **Milestone** 0.1 · **size** S · **depends on** T02; DR-04, DR-05 · **detail** [`spec/event-id.md`](../spec/event-id.md)
+- **Review round 1:** Spec written in review round 1; this todo generates `test-vectors/event-id-v1.json` from a reference function and adds the vector test.
+- **Review round 2:** Generates the vectors from the spec as amended in round 2 (derived salts and nonces, `rev`, personal array elements, absent optionals, recommended schema encodings, the receiver-side refusals); the vector suite also runs under Hermes once 0.2 adds that job.
+
+#### ID02. Canonical form v1 in `EventHash`: JCS, NFC, refused strings, the reserved commitment form, golden vectors
+
+- **Milestone** 0.1 · **size** M · **depends on** ID01; DR-04, DR-08 · **detail** [`spec/event-id.md`](../spec/event-id.md) §3–4
+- **Review round 1:** Existing golden hashes must not change for payloads with no NFD string, NUL or lone surrogate; checking existing data is RL02's, in the RouteLab migration milestone. `Personal.field` itself is PD02 (0.4); only the commitment encoding and its vectors ship here.
+- **Review round 2:** Implements the amended spec: the reserved `$nonce` and `$personal` members declared in the payload schema, `rev` in the stored form outside the preimage, strict decoding (`onExcessProperty: "error"`), and the receiver-side canonical checks (`PayloadNotCanonical`) on every store's replicated insert.
+
+#### ID03. Identity modes per tag (`content`, `occurrence` with a nonce) and the `seal()` lint
+
+- **Milestone** 0.1 · **size** S · **depends on** ID02, T11; DR-05 · **detail** [`spec/event-id.md`](../spec/event-id.md) §5
+- **Review round 2:** One slot syntax: `identity: "content" | "content-per-run" | "occurrence" | { key: [...] }`; the lint requires `occurrence` or a key for tags with no actor backlink, and a key or `content-per-run` for tags with a personal field (spec §4.1, §5).
+
+#### T18. One chain resolver and one append plan; missing parents refused everywhere
+
+- **Milestone** 0.1 · **size** L · **depends on** T01, T03, T10, T17, PF01, KV00 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** PF01 runs before it, so the rewrite is measured.
+- **Also (second-pass scope note):** Generate random payloads with `Arbitrary.schema` from each event's schema
+- **Also (Effect 4.2.1 note):** In the Postgres `append`, send the insert and the `MAX(sequence_number)` read as one `sql.batch` (PG:2876, 2915), and the advisory lock with the first read. The pending-row insert depends on `RETURNING`; after T07 it is off by default, and when on it becomes a CTE of the insert. The property test uses `Arbitrary.checkEffect`, which hung on non-blank string filters before 4.2.1
+- **Review round 2:** Lands as two PRs: one append plan shared by the three stores with no behaviour change (a property test); then missing parents refused everywhere and the Postgres `sql.batch` append. The 4.2.1 note belongs to the second. Its body's "four stores" are three (KV00).
+
+#### T19. Replication and pending chains as shared functions
+
+- **Milestone** 0.1 · **size** L · **depends on** T16, T18 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 2:** Lands as two PRs (shared `replicateFromRemote` and `checkReplicated`; then the pending-chain builder). Three stores (KV00).
+
+#### T20. Reader and writer are derived; no second store instance
+
+- **Milestone** 0.1 · **size** M · **depends on** T19 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** No aliases kept before 0.1 (C-05).
+
+#### T21. Memory store: strict, and simple inside
+
+- **Milestone** 0.1 · **size** M · **depends on** T18, T20 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (second-pass scope note):** The fix for `B3` is to call `checkConflicts` on the state read inside the existing `Effect.tx`; no new primitive
+- **Review round 2:** Three stores in 0.1 (KV00).
+
+#### T24. SQLite decodes; every store reports undecodable rows the same way
+
+- **Milestone** 0.1 · **size** M · **depends on** T01, T09, T21 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Also reports `NEWER_REVISION` alongside `UNKNOWN_TAG` (`evolution.md` §2 rule 2).
+
+#### T27a. Positions in the contract and the memory store
+
+- **Milestone** 0.1 · **size** L · **depends on** Q01, T21, T23, T24 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (T27)
+- **Review round 1:** T27 split per store (C-19). Old positional arguments are kept until T27c, which depends on T27b, removes them (R2C-04).
+- **Review round 2:** Lands as two PRs: the type, the contract and the memory store; then the callers (commands, contexts, the in-memory projector, sync cursors, projector reads).
+
+#### T27b. Positions in the Postgres store
+
+- **Milestone** 0.1 · **size** M · **depends on** T27a · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (T27)
+
+#### T27c. Positions in the SQLite store
+
+- **Milestone** 0.1 · **size** M · **depends on** T27a, T27b · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (T27)
+
+#### T28. The store service becomes a core plus capabilities
+
+- **Milestone** 0.1 · **size** L · **depends on** T19, T20, T27c · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Capabilities are `Sequenced` (with `head`) and `Prunable`; sync ports `SyncQueue`, `SyncInbox`, `SyncStatus`; no `Frontier` capability (A-28). Members per the 16-member shape of the scope note.
+- **Also (second-pass scope note):** Take the 16-member shape: `query(filters, { decode, from, upTo, onUndecodable })` replaces `queryStream` and `queryEncodedStream`; `count`; one `head { current, changes }` on `Sequenced` (the safe head) replaces `getLatestSequenceNumber`, `subscribeToLatestSequence`, `safeFrontier`, `safeFrontierChanges`; `recordSyncOutcome` replaces `markEventsSynced`, `recordSyncFailure`, `unparkEvents`; `syncProgress` replaces `localStats` and `scopeProgress`; delete `getPendingLocalEvents`; `advisory` moves from the filter to the command's read declaration
+- **Also (Alchemy amendment):** Capabilities appear as Layer requirements, so "this host cannot provide `Sequenced`" is a type error at the Worker, as an unsatisfied binding Layer is in Alchemy
+- **Review round 2:** Sync members are moved to the ports, not redesigned, in 0.1 (DR-15, R2C-20); SP01 and T12–T14 reshape them in 0.2. Its PR also renames `queryStream` in Q02, Q04, Q05 and V05's code, which its size counts. Lands as three PRs: core plus capabilities as Layers with the file renames; the read shape (`query`, `count`, `head`); the sync ports and their callers.
+
+#### T29. One plain event type; ghosts are opt-in; `stored.persistedAt` as recorded time
+
+- **Milestone** 0.1 · **size** L · **depends on** T28 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** `stored.persistedAt` is the recorded time of `threat-model.md` §5. No `LiveEventNode` alias before 0.1. The migration-cache bound moved to E01.
+- **Review round 2:** One `parents` field in place of `backlinks`, `immediateBacklinkIds`, `encodedBacklinks`; `persistedAt` off the node with `syncedAt`. The backlink-migration cache bound is E01's alone (R2A-18, R2C-26).
+
+#### T30. A store typed by its registry once
+
+- **Milestone** 0.1 · **size** L · **depends on** T04, T28, T29; DR-03 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+
+#### T43. The root entry exports the core only
+
+- **Milestone** 0.1 · **size** M · **depends on** T16, T17, T28 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** No compatibility re-exports before 0.1; the moved-export list goes to RouteLab's checkpoint D. The projection entries wait for 0.3 (T45).
+- **Also (second-pass scope note):** Namespaces only from the projection packages; no symbol exported from two entry points; an `export` that reaches no entry point is removed or marked `@internal`
+- **Review round 2:** DR-15: sync, the replicator, push scheduler, leases and the relational and in-memory projectors stay in the source tree, compiled and tested, but no published entry point exports them; `./projector`, `./projector/testing` and `./display-alias` leave `exports`. No compatibility re-exports.
+- **Done when (0.1):** the published root entry exports only the core and the memory store; an import of a sync or projector symbol from any published entry fails to compile; the legacy code still compiles and its tests pass.
+
+#### T44a. Workspace packages for the Postgres and SQLite stores, split into files on the way
+
+- **Milestone** 0.1 · **size** L · **depends on** T43, T23, T27c, T28 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (T44, T41, T42)
+- **Review round 1:** Absorbs T41 and T42's SQLite half.
+- **Also (second-pass scope note):** Namespaces only from the projection packages; no symbol exported from two entry points; an `export` that reaches no entry point is removed or marked `@internal`
+- **Also (Alchemy amendment):** Add `graph-eventstore-alchemy` to the workspace layout with no dependency from any other package on it
+- **Review round 2:** Lands as two PRs: split the Postgres and SQLite store files in place; then the two workspace packages and the layout picture.
+- **Done when (0.1):** `graph-eventstore-postgres` and `graph-eventstore-sqlite` build and test as packages; the core's published entries import no SQL driver (its `package.json` keeps `@effect/sql-pg` until T45 moves the projector code in 0.3).
+
+#### T46. The testing package
+
+- **Milestone** 0.1 · **size** M · **depends on** T03, T28, T44a · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (second-pass scope note):** Generate random payloads with `Arbitrary.schema` from each event's schema
+- **Also (Effect 4.2.1 note):** Same `Arbitrary` note as T18
+- **Also (Alchemy amendment):** The testing package exports the conformance suite as a function of a store Layer, callable inside a Worker (C12) and from `GraphTest.conformance`
+
+#### T48a. The leftover sweep: no application names in source
+
+- **Milestone** 0.1 · **size** S · **depends on** T44a · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (T48)
+- **Review round 1:** Split (C-19); the documentation half is DOC01–DOC03.
+
+#### Q03. Read-your-writes by token on one store
+
+- **Milestone** 0.1 · **size** S · **depends on** Q02, T32, T27a · **detail** [`architecture/queries.md`](../architecture/queries.md) §3–4
+- **Review round 2:** Trimmed (R2C-18): on one store `run(q, p, { after: token })` needs no waiting. The live engine (`Queries.watch`) moves to U03 in 0.2 with its first consumers.
+
+#### V03. Store laws: convergence, conformance, contract, evolution
+
+- **Milestone** 0.1 · **size** L · **depends on** V02, T03; T22 and T27a for their laws · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Same exhaustive/sampled reporting as V02 (B-17).
+- **Also (Alchemy amendment):** The store laws take a Layer, so they run against deployed substrates through `GraphTest.conformance`
+- **Done when (0.1):** convergence through `insertReplicatedEvent` only; the sync-path variant is V11 (0.2).
+- **Review round 2:** Lands as three PRs: idempotence, order and missing parent; filter algebra and SQL agreement; positions and evolution.
+
+#### V05. Command explorer with stale snapshots
+
+- **Milestone** 0.1 · **size** L · **depends on** T21, T32, T34, T35 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 2:** Lands as two PRs.
+
+#### U02. HTTP with OpenAPI, and MCP tools
+
+- **Milestone** 0.1 · **size** M · **depends on** U01, ER01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (S02)
+- **Also (Alchemy amendment):** `openapi.json` is a stack Output; MCP is mounted at a path on the same host
+- **Review round 2:** Tools named (R2C-17): MCP through `effect`'s `McpServer`, tested with `McpClient` and `McpTest` (in 4.2.1); `/openapi.json` checked by a snapshot and by one request generated from it, with no new validator dependency. Lands as two PRs (HTTP with OpenAPI; MCP).
+
+#### L04. The Alchemy package skeleton, peer range and the canary
+
+- **Milestone** 0.1 · **size** S · **depends on** L01, T44a · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
+- **Review round 2:** `alchemy` as a dev dependency is decided (DR-16). Entries in 0.1: `.`, `./Cloudflare` (the Worker's Postgres Layer and `serve`), `./Testing`; `./Aws` and `./Objects` arrive with their 0.3 todos (R2C-20).
+
+#### T47. Publishable packages
+
+- **Milestone** 0.1 · **size** M · **depends on** T25, T44a, T46, U01, L04; DR-12 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Effect 4.2.1 note):** The peer range `effect: ^4.0.0` is wider than what is tested and than the pinned `@effect/sql-pg` 4.2.1 allows. Set it to the tested floor (`^4.2.1`; `sql.batch` in E02 needs 4.2.0)
+- **Also (Alchemy amendment):** Publish `graph-eventstore-alchemy` with a tested peer range; set the core's `effect` range to `^4.2.1` (Alchemy beta.88 needs `~4.2.0`)
+- **Review round 2:** Publishes core, `-postgres`, `-sqlite`, `-api`, `-testing`, `-alchemy` and `json-logic-effect` (whose packaging moved here from T25).
+
+#### REL03. Release workflow in CI with changesets, provenance and a licence check
+
+- **Milestone** 0.1 · **size** M · **depends on** T47, REL01, REL02 · **detail** [`architecture/release.md`](../architecture/release.md) §2
+- **Review round 2:** Also needs owner action OA-3 (trusted publishing).
+
+#### L05a. The Postgres store as a Layer in a Cloudflare Worker (Neon)
+
+- **Milestone** 0.1 · **size** M · **depends on** L04, T05–T08; DR-19 · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md) (L05)
+- **Review round 1:** Split from L05 (wake half is L05b).
+- **Review round 2:** Retargeted by the owner (round-2 item 3): the 0.1 host is a Cloudflare Worker over Neon. Builds the path DR-19 recommends (Hyperdrive, so `@effect/sql-pg` runs unchanged); DEP01 confirms it by measurement. The AWS store Layer moves to L05b (0.3). No RouteLab source is needed (R2C-28).
+- **Done when (0.1):** under `alchemy dev`, the Worker appends and queries through the Layer against a local Postgres, and the Postgres contract tests pass through it; no environment variable is written by hand.
+
+#### L13. `serve`: one `fetch` for HTTP, RPC and MCP
+
+- **Milestone** 0.1 · **size** M · **depends on** U01, U02, T33, L05a · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
+- **Review round 1:** Sync joins in 0.2.
+- **Done when (0.1):** under `alchemy dev`, the generated HTTP client and an MCP client reach the same Worker and run the same command and query; the CLI and a device join in 0.2.
+- **Review round 2:** The 0.1 host is the Worker (L05a); the Lambda host is 0.3.
+
+#### MD01. `Model.make` and `Model.kit`
+
+- **Milestone** 0.1 · **size** M · **depends on** Q05, T35 · **detail** [`architecture/target-api.md`](../architecture/target-api.md) §2–3, §7; [`architecture/queries.md`](../architecture/queries.md) §1, §6
+- **Review round 2:** New (R2C-10, R2B-10). `Model.kit(registry)` returns `Query`, `Command`, `Requirement`, `Filter` and `Id` bound to that registry (Q02 and T35 build their registry-bound halves; this assembles them). `Model.make(name, { registry, commands, queries, rules? })` validates at construction: every command's and query's tags are in the registry, every exposed query has a bound or a policy (`queries.md` §6, a warning), a query selecting a tag the model marks as a horizon-only copy warns (`BeyondHorizon`). V06 adds the `rules` field's static check; V08, L02, L07 and DOC03 take a model.
+- **Done when (0.1):** a type test shows a query defined from one domain's kit cannot name another domain's tag; `Model.make` refuses a command whose emitted tag is not in the registry; the warnings are snapshot-tested.
+
+#### L02. `Deployment.manifest(model)`
+
+- **Milestone** 0.1 · **size** M · **depends on** L01, Q05, MD01; DR-09 · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
+- **Review round 1:** In 0.1 the manifest carries the registry fingerprint, the store DDL hash and layout version, and query fingerprints; projector and class fields are added by 0.3 todos, once T39 makes options plain values.
+- **Review round 2:** Its input is a `Model` (MD01). The body's T39 dependency and its wake-class, schedule and projector fields are 0.3's.
+- **Done when (0.1):** `Deployment.manifest(model)` returns one schema with the registry fingerprint, the store DDL hash and layout version, and the query fingerprints; a snapshot test on the shipping model.
+
+#### V06. Rules (`always`, `stable`, `sometimes`) and the static checks
+
+- **Milestone** 0.1 · **size** L · **depends on** V05, P03, Q02, MD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Consumes P03's `Footprint` (A-20); the home-rule check is dropped (A-01). Kind renamed `Rule.always`.
+- **Review round 2:** Depends on Q02 (rules over a fold) and MD01 (the `rules` field) (R2A-18, R2C-11).
+- **Review round 2:** Lands as two PRs.
+
+#### V07. Replicas and rules under merge (in-memory replicas)
+
+- **Milestone** 0.1 · **size** L · **depends on** V06, T19 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** In-memory replicas through `insertReplicatedEvent`, no transport (C-05); the sync-path variant is V11.
+- **Review round 2:** Lands as two PRs.
+
+#### V08. `Verify.model`: one call, the report, shrinking, stories
+
+- **Milestone** 0.1 · **size** L · **depends on** V07, T46, MD01, V03, V04 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Done when: a snapshot test of the report on the fixture (C-19).
+- **Also (Alchemy amendment):** `Verify.model` emits a machine-readable summary the gate reads
+- **Review round 2:** `Verify`, `Story` and the lock live in the testing package (T46); V01–V07's `laws/` live in the core's `src/laws/` until T46 moves them (R2C-11).
+
+#### V09. Rule lock and `require`
+
+- **Milestone** 0.1 · **size** S · **depends on** V08 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Alchemy amendment):** The rule lock's hash is a `Graph.gate` input; `UPDATE_VERIFY_LOCK` is refused when `ALCHEMY_PHASE` is set by CI
+
+#### DOC02. The same domain in Alchemy's package and in this library, side by side
+
+- **Milestone** 0.1 · **size** M · **depends on** V08, U02 · **detail** [`architecture/release.md`](../architecture/release.md) §5
+- **Review round 2:** `alchemy` and `@alchemy.run/domain` are dev dependencies (DR-16).
+
+#### L07. `Graph.StoreSchema` and `Graph.gate`
+
+- **Milestone** 0.1 · **size** M · **depends on** L02, L04, T06, MG01, V09, R02 · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
+- **Review round 2:** Depends on V09 (the rule lock is a gate input) and R02 (the domain lint runs in the gate) (R2C-11).
+
+#### DEP01. The 0.1 deploy: one Cloudflare Worker over Neon, deployed once, smoke-tested over HTTP and MCP, destroyed
+
+- **Milestone** 0.1 · **size** M · **depends on** L05a, L07, L13; DR-18, DR-19 (OA-4) · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md) §3.4 and DEP01
+- **Review round 2:** New (R2C-06; owner, round-2 item 3). Its first step **decides DR-19** (Hyperdrive or Neon's serverless driver), recording round trips per command for both against a Neon branch. Then a `workflow_dispatch` workflow deploys the 0.1 stack with `alchemy deploy` to the owner's Cloudflare and Neon accounts (credentials from GitHub secrets, DR-18), smoke-tests a command and a query through the generated HTTP client and an MCP client, and runs `alchemy destroy` always, even on failure.
+- **Done when (0.1):** the workflow's log, linked from the PR, shows deploy, both smoke paths green and destroy; the accounts hold nothing afterwards; DR-19 is recorded as decided.
+
+#### DOC03. Getting started, one tested page per step, and the `create-graph-eventstore` template
+
+- **Milestone** 0.1 · **size** M · **depends on** U02, L13, V08, T47, DOC01, DEP01 · **detail** [`architecture/release.md`](../architecture/release.md) §5–6
+- **Also (Alchemy amendment):** The guide gains "Deploying": with Alchemy (two stacks of section 3) and without (the `Config` table and the CLI)
+- **Review round 2:** Owns the "Deploying" page (R2C-26). Lands as two PRs: the tested pages; then the `create-graph-eventstore` template.
+
+## 0.1 PR sequence
+
+Review round 2 (lens C, revised for the owner's round-2 decisions: no RouteLab gate, the deploy retargeted to
+Cloudflare and Neon, readiness first). Each row is one thread and one PR, sized to finish, rebase and get green in
+about a day; ½ d is the smallest, nothing is over 2 d, and the 2 d rows are pure refactors with a property test.
+**Group** is the earliest round in which a PR can start once every PR it depends on has merged; PRs in one group
+can run in parallel. Groups are computed from "Depends on", which carries every todo dependency of the index above.
+`scripts/plan-graph.ts` recomputes both.
+
+- **99 PRs** in this repository, covering every 0.1 todo except the gate REL02 (owner action OA-2). Q01, PD01 and L01 are one owner-session PR.
+- **Critical path:** 29 PRs, about 33.5 agent-days end to end, not counting review and rebase waits: PR01 → PR04 → PR19 → PR24 → PR35 → PR38 → PR44 → PR50 → PR56 → PR60 → PR63 → PR65 → PR67 → PR69 → PR72 → PR75 → PR77 → PR78 → PR80 → PR82 → PR84 → PR86 → PR88 → PR91 → PR94 → PR96 → PR97 → PR98 → PR99.
+- **Total work:** about 103 agent-days. **Parallelism:** group 3 has 12 PRs ready at once and groups 2–8 have 6–12 each; the store track (T18 → T19 → T20 → T21 → T24 → T27 → T28 → T29) is strictly sequential.
+- **Owner gates on the way:** OA-5 before PR01; the owner session (PR02) before the PRs that cite its decisions; OA-4 and DR-19 before DEP01; OA-2 and OA-3 before REL03.
+
+| PR | What | Todos | Depends on | Group | Blocking decisions | Size |
+|---|---|---|---|---|---|---|
+| PR01 | Repo readiness: CI (Node 22/24, Postgres 16/17 service), lint fix, toolchain pins, compose.yaml, changesets init, plan-graph check, PR template | RD01 | — | 1 | OA-5 (plan merged to main); OA-1 after | M (1 d) |
+| PR02 | Owner session: accept the query and personal-data designs; deployment-boundary note; clear the 0.1 decisions | Q01, PD01, L01 | — | 1 | DR-01–05, 07–11, 14, 19, 29 | S (½ d) |
+| PR03 | The key-value store leaves the build | KV00 | PR01 | 2 | — | S (½ d) |
+| PR04 | Self-contained tests; the Postgres CI job becomes required | T02 | PR01 | 2 | — | S (½ d) |
+| PR05 | API report per package and its CI check | T49 | PR01 | 2 | — | S (½ d) |
+| PR06 | Sync ports leave the store files; import-cycle check in CI | T16 | PR01 | 2 | — | S (½ d) |
+| PR07 | Chains: fixes for B23 and B29, typed decode failures, deletions | T10 (first half) | PR01 | 2 | — | M (1 d) |
+| PR08 | Registry: refusals, real seal, deletions | T11 (first half) | PR01 | 2 | — | M (1 d) |
+| PR09 | A command returns what it created; emits checked (sequence-number token until T27a) | T32 | PR01 | 2 | — | M (1 d) |
+| PR10 | Type-cost benchmark on a scaled synthetic model, with composition and the API-shape candidates | T04, R05 | PR01 | 2 | — | M+ (1½ d) |
+| PR11 | Release policy; changeset check wired to the API report | REL01 | PR05 | 3 | DR-11 | S (½ d) |
+| PR12 | Postgres: run every query once | T05 | PR04 | 3 | — | S (½ d) |
+| PR13 | Postgres: smaller defects (causes, schema option, transaction getById, dead code) | T08 (first half) | PR04 | 3 | — | M (1 d) |
+| PR14 | Chains: one add, one concat (`concatAllIndexed`), un-exports, README | T10 (second half) | PR07 | 3 | — | S (½ d) |
+| PR15 | Registry: group → domain, `Registry.fingerprint`, un-exports | T11 (second half) | PR08 | 3 | — | S (½ d) |
+| PR16 | Event id v1 test vectors (the amended spec) | ID01 | PR02, PR04 | 3 | DR-04, DR-05 | S (½ d) |
+| PR17 | Layout version per store and one migration runner | MG01 | PR04 | 3 | — | M (1 d) |
+| PR18 | Benchmarks: append, query, start-up, bundle on three stores | PF01 | PR04 | 3 | — | M (1 d) |
+| PR19 | Conformance harness, capabilities, library fixture; nine contract files moved; today's behaviour pinned | T03 (first half) | PR03, PR04 | 3 | — | M+ (1½ d) |
+| PR20 | Request context replaces userData; `.uses`; the Actor service | T33 | PR02, PR09 | 3 | DR-29 | M (1 d) |
+| PR21 | Error catalogue, generated, with wire mappings | ER01 | PR02, PR05 | 3 | DR-14 | S (½ d) |
+| PR22 | Docs site skeleton | DOC01 | PR05 | 3 | — | M (1 d) |
+| PR23 | Postgres: event cache as SqlResolver; batched migration side table; bounded cache | T08 (second half), E01 | PR13 | 4 | — | M (1 d) |
+| PR24 | Conformance: new cases pinned with bug ids (B1–B4, B8–B10, B20, order, idempotence) | T03 (second half) | PR19 | 4 | — | M (1 d) |
+| PR25 | Registry stops importing a service | T17 | PR15 | 4 | — | M (1 d) |
+| PR26 | Domain map and domain lint with baseline | R01, R02 | PR15 | 4 | — | M (1 d) |
+| PR27 | Command execution: all violations, reads in context, retryOnConflict | T34 | PR20 | 4 | — | M (1 d) |
+| PR28 | Canonical form v1 in EventHash; rev, reserved members, receiver checks; golden vectors | ID02 | PR16 | 4 | DR-04, DR-08 | M (1 d) |
+| PR29 | Postgres: per-table object names, payload indexes option, migration | T06 | PR17 | 4 | — | M (1 d) |
+| PR30 | Guide: one file per domain | R03 | PR26 | 5 | — | S (½ d) |
+| PR31 | Postgres: sync side table opt-in | T07 | PR17, PR29 | 5 | — | M (1 d) |
+| PR32 | SQLite: delivery, counter sequence, cache, bound parameters, insert chunking | T09 | PR17, PR24 | 5 | — | M+ (1½ d) |
+| PR33 | Filter combinators, role paths, reference matcher; signatures in the three stores | T22 | PR02, PR24 | 5 | DR-01, DR-06 | M+ (1½ d) |
+| PR34 | Identity modes per tag and the seal() lint | ID03 | PR08, PR15, PR28 | 5 | DR-05 | S (½ d) |
+| PR35 | One append plan shared by the three stores, no behaviour change (property test) | T18 (first half) | PR03, PR07, PR14, PR18, PR24, PR25 | 5 | — | L (2 d) |
+| PR36 | Immutable, typed, registry-bound command registry; `.require` across registries | T35 (first half), R04 | PR10, PR27 | 5 | — | M+ (1½ d) |
+| PR37 | History generator: the plan | V01 (first half) | PR08, PR15, PR24 | 5 | — | M (1 d) |
+| PR38 | Missing parents refused on every store; Postgres append batched | T18 (second half) | PR35 | 6 | — | M (1 d) |
+| PR39 | "Requirement" everywhere (Requirement.ts, RequirementFailed) | T35 (second half) | PR36 | 6 | — | S (½ d) |
+| PR40 | Postgres filter compiler (one WHERE builder, windows in conflicts) | T23 (Postgres half) | PR12, PR32, PR33 | 6 | — | M+ (1½ d) |
+| PR41 | SQLite filter compiler and backlink_paths (numbered migration) | T23 (SQLite half) | PR12, PR17, PR32, PR33 | 6 | — | M+ (1½ d) |
+| PR42 | Query, Fold (kit form) and the one-shot reference engine | Q02 | PR02, PR33 | 6 | DR-07 | M+ (1½ d) |
+| PR43 | History generator: realise, path agreement, discard rate, shrinking | V01 (second half) | PR37 | 6 | — | M (1 d) |
+| PR44 | Shared replicateFromRemote and checkReplicated (Postgres gains it) | T19 (first half) | PR06, PR38 | 7 | — | M+ (1½ d) |
+| PR45 | json-logic-effect: operator set = compiler set, typed errors | T25 (first half) | PR40, PR41 | 7 | — | M (1 d) |
+| PR46 | Requirements are queries | Q04 | PR39, PR42 | 7 | — | M (1 d) |
+| PR47 | Typed query registry | Q05 | PR36, PR39, PR42 | 7 | — | M (1 d) |
+| PR48 | Linear extensions: all, sample, singleSwap, downSets | V02 | PR43 | 7 | — | M (1 d) |
+| PR49 | Footprint from the command registry (own watch-shape type) | P03 | PR36, PR39, PR43 | 7 | — | M (1 d) |
+| PR50 | Shared pending-chain builder and isPending | T19 (second half) | PR44 | 8 | — | M (1 d) |
+| PR51 | One predicate semantics in three engines, with the table test | T25 (second half) | PR02, PR45 | 8 | DR-02 | M (1 d) |
+| PR52 | Model.make and Model.kit | MD01 | PR36, PR39, PR47 | 8 | — | M (1 d) |
+| PR53 | Store laws: idempotence, order, missing parent | V03 (part 1) | PR38, PR48 | 8 | — | M (1 d) |
+| PR54 | Order-independence for query folds | V04 | PR42, PR48 | 8 | — | M (1 d) |
+| PR55 | Api declaration and RPC group (commands and queries); the -api package | U01 (first half) | PR02, PR21, PR36, PR39, PR47 | 8 | DR-10 | M+ (1½ d) |
+| PR56 | Reader and writer derived from one instance | T20 | PR50 | 9 | — | M (1 d) |
+| PR57 | Store laws: filter algebra and SQL agreement | V03 (part 2) | PR40, PR41, PR53 | 9 | — | M (1 d) |
+| PR58 | Typed clients (HTTP, in-process) and request-context middleware | U01 (second half) | PR20, PR55 | 9 | — | M (1 d) |
+| PR59 | Deployment.manifest(model), 0.1 fields | L02 | PR02, PR17, PR29, PR52 | 9 | DR-09 | M (1 d) |
+| PR60 | Memory store strict and simple inside | T21 | PR56 | 10 | — | M (1 d) |
+| PR61 | HTTP with OpenAPI | U02 (first half) | PR21, PR58 | 10 | — | M (1 d) |
+| PR62 | MCP tools (McpServer; tested with McpClient and McpTest) | U02 (second half) | PR58 | 10 | — | M (1 d) |
+| PR63 | SQLite decodes; one undecodable-row report on every store | T24 | PR32, PR60 | 11 | — | M (1 d) |
+| PR64 | Command explorer: plans, staleness, outcomes | V05 (first half) | PR09, PR27, PR36, PR39, PR60 | 11 | — | M+ (1½ d) |
+| PR65 | Positions: the type, the contract and the memory store | T27a (first half) | PR02, PR40, PR41, PR60, PR63 | 12 | DR-07 | M+ (1½ d) |
+| PR66 | Command explorer: outcomes table and seeded walks | V05 (second half) | PR64 | 12 | — | M (1 d) |
+| PR67 | Positions: callers (commands, contexts, in-memory projector, sync cursors, projector reads) | T27a (second half) | PR65 | 13 | — | M (1 d) |
+| PR68 | Rules: always, stable, sometimes over explored histories | V06 (first half) | PR42, PR49, PR52, PR66 | 13 | — | M+ (1½ d) |
+| PR69 | Positions in the Postgres store | T27b | PR67 | 14 | — | M (1 d) |
+| PR70 | Read-your-writes by token on one store | Q03 | PR09, PR42, PR67 | 14 | — | S (½ d) |
+| PR71 | Rules: footprint skipping and the unpinned-filter lint | V06 (second half) | PR68 | 14 | — | M (1 d) |
+| PR72 | Positions in the SQLite store; old positional arguments removed | T27c | PR67, PR69 | 15 | — | M (1 d) |
+| PR73 | Replicas: k memory stores, partition, convergence | V07 (first half) | PR50, PR71 | 15 | — | M+ (1½ d) |
+| PR74 | Store laws: positions and evolution | V03 (part 3) | PR57, PR72 | 16 | — | M (1 d) |
+| PR75 | Store core plus capabilities as Layers; "not supported" dies removed; files renamed | T28 (part 1) | PR56, PR72 | 16 | — | L (2 d) |
+| PR76 | Rules under merge: classification and the counterexample | V07 (second half) | PR73 | 16 | — | M (1 d) |
+| PR77 | The read shape: query, count, head (callers in Q02, Q04, Q05, V05 renamed) | T28 (part 2) | PR75 | 17 | — | M+ (1½ d) |
+| PR78 | Sync members moved to ports (SyncQueue, SyncInbox, SyncStatus), no redesign | T28 (part 3) | PR77 | 18 | — | M (1 d) |
+| PR79 | One plain StoredEvent: parents, stored.position and persistedAt | T29 (first half) | PR78 | 19 | — | M+ (1½ d) |
+| PR80 | Published root entry exports the core only; legacy code unexported (DR-15) | T43 | PR06, PR25, PR78 | 19 | — | M (1 d) |
+| PR81 | Ghosts opt-in: withAncestors; projector handler contexts | T29 (second half) | PR79 | 20 | — | M (1 d) |
+| PR82 | Split the Postgres and SQLite store files in place | T44a (first half) | PR40, PR41, PR78, PR80 | 20 | — | M (1 d) |
+| PR83 | A store typed by its registry once | T30 | PR02, PR10, PR81 | 21 | DR-03 | L (2 d) |
+| PR84 | Workspace packages -postgres and -sqlite; layout picture | T44a (second half) | PR80, PR82 | 21 | — | M+ (1½ d) |
+| PR85 | Leftover sweep: no application names in source | T48a | PR84 | 22 | — | S (½ d) |
+| PR86 | The testing package (laws move from src/laws/) | T46 | PR24, PR84 | 22 | — | M (1 d) |
+| PR87 | Alchemy package skeleton (., ./Cloudflare, ./Testing), import lint, weekly canary | L04 | PR02, PR84 | 22 | — | S (½ d) |
+| PR88 | Verify.model: composition, report, snapshot test | V08 (first half) | PR52, PR54, PR74, PR76, PR86 | 23 | — | M+ (1½ d) |
+| PR89 | The Postgres store as a Layer in a Cloudflare Worker (Hyperdrive path) | L05a | PR12, PR23, PR29, PR31, PR87 | 23 | DR-19 (recommended) | M (1 d) |
+| PR90 | Publishable packages (core, -postgres, -sqlite, -api, -testing, -alchemy, json-logic-effect) | T47 | PR02, PR51, PR58, PR84, PR86, PR87 | 23 | DR-12 | M (1 d) |
+| PR91 | Shrinking, Story, Mermaid counterexample | V08 (second half) | PR88 | 24 | — | M (1 d) |
+| PR92 | serve: one fetch for HTTP, RPC and MCP on a Worker | L13 | PR20, PR61, PR62, PR89 | 24 | — | M (1 d) |
+| PR93 | Release workflow with provenance and licence check | REL03 | PR11, PR90 | 24 | OA-2 (REL02), OA-3 | M (1 d) |
+| PR94 | Rule lock and require | V09 | PR91 | 25 | — | S (½ d) |
+| PR95 | The same domain in Alchemy's package and here, side by side | DOC02 | PR61, PR62, PR91 | 25 | DR-16 (decided) | M+ (1½ d) |
+| PR96 | Graph.StoreSchema and Graph.gate (lock, domain lint, evolution) | L07 | PR26, PR59, PR87, PR94 | 26 | — | M+ (1½ d) |
+| PR97 | Decide the driver (DR-19), deploy the 0.1 stack once to Cloudflare and Neon, smoke-test over HTTP and MCP, destroy | DEP01 | PR92, PR96 | 27 | DR-18, DR-19; OA-4 | M (1 d) |
+| PR98 | Getting started: one tested page per step, "Deploying" included | DOC03 (first half) | PR22, PR61, PR90, PR91, PR97 | 28 | — | M (1 d) |
+| PR99 | The create-graph-eventstore template | DOC03 (second half) | PR90, PR98 | 29 | — | M (1 d) |
+
+**Gates outside the PR table:** REL02 (OA-2, the owner's npm account) before the release PR; branch protection
+(OA-1) once PR01 is green. RouteLab's steps are not in 0.1 at all.
+
+**What each PR still needs before it starts without asking** is in its todo's notes above (signatures for U01,
+tools for U02, `Actor`'s shape for T33, the parts rule for T22/T23 and T27, the stand-in for positions in T32 and
+Q02, where `laws/` live before T46, the manifest's 0.1 fields for L02, DR-03 for T30 after T04's numbers, DR-19 for
+L05a and DEP01). A thread that still finds a gap asks with the question tool, citing the PR row.
+
+
+## Milestone 0.2: sync and phones
+
+Decisions: DR-20 to DR-25, DR-27 and DR-40 (moved from 0.4). The milestone is sync made safe to publish: no sync package ships without admission (SEC02, with SEC04's interim ports) and a versioned protocol (SP01).
+
+### Index
+
+| Id | Goal | Depends on | Size |
+|---|---|---|---|
+| T31 | The key-value store, rebuilt on the 0.1 contract: atomic chains, honest counters | T28, T29, T46 | L |
+| T50 | Negating events are never pruned or evicted while their target is held; the law | T28 | M |
+| U03 | Live queries (`watch`) and the CLI | U01, Q03 | L |
+| EV01 | Owner accepts the evolution and skew rules | DR-20 | S |
+| SP01 | The sync protocol spec, a version in the handshake, the support window | DR-21 | M |
+| MG02 | Key-value layout migration under unsynced data | MG01, T31 | M |
+| RW01 | Owner accepts the history-rewrite design (alias table) | DR-24 | S |
+| RW02 | `Rewrite.plan` and the alias table, verified by re-hashing and the query law | RW01, T18, T29, Q02 | L |
+| SEC01 | Owner accepts the threat model | DR-22 | S |
+| TM01 | Time policy accepted; a `Clock` port with an NTP-corrected device implementation | DR-23 | S |
+| I02 | `Actor` value: authentication context, digests, identity (absorbs A02) | T33; DR-27, DR-40 | S |
+| I03 | The `Authentication` port and its composition | I02; DR-27 | M |
+| I05 | Actor-marked backlinks and the authoring-class field | I02, T33; DR-27 | M |
+| I06 | OIDC and bearer-token provider adapter | I03; DR-27 | M |
+| UI01 | `graph-eventstore-atom`: query atoms with frontier, `pendingLocal`, `lastSyncedAt` | Q03, U01, U03 | M |
+| UI02 | Guide: offline answers and request events | UI01 | S |
+| T12 | Sync hub: result order, duplicates, failures | SP01 | M |
+| T13 | Sync device: worker backoff, honest idle, tests | T12 | M |
+| T14 | Replicator: record what it did; one declaration per shape | T12 | M |
+| T27d | Positions and command contexts in the key-value store | T27a, T31 | M |
+| T44b | Workspace packages for the key-value store and sync | T44a, T31, T12; DR-25 | L |
+| T51 | Devices delete synced events only below the hub's backup-safe watermark; re-offer after a restore | T13, T27d | M |
+| EV02 | Registry fingerprints in the handshake; unknown tags kept on every store | EV01, SP01, T24 | M |
+| EV03 | The evolution law across two replicas | EV02, V03 | S |
+| TM02 | Recorded time at the hub, the future-skew quarantine, the skewed-clock law | TM01, T29, T12 | M |
+| SC01 | The hub persists a chain in one transaction | T12 | M |
+| SEC04 | The hub's interim ports: receive gate, standing and write relations as application functions | T12, I02 | M |
+| SEC02 | Admission on the hub: authoring classes, author, standing, budgets | SEC01, I05, T12, SEC04; DR-26 | M |
+| V11 | Convergence and rules under merge through the real sync path | V07, T12, SEC02 | M |
+| PF02 | Benchmarks: sync throughput and device start-up on the key-value store | PF01, T13, T31 | S |
+
+### Dependencies inside the milestone
+
+```mermaid
+flowchart LR
+  T31 --> MG02
+  RW01 --> RW02
+  I02 --> I03
+  I02 --> I05
+  I03 --> I06
+  U03 --> UI01
+  UI01 --> UI02
+  SP01 --> T12
+  T12 --> T13
+  T12 --> T14
+  T31 --> T27d
+  T31 --> T44b
+  T12 --> T44b
+  T13 --> T51
+  T27d --> T51
+  EV01 --> EV02
+  SP01 --> EV02
+  EV02 --> EV03
+  TM01 --> TM02
+  T12 --> TM02
+  T12 --> SC01
+  T12 --> SEC04
+  I02 --> SEC04
+  SEC01 --> SEC02
+  I05 --> SEC02
+  T12 --> SEC02
+  SEC04 --> SEC02
+  T12 --> V11
+  SEC02 --> V11
+  T13 --> PF02
+  T31 --> PF02
+```
+
+### Todos
+
+#### T31. The key-value store, rebuilt on the 0.1 contract: atomic chains, honest counters
+
+- **Milestone** 0.2 · **size** L · **depends on** T28, T29, T46 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 2:** Rebuilds the store KV00 removed (DR-15), on the 0.1 contract, passing the testing package's conformance suite; the old body's fixes are its requirements.
+
+#### T50. Negating events are never pruned or evicted while their target is held; the law
+
+- **Milestone** 0.2 · **size** M · **depends on** T28 · **detail** this plan
+- **Review round 1:** B-02. Derived from relation `revokedBy` declarations and from requirements with an absence leaf; until A03 exists a store option lists negating tags. Law: deleting any deletable set never turns a refused check into an allowed one.
+
+#### U03. Live queries (`watch`) and the CLI
+
+- **Milestone** 0.2 · **size** L · **depends on** U01, Q03 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (S03)
+- **Also (Alchemy amendment):** `watch` over `ObjectState.sockets` on object hosts, Server-Sent Events on functions; the CLI reads the URL from the stack's outputs
+- **Review round 2:** Absorbs Q03's live engine (R2C-18).
+
+#### EV01. Owner accepts the evolution and skew rules
+
+- **Milestone** 0.2 · **size** S · **depends on** DR-20 · **detail** [`architecture/evolution.md`](../architecture/evolution.md) §2
+
+#### SP01. The sync protocol spec, a version in the handshake, the support window
+
+- **Milestone** 0.2 · **size** M · **depends on** DR-21 · **detail** [`architecture/evolution.md`](../architecture/evolution.md) §3
+- **Review round 1:** Every later todo that changes the wire (T12, SEC02, SC07, P08, BL09, I12, PD04) edits the spec and bumps the version in the same pull request.
+
+#### MG02. Key-value layout migration under unsynced data
+
+- **Milestone** 0.2 · **size** M · **depends on** MG01, T31 · **detail** [`architecture/evolution.md`](../architecture/evolution.md) §4
+
+#### RW01. Owner accepts the history-rewrite design (alias table)
+
+- **Milestone** 0.2 · **size** S · **depends on** DR-24 · **detail** [`architecture/evolution.md`](../architecture/evolution.md) §5
+
+#### RW02. `Rewrite.plan` and the alias table, verified by re-hashing and the query law
+
+- **Milestone** 0.2 · **size** L · **depends on** RW01, T18, T29, Q02 · **detail** [`architecture/evolution.md`](../architecture/evolution.md) §5
+
+#### SEC01. Owner accepts the threat model
+
+- **Milestone** 0.2 · **size** S · **depends on** DR-22 · **detail** [`architecture/threat-model.md`](../architecture/threat-model.md)
+
+#### TM01. Time policy accepted; a `Clock` port with an NTP-corrected device implementation
+
+- **Milestone** 0.2 · **size** S · **depends on** DR-23 · **detail** [`architecture/threat-model.md`](../architecture/threat-model.md) §5
+
+#### I02. `Actor` value: authentication context, digests, identity (absorbs A02)
+
+- **Milestone** 0.2 · **size** S · **depends on** T33; DR-27, DR-40 · **detail** [`architecture/authentication.md`](../architecture/authentication.md)
+
+#### I03. The `Authentication` port and its composition
+
+- **Milestone** 0.2 · **size** M · **depends on** I02; DR-27 · **detail** [`architecture/authentication.md`](../architecture/authentication.md)
+- **Also (Alchemy amendment):** The port's Layers take values; the JWKS address arrives as an Output when the provider is in the same stack
+
+#### I05. Actor-marked backlinks and the authoring-class field
+
+- **Milestone** 0.2 · **size** M · **depends on** I02, T33; DR-27 · **detail** [`architecture/authentication.md`](../architecture/authentication.md)
+
+#### I06. OIDC and bearer-token provider adapter
+
+- **Milestone** 0.2 · **size** M · **depends on** I03; DR-27 · **detail** [`architecture/authentication.md`](../architecture/authentication.md)
+- **Review round 1:** I04's keyed digest arrives in 0.4; until then the adapter takes the subject as given.
+- **Review round 2:** In 0.2 by DR-27 because admission needs an authenticated author; done when a command runs as the subject given by a test issuer's token (R2A-18).
+
+#### UI01. `graph-eventstore-atom`: query atoms with frontier, `pendingLocal`, `lastSyncedAt`
+
+- **Milestone** 0.2 · **size** M · **depends on** Q03, U01, U03 · **detail** [`architecture/queries.md`](../architecture/queries.md) §9
+
+#### UI02. Guide: offline answers and request events
+
+- **Milestone** 0.2 · **size** S · **depends on** UI01 · **detail** [`architecture/queries.md`](../architecture/queries.md) §9
+
+#### T12. Sync hub: result order, duplicates, failures
+
+- **Milestone** 0.2 · **size** M · **depends on** SP01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Moves to 0.2 with sync; the wire change goes through the protocol spec.
+- **Also (second-pass scope note):** One `Hub` client port in place of `Transport`, `Sender`, `Fetcher` and `RemoteSource`; batch-only submit; `SyncRpc.ts` derives its payloads from `SyncProtocol.ts`; push selectors as data
+- **Also (Effect 4.2.1 note):** In `SyncRpc.ts`, drop the middleware's errors from each RPC's own `error` schema: since 4.1.3 a handler may fail with them directly. Document for hosts that `RpcServer.make({ onInvalidRequest })` (4.2.0) reports requests rejected before dispatch
+- **Also (Alchemy amendment):** The hub returns results per chain: document the mapping to a queue's partial-batch response for hosts that accept batches from a queue
+- **Review round 2:** Results are per event (admitted, quarantined, refused); the acknowledgement returns a hub commit token for the admitted events, which the device swaps for its local one (R2B-12).
+
+#### T13. Sync device: worker backoff, honest idle, tests
+
+- **Milestone** 0.2 · **size** M · **depends on** T12 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (second-pass scope note):** One `Hub` client port in place of `Transport`, `Sender`, `Fetcher` and `RemoteSource`; batch-only submit; `SyncRpc.ts` derives its payloads from `SyncProtocol.ts`; push selectors as data
+- **Review round 2:** Done when also: a chain refused or quarantined at admission is shown in `syncProgress` with its reason and is never re-offered forever (R2A-31).
+
+#### T14. Replicator: record what it did; one declaration per shape
+
+- **Milestone** 0.2 · **size** M · **depends on** T12 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (second-pass scope note):** One `Hub` client port in place of `Transport`, `Sender`, `Fetcher` and `RemoteSource`; batch-only submit; `SyncRpc.ts` derives its payloads from `SyncProtocol.ts`; push selectors as data
+
+#### T27d. Positions and command contexts in the key-value store
+
+- **Milestone** 0.2 · **size** M · **depends on** T27a, T31 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (T27)
+
+#### T44b. Workspace packages for the key-value store and sync
+
+- **Milestone** 0.2 · **size** L · **depends on** T44a, T31, T12; DR-25 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (T44, T42)
+- **Also (second-pass scope note):** Namespaces only from the projection packages; no symbol exported from two entry points; an `export` that reaches no entry point is removed or marked `@internal`
+- **Also (Alchemy amendment):** Add `graph-eventstore-alchemy` to the workspace layout with no dependency from any other package on it
+- **Review round 2:** Deletes the legacy sync code its packages replace (DR-15); nothing is kept for RouteLab.
+
+#### T51. Devices delete synced events only below the hub's backup-safe watermark; re-offer after a restore
+
+- **Milestone** 0.2 · **size** M · **depends on** T13, T27d · **detail** [`architecture/operations.md`](../architecture/operations.md) §1
+- **Review round 1:** B-13.
+- **Review round 2:** Its restore test uses a store-level snapshot (in memory); the export-based drill is BK01's (R2A-24).
+
+#### EV02. Registry fingerprints in the handshake; unknown tags kept on every store
+
+- **Milestone** 0.2 · **size** M · **depends on** EV01, SP01, T24 · **detail** [`architecture/evolution.md`](../architecture/evolution.md) §2
+- **Review round 2:** Reads the recorded `rev`; skew rules use the fingerprint the hub recorded for the device, never the one it claims (R2B-08, R2B-13).
+
+#### EV03. The evolution law across two replicas
+
+- **Milestone** 0.2 · **size** S · **depends on** EV02, V03 · **detail** [`architecture/evolution.md`](../architecture/evolution.md) §2
+
+#### TM02. Recorded time at the hub, the future-skew quarantine, the skewed-clock law
+
+- **Milestone** 0.2 · **size** M · **depends on** TM01, T29, T12 · **detail** [`architecture/threat-model.md`](../architecture/threat-model.md) §5
+- **Review round 2:** `ClockAhead` quarantines, never refuses (R2A-10, DR-23).
+
+#### SC01. The hub persists a chain in one transaction
+
+- **Milestone** 0.2 · **size** M · **depends on** T12 · **detail** [`architecture/storage-classes.md`](../architecture/storage-classes.md)
+- **Also (Alchemy amendment):** One transaction per chain on a per-execution pool: state the pool size a hub function needs
+
+#### SEC04. The hub's interim ports: receive gate, standing and write relations as application functions
+
+- **Milestone** 0.2 · **size** M · **depends on** T12, I02 · **detail** [`architecture/threat-model.md`](../architecture/threat-model.md) §3; [`architecture/target-api.md`](../architecture/target-api.md) §6
+- **Review round 2:** New (R2A-02). `Sync.hub({ receive: (actor, selection) => …, admit: Admission.make(registry, { relations: { name: (actor, anchor, asOf) => … }, standing: (actor, asOf) => … }) })`; today's `SyncCallerGate.canRead` moves behind `receive`. A06 (0.4) implements all three from the policy. The hub records, per device, its last acknowledged position, which admission evaluates `asOf`.
+- **Done when:** law:access-9's 0.2 form passes against the application functions with a stale, a revoked-after-recording and a modified device.
+
+#### SEC02. Admission on the hub: authoring classes, author, standing, budgets
+
+- **Milestone** 0.2 · **size** M · **depends on** SEC01, I05, T12, SEC04; DR-26 · **detail** [`architecture/threat-model.md`](../architecture/threat-model.md) §3
+- **Review round 1:** B-01 and owner decision 1. Standing comes from a function the application supplies until A06 derives it from the policy.
+- **Review round 2:** Admission as amended (owner, round-2 item 4; R2B-01, R2B-07, R2B-14, R2B-16): per-event verdicts, the declared write relation and standing on every backlink judged as of the device's last acknowledged sync, quarantine (stored, excluded from folds, accepted or rejected by a hub command) instead of refusal for those, structural refusals with admission's own error tags, path agreements and canonical form checked; the sidecar row arrives with PD04.
+
+#### V11. Convergence and rules under merge through the real sync path
+
+- **Milestone** 0.2 · **size** M · **depends on** V07, T12, SEC02 · **detail** this plan
+
+#### PF02. Benchmarks: sync throughput and device start-up on the key-value store
+
+- **Milestone** 0.2 · **size** S · **depends on** PF01, T13, T31 · **detail** [`architecture/operations.md`](../architecture/operations.md) §4
+- **Review round 2:** New: the 0.2 rows split from PF01 (R2C-19).
+
+## Milestone 0.3: materialisation and serverless
+
+Decisions: DR-30 to DR-33.
+
+### Index
+
+| Id | Goal | Depends on | Size |
+|---|---|---|---|
+| T15 | Declared projector steps classify failures; the drain reports what happened | — | M |
+| T36a | Close the intent algebra: stamped deletes, the creating-event rule, a reference applier, the permutation law | T03 | L |
+| T36b | Tombstone columns on every declared projector's stored table, with a re-runnable migration | T36a; DR-30 | M |
+| T37 | Pure intents apart from SQL; PostGraphile apart from the declaration | T36a | M |
+| T38 | Split the emitter; one home for SQL text helpers | T37 | M |
+| T39 | Projector runtime: one of each, options instead of environment names | T15, T28 | L |
+| T40 | Leases, setup gates, tracing, transient errors, test helpers | T39, T02, MG01 | L |
+| T45 | Workspace packages: projection | T36a–T40, T43; DR-31 | L |
+| Q06 | Fold-state caches at a frontier | Q03 | L |
+| Q07 | Materialisation policies and the SQL accelerator, shadow-read tested | Q06, T36a–T39 | L |
+| Q08 | Declared projectors as queries kept warm | Q07, T37 | L |
+| Q09 | Freshness per query: `lag / requirement` metric and health | Q07 | M |
+| DOC04 | Cost per deploy target | PF01, L02 | S |
+| DX01 | `graph-eventstore inspect`: sources, folded events, counterexample DAGs, footprints | Q03, V08, P03 | M |
+| L03 | The `Wake` and `Budget` ports | T15, T39 | M |
+| L05b | AWS: the Postgres store on a function, and the wake as queues per class | L03, L04, L05a | M |
+| L06 | AWS: the drain and its schedules | L05b, T15 | M |
+| L08 | `Graph.Materialisation` (and later `Graph.StorageClassLayout`) | L06, L07, Q07 | L |
+| L15 | Alarms and telemetry from the manifest | L06, T39, Q09 | S |
+| L16 | CLI for the path without Alchemy | L02, L07, L08 | M |
+| C02 | A SQL port for Durable Objects and a Node shim | — | S |
+| C03 | A `SqlClient` over Durable Object SQLite (`@effect/sql-sqlite-do`) | C02 | M |
+| C04 | A synchronous commit for the SQLite store | T09, T18, T44a, C02 | L |
+| C05 | A normalised ancestors table (option) | T23, C04 | M |
+| C06 | The unit store: one store on one Durable Object | T24, T28, C03, C04 | L |
+| C08 | WebSocket subscription bridge | C06, T22, T27a | M |
+| C09 | Keyed alarm scheduler (or Alchemy `Callbacks`) | C06 | M |
+| C10a | SQLite projection target: the emitter from pure intents | T36a–T38, C04 | L |
+| C10b | The alarm step host and the inline mode | C10a, C09, T15, T39 | M |
+| C11 | Sync hub on a Durable Object | T12, T13, T28, T44b, C06, SEC02 | L |
+| C12 | Conformance under workerd | T46, C06; DR-34 | M |
+| C13 | Postgres through Hyperdrive | T05–T08, T39, T40 | M |
+| C15 | Workers hygiene | — | S |
+| C16 | Deploy example (the `wrangler` path) | C06, C08 | M |
+| E02 | The projector step commit in one or two round trips | T15, T38 | M |
+| E03 | A connection error from the driver is transient | — | S |
+| BK01 | `Export` and `Import` for every store; the restore drill | T28, T29 | M |
+| RX01 | Owner accepts reactions' scope | DR-33 | S |
+| RX02 | Reactions over `subscribe` with a durable cursor; schedules | RX01, Q03, T39 | L |
+| RX03 | Reactions in the command explorer | RX02, V05 | M |
+| L09 | Cloudflare: one unit on a Durable Object, layout, serve (absorbs C18) | C06, C08, L04; DR-32 | L |
+| L14 | `GraphTest`: conformance and stacks under the test harness | T46, L05a, L09, C12 | M |
+| C14 | Export and backfill to R2 in the shared segment format | C06, C09, BK01 | M |
+
+### Todos
+
+#### T15. Declared projector steps classify failures; the drain reports what happened
+
+- **Milestone** 0.3 · **size** M · **depends on** — · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Alchemy amendment):** The drain's report gets a stable schema (`Drain.Report`): it is what `Wake.toBatchResponse` and `Graph.Materialisation`'s progress line read
+
+#### T36a. Close the intent algebra: stamped deletes, the creating-event rule, a reference applier, the permutation law
+
+- **Milestone** 0.3 · **size** L · **depends on** T03 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (T36)
+- **Review round 1:** Split from the stored-table migration (C-19). An upsert that arrives before its row exists is no longer dropped: it creates a shadow row a later `insert` completes, insert-only columns resolve by minimum stamp (B-09). A fold is "by construction" only if every non-creating intent's event has the creating event in its closure (a registry check).
+
+#### T36b. Tombstone columns on every declared projector's stored table, with a re-runnable migration
+
+- **Milestone** 0.3 · **size** M · **depends on** T36a; DR-30 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (T36)
+
+#### T37. Pure intents apart from SQL; PostGraphile apart from the declaration
+
+- **Milestone** 0.3 · **size** M · **depends on** T36a · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+
+#### T38. Split the emitter; one home for SQL text helpers
+
+- **Milestone** 0.3 · **size** M · **depends on** T37 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (second-pass scope note):** Typed array parameters (`PgTypes.Parameter` with an array OID from the column's declared type) in place of `bindableArray`'s inference workaround; geometry, enums and domains keep the text path
+- **Also (Effect 4.2.1 note):** `bindableArray` now covers only arrays mixing `int4`, `int8` and `float8`: the all-null branch was deleted on the upgrade branch because sql-pg 4.2.0 binds arrays of only strings and nulls as an untyped literal itself. Typed parameters are still the goal. Plain string arrays are no longer `text[]`: keep the explicit `::type[]` cast on every array placeholder the emitter writes
+
+#### T39. Projector runtime: one of each, options instead of environment names
+
+- **Milestone** 0.3 · **size** L · **depends on** T15, T28 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** "Frontier" there means the store's `head` capability (A-28).
+- **Also (second-pass scope note):** A built projector is `{ run, step, status }`; one freshness constructor; classify transient errors through `SqlError.reason`, keeping a short SQLSTATE list; make `projector/Parse.ts`'s parser load lazy and `projector/testing.ts` free of import-time reads
+- **Also (Effect 4.2.1 note):** A gauge per pool from `PgClient.poolStats` (`used`, `pending`, and `acquiring`, new in 4.2.0), so an exhausted pool is visible instead of silent. Optional: `Semaphore.withPermitsTraced` around the batch permits
+- **Also (Alchemy amendment):** "Options instead of environment names" is the precondition for all of this: every option must be passable as a value, with `layerConfig` as a separate, optional reader; pool gauges become alarms in the manifest
+
+#### T40. Leases, setup gates, tracing, transient errors, test helpers
+
+- **Milestone** 0.3 · **size** L · **depends on** T39, T02, MG01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (second-pass scope note):** A built projector is `{ run, step, status }`; one freshness constructor; classify transient errors through `SqlError.reason`, keeping a short SQLSTATE list; make `projector/Parse.ts`'s parser load lazy and `projector/testing.ts` free of import-time reads
+- **Also (Effect 4.2.1 note):** E03 does the connection-error part now; T40 finishes the move to `SqlError.reason`. Note for hosts: `PgClient.layer({ connectRetrySchedule })` (4.2.0) retries a failed connect before any statement is sent, which makes `retryTransient`'s connect cases a second line of defence
+- **Also (Alchemy amendment):** State which pieces a function host must not use (leases, the lease session) so `GraphAws.postgres` can refuse them in types
+
+#### T45. Workspace packages: projection
+
+- **Milestone** 0.3 · **size** L · **depends on** T36a–T40, T43; DR-31 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (second-pass scope note):** Namespaces only from the projection packages; no symbol exported from two entry points; an `export` that reaches no entry point is removed or marked `@internal`
+- **Also (Alchemy amendment):** Add `graph-eventstore-alchemy` to the workspace layout with no dependency from any other package on it
+- **Review round 2:** Deletes the legacy projector code (relational and in-memory projectors, leases) its packages replace (DR-15); there is no private `legacy-projectors` package.
+
+#### Q06. Fold-state caches at a frontier
+
+- **Milestone** 0.3 · **size** L · **depends on** Q03 · **detail** [`architecture/queries.md`](../architecture/queries.md) §11
+
+#### Q07. Materialisation policies and the SQL accelerator, shadow-read tested
+
+- **Milestone** 0.3 · **size** L · **depends on** Q06, T36a–T39 · **detail** [`architecture/queries.md`](../architecture/queries.md) §11
+
+#### Q08. Declared projectors as queries kept warm
+
+- **Milestone** 0.3 · **size** L · **depends on** Q07, T37 · **detail** [`plans/routelab-migration.md`](routelab-migration.md) §5
+- **Review round 2:** No byte-compatibility with RouteLab's tables is owed (owner, round-2 item 1); the RouteLab side is RL08.
+
+#### Q09. Freshness per query: `lag / requirement` metric and health
+
+- **Milestone** 0.3 · **size** M · **depends on** Q07 · **detail** [`architecture/queries.md`](../architecture/queries.md) §7; operations.md §2
+
+#### DOC04. Cost per deploy target
+
+- **Milestone** 0.3 · **size** S · **depends on** PF01, L02 · **detail** [`architecture/operations.md`](../architecture/operations.md) §6
+
+#### DX01. `graph-eventstore inspect`: sources, folded events, counterexample DAGs, footprints
+
+- **Milestone** 0.3 · **size** M · **depends on** Q03, V08, P03 · **detail** [`architecture/release.md`](../architecture/release.md) §5
+
+#### L03. The `Wake` and `Budget` ports
+
+- **Milestone** 0.3 · **size** M · **depends on** T15, T39 · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
+
+#### L05b. AWS: the Postgres store on a function, and the wake as queues per class
+
+- **Milestone** 0.3 · **size** M · **depends on** L03, L04, L05a · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md) (L05)
+- **Review round 2:** Takes the AWS store Layer (`RDS.Connect`, `SQL.PostgresLayer`) from L05a, which the owner retargeted to Cloudflare for 0.1.
+
+#### L06. AWS: the drain and its schedules
+
+- **Milestone** 0.3 · **size** M · **depends on** L05b, T15 · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
+
+#### L08. `Graph.Materialisation` (and later `Graph.StorageClassLayout`)
+
+- **Milestone** 0.3 · **size** L · **depends on** L06, L07, Q07 · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
+
+#### L15. Alarms and telemetry from the manifest
+
+- **Milestone** 0.3 · **size** S · **depends on** L06, T39, Q09 · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
+
+#### L16. CLI for the path without Alchemy
+
+- **Milestone** 0.3 · **size** M · **depends on** L02, L07, L08 · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
+
+#### C02. A SQL port for Durable Objects and a Node shim
+
+- **Milestone** 0.3 · **size** S · **depends on** — · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Alchemy amendment):** The SQL port's Node shim is also what `alchemy dev` needs when a unit runs outside workerd: one shim, two uses
+
+#### C03. A `SqlClient` over Durable Object SQLite (`@effect/sql-sqlite-do`)
+
+- **Milestone** 0.3 · **size** M · **depends on** C02 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Effect 4.2.1 note):** The check is answered: `@effect/sql-sqlite-do` 4.2.1 is on npm (`latest`, seen 2026-12-10). Adopt it; record how it treats transactions (the 4.2.1 `SqlClient` docs say it does not start one with a SQL statement). If a client is hand-built after all, pass `isTransaction` (statements after a rollback are then refused, 4.2.1) and implement `Connection.executeBatch` (4.2.0) so `sql.batch` is one synchronous commit, which is what C04 needs
+- **Also (Alchemy amendment):** Reach the SQL handle through `Cloudflare.DurableObjectState` (`storage.sql`), not through `ObjectState.storage`, whose type has no `sql`
+
+#### C04. A synchronous commit for the SQLite store
+
+- **Milestone** 0.3 · **size** L · **depends on** T09, T18, T44a, C02 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Alchemy amendment):** The synchronous commit is required only on the SQL path; on the neutral path `ObjectStorage.transaction(effect)` is the commit
+
+#### C05. A normalised ancestors table (option)
+
+- **Milestone** 0.3 · **size** M · **depends on** T23, C04 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+
+#### C06. The unit store: one store on one Durable Object
+
+- **Milestone** 0.3 · **size** L · **depends on** T24, T28, C03, C04 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** Reworded from "the scope store" (A-01): one unit holds everything in 0.3; C05 is optional, not a dependency. Capabilities `Sequenced`, `Prunable`, `SyncInbox` (no `Frontier`).
+- **Also (Alchemy amendment):** The unit store takes its layout version from the manifest and refuses to open a newer one
+
+#### C08. WebSocket subscription bridge
+
+- **Milestone** 0.3 · **size** M · **depends on** C06, T22, T27a · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Alchemy amendment):** Sockets come from `ObjectState.sockets` (`accept`, `all`, attachments), which is already host-neutral
+
+#### C09. Keyed alarm scheduler (or Alchemy `Callbacks`)
+
+- **Milestone** 0.3 · **size** M · **depends on** C06 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Alchemy amendment):** Compare with `Alchemy.Callbacks` (`DurableObjectCallbacks` keeps jobs in storage and fires them from the alarm): adopt it on Alchemy hosts, keep the table for hosts without it
+
+#### C10a. SQLite projection target: the emitter from pure intents
+
+- **Milestone** 0.3 · **size** L · **depends on** T36a–T38, C04 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (C10)
+- **Review round 1:** Split from C10 (C-19).
+- **Also (Alchemy amendment):** The SQLite projection target's tables are part of the unit layout version; a changed target DDL is a `Graph.Materialisation` replay per unit
+
+#### C10b. The alarm step host and the inline mode
+
+- **Milestone** 0.3 · **size** M · **depends on** C10a, C09, T15, T39 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (C10)
+- **Also (Alchemy amendment):** The SQLite projection target's tables are part of the unit layout version; a changed target DDL is a `Graph.Materialisation` replay per unit
+
+#### C11. Sync hub on a Durable Object
+
+- **Milestone** 0.3 · **size** L · **depends on** T12, T13, T28, T44b, C06, SEC02 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 1:** One unit: no split by home scope.
+- **Also (Alchemy amendment):** The hub's route is mounted by `GraphCloudflare.serve` (one unit; no split)
+
+#### C12. Conformance under workerd
+
+- **Milestone** 0.3 · **size** M · **depends on** T46, C06; DR-34 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Alchemy amendment):** Run it as `GraphTest.conformance` under `Test.make({ dev: true })`, which already boots workerd
+- **Review round 2:** Installing the Cloudflare test tooling is DR-34, not an unnamed owner agreement (R2C-14).
+
+#### C13. Postgres through Hyperdrive
+
+- **Milestone** 0.3 · **size** M · **depends on** T05–T08, T39, T40 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Alchemy amendment):** Use `Cloudflare.Hyperdrive.Connect` and `SQL.PostgresLayer` (per-execution pool); the consumer is `consumeQueueMessages`; this is the AWS drain's body unchanged
+- **Review round 2:** The Worker's Postgres Layer exists from L05a (0.1); C13 adds the drain over Hyperdrive.
+
+#### C15. Workers hygiene
+
+- **Milestone** 0.3 · **size** S · **depends on** — · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Alchemy amendment):** The bundle check also runs on the Alchemy package's runtime entries with `__ALCHEMY_RUNTIME__` defined, to prove no provider code is bundled
+
+#### C16. Deploy example (the `wrangler` path)
+
+- **Milestone** 0.3 · **size** M · **depends on** C06, C08 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Alchemy amendment):** Keep the `wrangler` example as the "without Alchemy" path; the Alchemy half moved to L09 (which absorbed C18)
+
+#### E02. The projector step commit in one or two round trips
+
+- **Milestone** 0.3 · **size** M · **depends on** T15, T38 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Alchemy amendment):** Record round trips per step through Hyperdrive and through RDS Proxy as well as a direct connection: batching matters most on the remote paths
+
+#### E03. A connection error from the driver is transient
+
+- **Milestone** 0.3 · **size** S · **depends on** — · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Alchemy amendment):** Add the per-execution pool's failure (a URL that fails to resolve at connect) to the transient table, since `SQL.Postgres` resolves the URL on first statement
+
+#### BK01. `Export` and `Import` for every store; the restore drill
+
+- **Milestone** 0.3 · **size** M · **depends on** T28, T29 · **detail** [`architecture/operations.md`](../architecture/operations.md) §1
+- **Review round 2:** Owns the export-based restore drill (export, wipe, import, devices reconnect) (R2A-24).
+
+#### RX01. Owner accepts reactions' scope
+
+- **Milestone** 0.3 · **size** S · **depends on** DR-33 · **detail** [`architecture/queries.md`](../architecture/queries.md) §8
+
+#### RX02. Reactions over `subscribe` with a durable cursor; schedules
+
+- **Milestone** 0.3 · **size** L · **depends on** RX01, Q03, T39 · **detail** [`architecture/queries.md`](../architecture/queries.md) §8
+- **Review round 2:** Exactly-once relies on derived seeds for nonces and salts and on time buckets declared `identity: { key: ["bucket"] }` (spec §4.1, §5; R2A-05).
+
+#### RX03. Reactions in the command explorer
+
+- **Milestone** 0.3 · **size** M · **depends on** RX02, V05 · **detail** [`architecture/queries.md`](../architecture/queries.md) §8
+
+#### L09. Cloudflare: one unit on a Durable Object, layout, serve (absorbs C18)
+
+- **Milestone** 0.3 · **size** L · **depends on** C06, C08, L04; DR-32 · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
+- **Also (Alchemy amendment):** Bindings map one to one onto Alchemy: `ObjectHost` (neutral), `declareHostClass` (Cloudflare SQL), Postgres-logical, memory; jurisdiction and location hint are placement constraints fixed at first deploy
+
+#### L14. `GraphTest`: conformance and stacks under the test harness
+
+- **Milestone** 0.3 · **size** M · **depends on** T46, L05a, L09, C12 · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
+
+#### C14. Export and backfill to R2 in the shared segment format
+
+- **Milestone** 0.3 · **size** M · **depends on** C06, C09, BK01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Also (Alchemy amendment):** One segment format with SC09, written through the `SegmentArchive` port bound to R2
+
+## Milestone 0.4: identity, access and personal data
+
+Decisions: DR-41 to DR-49 (DR-48 decided: I14 is the first identity-provider todo).
+
+### Index
+
+| Id | Goal | Depends on | Size |
+|---|---|---|---|
+| A03 | `Relation` declarations and the reference evaluator | I02, T04 | L |
+| A04 | `Permission` and `Access.policy`, the lint and the lock file | A03 | L |
+| A05 | The authorization stage in the command pipeline | A04, T32, T33 | M |
+| A07 | The relation index in every store, revocations kept as tombstones | A03, T19 | L |
+| A08 | The "any of" lineage leaf | T22, T23 | M |
+| A09 | Query restriction | A04, A07, A08, Q03, T27a | L |
+| A10 | Postgres row-level security as a compile target | A07, A09, Q07 | L |
+| A12 | Spike: RouteLab's classes as permissions | A04 | M |
+| A14 | Time: expiry, "as of", windows | A04, A07 | M |
+| A15 | Decisions, explain, audit, break-glass | A05, U01 | M |
+| I04 | Timeless roots and computed principal ids, keyed digest by default, aliases | I02, T17; DR-41 | M |
+| I07 | The identity domain: facts and their fold | I04 | M |
+| I08 | The credential store | I07; DR-44 | L |
+| I09 | Link tokens, identifier commands, invitations by copied link | I07, I08, T32; DR-43 | L |
+| I10 | The `Secret` guard | — (lint half: R02) | S |
+| I11 | Device keys and pairing | I04, I07 | M |
+| I12 | Device-key authentication on the sync hub, and the offline actor | I03, I11, SP01 | L |
+| I13 | Attestations over every id of a submission, judged at receipt | I11, I12 | L |
+| I14 | Yielded Auth adapter (pinned beta) | I03, I04, I07; DR-48 | L |
+| I15 | Emailed code and magic-link sign-in | I08, I09 | L |
+| I16 | Sessions as events, and revocation | I07, I14 or I15; DR-42 | M |
+| PD02 | `Personal.field`: commitments, the encrypted sidecar, the key store port, on memory and Postgres | PD01, ID02, T28; DR-49 | L |
+| PD03 | Erasure: `Personal.erase`, `SubjectErased`, purges, and the laws | PD02, T50 | M |
+| PD04 | Personal fields on SQLite, key-value and devices; archives and backups | PD03, T44b, BK01 | M |
+| L12 | Identity Layers | I08, I09, I15 | M |
+| SEC03 | The tenancy law over generated two-tenant histories, every query and surface | A09, U01 | M |
+| A06 | Admission and the receive gate from the policy (replaces SEC04's functions) | A04, A07, SEC02 | M |
+| A11 | The access laws in `Verify` | V01, A03, A05, A06, A09 | L |
+| A13 | Field visibility (personal fields only) and aggregates | A09, T24, PD02 | M |
+| I17 | Laws for identity, and the example | V01, I09, I11, A11 | L |
+
+### Todos
+
+#### A03. `Relation` declarations and the reference evaluator
+
+- **Milestone** 0.4 · **size** L · **depends on** I02, T04 · **detail** [`architecture/authorization.md`](../architecture/authorization.md)
+
+#### A04. `Permission` and `Access.policy`, the lint and the lock file
+
+- **Milestone** 0.4 · **size** L · **depends on** A03 · **detail** [`architecture/authorization.md`](../architecture/authorization.md)
+
+#### A05. The authorization stage in the command pipeline
+
+- **Milestone** 0.4 · **size** M · **depends on** A04, T32, T33 · **detail** [`architecture/authorization.md`](../architecture/authorization.md)
+- **Review round 1:** B-18, B-23, `maxContextAge`.
+
+#### A07. The relation index in every store, revocations kept as tombstones
+
+- **Milestone** 0.4 · **size** L · **depends on** A03, T19 · **detail** [`architecture/authorization.md`](../architecture/authorization.md)
+- **Also (Alchemy amendment):** The declaration hash is in the manifest; the rebuild is `Graph.RelationIndex`
+- **Review round 2:** Keeps the `occurred_at` history columns admission's as-of evaluation reads.
+
+#### A08. The "any of" lineage leaf
+
+- **Milestone** 0.4 · **size** M · **depends on** T22, T23 · **detail** [`architecture/authorization.md`](../architecture/authorization.md)
+
+#### A09. Query restriction
+
+- **Milestone** 0.4 · **size** L · **depends on** A04, A07, A08, Q03, T27a · **detail** [`architecture/authorization.md`](../architecture/authorization.md)
+
+#### A10. Postgres row-level security as a compile target
+
+- **Milestone** 0.4 · **size** L · **depends on** A07, A09, Q07 · **detail** [`architecture/authorization.md`](../architecture/authorization.md)
+- **Also (Alchemy amendment):** `Reconcile` exposes PLAN as data so `alchemy plan` can print it; modes OFF, SHADOW, ON are resource props
+
+#### A12. Spike: RouteLab's classes as permissions
+
+- **Milestone** 0.4 · **size** M · **depends on** A04 · **detail** [`architecture/authorization.md`](../architecture/authorization.md)
+
+#### A14. Time: expiry, "as of", windows
+
+- **Milestone** 0.4 · **size** M · **depends on** A04, A07 · **detail** [`architecture/authorization.md`](../architecture/authorization.md)
+
+#### A15. Decisions, explain, audit, break-glass
+
+- **Milestone** 0.4 · **size** M · **depends on** A05, U01 · **detail** [`architecture/authorization.md`](../architecture/authorization.md)
+- **Also (Alchemy amendment):** Audit and break-glass records are events; the alarm on a break-glass event is a manifest alarm
+
+#### I04. Timeless roots and computed principal ids, keyed digest by default, aliases
+
+- **Milestone** 0.4 · **size** M · **depends on** I02, T17; DR-41 · **detail** [`architecture/authentication.md`](../architecture/authentication.md)
+
+#### I07. The identity domain: facts and their fold
+
+- **Milestone** 0.4 · **size** M · **depends on** I04 · **detail** [`architecture/authentication.md`](../architecture/authentication.md)
+
+#### I08. The credential store
+
+- **Milestone** 0.4 · **size** L · **depends on** I07; DR-44 · **detail** [`architecture/authentication.md`](../architecture/authentication.md)
+- **Also (Alchemy amendment):** The credential store's tables are created by `Graph.StoreSchema`; on object hosts the driver is the identity unit's storage (the driver the todo leaves out)
+
+#### I09. Link tokens, identifier commands, invitations by copied link
+
+- **Milestone** 0.4 · **size** L · **depends on** I07, I08, T32; DR-43 · **detail** [`architecture/authentication.md`](../architecture/authentication.md)
+- **Also (Alchemy amendment):** `Delivery` gets `layerSes` and `layerCloudflare` in the Alchemy package, `layerLog` in the core
+
+#### I10. The `Secret` guard
+
+- **Milestone** 0.4 · **size** S · **depends on** — (lint half: R02) · **detail** [`architecture/authentication.md`](../architecture/authentication.md)
+- **Also (Alchemy amendment):** The `Secret` guard also refuses a `Redacted` in the manifest
+
+#### I11. Device keys and pairing
+
+- **Milestone** 0.4 · **size** M · **depends on** I04, I07 · **detail** [`architecture/authentication.md`](../architecture/authentication.md)
+
+#### I12. Device-key authentication on the sync hub, and the offline actor
+
+- **Milestone** 0.4 · **size** L · **depends on** I03, I11, SP01 · **detail** [`architecture/authentication.md`](../architecture/authentication.md)
+
+#### I13. Attestations over every id of a submission, judged at receipt
+
+- **Milestone** 0.4 · **size** L · **depends on** I11, I12 · **detail** [`architecture/authentication.md`](../architecture/authentication.md)
+
+#### I14. Yielded Auth adapter (pinned beta)
+
+- **Milestone** 0.4 · **size** L · **depends on** I03, I04, I07; DR-48 · **detail** [`architecture/authentication.md`](../architecture/authentication.md)
+- **Also (Alchemy amendment):** Mounting Yielded's routes beside the generated `Api` is done in `serve`; note the shared-transaction question for per-execution pools
+- **Review round 2:** The first identity-provider todo of 0.4 (DR-48): its only 0.4 predecessors are I04 and I07; pinned to the beta current then, no spike gate (R2A-28).
+
+#### I15. Emailed code and magic-link sign-in
+
+- **Milestone** 0.4 · **size** L · **depends on** I08, I09 · **detail** [`architecture/authentication.md`](../architecture/authentication.md)
+- **Also (Alchemy amendment):** `RateLimit` fails closed; the Cloudflare binding only offers 10 and 60 second periods, so it serves per-network limits and the SQL driver serves per-identifier limits
+
+#### I16. Sessions as events, and revocation
+
+- **Milestone** 0.4 · **size** M · **depends on** I07, I14 or I15; DR-42 · **detail** [`architecture/authentication.md`](../architecture/authentication.md)
+- **Also (Alchemy amendment):** Session revocation reaches other units by feed; no resource
+
+#### PD02. `Personal.field`: commitments, the encrypted sidecar, the key store port, on memory and Postgres
+
+- **Milestone** 0.4 · **size** L · **depends on** PD01, ID02, T28; DR-49 · **detail** [`architecture/personal-data.md`](../architecture/personal-data.md) §3–5
+- **Review round 2:** As amended in round 2: salts from the command seed; writers encrypt under a data key wrapped to the hub, which re-encrypts under the subject's key; `Personal<A>` opaque to folds, filters and keys (a type error and a lint); `Requirement.unique` on the blind index; the key store refused in the event store's database in production profiles.
+
+#### PD03. Erasure: `Personal.erase`, `SubjectErased`, purges, and the laws
+
+- **Milestone** 0.4 · **size** M · **depends on** PD02, T50 · **detail** [`architecture/personal-data.md`](../architecture/personal-data.md) §6, §9
+- **Review round 2:** As amended: the erasure ledger replicated to a third place and replayed on restore; purge instructions to every device the key was wrapped for; blind-index rows deleted; `upTo` reads decode against the key store now; laws for a late sync and a joint restore.
+
+#### PD04. Personal fields on SQLite, key-value and devices; archives and backups
+
+- **Milestone** 0.4 · **size** M · **depends on** PD03, T44b, BK01 · **detail** [`architecture/personal-data.md`](../architecture/personal-data.md) §5–7
+- **Review round 2:** Adds the sidecar section, wrapped keys and purge instructions to the sync protocol (SP01 spec edit and version bump) and admission's sidecar row (R2A-32, R2B-04).
+
+#### L12. Identity Layers
+
+- **Milestone** 0.4 · **size** M · **depends on** I08, I09, I15 · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
+
+#### SEC03. The tenancy law over generated two-tenant histories, every query and surface
+
+- **Milestone** 0.4 · **size** M · **depends on** A09, U01 · **detail** [`architecture/threat-model.md`](../architecture/threat-model.md) §4
+
+#### A06. Admission and the receive gate from the policy (replaces SEC04's functions)
+
+- **Milestone** 0.4 · **size** M · **depends on** A04, A07, SEC02 · **detail** [`architecture/authorization.md`](../architecture/authorization.md)
+- **Review round 1:** Retitled from "the sync gate"; no `authorizeChain`, no "as of" (A-02).
+- **Also (Alchemy amendment):** The gate needs no resource; note that on object hosts it reads grants from the serving unit's replica
+- **Review round 2:** Derives SEC04's write relations, standing (as of an acknowledged position, from A07's history columns) and receive gate from the policy.
+
+#### A11. The access laws in `Verify`
+
+- **Milestone** 0.4 · **size** L · **depends on** V01, A03, A05, A06, A09 · **detail** [`architecture/authorization.md`](../architecture/authorization.md)
+
+#### A13. Field visibility (personal fields only) and aggregates
+
+- **Milestone** 0.4 · **size** M · **depends on** A09, T24, PD02 · **detail** [`architecture/authorization.md`](../architecture/authorization.md)
+
+#### I17. Laws for identity, and the example
+
+- **Milestone** 0.4 · **size** L · **depends on** V01, I09, I11, A11 · **detail** [`architecture/authentication.md`](../architecture/authentication.md)
+
+## Later, on evidence
+
+Each family starts only on evidence named in its study (placement §12.2 experiments, storage classes §7, blobs §11.1). Decisions DR-28 and DR-60 to DR-63.
+
+### Index
+
+| Id | Goal | Depends on | Size |
+|---|---|---|---|
+| V10 | Spike: can Alchemy's prover read a fold? | V06; DR-64 | S |
+| R06 | `EventModule`, `use`, `mergeModules` | T04, R05, T11, T17 | M |
+| R07 | Merging command registries (and query registries) | T35, R04, R06, Q05 | S |
+| A16 | Design note: nested groups and a flattened closure (boxed) | A07 | S |
+| A17 | Design note: a standing as a capability token (boxed) | A06 | S |
+| A18 | Role definitions as events (boxed) | A04, A09 | M |
+| P01 | Record the placement decision | DR-60 | S |
+| P02 | `ConflictKey`: keys with role paths, from decoded payloads; law:placement-1 | T22, T25 | M |
+| P04 | Signals | P02 | M |
+| P05 | Postgres: key locks under the head fence; activation at the log position | P02, P03, T18, T05–T08 | L |
+| P06 | Frontier rows and key-vector positions (a refinement of Q01's positions) | Q01, T27c, P05 | L |
+| P07 | Key digests (faults, not attacks; LtHash where authorization relies on them) | P02 | M |
+| P08 | Feed protocol, version 1 (a version of SP01's spec) | T12, T14, T16, T19, P06, P07, SP01 | L |
+| P09 | Commit tokens across replicas, waiting by position | T32, Q03, P06 | M |
+| P10 | Replica host | P08, T36a, Q07 | L |
+| P11 | Placement map, anchor index and router | P06 | L |
+| P13 | `PlacementSim` and the placement laws | V02, V05, V07, P02, P06 | L |
+| P17 | Devices on the feed protocol | P08, T13, T27d, T31 | L |
+| P18 | Rule 1′ in every store: stubs, known ids, `BeyondHorizon` | T03, T18, T19 | L |
+| P19 | Reach: the recording reader and ghost, and the guard (spike-1) | V01 | M |
+| P20 | Horizon tags and the copy rule | P18, P19 | L |
+| P21 | Declared walks and the footprint lock | P19, P20, T35 | M |
+| SC00 | A storage benchmark in the repository | T02 | S |
+| SC02 | Decision note: the storage-class contract | T01; DR-61 | S |
+| SC03 | Layout derivation and the columnar codec | SC02 | M |
+| SC04 | The `storage` slot and the derived requirements | T11, SC02, P03 | M |
+| SC05 | The driver port and the router in the Postgres store | T03, T18, T23, T27b, SC04 | L |
+| SC06 | The `series` driver for Postgres, and the mover | SC03, SC05 | L |
+| SC07 | Columnar batches in the feed protocol | SC01, SC03, P08, SP01 | L |
+| SC08 | `series` on SQLite and the key-value store | SC03, SC05, T31, T44b, T50, T51 | L |
+| SC09 | The archive tier | SC06, SC07, BK01 | L |
+| SC10 | Access paths in the query registry | SC05, SC06, Q05 | M |
+| SC11 | Measurement: the append lock under free tags | SC00, SC01 | S |
+| BL01 | Decision note: blob rules | T01; DR-62 | S |
+| BL02 | `Blob.Ref` and `Blob.field` | BL01, T11 | M |
+| BL03 | `BlobStore` port, memory driver, conformance, `Blobs` service | BL02 | M |
+| BL04 | Table drivers: Postgres and SQLite | BL03 | M |
+| BL05 | The command check with proof of possession, and the reference index | BL03, T32, T35 | M |
+| BL06 | The directory driver and the two combinators | BL03 | M |
+| BL07 | The bucket driver | BL03 | M |
+| BL08 | Hub blob endpoints and the generated client | BL05, BL07, U01–U03, A05 | L |
+| BL09 | Sync: awaited blobs, device uploader | BL05, BL08, P08, P17, T31, I12, SEC02 | L |
+| BL10 | The phone driver | BL03 | M |
+| BL11 | Garbage collection and audit | BL05 | M |
+| BL12 | Query prefetch and device blob selection | BL03, Q03, T27a | M |
+| BL13 | Previews and the `ImageResizer` port | BL03 | S |
+| BL15 | Sealed blobs and erasure on the subject keys | BL01, I10, PD02 | L |
+| BL16 | Retention tiers | BL07, BL11 | M |
+| L11 | Archive and blob Layers (absorbs BL14) | SC09, BL07, L04 | M |
+| P12 | Authority handover | P08, P11, P13 | L |
+| P14 | Free appends on units other than the key's owner | P03, P08, SC11 | M |
+| P15 | The Placer | P04, P10, P12 | L |
+| P16a | `UnitHost` port with memory and Postgres-logical bindings | P12, C06 | L |
+| L10 | Host-neutral units on `ObjectHost` (absorbs C17) | T31, L09, P16a | L |
+| C07a | The unit router (under P11) | C06, P11, P16a | L |
+| C07b | The unit outbox as a `FeedTransport` sink | C07a, P08 | L |
+
+### Todos
+
+#### V10. Spike: can Alchemy's prover read a fold?
+
+- **Milestone** later · **size** S · **depends on** V06; DR-64 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Review round 2:** `@alchemy.run/domain` is a dev dependency by DR-16; `z3-solver` is DR-64 (R2C-14).
+
+#### R06. `EventModule`, `use`, `mergeModules`
+
+- **Milestone** later · **size** M · **depends on** T04, R05, T11, T17 · **detail** [`architecture/composable-registries.md`](../architecture/composable-registries.md)
+- **Review round 1:** After RouteLab's registry cycle is resolved (vocabulary decision 3).
+- **Also (Alchemy amendment):** `Registry.merge` yields the fingerprint the manifest and every resource diff on: define it here (order-independent over modules)
+- **Review round 2:** `Registry.fingerprint` is defined by T11 in 0.1; this keeps it order-independent over modules (R2A-25).
+
+#### R07. Merging command registries (and query registries)
+
+- **Milestone** later · **size** S · **depends on** T35, R04, R06, Q05 · **detail** [`architecture/composable-registries.md`](../architecture/composable-registries.md)
+
+#### A16. Design note: nested groups and a flattened closure (boxed)
+
+- **Milestone** later · **size** S · **depends on** A07 · **detail** [`architecture/authorization.md`](../architecture/authorization.md)
+
+#### A17. Design note: a standing as a capability token (boxed)
+
+- **Milestone** later · **size** S · **depends on** A06 · **detail** [`architecture/authorization.md`](../architecture/authorization.md)
+
+#### A18. Role definitions as events (boxed)
+
+- **Milestone** later · **size** M · **depends on** A04, A09 · **detail** [`architecture/authorization.md`](../architecture/authorization.md)
+
+#### P01. Record the placement decision
+
+- **Milestone** later · **size** S · **depends on** DR-60 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+
+#### P02. `ConflictKey`: keys with role paths, from decoded payloads; law:placement-1
+
+- **Milestone** later · **size** M · **depends on** T22, T25 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+
+#### P04. Signals
+
+- **Milestone** later · **size** M · **depends on** P02 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+- **Also (Alchemy amendment):** Signals are Effect metrics; list the ones that become alarms
+
+#### P05. Postgres: key locks under the head fence; activation at the log position
+
+- **Milestone** later · **size** L · **depends on** P02, P03, T18, T05–T08 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+
+#### P06. Frontier rows and key-vector positions (a refinement of Q01's positions)
+
+- **Milestone** later · **size** L · **depends on** Q01, T27c, P05 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+
+#### P07. Key digests (faults, not attacks; LtHash where authorization relies on them)
+
+- **Milestone** later · **size** M · **depends on** P02 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+
+#### P08. Feed protocol, version 1 (a version of SP01's spec)
+
+- **Milestone** later · **size** L · **depends on** T12, T14, T16, T19, P06, P07, SP01 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+- **Also (Alchemy amendment):** Name the transport port (`FeedTransport`) with three bindings: Effect RPC, object stub, queue
+
+#### P09. Commit tokens across replicas, waiting by position
+
+- **Milestone** later · **size** M · **depends on** T32, Q03, P06 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+- **Also (Alchemy amendment):** The commit token crosses hosts in a response header the generated client reads; say so for the surfaces
+
+#### P10. Replica host
+
+- **Milestone** later · **size** L · **depends on** P08, T36a, Q07 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+- **Also (Alchemy amendment):** The replica host's target is a `SqlClient` from any binding (D1, Hyperdrive, unit SQL)
+
+#### P11. Placement map, anchor index and router
+
+- **Milestone** later · **size** L · **depends on** P06 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+- **Also (Alchemy amendment):** `PlacementMap` bindings: Postgres table, one object, memory; the object's class is declared by the units Layer
+
+#### P13. `PlacementSim` and the placement laws
+
+- **Milestone** later · **size** L · **depends on** V02, V05, V07, P02, P06 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+
+#### P17. Devices on the feed protocol
+
+- **Milestone** later · **size** L · **depends on** P08, T13, T27d, T31 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+- **Also (Alchemy amendment):** The hub URL a device uses is a stack Output written to a file the app build reads
+
+#### P18. Rule 1′ in every store: stubs, known ids, `BeyondHorizon`
+
+- **Milestone** later · **size** L · **depends on** T03, T18, T19 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+- **Review round 1:** Rule 1′ is decided; no longer waits on O4.
+- **Review round 2:** Implements rule 1′ as amended (DR-28): three levels, re-hashable stubs, body-after-stub checks, `BeyondHorizon` for a query selecting a stubbed tag.
+
+#### P19. Reach: the recording reader and ghost, and the guard (spike-1)
+
+- **Milestone** later · **size** M · **depends on** V01 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+
+#### P20. Horizon tags and the copy rule
+
+- **Milestone** later · **size** L · **depends on** P18, P19 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+
+#### P21. Declared walks and the footprint lock
+
+- **Milestone** later · **size** M · **depends on** P19, P20, T35 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+- **Also (Alchemy amendment):** The footprint lock is an input of `Graph.gate`
+
+#### SC00. A storage benchmark in the repository
+
+- **Milestone** later · **size** S · **depends on** T02 · **detail** [`architecture/storage-classes.md`](../architecture/storage-classes.md)
+
+#### SC02. Decision note: the storage-class contract
+
+- **Milestone** later · **size** S · **depends on** T01; DR-61 · **detail** [`architecture/storage-classes.md`](../architecture/storage-classes.md)
+- **Also (Alchemy amendment):** The contract note lists what a class contributes to the manifest: layout hash, indexes, window, retention, schedules
+
+#### SC03. Layout derivation and the columnar codec
+
+- **Milestone** later · **size** M · **depends on** SC02 · **detail** [`architecture/storage-classes.md`](../architecture/storage-classes.md)
+
+#### SC04. The `storage` slot and the derived requirements
+
+- **Milestone** later · **size** M · **depends on** T11, SC02, P03 · **detail** [`architecture/storage-classes.md`](../architecture/storage-classes.md)
+- **Also (Alchemy amendment):** The `storage` slot's declaration is serialisable, since the manifest carries it
+
+#### SC05. The driver port and the router in the Postgres store
+
+- **Milestone** later · **size** L · **depends on** T03, T18, T23, T27b, SC04 · **detail** [`architecture/storage-classes.md`](../architecture/storage-classes.md)
+- **Also (Alchemy amendment):** `LayoutMeta` is what `Graph.StorageClassLayout` reads back; expose `Layout.plan(from, to)` as a pure function
+
+#### SC06. The `series` driver for Postgres, and the mover
+
+- **Milestone** later · **size** L · **depends on** SC03, SC05 · **detail** [`architecture/storage-classes.md`](../architecture/storage-classes.md)
+- **Also (Alchemy amendment):** `maintain` and the mover are core functions with a budget and a checkpoint, callable from a schedule and from a resource; partitions ahead is a manifest schedule
+
+#### SC07. Columnar batches in the feed protocol
+
+- **Milestone** later · **size** L · **depends on** SC01, SC03, P08, SP01 · **detail** [`architecture/storage-classes.md`](../architecture/storage-classes.md)
+
+#### SC08. `series` on SQLite and the key-value store
+
+- **Milestone** later · **size** L · **depends on** SC03, SC05, T31, T44b, T50, T51 · **detail** [`architecture/storage-classes.md`](../architecture/storage-classes.md)
+- **Also (Alchemy amendment):** `device.retain` pruning runs on the phone; on a unit it is a `Callbacks` job
+
+#### SC09. The archive tier
+
+- **Milestone** later · **size** L · **depends on** SC06, SC07, BK01 · **detail** [`architecture/storage-classes.md`](../architecture/storage-classes.md)
+- **Also (Alchemy amendment):** `SegmentArchive` Layers for R2 and S3 live in the Alchemy package; sealing is a manifest schedule; the bucket's lifecycle rule comes from `retain`
+
+#### SC10. Access paths in the query registry
+
+- **Milestone** later · **size** M · **depends on** SC05, SC06, Q05 · **detail** [`architecture/storage-classes.md`](../architecture/storage-classes.md)
+- **Also (Alchemy amendment):** "A missing index is a registration error" is also a `Graph.gate` check against the deployed layout
+
+#### SC11. Measurement: the append lock under free tags
+
+- **Milestone** later · **size** S · **depends on** SC00, SC01 · **detail** [`architecture/storage-classes.md`](../architecture/storage-classes.md)
+- **Review round 1:** Was "design note: a lane per class" (A-12).
+- **Also (Alchemy amendment):** Reduced to a measurement (lanes are not a library concept, `storage-classes.md` §4.11); no manifest change
+
+#### BL01. Decision note: blob rules
+
+- **Milestone** later · **size** S · **depends on** T01; DR-62 · **detail** [`architecture/blob-storage.md`](../architecture/blob-storage.md)
+
+#### BL02. `Blob.Ref` and `Blob.field`
+
+- **Milestone** later · **size** M · **depends on** BL01, T11 · **detail** [`architecture/blob-storage.md`](../architecture/blob-storage.md)
+
+#### BL03. `BlobStore` port, memory driver, conformance, `Blobs` service
+
+- **Milestone** later · **size** M · **depends on** BL02 · **detail** [`architecture/blob-storage.md`](../architecture/blob-storage.md)
+
+#### BL04. Table drivers: Postgres and SQLite
+
+- **Milestone** later · **size** M · **depends on** BL03 · **detail** [`architecture/blob-storage.md`](../architecture/blob-storage.md)
+
+#### BL05. The command check with proof of possession, and the reference index
+
+- **Milestone** later · **size** M · **depends on** BL03, T32, T35 · **detail** [`architecture/blob-storage.md`](../architecture/blob-storage.md)
+
+#### BL06. The directory driver and the two combinators
+
+- **Milestone** later · **size** M · **depends on** BL03 · **detail** [`architecture/blob-storage.md`](../architecture/blob-storage.md)
+
+#### BL07. The bucket driver
+
+- **Milestone** later · **size** M · **depends on** BL03 · **detail** [`architecture/blob-storage.md`](../architecture/blob-storage.md)
+
+#### BL08. Hub blob endpoints and the generated client
+
+- **Milestone** later · **size** L · **depends on** BL05, BL07, U01–U03, A05 · **detail** [`architecture/blob-storage.md`](../architecture/blob-storage.md)
+
+#### BL09. Sync: awaited blobs, device uploader
+
+- **Milestone** later · **size** L · **depends on** BL05, BL08, P08, P17, T31, I12, SEC02 · **detail** [`architecture/blob-storage.md`](../architecture/blob-storage.md)
+
+#### BL10. The phone driver
+
+- **Milestone** later · **size** M · **depends on** BL03 · **detail** [`architecture/blob-storage.md`](../architecture/blob-storage.md)
+
+#### BL11. Garbage collection and audit
+
+- **Milestone** later · **size** M · **depends on** BL05 · **detail** [`architecture/blob-storage.md`](../architecture/blob-storage.md)
+
+#### BL12. Query prefetch and device blob selection
+
+- **Milestone** later · **size** M · **depends on** BL03, Q03, T27a · **detail** [`architecture/blob-storage.md`](../architecture/blob-storage.md)
+
+#### BL13. Previews and the `ImageResizer` port
+
+- **Milestone** later · **size** S · **depends on** BL03 · **detail** [`architecture/blob-storage.md`](../architecture/blob-storage.md)
+
+#### BL15. Sealed blobs and erasure on the subject keys
+
+- **Milestone** later · **size** L · **depends on** BL01, I10, PD02 · **detail** [`architecture/blob-storage.md`](../architecture/blob-storage.md)
+
+#### BL16. Retention tiers
+
+- **Milestone** later · **size** M · **depends on** BL07, BL11 · **detail** [`architecture/blob-storage.md`](../architecture/blob-storage.md)
+
+#### L11. Archive and blob Layers (absorbs BL14)
+
+- **Milestone** later · **size** M · **depends on** SC09, BL07, L04 · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
+
+#### P12. Authority handover
+
+- **Milestone** later · **size** L · **depends on** P08, P11, P13 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+- **Also (Alchemy amendment):** A handover across a deploy: the layout version is checked before a family opens on new code
+
+#### P14. Free appends on units other than the key's owner
+
+- **Milestone** later · **size** M · **depends on** P03, P08, SC11 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+- **Also (Alchemy amendment):** Ingest units' outbox to keepers is the queue sink of C07
+
+#### P15. The Placer
+
+- **Milestone** later · **size** L · **depends on** P04, P10, P12 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md)
+- **Also (Alchemy amendment):** The Placer's host is a manifest schedule (or a cluster singleton); `dryRun` output is a stack Output
+
+#### P16a. `UnitHost` port with memory and Postgres-logical bindings
+
+- **Milestone** later · **size** L · **depends on** P12, C06 · **detail** [`architecture/dynamic-placement.md`](../architecture/dynamic-placement.md) (P16)
+- **Review round 1:** P16 split (C-19); the Cloudflare and `ObjectHost` bindings are L09 and L10.
+- **Also (Alchemy amendment):** Bindings map one to one onto Alchemy: `ObjectHost` (neutral), `declareHostClass` (Cloudflare SQL), Postgres-logical, memory; jurisdiction and location hint are placement constraints fixed at first deploy
+
+#### L10. Host-neutral units on `ObjectHost` (absorbs C17)
+
+- **Milestone** later · **size** L · **depends on** T31, L09, P16a · **detail** [`architecture/alchemy-integration.md`](../architecture/alchemy-integration.md)
+- **Also (Alchemy amendment):** Bindings map one to one onto Alchemy: `ObjectHost` (neutral), `declareHostClass` (Cloudflare SQL), Postgres-logical, memory; jurisdiction and location hint are placement constraints fixed at first deploy
+
+#### C07a. The unit router (under P11)
+
+- **Milestone** later · **size** L · **depends on** C06, P11, P16a · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (C07)
+- **Review round 2:** C07 split (R2A-22): routing from the placement map; copies follow rule 1′.
+
+#### C07b. The unit outbox as a `FeedTransport` sink
+
+- **Milestone** later · **size** L · **depends on** C07a, P08 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (C07)
+- **Review round 2:** C07 split (R2A-22). The outbox drains into a `FeedTransport`; the Queue binding is `Cloudflare.Queues.QueueSink`, the retry a `Callbacks` job.
+
+## RouteLab migration
+
+Starts once the library has reached its mature form and APIs (owner, round-2 item 1). Every step runs in RouteLab's repository; the plan is [`routelab-migration.md`](routelab-migration.md). Decisions DR-R1 to DR-R3.
+
+### Index
+
+| Id | Goal | Depends on | Size |
+|---|---|---|---|
+| RL01 | The consumer canary, in RouteLab's repository | — | M |
+| RL02 | Read-only audit of RouteLab's production data against the library's rules (run by the owner) | — | S |
+| RL10 | The migration tool: RouteLab's ids and layouts translated through a rewrite and an alias table | RL02; RW02 | L |
+| RL03 | RouteLab step A: the 0.1 core (filters, chains, registry) | RL02; T11, T17, T22 | M |
+| RL04 | RouteLab step B: positions, capabilities, plain events | RL03; T27c, T28, T29 | M |
+| RL05 | RouteLab step C: commands and requirements | RL03; T35, Q04 | M |
+| RL06 | RouteLab step D: the published packages | RL04, RL05; T44a, T47 | S |
+| RL07 | RouteLab step E: the phone app on the 0.2 packages; existing phone data translated by the migration tool | RL06; T44b, SEC02, MG02, I06 | M |
+| RL08 | RouteLab step F: projectors as queries; drain and wake from the Alchemy package | RL07; Q08, L06 | M |
+| RL09 | RouteLab step G: identity, the policy, personal fields | RL07; A10, A12, I06, PD03 | M |
+
+### Dependencies inside the milestone
+
+```mermaid
+flowchart LR
+  RL02 --> RL10
+  RL02 --> RL03
+  RL03 --> RL04
+  RL03 --> RL05
+  RL04 --> RL06
+  RL05 --> RL06
+  RL06 --> RL07
+  RL07 --> RL08
+  RL07 --> RL09
+```
+
+### Todos
+
+#### RL01. The consumer canary, in RouteLab's repository
+
+- **Milestone** RouteLab migration · **size** M · **depends on** — · **detail** [`plans/routelab-migration.md`](routelab-migration.md) §2
+- **Review round 2:** Moved to the RouteLab migration milestone (owner, round-2 items 1 and 2): RouteLab's registry is never exported into this repository (DR-17); the canary runs in RouteLab's CI against a chosen library version.
+
+#### RL02. Read-only audit of RouteLab's production data against the library's rules (run by the owner)
+
+- **Milestone** RouteLab migration · **size** S · **depends on** — · **detail** [`plans/routelab-migration.md`](routelab-migration.md) §3
+- **Review round 2:** Gates no library milestone (owner, round-2 item 1). The queries live in RouteLab's repository; done when each finding has a decided remedy there (`routelab-migration.md` §3).
+
+#### RL10. The migration tool: RouteLab's ids and layouts translated through a rewrite and an alias table
+
+- **Milestone** RouteLab migration · **size** L · **depends on** RL02; RW02 · **detail** [`plans/routelab-migration.md`](routelab-migration.md) §5
+- **Review round 2:** New (owner, round-2 item 1): the library keeps no compatibility, so translation is this tool's job.
+
+#### RL03. RouteLab step A: the 0.1 core (filters, chains, registry)
+
+- **Milestone** RouteLab migration · **size** M · **depends on** RL02; T11, T17, T22 · **detail** [`plans/routelab-migration.md`](routelab-migration.md) §4
+- **Review round 2:** A step of the RouteLab migration milestone, run in RouteLab's repository against the library as it then is; it gates no library milestone.
+
+#### RL04. RouteLab step B: positions, capabilities, plain events
+
+- **Milestone** RouteLab migration · **size** M · **depends on** RL03; T27c, T28, T29 · **detail** [`plans/routelab-migration.md`](routelab-migration.md) §4
+- **Review round 2:** A step of the RouteLab migration milestone, run in RouteLab's repository against the library as it then is; it gates no library milestone.
+
+#### RL05. RouteLab step C: commands and requirements
+
+- **Milestone** RouteLab migration · **size** M · **depends on** RL03; T35, Q04 · **detail** [`plans/routelab-migration.md`](routelab-migration.md) §4
+- **Review round 2:** A step of the RouteLab migration milestone, run in RouteLab's repository against the library as it then is; it gates no library milestone.
+
+#### RL06. RouteLab step D: the published packages
+
+- **Milestone** RouteLab migration · **size** S · **depends on** RL04, RL05; T44a, T47 · **detail** [`plans/routelab-migration.md`](routelab-migration.md) §4
+- **Review round 2:** A step of the RouteLab migration milestone, run in RouteLab's repository against the library as it then is; it gates no library milestone.
+
+#### RL07. RouteLab step E: the phone app on the 0.2 packages; existing phone data translated by the migration tool
+
+- **Milestone** RouteLab migration · **size** M · **depends on** RL06; T44b, SEC02, MG02, I06 · **detail** [`plans/routelab-migration.md`](routelab-migration.md) §4
+- **Review round 2:** A step of the RouteLab migration milestone, run in RouteLab's repository against the library as it then is; it gates no library milestone.
+
+#### RL08. RouteLab step F: projectors as queries; drain and wake from the Alchemy package
+
+- **Milestone** RouteLab migration · **size** M · **depends on** RL07; Q08, L06 · **detail** [`plans/routelab-migration.md`](routelab-migration.md) §4
+- **Review round 2:** A step of the RouteLab migration milestone, run in RouteLab's repository against the library as it then is; it gates no library milestone.
+
+#### RL09. RouteLab step G: identity, the policy, personal fields
+
+- **Milestone** RouteLab migration · **size** M · **depends on** RL07; A10, A12, I06, PD03 · **detail** [`plans/routelab-migration.md`](routelab-migration.md) §4
+- **Review round 2:** A step of the RouteLab migration milestone, run in RouteLab's repository against the library as it then is; it gates no library milestone.
+
+## Done, withdrawn, merged and split
+
+| Id | Was | Now |
+|---|---|---|
+| M00 | One authoritative plan every thread starts from (this file) | done: Done in review round 1, revised in round 2. Kept current by every pull request that adds, splits or finishes a todo; `scripts/plan-graph.ts`, written by RD01, checks dangling ids, cycles, milestone order and table order in CI. |
+| D00 | One register of open and decided owner decisions | done: Done in review round 1; each milestone starts with an owner session that clears its decisions. |
+| T01 | Record the four contract rules | done: Decided 2026-12-10; rule 1′ added 2026-12-11. |
+| T26 | Design note: positions | withdrawn: Absorbed by Q01 (`queries.md` §4). |
+| T41 | Split the Postgres store file | withdrawn: Merged into T44a: files move straight into the package folders (C-05). |
+| T42 | Split the SQLite and key-value store files | withdrawn: Merged into T44a (SQLite) and T44b (key-value). |
+| T48b | Documentation rewrite | withdrawn: Absorbed by DOC01–DOC03. |
+| L17 | RouteLab migration note | withdrawn: Merged into RL08 (RouteLab step F). |
+| C01 | Design note: scopes and the home rule | withdrawn: Declared scopes were rejected; the decision is recorded by P01 (A-01). |
+| C20 | Cross-scope protocol and home-rule law | withdrawn: Withdrawn with C01. |
+| C17 | Scope object on `ObjectHost` | withdrawn: Merged into L10 (A-16). |
+| C18 | `GraphCloudflare.layerScopes()` | withdrawn: Merged into L09 (A-16). |
+| C19 | Function and Postgres constructs from RouteLab's stack | withdrawn: Split into L05 and L06 (A-17). |
+| A01 | Record the authorization decisions | withdrawn: Folded into `decisions/2026-12-identity-and-access.md` items 5–10 and DR-45–DR-47 (A-30). |
+| A02 | The authorization side of the actor contract | withdrawn: Merged into I02 (A-06, A-31). |
+| I01 | Record the authentication decisions | withdrawn: Folded into `decisions/2026-12-identity-and-access.md` and DR-40–DR-44, DR-48 (A-30). |
+| BL14 | Alchemy layers for blobs | withdrawn: Merged into L11 (A-17). |
+| T27 | (split, review round 1, C-19) | T27a, T27b, T27c, T27d |
+| T36 | (split, review round 1, C-19) | T36a, T36b |
+| T44 | (split, review round 1, C-19) | T44a, T44b |
+| T48 | (split, review round 1, C-19) | T48a (and DOC01–DOC03) |
+| C10 | (split, review round 1, C-19) | C10a, C10b |
+| L05 | (split, review round 1, C-19) | L05a, L05b |
+| P16 | (split, review round 1, C-19) | P16a (and L09, L10) |
+| C07 | (split, review round 2, R2A-22) | C07a (router), C07b (outbox) |
+| RL01–RL09 | (moved, review round 2, owner item 1) | the RouteLab migration milestone, with RL10 (the migration tool) |
+
+## Renamed ids
+
+Applied on 2026-12-11 (`../decisions/2026-12-domains-and-vocabulary.md`, "Ids for numbered things"): storage-class
+todos S00–S11 are SC00–SC11; surface todos S01–S03 are U01–U03; blob todos B01–B16 are BL01–BL16 (bug ids B1–B37
+unchanged); the deployment spikes, topologies and decisions are spike-N, topo-N and DS-N; the authorization
+catalogue is AC01–AC34; numbered laws are `law:<area>-N`; rule kinds are named.
+
+## What is deliberately not here
+
+- **RouteLab's own pull requests.** The steps RL01–RL10 are listed as the RouteLab migration milestone; their
+  execution is in RouteLab's repository (`routelab-migration.md`).
+- **Compatibility with today's code.** Today's key-value, sync, leases and relational projector code is replaced
+  or removed as the new modules land (DR-15); RouteLab's ids are translated by its migration tool (RL10).
+- **Composition and joins across queries** (the evaluation's option C), long-running sagas with compensation, and
+  a binary generic wire encoding: not planned.
