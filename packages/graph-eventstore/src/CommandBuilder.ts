@@ -13,6 +13,7 @@ import { Stream } from "effect"
 
 import { readContext } from "./ContextReads.js"
 import { DraftEventChain } from "./DraftEventChain.js"
+import { Sequenced } from "./Sequenced.js"
 import {
 	EventNotFoundError,
 	EventStore,
@@ -40,8 +41,8 @@ import type {
 	InvalidBacklinkTag,
 	MissingCausalParent,
 	OptimisticLockError,
+	AppendResult,
 	PersistedStorageError,
-	SequenceNumber,
 } from "./GraphEventStoreClient.js"
 import type { LineageEventFilter } from "./LineageEventFilter.js"
 
@@ -81,6 +82,9 @@ export type CommandInfrastructureError = PersistedStorageError | ChainExecutionE
  * - EventNotFoundError: handler references an event that doesn't exist
  * - DeprecatedEventEmitted: handler emitted a deprecated event (the type level
  *   rejects it in `.emits([...])`; this is the runtime backstop)
+ * - UndeclaredEventEmitted: handler's chain holds a tag the command does not
+ *   declare in `.emits([...])` (the type level rejects it in `.handler`; this
+ *   is the runtime backstop)
  */
 export type CommandHandlerDefect =
 	| CycleDetected
@@ -89,6 +93,7 @@ export type CommandHandlerDefect =
 	| CommutativityViolationError
 	| EventNotFoundError
 	| DeprecatedEventEmitted
+	| UndeclaredEventEmitted
 
 /**
  * All possible errors from command execution.
@@ -112,20 +117,63 @@ export class PreconditionViolationError extends S.TaggedError<PreconditionViolat
 	}
 ) {}
 
+/**
+ * A handler built a chain holding a tag its command does not declare in
+ * `.emits([...])`: a defect in the handler, raised as `Effect.die` before
+ * anything is appended.
+ */
+export class UndeclaredEventEmitted extends S.TaggedError<UndeclaredEventEmitted>()(
+	"UndeclaredEventEmitted",
+	{
+		command: S.String,
+		/** The chain's tags outside `emits`. */
+		tags: S.Array(S.String),
+		/** The tags the command declares. */
+		emits: S.Array(S.String),
+	}
+) {}
+
+/**
+ * What a command returns when it succeeds: the ids of the chain it appended
+ * (all of them, by name, and the ones this run wrote) and the commit token.
+ *
+ * `position` is the store's position after the append, as a `Sequenced` value
+ * until opaque positions land (T27a). `reply` is the value the handler
+ * produced for a command declared with `.reply(schema)`; `undefined` otherwise.
+ */
+export interface CommandSuccess<
+	EReg extends SealedEventRegistry,
+	Named extends DraftEventChain.Defined = DraftEventChain.Defined,
+	Reply = unknown,
+> {
+	readonly ids: AppendResult<EReg, Named>["ids"]
+	readonly namedIds: AppendResult<EReg, Named>["namedIds"]
+	readonly insertedIds: AppendResult<EReg, Named>["insertedIds"]
+	readonly position: Sequenced
+	readonly reply: Reply
+}
+
 export interface PreconditionErrorInfo {
 	readonly errorTypeName: string
 	readonly defaultMessage: string
 }
 
-export interface CommandDefinition<EReg extends SealedEventRegistry, Input extends S.Top = S.Top> {
+export interface CommandDefinition<
+	EReg extends SealedEventRegistry,
+	Input extends S.Top = S.Top,
+	Named extends DraftEventChain.Defined = DraftEventChain.Defined,
+	Reply = unknown,
+> {
 	readonly name: string
 	readonly metadata: CommandMetadata
 	readonly inputSchema: Input
 	readonly emits: ReadonlyArray<keyof EReg["events"] & string>
+	/** The schema declared with `.reply(schema)`, if any. */
+	readonly replySchema: S.Top | undefined
 	readonly preconditionErrors: ReadonlyArray<PreconditionErrorInfo>
 	/** The orchestrated execution logic.
 	 *
-	 * Returns Either.Right(SequenceNumber) on success, Either.Left(CommandDomainError)
+	 * Returns Result.succeed(CommandSuccess) on success, Result.fail(CommandDomainError)
 	 * on domain rejection. Infrastructure errors remain in the Effect error channel.
 	 * Handler defects (CycleDetected, MissingCausalParent, etc.) become Effect.die.
 	 *
@@ -136,7 +184,7 @@ export interface CommandDefinition<EReg extends SealedEventRegistry, Input exten
 		_payload: unknown,
 		_userData: unknown
 	) => Effect.Effect<
-		Result.Result<SequenceNumber, CommandDomainError>,
+		Result.Result<CommandSuccess<EReg, Named, Reply>, CommandDomainError>,
 		CommandInfrastructureError,
 		EventStore
 	>
@@ -249,32 +297,90 @@ export type NoHandler = { readonly _tag: "NoHandler" }
 export type ChainHandler<
 	EReg extends SealedEventRegistry,
 	Input,
-	_Emits extends keyof EReg["events"] & string,
+	Emits extends keyof EReg["events"] & string,
 	UserDataSchema,
 	Requirements extends Record<string, AnyBoundPrecondition<EReg>>,
 	Queries extends Record<string, LineageEventFilter<EReg>>,
+	C extends SatisfiedChain<EReg> = SatisfiedChain<EReg>,
+	Reply = undefined,
 > = (
-	input: {
-		payload: Input
-		filterResults: {
-			readonly preconditions: CombinedContext<EReg, Requirements>
-			readonly queries: MaterializedContext<EReg, Queries>
-		}
-		userData: UserDataSchema
-	},
+	input: HandlerInput<EReg, Input, UserDataSchema, Requirements, Queries>,
 	chain: DraftEventChain<EReg, {}, {}>
-) => DraftEventChain<EReg, DraftEventChain.Defined, {}>
+) => HandlerOutput<C, Emits, Reply>
 
 export type ChainHandlerEffect<
 	EReg extends SealedEventRegistry,
 	Input,
-	_Emits extends keyof EReg["events"] & string,
+	Emits extends keyof EReg["events"] & string,
 	UserDataSchema,
 	Requirements extends Record<string, AnyBoundPrecondition<EReg>>,
 	Queries extends Record<string, LineageEventFilter<EReg>>,
+	C extends SatisfiedChain<EReg> = SatisfiedChain<EReg>,
+	Reply = undefined,
 > = (
-	...args: Parameters<ChainHandler<EReg, Input, _Emits, UserDataSchema, Requirements, Queries>>
-) => Effect.Effect<DraftEventChain<EReg>, never, never>
+	...args: Parameters<
+		ChainHandler<EReg, Input, Emits, UserDataSchema, Requirements, Queries, C, Reply>
+	>
+) => Effect.Effect<HandlerOutput<C, Emits, Reply>, never, never>
+
+/** What a handler receives besides the chain. */
+export interface HandlerInput<
+	EReg extends SealedEventRegistry,
+	Input,
+	UserDataSchema,
+	Requirements extends Record<string, AnyBoundPrecondition<EReg>>,
+	Queries extends Record<string, LineageEventFilter<EReg>>,
+> {
+	payload: Input
+	filterResults: {
+		readonly preconditions: CombinedContext<EReg, Requirements>
+		readonly queries: MaterializedContext<EReg, Queries>
+	}
+	userData: UserDataSchema
+}
+
+/** A chain with every input slot filled: one a handler may return. */
+export type SatisfiedChain<EReg extends SealedEventRegistry> = DraftEventChain<
+	EReg,
+	DraftEventChain.Defined,
+	{},
+	string
+>
+
+/** Every tag a chain appends: its named nodes' tags and its anonymous ones. */
+export type ChainTags<C> =
+	| DraftEventChain.InferDefined<C>[keyof DraftEventChain.InferDefined<C>]
+	| DraftEventChain.InferAppended<C>
+
+/**
+ * `unknown` when every tag the chain appends is in `Emits`; otherwise an
+ * object type the chain lacks, so returning it fails to compile with the
+ * undeclared tags in the message.
+ */
+export type EmitsWithin<C, Emits extends string> = [Exclude<ChainTags<C>, Emits>] extends [never]
+	? unknown
+	: { readonly "undeclared tags (add them to .emits([...]))": Exclude<ChainTags<C>, Emits> }
+
+/**
+ * A handler returns its chain, or `{ chain, reply }` when the command declares
+ * `.reply(schema)`. Either way the chain appends only tags in `Emits`.
+ */
+export type HandlerOutput<C, Emits extends string, Reply> = [Reply] extends [undefined]
+	? C & EmitsWithin<C, Emits>
+	: { readonly chain: C & EmitsWithin<C, Emits>; readonly reply: Reply }
+
+/** The handler as the builder stores it: types erased, output normalized. */
+type ErasedHandler<EReg extends SealedEventRegistry> = (
+	input: HandlerInput<EReg, unknown, unknown, Record<string, AnyBoundPrecondition<EReg>>, {}>,
+	chain: DraftEventChain<EReg, {}, {}>
+) => Effect.Effect<{ readonly chain: SatisfiedChain<EReg>; readonly reply: unknown }>
+
+type ErasedHandlerRaw<EReg extends SealedEventRegistry> = (
+	...args: Parameters<ErasedHandler<EReg>>
+) => Effect.Effect<unknown>
+
+/** Marker for a command without `.reply(schema)`. */
+type NoReply = undefined
 
 export class CommandBuilder<
 	EReg extends SealedEventRegistry,
@@ -284,6 +390,8 @@ export class CommandBuilder<
 	Requirements extends Record<string, AnyBoundPrecondition<EReg>> = {},
 	Queries extends Record<string, LineageEventFilter<EReg>> = {},
 	HandlerState extends HasHandler | NoHandler = NoHandler,
+	Reply = NoReply,
+	Named extends DraftEventChain.Defined = {},
 > {
 	constructor(
 		private readonly eventRegistry: EReg,
@@ -295,14 +403,7 @@ export class CommandBuilder<
 		private readonly requirements: Requirements = {} as Requirements,
 		private readonly queryFilters: (payload: S.Schema.Type<Input>) => Queries = () =>
 			({}) as Queries,
-		private readonly chainHandlerFn?: ChainHandlerEffect<
-			EReg,
-			S.Schema.Type<Input>,
-			Emits,
-			S.Schema.Type<UserDataSchema>,
-			Requirements,
-			Queries
-		>,
+		private readonly chainHandlerFn?: ErasedHandler<EReg>,
 		/**
 		 * By-id fetch specs, keyed by query name. Each resolves a single event by
 		 * its own id (from the payload) and exposes the resolved node to the
@@ -314,7 +415,8 @@ export class CommandBuilder<
 		) => Record<
 			string,
 			{ readonly id: string; readonly tag: keyof EReg["events"] & string }
-		> = () => ({})
+		> = () => ({}),
+		private readonly replySchema: S.Top | undefined = undefined
 	) {}
 
 	/**
@@ -323,7 +425,7 @@ export class CommandBuilder<
 	 */
 	withUserData<U extends S.Codec<unknown, unknown, EventStoreReader | never, never>>(
 		schema: U
-	): CommandBuilder<EReg, Input, Emits, U, Requirements, Queries, HandlerState> {
+	): CommandBuilder<EReg, Input, Emits, U, Requirements, Queries, HandlerState, Reply> {
 		this.assertNoHandlerYet("withUserData")
 		return new CommandBuilder(
 			this.eventRegistry,
@@ -335,7 +437,8 @@ export class CommandBuilder<
 			this.requirements,
 			this.queryFilters,
 			undefined,
-			this.queryByIdFn
+			this.queryByIdFn,
+			this.replySchema
 		)
 	}
 
@@ -373,7 +476,8 @@ export class CommandBuilder<
 			[P in K]: BoundPrecondition<S.Schema.Type<Input>, I, EReg, F>
 		},
 		Queries,
-		HandlerState
+		HandlerState,
+		Reply
 	>
 	require<K extends string, I, U, F extends Record<string, LineageEventFilter<EReg>>>(
 		key: K,
@@ -394,7 +498,8 @@ export class CommandBuilder<
 			>
 		},
 		Queries,
-		HandlerState
+		HandlerState,
+		Reply
 	>
 	// The implementation signature below cannot be typed more precisely than
 	// `any` throughout (params and return): the two overloads above each bind
@@ -430,7 +535,8 @@ export class CommandBuilder<
 			},
 			this.queryFilters,
 			undefined,
-			this.queryByIdFn
+			this.queryByIdFn,
+			this.replySchema
 		)
 	}
 
@@ -439,7 +545,16 @@ export class CommandBuilder<
 	 */
 	query<C extends Record<string, LineageEventFilter<EReg>>>(
 		queryFn: (payload: S.Schema.Type<Input>) => C
-	): CommandBuilder<EReg, Input, Emits, UserDataSchema, Requirements, Queries & C, HandlerState> {
+	): CommandBuilder<
+		EReg,
+		Input,
+		Emits,
+		UserDataSchema,
+		Requirements,
+		Queries & C,
+		HandlerState,
+		Reply
+	> {
 		this.assertNoHandlerYet("query")
 		return new CommandBuilder(
 			this.eventRegistry,
@@ -451,7 +566,8 @@ export class CommandBuilder<
 			this.requirements,
 			(p) => ({ ...this.queryFilters(p), ...queryFn(p) }),
 			undefined,
-			this.queryByIdFn
+			this.queryByIdFn,
+			this.replySchema
 		)
 	}
 
@@ -479,7 +595,8 @@ export class CommandBuilder<
 		UserDataSchema,
 		Requirements,
 		Queries & { [P in K]: LineageEventFilter<EReg, T> },
-		HandlerState
+		HandlerState,
+		Reply
 	> {
 		this.assertNoHandlerYet("queryById")
 		return new CommandBuilder(
@@ -502,7 +619,8 @@ export class CommandBuilder<
 				payload: S.Schema.Type<Input>
 			) => Queries & { [P in K]: LineageEventFilter<EReg, T> },
 			undefined,
-			(p) => ({ ...this.queryByIdFn(p), [key]: { id: getId(p), tag } })
+			(p) => ({ ...this.queryByIdFn(p), [key]: { id: getId(p), tag } }),
+			this.replySchema
 		)
 	}
 
@@ -530,39 +648,63 @@ export class CommandBuilder<
 	 * )
 	 * ```
 	 */
-	handler(
+	handler<C extends SatisfiedChain<EReg>>(
 		fn: ChainHandler<
 			EReg,
 			S.Schema.Type<Input>,
 			Emits,
 			S.Schema.Type<UserDataSchema>,
 			Requirements,
-			Queries
+			Queries,
+			C,
+			Reply
 		>
-	): CommandBuilder<EReg, Input, Emits, UserDataSchema, Requirements, Queries, HasHandler> {
-		return new CommandBuilder(
-			this.eventRegistry,
-			this.name,
-			this.metadata,
-			this.inputSchema,
-			this.emitTags,
-			this.UserDataSchema,
-			this.requirements,
-			this.queryFilters,
-			(...args: Parameters<typeof fn>) => Effect.succeed(fn(...args)),
-			this.queryByIdFn
-		)
+	): CommandBuilder<
+		EReg,
+		Input,
+		Emits,
+		UserDataSchema,
+		Requirements,
+		Queries,
+		HasHandler,
+		Reply,
+		DraftEventChain.InferDefined<C>
+	> {
+		return this.handlerEffect<C>((...args) => Effect.sync(() => fn(...args)))
 	}
-	handlerEffect(
+	handlerEffect<C extends SatisfiedChain<EReg>>(
 		fn: ChainHandlerEffect<
 			EReg,
 			S.Schema.Type<Input>,
 			Emits,
 			S.Schema.Type<UserDataSchema>,
 			Requirements,
-			Queries
+			Queries,
+			C,
+			Reply
 		>
-	): CommandBuilder<EReg, Input, Emits, UserDataSchema, Requirements, Queries, HasHandler> {
+	): CommandBuilder<
+		EReg,
+		Input,
+		Emits,
+		UserDataSchema,
+		Requirements,
+		Queries,
+		HasHandler,
+		Reply,
+		DraftEventChain.InferDefined<C>
+	> {
+		const hasReply = this.replySchema !== undefined
+		// The handler's own types are checked at its definition (above); stored,
+		// it sees erased inputs and its output is normalized to `{ chain, reply }`.
+		const erased: ErasedHandler<EReg> = (input, chain) =>
+			Effect.map(
+				(fn as unknown as ErasedHandlerRaw<EReg>)(input, chain),
+				(output) =>
+					hasReply
+						? (output as { chain: SatisfiedChain<EReg>; reply: unknown })
+						: { chain: output as SatisfiedChain<EReg>, reply: undefined }
+			)
 		return new CommandBuilder(
 			this.eventRegistry,
 			this.name,
@@ -572,8 +714,42 @@ export class CommandBuilder<
 			this.UserDataSchema,
 			this.requirements,
 			this.queryFilters,
-			fn,
-			this.queryByIdFn
+			erased,
+			this.queryByIdFn,
+			this.replySchema
+		)
+	}
+
+	/**
+	 * Declares the reply: a typed value the handler produces besides its chain
+	 * (a link to show once, say) and `execute` returns as `reply`. With a reply
+	 * declared, the handler returns `{ chain, reply }`.
+	 */
+	reply<R extends S.Top>(
+		schema: R
+	): CommandBuilder<
+		EReg,
+		Input,
+		Emits,
+		UserDataSchema,
+		Requirements,
+		Queries,
+		HandlerState,
+		S.Schema.Type<R>
+	> {
+		this.assertNoHandlerYet("reply")
+		return new CommandBuilder(
+			this.eventRegistry,
+			this.name,
+			this.metadata,
+			this.inputSchema,
+			this.emitTags,
+			this.UserDataSchema,
+			this.requirements,
+			this.queryFilters,
+			undefined,
+			this.queryByIdFn,
+			schema
 		)
 	}
 
@@ -581,8 +757,18 @@ export class CommandBuilder<
 	 * Builds the final CommandDefinition. Can only be called after handler() is defined.
 	 */
 	build(
-		this: CommandBuilder<EReg, Input, Emits, UserDataSchema, Requirements, Queries, HasHandler>
-	): CommandDefinition<EReg, Input> {
+		this: CommandBuilder<
+			EReg,
+			Input,
+			Emits,
+			UserDataSchema,
+			Requirements,
+			Queries,
+			HasHandler,
+			Reply,
+			Named
+		>
+	): CommandDefinition<EReg, Input, Named, Reply> {
 		if (!this.chainHandlerFn) {
 			throw new Error(
 				`Cannot build command "${this.name}": handler() must be called before build()`
@@ -600,6 +786,7 @@ export class CommandBuilder<
 			queryFilters,
 			chainHandlerFn,
 			queryByIdFn,
+			replySchema,
 		} = this
 
 		const preconditionErrors: PreconditionErrorInfo[] = Object.values(requirements).flatMap(
@@ -617,6 +804,7 @@ export class CommandBuilder<
 			metadata,
 			inputSchema,
 			emits: emitTags,
+			replySchema,
 			preconditionErrors,
 			execute: Effect.fn(`command.${name}.execute`)(
 				function* (_payload: unknown, _userData: unknown = {}) {
@@ -624,7 +812,7 @@ export class CommandBuilder<
 
 					yield* Effect.annotateCurrentSpan({
 						"command.name": name,
-						"command.version": metadata.version,
+						...(metadata.version === undefined ? {} : { "command.version": metadata.version }),
 						"command.emits": emitTags.join(","),
 					})
 
@@ -817,7 +1005,7 @@ export class CommandBuilder<
 					yield* Effect.logTrace("Building event chain from handler")
 					const chainBuilder = DraftEventChain.create(eventRegistry)
 
-					const eventChain = yield* chainHandlerFn(
+					const { chain: eventChain, reply } = yield* chainHandlerFn(
 						{
 							payload,
 							filterResults: handlerContext,
@@ -825,6 +1013,18 @@ export class CommandBuilder<
 						},
 						chainBuilder
 					)
+
+					// A tag outside `.emits([...])` is a handler defect (the handler's
+					// type rejects it; this is the runtime backstop).
+					const declared: ReadonlyArray<string> = emitTags
+					const undeclared = Arr.dedupe(
+						eventChain.nodes.map((node) => node.tag).filter((tag) => !declared.includes(tag))
+					)
+					if (undeclared.length > 0) {
+						return yield* Effect.die(
+							new UndeclaredEventEmitted({ command: name, tags: undeclared, emits: [...declared] })
+						)
+					}
 
 					yield* Effect.annotateCurrentSpan({
 						"command.chain_nodes": eventChain.nodes.length,
@@ -837,9 +1037,10 @@ export class CommandBuilder<
 
 					// 6. Execute the EventChain
 					yield* Effect.logTrace("Executing event chain")
-					const { ids: resolvedIds, lastSequenceNumber } = yield* store.append(eventChain, {
+					const appended = yield* store.append(eventChain, {
 						validatedAgainst: combinedCausalContext,
 					})
+					const resolvedIds = appended.ids
 
 					const durationMs = Duration.toMillis(DateTime.distance(startTime, yield* DateTime.now))
 
@@ -855,7 +1056,16 @@ export class CommandBuilder<
 						durationMs,
 					})
 
-					return Result.succeed(lastSequenceNumber)
+					// The chain's names are the handler's (`Named`); the store's result
+					// types them by the erased chain the builder stores.
+					const success: CommandSuccess<EReg, Named, Reply> = {
+						ids: appended.ids,
+						namedIds: appended.namedIds as AppendResult<EReg, Named>["namedIds"],
+						insertedIds: appended.insertedIds,
+						position: Sequenced.of(appended.lastSequenceNumber),
+						reply: reply as Reply,
+					}
+					return Result.succeed(success)
 				},
 				(effect) =>
 					effect.pipe(
@@ -924,7 +1134,8 @@ export class CommandBuilder<
 }
 
 export interface CommandMetadata {
-	readonly version: string
+	/** Optional: a command needs no version to run. */
+	readonly version?: string
 	readonly summary?: string
 	readonly deprecated?: {
 		readonly reason: string

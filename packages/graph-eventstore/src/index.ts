@@ -5,9 +5,12 @@ export {
 	type CommandDomainError,
 	type CommandInfrastructureError,
 	type CommandHandlerDefect,
+	type CommandSuccess,
 	type PreconditionErrorInfo,
 	PreconditionViolationError,
+	UndeclaredEventEmitted,
 } from "./CommandBuilder.js"
+export { Sequenced } from "./Sequenced.js"
 // The registry. Helper types and functions only the registry itself reads
 // (the path-builder internals, `WritePayloadSchema`, `DeprecationInfo`,
 // `deprecationOf`, `tagsReaching`) stay inside the module.
