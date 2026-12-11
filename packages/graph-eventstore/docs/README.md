@@ -5,6 +5,7 @@ grew inside the RouteLab monorepo (December 2025 to December 2026). 115 document
 library moved to its own repository. They are history: they explain why the code is the way it is, and they do not
 describe an API promise.
 
+- `guides/`: how-to guides on today's API, current rather than history: [one file per domain](guides/registry-by-domain.md).
 - `concepts/` (7): what entity-less event sourcing is, how to model with it, and where the architecture was heading.
 - `history/` (108): dated plans and explorations, original file names kept. `history/2026-07-05-schema-graph-design-revision/`
   (24) is one design effort kept together.

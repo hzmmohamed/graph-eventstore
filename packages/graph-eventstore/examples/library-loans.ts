@@ -10,16 +10,17 @@
  * an installed copy of the package, replace the `../src/*.js` imports below
  * with `graph-eventstore`, `graph-eventstore/memory`, etc.
  */
-import { Effect, Schema as S } from "effect"
+import { Effect } from "effect"
 
 import { CommandRegistry } from "../src/CommandRegistry.js"
 import { DraftEventChain } from "../src/DraftEventChain.js"
+import * as DomainMap from "../src/DomainMap.js"
 import { EventStore } from "../src/GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../src/GraphEventStoreClientMemory.js"
-import type { EventIdBrand } from "../src/GraphNode.js"
 import * as Model from "../src/Model.js"
 import * as Queries from "../src/Queries.js"
-import { libraryRegistry } from "../src/test/conformance/libraryRegistry.js"
+import { LoanBook, lendingQueries, OpenLoans } from "./library/commands-lending.js"
+import { libraryRegistry } from "./library/registry.js"
 
 // ---------------------------------------------------------------------------
 // 1. Define events and their backlinks (the DAG's shape)
@@ -27,72 +28,37 @@ import { libraryRegistry } from "../src/test/conformance/libraryRegistry.js"
 // No aggregates, no "Book" or "Loan" table: every fact is its own event, and
 // relationships are backlinks to the events that caused them. An event's own
 // id *is* the entity's identity — there is no separate "bookId" to invent.
-
-// The registry lives in the test fixtures (`src/test/conformance/libraryRegistry.ts`),
-// so the conformance suite runs on the same domain this walkthrough shows. Four
-// tags: BookAdded { title, isbn } and MemberRegistered { name } are roots;
-// BookLoaned backlinks a book and a member; BookReturned backlinks its loan.
-// Each tag also declares its identity mode (`identity: { key: [...] }`): with
-// no actor backlink, the key says what makes two recordings one fact, and
-// `seal()` refuses a registry that leaves it out (docs/spec/event-id.md §5).
+//
+// The registry is split one file per domain under `./library/`
+// (`docs/guides/registry-by-domain.md`): `catalog.ts` starts the chain with
+// BookAdded { title, isbn } and MemberRegistered { name } (roots);
+// `lending.ts` continues it with BookLoaned (backlinks a book and a member)
+// and BookReturned (backlinks its loan); `registry.ts` names the end of the
+// chain. The conformance fixture (`src/test/conformance/libraryRegistry.ts`)
+// re-exports it, so the conformance suite runs on the domain shown here.
 const registry = libraryRegistry
 
 // ---------------------------------------------------------------------------
 // 2. A query, and a command whose invariant ("a book can have at most one
 //    open loan") is a condition on that query's answer, not aggregate state.
 // ---------------------------------------------------------------------------
-
-// Definitions come from the registry's kit, so they are typed by it: a tag
-// the registry does not hold does not compile.
-const { Command, Requirement, Query, Filter, Id } = Model.kit(registry)
-
-// A query: sources computed from its parameters, and a fold over them in
-// `(occurredAt, id)` order. A loan is open until a return backlinks it.
-const OpenLoans = Query.make("OpenLoans", {
-	params: S.Struct({ book: Id("BookAdded") }),
-	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"], { tracesTo: { BookAdded: [book] } }),
-	fold: (f) =>
-		f.reduce<ReadonlyArray<EventIdBrand<"BookLoaned">>>([], (open, event) =>
-			event.tag === "BookLoaned"
-				? [...open, event.id]
-				: open.filter((loan) => loan !== event.immediateBacklinkIds.loan)
-		),
-	bound: { events: 10_000 },
-})
-
-// A requirement is a condition on a query's answer. Its input is the query's
-// parameters; the read it pins (what a concurrent command conflicts on) is
-// the query's sources; a command answers it from the context it captured.
-const BookIsAvailable = Requirement.make(
-	{
-		name: "Book is available",
-		description: "The book has no open loan (a BookLoaned with no BookReturned of it).",
-		errorTypeName: "BookAlreadyLoaned",
-		defaultMessage: "This book is already on loan.",
-	},
-	{ over: OpenLoans, holds: (loans) => loans.length === 0 }
-)
-
-const loanBookCmd = Command.make("LoanBook", { version: "1.0.0" })
-	.withInput(S.Struct({ book: Id("BookAdded"), member: Id("MemberRegistered") }))
-	.emits(["BookLoaned"])
-	.require("available", BookIsAvailable, ({ book }) => ({ book }))
-	.handler(({ payload }, chain) =>
-		chain.add("loan", {
-			tag: "BookLoaned",
-			payload: {},
-			backlinks: { book: payload.book, member: payload.member },
-		})
-	)
-	.build()
+// They live in `./library/commands-lending.ts`: the query `OpenLoans`, the
+// requirement "Book is available" over it, and the command `LoanBook`.
 
 // The command registry is a value: `add` returns a new one whose type records
-// the command by name (its input, errors, emitted tags and reply).
-const commands = new CommandRegistry(registry).add(loanBookCmd)
+// the command by name (its input, errors, emitted tags and reply). Every
+// command file's commands are added to this one registry; a second domain's
+// command file would add its commands to the same expression.
+const commands = new CommandRegistry(registry).add(LoanBook)
 
 // The model checks itself when it is made: a command emitting, or a query
 // selecting, a tag outside the registry throws; an unbounded query warns.
-const Library = Model.make("Library", { registry, commands, queries: [OpenLoans] })
+const Library = Model.make("Library", { registry, commands, queries: [...lendingQueries] })
+
+// The domain map of the split registry: Lending links Catalog twice (the two
+// backlinks of BookLoaned), and nothing links back, so the files are in a
+// valid order. `docs/guides/registry-by-domain.md` shows this diagram.
+const map = DomainMap.domainMap(registry, { commands })
 
 // ---------------------------------------------------------------------------
 // 3. Run it: append a DraftEventChain, run the command, query by lineage.
@@ -152,6 +118,7 @@ const program = Effect.gen(function* () {
 	const open = yield* Queries.run(OpenLoans, { book: namedIds.book })
 	console.log(`Open loans of "${namedIds.book}":`, open.value)
 	console.log(`Model "${Library.name}" warnings:`, Library.warnings.length)
+	console.log("Domain map:\n" + DomainMap.toMermaid(map))
 })
 
 Effect.runPromise(program.pipe(Effect.provide(InMemoryStoreLayer(registry))))
