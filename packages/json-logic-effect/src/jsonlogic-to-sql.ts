@@ -1,7 +1,8 @@
 import { SchemaAST as AST } from "effect"
 import * as Stmt from "effect/sql/Statement"
 
-import { JsonLogicError } from "./evaluator.js"
+import { JsonLogicError } from "./errors.js"
+import { isOperation, isSafePath, validateJsonLogic } from "./operators.js"
 
 import type { JsonLogicOperation, JsonLogicValue, TypedRulesLogic } from "./jsonlogic-types.js"
 import type { Schema as S } from "effect"
@@ -76,17 +77,11 @@ function getBaseType(ast: AST.AST): FieldType | null {
 
 	// Handle Declarations (often used for Date, Array, custom types)
 	if (AST.isDeclaration(ast)) {
-		const identifier = AST.resolveIdentifier(ast) ?? ""
-
-		if (identifier === DATE_IDENTIFIER) return "date"
-		// Check for Array/ReadonlyArray declarations (often has 1 type parameter)
-		if (identifier === ARRAY_IDENTIFIER) return "array"
-
-		// Check if it's a Declaration wrapping a known type (e.g., S.Date could be a Refinement over S.number)
-		// This is complex, so we'll check the first type parameter if available.
+		// (Date and Array identifiers were answered at step 0.)
+		// Check if it's a Declaration wrapping a known type: check the first type parameter if available.
 		if (ast.typeParameters.length > 0) {
 			const baseType = getBaseType(ast.typeParameters[0])
-			if (baseType === "number" && identifier !== DATE_IDENTIFIER) {
+			if (baseType === "number") {
 				// Example: A declaration wrapping a number might be treated as a number
 				return "number"
 			}
@@ -226,21 +221,16 @@ const SQL_OP_MAP: Record<string, string> = {
 }
 
 // A path segment feeds a JSON key access (Postgres `->`/`->>`, SQLite
-// `json_extract`'s `$.path`). Every segment is also bound as a SQL
-// parameter below, never spliced into SQL text, but the allowlist stays as
-// an independent second layer — and as the source of the schema-membership
-// check, since an unknown path must be rejected regardless of how safely it
-// would render.
-const SAFE_PATH_SEGMENT = /^(?:[A-Za-z_][A-Za-z0-9_]*|\d+)$/
-
-function isSafePathSegment(segment: string): boolean {
-	return SAFE_PATH_SEGMENT.test(segment)
-}
+// `json_extract`'s `$.path`). Every segment is bound as a SQL parameter
+// (except Postgres keys under the `literalKeys` option, below), but the
+// allowlist (`isSafePath`, operators.ts: `[A-Za-z_][A-Za-z0-9_]*` or digits)
+// stays as an independent second layer, and the schema-membership check
+// rejects an unknown path regardless of how safely it would render.
 
 /**
  * Validates a `{ var: "..." }` field path *before* it is ever used to build
  * SQL, in two independent layers:
- *   1. Every dot-separated segment must match `SAFE_PATH_SEGMENT`.
+ *   1. Every dot-separated segment must pass `isSafePath` (operators.ts).
  *   2. The path as a whole must be one the payload schema declares
  *      (`introspectSchema`'s map) — checked for every path a rule mentions,
  *      not just the left-hand operand of a comparison (a field-to-field
@@ -254,8 +244,7 @@ function requireKnownFieldPath(
 	typeMap: FieldTypeMap,
 	rule: JsonLogicOperation
 ): FieldType {
-	const parts = path.split(".")
-	if (!(parts.length > 0 && parts.every(isSafePathSegment))) {
+	if (!isSafePath(path)) {
 		throw new JsonLogicError(`Invalid field path "${path}".`, rule)
 	}
 	const fieldType = typeMap.get(path)
@@ -290,16 +279,17 @@ function requireFiniteNumber(value: number, rule: JsonLogicOperation): void {
 // --- Fragment-building primitives --------------------------------------
 //
 // Every *value* below — every literal and every `in` list element — becomes
-// a bound `Stmt.parameter`, never text spliced into the SQL string. A JSON
-// path key is the one exception (Postgres only, since 2026-11-09, chained
-// lineage filters §2): it is inlined as literal SQL text so a partial
+// a bound `Stmt.parameter`, never text spliced into the SQL string, and so
+// does every JSON path key by default. The one exception is an option the
+// Postgres store passes (`literalKeys`, since 2026-11-09, chained lineage
+// filters §2): it inlines each key as literal SQL text so a partial
 // expression index on one payload field (`(payload->>'authSystemId')`) can
 // match the query — a bound parameter is a `Param` node, which Postgres
 // never matches against a `Const` in an index's definition. This is safe
 // only because `pgFieldAccess` is reached solely through
-// `requireKnownFieldPath`, which checks every segment against
-// `SAFE_PATH_SEGMENT` (`[A-Za-z_][A-Za-z0-9_]*` or digits only — no quote or
-// operator character) *and* schema membership before any SQL is built; the
+// `requireKnownFieldPath`, which checks every segment against the safe-path
+// allowlist (`[A-Za-z_][A-Za-z0-9_]*` or digits only — no quote or operator
+// character) *and* schema membership before any SQL is built; the
 // quote-doubling in `pgFieldAccess` is defence in depth, not reliance on it.
 // SQLite's `json_extract` keeps the whole path as one bound parameter
 // (`sqliteFieldAccess`): nothing there depends on expression-index matching.
@@ -381,22 +371,27 @@ interface DialectOps {
 function pgFieldAccess(
 	path: ReadonlyArray<string>,
 	columnName: string,
-	finalAsText: boolean
+	finalAsText: boolean,
+	literalKeys: boolean
 ): Stmt.Fragment {
 	const pieces: Array<Stmt.Fragment> = [lit(columnName)]
 	path.forEach((segment, i) => {
-		const isLast = i === path.length - 1
-		// The key is inlined as literal SQL text, not bound as a parameter
-		// (chained lineage filters §2 step "a small index", 2026-11-09): a
-		// bound parameter is a Postgres `Param` node, which never matches a
-		// `Const` in an expression index's definition (`(payload->>'…')`), so
-		// a partial index on one payload field is never used while the key is
-		// parameterized. This is safe only because the segment reached here
-		// already passed `requireKnownFieldPath` (`SAFE_PATH_SEGMENT`:
-		// `[A-Za-z_][A-Za-z0-9_]*` or digits only — no quote, no operator
+		const arrow = i === path.length - 1 && finalAsText ? "->>" : "->"
+		if (!literalKeys) {
+			pieces.push(lit(arrow), param(segment))
+			return
+		}
+		// `literalKeys`: the key is inlined as literal SQL text, not bound as
+		// a parameter (chained lineage filters §2 step "a small index",
+		// 2026-11-09): a bound parameter is a Postgres `Param` node, which
+		// never matches a `Const` in an expression index's definition
+		// (`(payload->>'…')`), so a partial index on one payload field is
+		// never used while the key is parameterized. This is safe only because
+		// the segment reached here already passed `requireKnownFieldPath`
+		// (`[A-Za-z_][A-Za-z0-9_]*` or digits only — no quote, no operator
 		// character is possible), checked independently of schema membership.
 		// The quote-doubling below is defence in depth, not a reliance on it.
-		pieces.push(lit(`${isLast && finalAsText ? "->>" : "->"}'${segment.replace(/'/g, "''")}'`))
+		pieces.push(lit(`${arrow}'${segment.replace(/'/g, "''")}'`))
 	})
 	return concatFragments(pieces)
 }
@@ -415,9 +410,9 @@ function pgLiteralValue(
 	return param(value)
 }
 
-const postgresOps: DialectOps = {
+const postgresOps = (literalKeys: boolean): DialectOps => ({
 	comparisonField(path, columnName, fieldType) {
-		const raw = pgFieldAccess(path, columnName, true)
+		const raw = pgFieldAccess(path, columnName, true, literalKeys)
 		switch (fieldType) {
 			case "number":
 				return concatFragments([lit("("), raw, lit(")::NUMERIC")])
@@ -430,16 +425,16 @@ const postgresOps: DialectOps = {
 		}
 	},
 	fieldRefValue(path, columnName) {
-		return pgFieldAccess(path, columnName, true)
+		return pgFieldAccess(path, columnName, true, literalKeys)
 	},
 	literalValue: pgLiteralValue,
 	containment(path, columnName, needle, rule) {
 		if (typeof needle === "string") requireNoNulByte(needle, rule)
-		const arrayAccess = pgFieldAccess(path, columnName, false)
+		const arrayAccess = pgFieldAccess(path, columnName, false, literalKeys)
 		const needleJson = JSON.stringify([needle])
 		return concatFragments([lit("("), arrayAccess, lit(") @> "), param(needleJson), lit("::jsonb")])
 	},
-}
+})
 
 // --- SQLite ---------------------------------------------------------------
 //
@@ -502,16 +497,6 @@ function asVarPath(value: JsonLogicValue): string | undefined {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined
 	const path = value["var"]
 	return typeof path === "string" ? path : undefined
-}
-
-// Any non-null, non-array object trivially satisfies `JsonLogicOperation`'s
-// index signature at runtime (indexing it by an arbitrary string key just
-// returns `undefined` for unknown operators), so this guard is a type-level
-// statement of fact, not a cast. It exists because the implementation
-// signature below is `unknown` (see the overloads' comment) and needs one
-// narrowing step `typeof`/`Array.isArray` alone can't give it.
-function isOperation(value: unknown): value is JsonLogicOperation {
-	return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
 /**
@@ -580,6 +565,9 @@ function convert(
 	// 2. COMPARISON OPERATORS ('>', '==', etc.)
 	// ----------------------------------------------------
 	if (operator in SQL_OP_MAP) {
+		if (args.length !== 2) {
+			throw new JsonLogicError(`'${operator}' takes exactly two operands.`, logic)
+		}
 		const leftArg = args[0]
 		const rightArg = args[1]
 
@@ -689,6 +677,17 @@ function convert(
 // SECTION 5: Public API
 // ====================================================================
 
+/** Options of {@link jsonLogicToPostgresWhere}. */
+export interface PostgresWhereOptions {
+	/**
+	 * Inline each JSON key as literal SQL text (`payload->>'name'`) instead of
+	 * binding it (`payload->>$1`), so an expression index on a payload field
+	 * can match the query. Keys are checked against a safe-identifier
+	 * allowlist and the schema either way. Default `false`.
+	 */
+	readonly literalKeys?: boolean
+}
+
 // Two overloads, one implementation, for each dialect. A `TypedRulesLogic<TData>`
 // value (e.g. `{ "==": [...] }`, typed via `Pick<AllTypedOperationsInterface<TData>, "==">`)
 // is NOT structurally assignable to `JsonLogicValue`'s object branch
@@ -705,28 +704,34 @@ function convert(
 
 /**
  * Converts a JSONLogic rule into a Postgres JSONB WHERE-clause `Fragment`
- * (`payload -> 'a' ->> 'b'`, with `::NUMERIC`/`::TIMESTAMP`/`::TEXT` casts
+ * (`payload -> $1 ->> $2`, with `::NUMERIC`/`::TIMESTAMP`/`::TEXT` casts
  * from the introspected schema). Every field path and literal value is a
- * bound parameter; interpolate the result directly into an `effect/sql`
+ * bound parameter, unless `options.literalKeys` inlines the keys
+ * (`payload -> 'a' ->> 'b'`) so an expression index on a payload field
+ * matches; interpolate the result directly into an `effect/sql`
  * template (`${fragment}`) or `sql.and([...fragments])`, or compile it with
  * `compileFragment(fragment, "pg")`.
  */
 export function jsonLogicToPostgresWhere<TData>(
 	logic: TypedRulesLogic<TData>,
 	typeMap: FieldTypeMap,
-	columnName?: string
+	columnName?: string,
+	options?: PostgresWhereOptions
 ): Stmt.Fragment
 export function jsonLogicToPostgresWhere(
 	logic: JsonLogicValue,
 	typeMap: FieldTypeMap,
-	columnName?: string
+	columnName?: string,
+	options?: PostgresWhereOptions
 ): Stmt.Fragment
 export function jsonLogicToPostgresWhere(
 	logic: unknown,
 	typeMap: FieldTypeMap,
-	columnName: string = "data"
+	columnName: string = "data",
+	options: PostgresWhereOptions = {}
 ): Stmt.Fragment {
-	return convert(logic, typeMap, columnName, postgresOps)
+	validateJsonLogic(logic)
+	return convert(logic, typeMap, columnName, postgresOps(options.literalKeys === true))
 }
 
 /**
@@ -752,6 +757,7 @@ export function jsonLogicToSqliteWhere(
 	typeMap: FieldTypeMap,
 	columnName: string = "payload"
 ): Stmt.Fragment {
+	validateJsonLogic(logic)
 	return convert(logic, typeMap, columnName, sqliteOps)
 }
 

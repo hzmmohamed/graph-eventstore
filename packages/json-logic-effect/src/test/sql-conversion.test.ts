@@ -59,6 +59,9 @@ function toSqlite(fragment: SqlFragment): {
 	return compileFragment(fragment, "sqlite")
 }
 
+// The Postgres store's option: JSON keys inlined as literal SQL (see `PostgresWhereOptions`).
+const LITERAL_KEYS = { literalKeys: true } as const
+
 // --- TEST SUITE ---
 
 describe("Schema Introspection and JSONLogic to SQL Conversion", () => {
@@ -91,7 +94,7 @@ describe("Schema Introspection and JSONLogic to SQL Conversion", () => {
 			const logic: TypedRulesLogic<TestData> = {
 				"==": [{ var: "details.price" }, 12.99],
 			}
-			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME))
+			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME, LITERAL_KEYS))
 			expect(sql).toBe(`(${COLUMN_NAME}->'details'->>'price')::NUMERIC = $1`)
 			expect(params).toEqual([12.99])
 		})
@@ -100,7 +103,7 @@ describe("Schema Introspection and JSONLogic to SQL Conversion", () => {
 			const logic: TypedRulesLogic<TestData> = {
 				"!=": [{ var: "name" }, "Laptop"],
 			}
-			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME))
+			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME, LITERAL_KEYS))
 			expect(sql).toBe(`${COLUMN_NAME}->>'name' != $1`)
 			expect(params).toEqual(["Laptop"])
 		})
@@ -109,7 +112,7 @@ describe("Schema Introspection and JSONLogic to SQL Conversion", () => {
 			const logic: TypedRulesLogic<TestData> = {
 				"===": [{ var: "is_active" }, true],
 			}
-			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME))
+			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME, LITERAL_KEYS))
 			expect(sql).toBe(`(${COLUMN_NAME}->>'is_active')::TEXT = $1`)
 			expect(params).toEqual(["true"])
 		})
@@ -119,7 +122,7 @@ describe("Schema Introspection and JSONLogic to SQL Conversion", () => {
 			const logic: TypedRulesLogic<TestData> = {
 				">=": [{ var: "created_at" }, dateStr],
 			}
-			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME))
+			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME, LITERAL_KEYS))
 			expect(sql).toBe(`(${COLUMN_NAME}->>'created_at')::TIMESTAMP >= $1`)
 			expect(params).toEqual([dateStr])
 		})
@@ -128,9 +131,34 @@ describe("Schema Introspection and JSONLogic to SQL Conversion", () => {
 			const logic: TypedRulesLogic<TestData> = {
 				"<": [{ var: "details.specs.weight_kg" }, 100],
 			}
-			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME))
+			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME, LITERAL_KEYS))
 			expect(sql).toBe(`(${COLUMN_NAME}->'details'->'specs'->>'weight_kg')::NUMERIC < $1`)
 			expect(params).toEqual([100])
+		})
+	})
+
+	describe("Postgres JSON keys: bound by default, literal under `literalKeys`", () => {
+		test("by default every key is a bound parameter", () => {
+			const logic: TypedRulesLogic<TestData> = { "<": [{ var: "details.price" }, 50] }
+			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME))
+			expect(sql).toBe(`(${COLUMN_NAME}->$1->>$2)::NUMERIC < $3`)
+			expect(params).toEqual(["details", "price", 50])
+		})
+
+		test("`literalKeys` inlines the keys, so an expression index can match", () => {
+			const logic: TypedRulesLogic<TestData> = { "<": [{ var: "details.price" }, 50] }
+			const { sql, params } = toPg(
+				jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME, { literalKeys: true })
+			)
+			expect(sql).toBe(`(${COLUMN_NAME}->'details'->>'price')::NUMERIC < $1`)
+			expect(params).toEqual([50])
+		})
+
+		test("'in' containment binds the array field's key by default", () => {
+			const logic: TypedRulesLogic<TestData> = { in: ["Sale", { var: "tags" }] }
+			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME))
+			expect(sql).toBe(`(${COLUMN_NAME}->$1) @> $2::jsonb`)
+			expect(params).toEqual(["tags", JSON.stringify(["Sale"])])
 		})
 	})
 
@@ -141,7 +169,7 @@ describe("Schema Introspection and JSONLogic to SQL Conversion", () => {
 				in: ["Sale", { var: "tags" }],
 			}
 			// Note: 'tags' is an array, so the path uses -> and the @> operator
-			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME))
+			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME, LITERAL_KEYS))
 			expect(sql).toBe(`(${COLUMN_NAME}->'tags') @> $1::jsonb`)
 			expect(params).toEqual([JSON.stringify(["Sale"])])
 		})
@@ -155,7 +183,7 @@ describe("Schema Introspection and JSONLogic to SQL Conversion", () => {
 					},
 				],
 			}
-			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME))
+			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME, LITERAL_KEYS))
 			expect(sql).toBe(
 				`((${COLUMN_NAME}->>'id')::NUMERIC > $1 AND (${COLUMN_NAME}->>'status' = $2 OR (${COLUMN_NAME}->>'is_active')::TEXT = $3))`
 			)
@@ -166,7 +194,7 @@ describe("Schema Introspection and JSONLogic to SQL Conversion", () => {
 			const logic: TypedRulesLogic<TestData> = {
 				"!": { "<": [{ var: "details.price" }, 50] },
 			}
-			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME))
+			const { sql, params } = toPg(jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME, LITERAL_KEYS))
 			expect(sql).toBe(`NOT ((${COLUMN_NAME}->'details'->>'price')::NUMERIC < $1)`)
 			expect(params).toEqual([50])
 		})
@@ -175,9 +203,8 @@ describe("Schema Introspection and JSONLogic to SQL Conversion", () => {
 	// 4. Test Error Handling
 	describe("Error Handling", () => {
 		test("should throw error if field type is missing for comparison", () => {
-			const logic: TypedRulesLogic<TestData> = {
-				"==": [{ var: "nonexistent.field" }, 1],
-			}
+			// Untyped: as a typed rule, the path is already a type error.
+			const logic = { "==": [{ var: "nonexistent.field" }, 1] } as JsonLogicValue
 			expect(() => jsonLogicToPostgresWhere(logic, typeMap, COLUMN_NAME)).toThrow(
 				/Type information not found for path: nonexistent.field/
 			)
@@ -381,12 +408,12 @@ describe.each([
 	})
 
 	test("NUL byte in a string value is rejected, not interpolated", () => {
-		const logic: TypedRulesLogic<TestData> = { "==": [{ var: "name" }, "a\u0000b"] }
+		const logic = { "==": [{ var: "name" }, "a\u0000b"] } as JsonLogicValue
 		expect(() => convert(logic, typeMap, COLUMN_NAME)).toThrow(JsonLogicError)
 	})
 
 	test("NUL byte in an 'in' containment needle is rejected", () => {
-		const logic: TypedRulesLogic<TestData> = { in: ["a\u0000b", { var: "tags" }] }
+		const logic = { in: ["a\u0000b", { var: "tags" }] } as JsonLogicValue
 		expect(() => convert(logic, typeMap, COLUMN_NAME)).toThrow(JsonLogicError)
 	})
 

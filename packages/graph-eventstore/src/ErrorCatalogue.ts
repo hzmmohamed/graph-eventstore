@@ -88,6 +88,11 @@ export const ErrorCatalogue = {
 	// definition
 	CycleDetected: defect("definition", "A chain's events reference each other in a cycle."),
 	StoreLayoutTooNew: defect("definition", "The store's recorded layout is newer than this build knows: a newer build migrated it."),
+	JsonLogicError: expected(
+		"definition",
+		400,
+		"A payload predicate uses an operator or a shape outside the SQL compilers' set, or a field its payload schema does not declare (`json-logic-effect`; raised when the filter is built or compiled).",
+	),
 	EventStoreSchemaPendingError: expected(
 		"definition",
 		503,

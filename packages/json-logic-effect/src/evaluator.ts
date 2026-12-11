@@ -1,18 +1,13 @@
 import * as Effect from "effect/Effect"
 import * as Equal from "effect/Equal"
 
+import { JsonLogicError } from "./errors.js"
+
 import type { JsonLogicRule, JsonLogicValue } from "./jsonlogic-types.js"
 
 // --- Type Definitions ---
 export type { JsonLogicRule } from "./jsonlogic-types.js"
-
-export class JsonLogicError {
-	readonly _tag = "JsonLogicError"
-	constructor(
-		readonly message: string,
-		readonly rule: JsonLogicRule
-	) {}
-}
+export { JsonLogicError } from "./errors.js"
 
 // The general result type: most operators resolve to a boolean, but a bare
 // `{ var: "..." }` rule (and anything nested under one) resolves to the
@@ -140,6 +135,13 @@ export function evaluateJsonLogic(rule: JsonLogicRule, data: unknown): Evaluatio
 		case ">=":
 		case "<":
 		case "<=":
+			// Exactly two operands, as the SQL compilers take: the three-operand
+			// "between" form of `<`/`<=` is refused, not half-evaluated.
+			if (args.length !== 2) {
+				return Effect.fail(
+					new JsonLogicError(`'${operator}' takes exactly two operands.`, rule)
+				)
+			}
 			return evaluateArgs(2).pipe(
 				Effect.map(([a, b]) => {
 					// Use Equal.equals for structural/value equality
@@ -168,6 +170,19 @@ export function evaluateJsonLogic(rule: JsonLogicRule, data: unknown): Evaluatio
 						}
 					}
 				})
+			)
+
+		// ------------------------------------------------
+		// MEMBERSHIP ('in'): a value in a list, or a list field containing a value
+		// ------------------------------------------------
+		case "in":
+			if (args.length !== 2) {
+				return Effect.fail(new JsonLogicError("'in' takes exactly two operands.", rule))
+			}
+			return evaluateArgs(2).pipe(
+				Effect.map(([needle, haystack]) =>
+					Array.isArray(haystack) ? haystack.some((item) => Equal.equals(item, needle)) : false
+				)
 			)
 
 		default:
