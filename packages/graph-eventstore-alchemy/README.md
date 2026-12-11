@@ -7,7 +7,7 @@ Alchemy resources and Layers for graph-eventstore. It is the only package of the
 
 Entries (0.1): `.` (deploy-time constructs, L07), `./Cloudflare` (the Worker's Postgres Layer, L05a, and `serve`,
 L13), `./Testing` (`GraphTest`, L14). Peers: `graph-eventstore`, `graph-eventstore-postgres`,
-`graph-eventstore-testing`, `@effect/sql-pg`, `pg`, `effect`, `alchemy` and, for `./Cloudflare`,
+`graph-eventstore-testing`, `graph-eventstore-api`, `@effect/sql-pg`, `pg`, `effect`, `alchemy` and, for `./Cloudflare`,
 `@alchemy.run/cloudflare`, in the range [`COMPATIBILITY.md`](COMPATIBILITY.md) lists as tested.
 
 ## The root entry: `Graph.StoreSchema` and `Graph.gate`
@@ -55,4 +55,23 @@ export default class Api extends Cloudflare.Worker<Api>()(
 ) {}
 ```
 
-[`examples/company`](../../examples/company) runs it under `alchemy dev`.
+`serve(api, { store, context })` (L13): the generated surfaces of a `graph-eventstore-api` `Api` on one Worker
+`fetch`: the HTTP endpoints and `/openapi.json`, the RPC group at `/rpc` (what `Api.clientHttp` calls) and the MCP
+tools at `/mcp`; `http`, `rpc` and `mcp` move or turn off each one. The router is built once per isolate; `store`
+(the Layer `postgres` returns) is built per request, and a store that cannot be built answers 503. `context` is the
+Worker's request-context adapter: per call, it builds the services the commands `.uses` (the `Actor`) from the
+Worker request. A command's response carries its commit token in the `graph-commit-token` header.
+
+```ts
+export default class Api extends Cloudflare.Worker<Api>()(
+	"Api",
+	{ main: import.meta.url, compatibility: { flags: ["nodejs_compat"] } },
+	Effect.gen(function* () {
+		const store = yield* GraphCloudflare.postgres(yield* CompanyDb, { registry: company })
+		const api = yield* GraphCloudflare.serve(CompanyApi, { store, context: courierFromHeader })
+		return { fetch: api.fetch }
+	}).pipe(Effect.provide(Cloudflare.Hyperdrive.ConnectBinding))
+) {}
+```
+
+[`examples/company`](../../examples/company) runs both under `alchemy dev`.
