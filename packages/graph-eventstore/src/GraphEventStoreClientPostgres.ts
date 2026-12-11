@@ -9,7 +9,6 @@ import type { EventDeletionRefused } from "./GraphEventStoreClient.js"
 import {
 	Filter,
 	Cache,
-	Chunk,
 	DateTime,
 	Deferred,
 	Duration,
@@ -205,7 +204,6 @@ const makeCachedLookup = <Reg extends SealedEventRegistry>(
 	registry: Reg,
 	sql: PgClient.PgClient, // Your postgres-array execution tool
 	table: string,
-	cacheHitsTotal: Metric.Counter<number>,
 	cacheMissesTotal: Metric.Counter<number>
 ) => {
 	const lookup = Effect.fn("graph_eventstore.cache_lookup")(function* (id: string) {
@@ -321,6 +319,8 @@ const makeCachedLookup = <Reg extends SealedEventRegistry>(
 	}).pipe(
 		Effect.map((cache) => ({
 			cache,
+			/** A read that bypasses the cache, in the caller's fiber (and transaction). */
+			lookup,
 			/**
 			 * A cached event, read in the CALLER's fiber on a miss. `Cache` runs
 			 * its lookup under the context it was built with, so a miss inside
@@ -471,6 +471,15 @@ const quoteIdentifier = (name: string) => `"${name.replaceAll('"', '""')}"`
 export interface PostgresStoreOptions extends LocalOnlyOptions {
 	readonly tableName?: string
 	/**
+	 * The schema the store's tables live in. The store names its tables
+	 * unqualified, so they are created and read in the first schema of the
+	 * client's `search_path`; set this to that schema (for example a client
+	 * with `startupParameters: { search_path: "events" }` and `schema:
+	 * "events"`). The store reads the catalog of this schema to decide which
+	 * columns its migration adds. Defaults to `"public"`.
+	 */
+	readonly schema?: string
+	/**
 	 * Interval at which the shared LISTEN connection is proactively cycled
 	 * to prevent silent TCP disconnects from intermediate network appliances.
 	 * Defaults to 30 minutes.
@@ -560,6 +569,9 @@ export const make = <Reg extends SealedEventRegistry>(
 		Effect.gen(function* () {
 			const sql = yield* PgClient.PgClient
 			const table = options?.tableName ?? "events"
+			const schema = options?.schema ?? "public"
+			/** `schema` as a SQL string literal, for the DDL text below. */
+			const schemaLiteral = `'${schema.replaceAll("'", "''")}'`
 			/**
 			 * Sidecar table holding mutable sync state so `table` itself stays
 			 * strictly append-only (never UPDATEd): the event log is immutable,
@@ -622,9 +634,6 @@ export const make = <Reg extends SealedEventRegistry>(
 			})
 			const cacheMissesTotal = Metric.counter("graph_eventstore_cache_misses_total", {
 				description: "Total cache misses",
-			})
-			const subscriptionEventsTotal = Metric.counter("graph_eventstore_subscription_events_total", {
-				description: "Total events delivered via subscriptions",
 			})
 			// const ghostFetchesTotal = Metric.counter(
 			// 	"graph_eventstore_ghost_fetches_total",
@@ -693,7 +702,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						BEGIN
 							IF NOT EXISTS (
 								SELECT 1 FROM information_schema.columns
-								WHERE table_schema = 'public'
+								WHERE table_schema = ${schemaLiteral}
 									AND table_name = '${table}'
 									AND column_name = 'backlink_paths'
 							) THEN
@@ -709,7 +718,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						BEGIN
 							IF NOT EXISTS (
 								SELECT 1 FROM information_schema.columns
-								WHERE table_schema = 'public'
+								WHERE table_schema = ${schemaLiteral}
 									AND table_name = '${table}'
 									AND column_name = 'persisted_at'
 							) THEN
@@ -1154,7 +1163,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				// UPDATE-able column remains to break append-only guarantees.
 				const legacyColumns = yield* sql`
 					SELECT column_name FROM information_schema.columns
-					WHERE table_schema = 'public'
+					WHERE table_schema = ${schema}
 						AND table_name = ${table}
 						AND column_name IN ('is_replicated', 'is_synced')`.withoutTransform
 
@@ -1214,9 +1223,22 @@ export const make = <Reg extends SealedEventRegistry>(
 			if (runMigrate) yield* migrateSchema
 			else if (live) yield* awaitMigrated
 
+			// A store that has not migrated yet has no meta table or no instance
+			// id: for a reader that does not migrate (`live: false` waits for
+			// nothing) that is the schema still pending, not a raw SqlError.
+			const schemaPending = new EventStoreSchemaPendingError({ table, expectedLayout: knownLayout })
 			const instanceId =
 				yield* sql`SELECT value FROM ${sql(schemaMetaTable)} WHERE key = 'instance_id'`.withoutTransform.pipe(
-					Effect.map((rows) => String(rows[0]?.value))
+					Effect.catchTag(
+						"SqlError",
+						(e): Effect.Effect<never, SqlError.SqlError | EventStoreSchemaPendingError> =>
+							Effect.fail(runMigrate ? e : schemaPending)
+					),
+					Effect.flatMap((rows) =>
+						rows[0] === undefined
+							? Effect.fail(schemaPending)
+							: Effect.succeed(String(rows[0]["value"]))
+					)
 				)
 
 			// One WHERE builder for reads, counts, conflict checks and context
@@ -1499,11 +1521,10 @@ export const make = <Reg extends SealedEventRegistry>(
 				})
 
 			// Create the cache once when the store is initialized
-			const { cache, getInFiber } = yield* makeCachedLookup(
+			const { cache, getInFiber, lookup } = yield* makeCachedLookup(
 				eventRegistry,
 				sql,
 				table,
-				cacheHitsTotal,
 				cacheMissesTotal
 			)
 
@@ -1633,8 +1654,8 @@ export const make = <Reg extends SealedEventRegistry>(
 				Effect.mapError(
 					(e) =>
 						new PersistedStorageError({
+							message: `could not read the latest sequence number of ${table}: ${describeSqlError(e)}`,
 							cause: e,
-							message: "error in subscribe.live",
 						})
 				)
 			)
@@ -1647,14 +1668,11 @@ export const make = <Reg extends SealedEventRegistry>(
 			// ================================================================
 
 			/**
-			 * Insert a replicated event (from another store).
-			 * Replicated events never get a sync-status sidecar row — they are
+			 * Insert a replicated event (from another store), deriving its
+			 * ancestor closure from the parents rather than accepting the
+			 * sender's; its parents must be stored and of the backlinks' tags.
+			 * Replicated events never get a sync-status sidecar row: they are
 			 * not locally originated, so they are never pending sync to remotes.
-			 * Backlinks not validated.
-			 */
-			/**
-			 * Insert a replicated event, deriving its ancestor closure from the
-			 * parents rather than accepting the sender's.
 			 *
 			 * The push path already recomputed server-side (see `SyncServer`); this
 			 * closes the same gap on the *pull* path, which matters the moment a
@@ -1697,6 +1715,7 @@ export const make = <Reg extends SealedEventRegistry>(
 										(e) =>
 											new PersistedStorageError({
 												message: describeSqlError(e),
+												cause: e,
 											})
 									)
 								)
@@ -1760,7 +1779,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						)
 						ON CONFLICT (id) DO NOTHING
 					`.withoutTransform.pipe(
-						Effect.mapError((e) => new PersistedStorageError({ message: describeSqlError(e) }))
+						Effect.mapError((e) => new PersistedStorageError({ message: describeSqlError(e), cause: e }))
 					)
 				}).pipe(
 					sql.withTransaction,
@@ -1795,7 +1814,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						FROM ${sql(table)} e
 						JOIN ${sql(syncStatusTable)} s ON s.event_id = e.id
 						ORDER BY e.sequence_number ASC
-					`.pipe(Effect.mapError((e) => new PersistedStorageError({ message: describeSqlError(e) })))
+					`.pipe(Effect.mapError((e) => new PersistedStorageError({ message: describeSqlError(e), cause: e })))
 
 					const sendable = rows.filter((row) => !localOnly.has(String(row.tag)))
 					return yield* Effect.forEach(sendable, (row) =>
@@ -1820,7 +1839,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						DELETE FROM ${sql(syncStatusTable)}
 						WHERE event_id IN ${sql.in([...eventIds])}
 					`.withoutTransform.pipe(
-						Effect.mapError((e) => new PersistedStorageError({ message: describeSqlError(e) }))
+						Effect.mapError((e) => new PersistedStorageError({ message: describeSqlError(e), cause: e }))
 					)
 				}).pipe(
 					Effect.withSpan("postgres_eventstore.mark_events_synced", {
@@ -1858,7 +1877,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						FROM ${sql(table)} e
 						JOIN ${sql(syncStatusTable)} s ON s.event_id = e.id
 						ORDER BY e.sequence_number ASC
-					`.pipe(Effect.mapError((e) => new PersistedStorageError({ message: describeSqlError(e) })))
+					`.pipe(Effect.mapError((e) => new PersistedStorageError({ message: describeSqlError(e), cause: e })))
 
 							const sendable = rows.filter((row) => !localOnly.has(String(row.tag)))
 							if (sendable.length === 0) return []
@@ -2060,9 +2079,6 @@ export const make = <Reg extends SealedEventRegistry>(
 						)
 					),
 					Effect.repeat(Schedule.forever),
-					Effect.tapCause((cause) =>
-						Effect.logError("LISTEN cycling fiber failed permanently", cause)
-					),
 					Effect.withSpan("graph_eventstore.listen_cycle_loop", {
 						attributes: {
 							"listen.cycle_interval_ms": Duration.toMillis(cycleInterval),
@@ -2283,9 +2299,12 @@ export const make = <Reg extends SealedEventRegistry>(
 			 * here so the store contract is the same in all four stores.
 			 *
 			 * One transaction under the append lock, so no child can be appended
-			 * between the check and the delete. The descendant check goes through
-			 * the `flat_ids` GIN index (`?|`). Pending = a sync-status row on a
-			 * non-local-only tag; the row cascades. Migrated backlinks of the
+			 * between the check and the delete. The descendant check (`flat_ids
+			 * ?| ids`) scans the table: no index covers bare `flat_ids` (the
+			 * lineage index is on (tag, ancestor) pairs, `jsonb_path_ops`, which
+			 * has no `?|`). An index for it is a schema change, left for a later
+			 * layout. Pending = a sync-status row on a non-local-only tag; the
+			 * row cascades. Migrated backlinks of the
 			 * deleted events go too, and both caches forget them after commit.
 			 * A reader that has not reached a deleted row's sequence number sees
 			 * a gap, closed after `gapTimeout` like any other.
@@ -2423,7 +2442,7 @@ export const make = <Reg extends SealedEventRegistry>(
 											}
 							)
 						),
-						Effect.mapError((e) => new PersistedStorageError({ message: describeSqlError(e) }))
+						Effect.mapError((e) => new PersistedStorageError({ message: describeSqlError(e), cause: e }))
 					),
 				getPendingChains,
 				append: <
@@ -2696,10 +2715,15 @@ export const make = <Reg extends SealedEventRegistry>(
 						),
 						Effect.tapError((e) =>
 							Effect.all([
-								Effect.logError("Append operation failed", {
-									error: e.cause,
-									errorType: e._tag || "Unknown",
-								}),
+								// A conflict is an expected outcome, already logged as a warning above.
+								e._tag === "OptimisticLockError"
+									? Effect.logDebug("Append refused: optimistic lock conflict", {
+											errorType: e._tag,
+										})
+									: Effect.logError("Append operation failed", {
+											error: e.cause,
+											errorType: e._tag || "Unknown",
+										}),
 								Effect.annotateCurrentSpan({
 									"append.success": false,
 									"append.error": String(e),
@@ -2715,9 +2739,9 @@ export const make = <Reg extends SealedEventRegistry>(
 								})
 							)
 						)
-						// Note: payload encoding now happens BEFORE the transaction and
-						// maps failures to ChainExecutionError, so no ParseError reaches
-						// this pipe.
+						// Payloads are encoded by planAppend, before any insert, and an
+						// encoding failure is a ChainExecutionError: no SchemaError
+						// reaches this pipe.
 						// TS limitation, re-confirmed after take 4's EventRegistry/
 						// ChainBacklinks tightening (TS2322): append's return type is
 						// `keyof Required extends never ? Effect<AppendResult<Reg,
@@ -2967,24 +2991,48 @@ export const make = <Reg extends SealedEventRegistry>(
 							"cache.key": id,
 						})
 
+						// A lookup already in flight for `id` is awaited, and can fail.
+						const cached = yield* Cache.getOption(cache, id).pipe(
+							Effect.mapError(
+								(e): PersistedStorageError | EventNotFoundError =>
+									e._tag === "SqlError" ? storageError(e) : e
+							)
+						)
+						if (Option.isSome(cached)) yield* Metric.update(cacheHitsTotal, 1)
+						// Inside a live transaction a miss is read on the transaction's
+						// connection, so it sees the transaction's own events, and is not
+						// cached: the transaction may still roll back.
+						const transaction = yield* Effect.serviceOption(sql.transactionService)
+						const inTransaction = Option.isSome(transaction)
+							? Result.isSuccess(
+									yield* Effect.result(SqlClient.activeTransactionConnection(transaction.value))
+								)
+							: false
 						// The cache holds registry-erased nodes; narrowed to the caller's LiveEventNode<R, T>
-						const result = yield* Cache.get(cache, id) as Effect.Effect<
-							LiveEventNode<R, T>,
-							PersistedStorageError | EventNotFoundError,
-							never
-						>
+						const read: Effect.Effect<
+							LiveEventNode<SealedEventRegistry, string>,
+							SqlError.SqlError | EventNotFoundError
+						> = Option.isSome(cached)
+							? Effect.succeed(cached.value)
+							: inTransaction
+								? lookup(id)
+								: Cache.get(cache, id)
+						const result = (yield* read.pipe(
+							Effect.mapError(
+								(e): PersistedStorageError | EventNotFoundError =>
+									e._tag === "SqlError" ? storageError(e) : e
+							)
+						)) as LiveEventNode<R, T>
 
-						// Track cache hit
-						yield* Metric.update(cacheHitsTotal, 1)
 						yield* Effect.annotateCurrentSpan({
-							"cache.operation": "hit",
+							"cache.operation": Option.isSome(cached) ? "hit" : "miss",
 							"cache.event_tag": result.tag,
 						})
 
 						yield* Effect.logDebug("Event retrieved", {
 							id,
 							tag: result.tag,
-							fromCache: true,
+							fromCache: Option.isSome(cached),
 						})
 
 						return yield* migrator.apply(result)
@@ -3169,18 +3217,20 @@ export const make = <Reg extends SealedEventRegistry>(
 								"eventstore.table": table,
 							},
 						}),
-						Effect.mapError((e) => {
-							return Effect.gen(function* () {
-								yield* Effect.logError("Failed to capture context", {
-									error: String(e),
-								})
-								yield* Effect.annotateCurrentSpan({
+						Effect.tapError((e) =>
+							Effect.all([
+								Effect.logError("Failed to capture context", { error: String(e) }),
+								Effect.annotateCurrentSpan({
 									"context.error": String(e),
 									"context.success": false,
-								})
-								return new PersistedStorageError()
-							}).pipe(Effect.runSync)
-						})
+								}),
+							])
+						),
+						Effect.mapError((e: unknown) =>
+							e instanceof PersistedStorageError
+								? e
+								: new PersistedStorageError({ message: `captureContext failed: ${String(e)}`, cause: e })
+						)
 					)
 				},
 

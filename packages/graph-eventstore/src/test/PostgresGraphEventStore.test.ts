@@ -1,6 +1,20 @@
 import { SqlClient, Statement } from "effect/sql"
-import { expect, it } from "@effect/vitest"
-import { Context, DateTime, Effect, Exit, Result, Layer, Schema as S, SchemaTransformation, Stream } from "effect"
+import { describe, expect, it } from "@effect/vitest"
+import {
+	Cause,
+	Context,
+	DateTime,
+	Effect,
+	Exit,
+	Layer,
+	Logger,
+	Metric,
+	Option,
+	Result,
+	Schema as S,
+	SchemaTransformation,
+	Stream,
+} from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventRegistry } from "../EventRegistry.js"
@@ -12,6 +26,7 @@ import {
 	PostgresWriterLayer,
 	tagLineageIndexOf,
 } from "../GraphEventStoreClientPostgres.js"
+import type { PostgresStoreOptions } from "../GraphEventStoreClientPostgres.js"
 import { tagLineageCondition } from "../PostgresFilterSql.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { stressRegistry } from "./fixtures.js"
@@ -733,6 +748,189 @@ describePg("readRange per tag", () => {
 				).toEqual([mixed.namedIds.org, mixed.namedIds.p1])
 				expect(cut.complete).toBe(cut.items[1]!.item.sequenceNumber)
 			}).pipe(Effect.scoped)
+		)
+	})
+})
+
+// T08 (first half): the Postgres store's smaller defects (B17).
+describePg("Postgres smaller defects (T08)", () => {
+	const orgChain = () =>
+		DraftEventChain.create(stressRegistry).add("org", {
+			tag: "Organization",
+			payload: {},
+			backlinks: {},
+		})
+
+	/** A fresh store on `table`: the table and its side tables dropped first. */
+	const freshStore = (table: string, options: Omit<PostgresStoreOptions, "tableName"> = {}) =>
+		Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient
+			for (const suffix of ["_sync_status", "_backlink_migrations", "_schema_meta", ""]) {
+				yield* sql.unsafe(`DROP TABLE IF EXISTS "${table}${suffix}" CASCADE`)
+			}
+			const context = yield* Layer.build(
+				PostgresStoreLayer(stressRegistry, { tableName: table, ...options })
+			)
+			return Context.get(context, EventStore)
+		})
+
+	it.layer(TestSqlLayer)((it) => {
+		it.effect("a failed read keeps its message and its cause", () =>
+			Effect.gen(function* () {
+				const table = "t08_cause_events"
+				const sql = yield* SqlClient.SqlClient
+				const store = yield* freshStore(table)
+				yield* store.append(orgChain())
+
+				yield* sql.unsafe(`ALTER TABLE "${table}_sync_status" RENAME TO "${table}_sync_status_gone"`)
+				const pending = yield* Effect.flip(store.getPendingChains("device"))
+				yield* sql.unsafe(`ALTER TABLE "${table}_sync_status_gone" RENAME TO "${table}_sync_status"`)
+				expect(pending._tag).toBe("PersistedStorageError")
+				expect(pending.message).toContain(`${table}_sync_status`)
+				expect((pending.cause as { _tag?: string })._tag).toBe("SqlError")
+
+				yield* sql.unsafe(`ALTER TABLE "${table}" RENAME TO "${table}_gone"`)
+				const capture = yield* Effect.flip(
+					store.captureContext({
+						orgs: makeLineageEventFilter(stressRegistry, "Organization", { tracesTo: {} }),
+					})
+				)
+				const head = yield* Effect.flip(store.getLatestSequenceNumber)
+				yield* sql.unsafe(`ALTER TABLE "${table}_gone" RENAME TO "${table}"`)
+				expect(capture._tag).toBe("PersistedStorageError")
+				expect(capture.message).toContain(table)
+				expect((capture.cause as { _tag?: string })._tag).toBe("SqlError")
+				expect(head.message).not.toContain("subscribe.live")
+				expect(head.message).toContain(table)
+			}).pipe(Effect.scoped)
+		)
+
+		it.effect("a live: false reader on a database without the store fails as schema pending", () =>
+			Effect.gen(function* () {
+				const table = "t08_never_migrated_events"
+				const sql = yield* SqlClient.SqlClient
+				for (const suffix of ["_sync_status", "_backlink_migrations", "_schema_meta", ""]) {
+					yield* sql.unsafe(`DROP TABLE IF EXISTS "${table}${suffix}" CASCADE`)
+				}
+				const exit = yield* Effect.exit(
+					Layer.build(PostgresStoreLayer(stressRegistry, { tableName: table, live: false }))
+				)
+				expect(Exit.isFailure(exit)).toBe(true)
+				if (Exit.isFailure(exit)) {
+					const failure = Cause.findErrorOption(exit.cause)
+					expect(Option.map(failure, (e) => (e as { _tag: string })._tag)).toEqual(
+						Option.some("EventStoreSchemaPendingError")
+					)
+				}
+			}).pipe(Effect.scoped)
+		)
+
+		it.effect("getById inside a transaction sees the transaction's own events", () =>
+			Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				const store = yield* freshStore("t08_tx_events")
+
+				let rolledBack = ""
+				let seenTag = ""
+				yield* Effect.gen(function* () {
+					const { namedIds } = yield* store.append(orgChain())
+					const node = yield* store.getById(namedIds.org)
+					rolledBack = namedIds.org
+					seenTag = node.tag
+					return yield* Effect.fail("roll back")
+				}).pipe(sql.withTransaction, Effect.ignore)
+				expect(seenTag).toBe("Organization")
+
+				// Rolled back: the event read inside the transaction was not cached.
+				const after = yield* Effect.flip(store.getById(rolledBack))
+				expect(after._tag).toBe("EventNotFoundError")
+			}).pipe(Effect.scoped)
+		)
+
+		it.effect("the cache-hit counter counts hits only", () =>
+			Effect.gen(function* () {
+				const store = yield* freshStore("t08_cache_events")
+				const { namedIds } = yield* store.append(orgChain())
+				const hits = Metric.value(
+					Metric.counter("graph_eventstore_cache_hits_total", { description: "Total cache hits" })
+				).pipe(Effect.map((s) => s.count))
+
+				const before = yield* hits
+				yield* store.getById(namedIds.org)
+				const afterMiss = yield* hits
+				yield* store.getById(namedIds.org)
+				const afterHit = yield* hits
+				expect(afterMiss - before).toBe(0)
+				expect(afterHit - afterMiss).toBe(1)
+			}).pipe(Effect.scoped)
+		)
+
+		it.effect("an optimistic lock conflict is not logged as an error", () =>
+			Effect.gen(function* () {
+				const store = yield* freshStore("t08_conflict_events")
+				const { namedIds } = yield* store.append(orgChain())
+				const posts = makeLineageEventFilter(stressRegistry, "Post", {
+					tracesTo: { Organization: [namedIds.org] },
+				})
+				const context = yield* store.captureContext<typeof stressRegistry, { posts: typeof posts }>(
+					{ posts }
+				)
+				const appendPost = (title: string) =>
+					store.append(
+						DraftEventChain.create(stressRegistry).add("post", {
+							tag: "Post",
+							payload: { title },
+							backlinks: { org: namedIds.org },
+						}),
+						{ validatedAgainst: context }
+					)
+				yield* appendPost("first")
+
+				const errors: Array<string> = []
+				const capturing = Logger.make(({ logLevel, message }) => {
+					if (logLevel === "Error" || logLevel === "Fatal") errors.push(String(message))
+				})
+				const conflict = yield* Effect.flip(appendPost("second")).pipe(
+					Effect.provide(Logger.layer([capturing]))
+				)
+				expect(conflict._tag).toBe("OptimisticLockError")
+				expect(errors).toEqual([])
+			}).pipe(Effect.scoped)
+		)
+	})
+
+	describe("a store outside the public schema", () => {
+		const schema = "t08_other_schema"
+		const table = "t08_schema_events"
+		it.effect("migrates, appends and reads with the schema option", () =>
+			Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql.unsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
+				yield* sql.unsafe(`CREATE SCHEMA "${schema}"`)
+				// Nothing of that name in public: the column checks must look in the store's schema.
+				for (const suffix of ["_sync_status", "_backlink_migrations", "_schema_meta", ""]) {
+					yield* sql.unsafe(`DROP TABLE IF EXISTS public."${table}${suffix}" CASCADE`)
+				}
+
+				const inSchema = Effect.gen(function* () {
+					const context = yield* Layer.build(
+						PostgresStoreLayer(stressRegistry, { tableName: table, schema })
+					)
+					const store = Context.get(context, EventStore)
+					const { namedIds } = yield* store.append(orgChain())
+					const node = yield* store.getById(namedIds.org)
+					expect(node.tag).toBe("Organization")
+				}).pipe(
+					Effect.scoped,
+					Effect.provide(pgLayer({ startupParameters: { search_path: schema } }))
+				)
+				yield* inSchema
+
+				const [{ n }] = yield* sql<{ n: number }>`
+					SELECT count(*)::int AS n FROM information_schema.tables
+					WHERE table_schema = ${schema} AND table_name = ${table}`
+				expect(n).toBe(1)
+			}).pipe(Effect.provide(TestSqlLayer))
 		)
 	})
 })
