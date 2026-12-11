@@ -35,6 +35,10 @@
  * p2p replication design defines it — the same value a future connection-based
  * implementation would put on the wire.
  *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  * @module
  */
 import { Data } from "effect"

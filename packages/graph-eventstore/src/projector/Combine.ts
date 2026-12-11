@@ -30,6 +30,11 @@
  *
  * `combine` is a fold of `merge` over singletons, and `merge` is associative,
  * so `merge(combine(a), combine(b))` equals `combine(a ++ b)`.
+ *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  */
 import { Chunk, HashMap, HashSet, Match, Option, pipe } from "effect"
 import * as Arr from "effect/Array"

@@ -1,3 +1,10 @@
+/**
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
+ * @module
+ */
 import { Rpc, RpcGroup } from "effect/rpc"
 import { Schema, SchemaGetter } from "effect"
 

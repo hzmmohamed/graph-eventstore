@@ -43,6 +43,11 @@
  * under the same lock and setup check as a step; its pending work is in the
  * projector's tables, so a crash between the steps and the settle loses
  * nothing: the next run settles it.
+ *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  */
 import { Sequenced } from "../StoreCapabilities.js"
 import * as SqlClient from "effect/sql/SqlClient"

@@ -23,6 +23,11 @@
  * first (`Catalog.read`), and declared views are rendered by the server
  * (`Catalog.renderViews`) so a view compares by what it means, not by how it
  * is spelt.
+ *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  */
 import { Data, Effect, Result, HashMap, HashSet, Option, pipe } from "effect"
 import * as Arr from "effect/Array"

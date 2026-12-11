@@ -15,6 +15,11 @@
  * sequence, with the writer's tags when known. It grows into the W2 query
  * registry's per-scope materialization by gaining a scope axis, not a new
  * protocol (roadmap W2, interactive scope audit §6).
+ *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  */
 import { Sequenced } from "../StoreCapabilities.js"
 import * as SqlClient from "effect/sql/SqlClient"

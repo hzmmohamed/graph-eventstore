@@ -15,6 +15,10 @@
  * seam, and {@link SyncWorker}, which asks the {@link PushScheduler} what to
  * send and marks what came back.
  *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  * @module
  */
 import {

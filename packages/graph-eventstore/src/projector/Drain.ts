@@ -26,6 +26,11 @@
  * `event_tags`) and why (`failureFields`: the server's message and SQLSTATE
  * under a `SqlError`). The run's summary and its per-unit concerns
  * (`concernsOf`) are the caller's, which reads where each unit was left.
+ *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  */
 import { Sequenced } from "../StoreCapabilities.js"
 import * as SqlClient from "effect/sql/SqlClient"

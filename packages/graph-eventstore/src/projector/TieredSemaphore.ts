@@ -15,6 +15,11 @@
  * and when none is free it waits for the next release anywhere and tries
  * again. A permit is held only inside `withPermitsIfAvailable`, so an
  * interruption at any point leaves the counts as they were.
+ *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  */
 import { Effect, Exit, Option, Ref, Semaphore, Stream, SubscriptionRef } from "effect"
 import * as Arr from "effect/Array"

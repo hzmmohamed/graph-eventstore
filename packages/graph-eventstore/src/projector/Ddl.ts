@@ -5,6 +5,11 @@
  * (`...values: never[]`), so the statement the parser, the lint and the
  * declaration hash see is the one in the source. The text is taken raw, so a
  * backslash in an `E'…'` literal reaches Postgres as written.
+ *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  */
 import { Brand } from "effect"
 

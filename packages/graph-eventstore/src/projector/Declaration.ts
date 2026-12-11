@@ -7,6 +7,11 @@
  * `EnumModel`, shaped like effect-qb's `TableModel` / `ColumnModel` so the
  * Effect 4 port is a swap. Statements that cannot be read become `problems`
  * (Diagnostics of kind `NOT_A_CREATE`); `Lint.lint` checks the rest.
+ *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  */
 import { Effect, HashSet, Match, Option, pipe } from "effect"
 import * as Arr from "effect/Array"

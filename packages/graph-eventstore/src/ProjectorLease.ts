@@ -1,3 +1,10 @@
+/**
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
+ * @module
+ */
 import * as SqlClient from "effect/sql/SqlClient"
 import { Data, Duration, Effect, Option, Schedule } from "effect"
 import type * as SqlError from "effect/sql/SqlError"

@@ -11,6 +11,11 @@
  * {@link intents}: a wrong column name, a key that is not the key, or a delta on
  * a column that is not numeric does not compile. Without generated rows the
  * constructors of `Intent.ts` stay typed over plain strings.
+ *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  */
 import type { Brand } from "effect"
 
