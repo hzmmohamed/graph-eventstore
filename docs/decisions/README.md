@@ -36,13 +36,13 @@ confirmation is missing, and **open** when nothing is assumed.
 | DR-03 | The typed-store form | `EventStore.for(registry)`, chosen against T04's numbers | open until T04 | T30 |
 | DR-04 | The id format: JCS canonical form (RFC 8785), NFC strings, NUL and lone surrogates refused, whole-millisecond time, personal fields as commitments, identity modes | As written in `docs/spec/event-id.md` | recommended | ID01, ID02, ID03, every store |
 | DR-05 | Identity mode per tag: `content` or `occurrence` | `content` for tags with an actor backlink; `occurrence` (a nonce in the preimage) required by lint for tags with neither an actor backlink nor a declared natural key | recommended | ID03 |
-| DR-06 | Role paths in lineage: `tracesTo(x, { via: "courier" })`, path-free lineage written `anyRole` | Adopt; a leaf must name a path when its target tag is reachable from the leaf's tag by more than one backlink path, and conflict keys become `(tag, role path, anchor)` | recommended | T22, T23, Q04, P02 |
+| DR-06 | Role paths in lineage: `tracesTo(x, { via: "courier" })`, path-free lineage written `anyRole` | Adopt; a leaf must name a path when its target tag is reachable from the leaf's tag by more than one backlink path, and conflict keys become `(tag, role path, anchor)` | **decided 2026-12-11: adopt** | T22, T23, Q04, P02 |
 | DR-07 | Accept the query design (`docs/architecture/queries.md`), which also settles positions (todo T26 folded in) | Accept | recommended | Q02 onward, T27 |
 | DR-08 | Accept the personal-data design (`docs/architecture/personal-data.md`) | Accept | recommended | ID02, PD02 onward |
 | DR-09 | The deployment boundary: ports and a manifest, never Alchemy in the core (todo L01) | Accept as written in `docs/architecture/alchemy-integration.md` §4.1 | recommended | L02 onward |
 | DR-10 | What the surfaces expose by default, and how refusals map onto HTTP status codes | Nothing is exposed by default; status codes come from the error catalogue (`docs/architecture/operations.md` §3) | recommended | U01 |
 | DR-11 | Release policy: 0.x semantics, changesets, npm provenance, supported runtimes, peer ranges (`docs/architecture/release.md`) | Accept | recommended | REL01–REL03 |
-| DR-12 | The LICENSE holder, and reserving the package names on npm | Needs the owner's account and choice | **open, needs the owner** | T47, REL02 |
+| DR-12 | The LICENSE holder, and reserving the package names on npm | MIT, copyright held by Hazem Fahmi (the owner, personally); npm names reserved by the owner from their account | **decided 2026-12-11** (names still to reserve) | T47, REL02 |
 | DR-13 | How RouteLab consumes the library until 0.1 is on npm | A git dependency pinned to a tag; the canary fixture in this repository (RL01) | recommended | RL01 |
 | DR-14 | Accept the error catalogue's shape (`operations.md` §3) | Accept | recommended | ER01, U01 |
 
@@ -78,7 +78,7 @@ confirmation is missing, and **open** when nothing is assumed.
 | DR-45 | Authorization names (`Access`, "standing"); relation index in the store (OQ1, OQ2) | `Access`; "standing"; the index lives in the store | recommended | A03 |
 | DR-46 | Masking a refused target as not found (OQ3, finding B-23) | `NotFound` whenever the actor cannot read the target, checked before existence; `Forbidden` only when they can read it but not act | recommended | A05, A09 |
 | DR-47 | Pinned authorization: unpinned by default (OQ5) | Accept, with `maxContextAge` as the bound (identity-and-access item 8) | recommended | A05 |
-| DR-48 | When the Yielded adapter is built. Identity decision 3 says "now"; review-round decision 3 puts identity in 0.4 | First todo of 0.4, pinned to the beta current then | **open, needs the owner** | I14 |
+| DR-48 | When the Yielded adapter is built. Identity decision 3 says "now"; review-round decision 3 puts identity in 0.4 | First todo of 0.4, pinned to the beta current then | **decided 2026-12-11: first in 0.4** | I14 |
 
 ### Later, on evidence
 
