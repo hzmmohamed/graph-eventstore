@@ -1,10 +1,11 @@
 # Postgres for the test suite: `docker compose up -d`, then point GES_PG_URL at one of them
-# (see "Running the Postgres suite" in README.md).
+# (see "Running the Postgres suite" in README.md). PostGIS images: the projector emit
+# tests declare geometry/geography columns.
 name: graph-eventstore
 
 services:
   postgres16:
-    image: postgres:16-alpine
+    image: postgis/postgis:16-3.5-alpine
     ports:
       - "5416:5432"
     environment:
@@ -12,13 +13,13 @@ services:
       POSTGRES_PASSWORD: password
       POSTGRES_DB: ges
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d ges"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U postgres -d ges"]
       interval: 2s
       timeout: 5s
       retries: 30
 
   postgres17:
-    image: postgres:17-alpine
+    image: postgis/postgis:17-3.5-alpine
     ports:
       - "5417:5432"
     environment:
@@ -26,7 +27,7 @@ services:
       POSTGRES_PASSWORD: password
       POSTGRES_DB: ges
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d ges"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U postgres -d ges"]
       interval: 2s
       timeout: 5s
       retries: 30
