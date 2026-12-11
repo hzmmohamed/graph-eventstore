@@ -95,3 +95,61 @@ describe("domain", () => {
 		expect(abFirst().events.C.revision).toBe(0)
 	})
 })
+
+describe("Registry.describe", () => {
+	it("is the data the fingerprint hashes, plain JSON", () => {
+		const description = Registry.describe(abFirst().seal())
+		expect(description.C).toEqual({
+			revision: 0,
+			backlinks: {
+				a: { targets: ["A"], union: false, required: true },
+				either: { targets: ["A", "B"], union: true, required: true },
+			},
+			deprecation: null,
+		})
+		expect(JSON.parse(JSON.stringify(description))).toEqual(description)
+		expect(Registry.describe(baFirst().seal())).toEqual(description)
+	})
+})
+
+describe("Registry.evolution", () => {
+	const base = Registry.describe(abFirst().seal())
+	const tags = (next: Registry.RegistryDescription) => Registry.evolution(base, next).map((i) => i._tag)
+
+	it("accepts the same registry, an added tag, a revision, an added backlink and a deprecation", () => {
+		expect(Registry.evolution(base, base)).toEqual([])
+		expect(tags(Registry.describe(abFirst().add("D", { payload: S.Struct({}), backlinks: {} })))).toEqual([])
+		expect(
+			tags(
+				Registry.describe(
+					abFirst().revisePayload("A", { payload: S.Struct({ a: S.String, n: S.Number }), upcast: (old) => ({ ...old, n: 0 }) })
+				)
+			)
+		).toEqual([])
+		expect(tags(Registry.describe(abFirst().addBacklink("B", { key: "a", target: "A", migrate: noMigrate })))).toEqual([])
+		expect(tags(Registry.describe(abFirst().deprecate("C", { reason: "gone" })))).toEqual([])
+	})
+
+	it("refuses a removed tag, a lowered revision, a removed backlink and a removed target", () => {
+		const withoutC = new EventRegistry()
+			.add("A", { payload: S.Struct({ a: S.String }), backlinks: {}, identity: { key: ["a"] } })
+			.add("B", { payload: S.Struct({ b: S.String }), backlinks: {}, identity: { key: ["b"] } })
+		expect(Registry.evolution(base, Registry.describe(withoutC))).toMatchObject([{ _tag: "TagRemoved", tag: "C" }])
+
+		const revised = Registry.describe(
+			abFirst().revisePayload("A", { payload: S.Struct({ a: S.String, n: S.Number }), upcast: (old) => ({ ...old, n: 0 }) })
+		)
+		const [lowered] = Registry.evolution(revised, base)
+		expect(lowered).toMatchObject({ _tag: "RevisionLowered", tag: "A", from: 1, to: 0 })
+		expect(lowered!.message).toContain("revision 0, below the deployed 1")
+
+		const narrower = new EventRegistry()
+			.add("A", { payload: S.Struct({ a: S.String }), backlinks: {}, identity: { key: ["a"] } })
+			.add("B", { payload: S.Struct({ b: S.String }), backlinks: {}, identity: { key: ["b"] } })
+			.add("C", { payload: S.Struct({}), identity: { key: ["either"] }, backlinks: { either: ["A"] } })
+		expect(Registry.evolution(base, Registry.describe(narrower))).toMatchObject([
+			{ _tag: "BacklinkRemoved", tag: "C", key: "a" },
+			{ _tag: "BacklinkTargetRemoved", tag: "C", key: "either", target: "B" },
+		])
+	})
+})
