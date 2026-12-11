@@ -173,7 +173,7 @@ export const queryRpc = (query: QueryRegistry.AnyQuery): Rpc.Any =>
 const storageUnavailable = () => new PersistedStorageError({ message: "The store is unavailable." })
 
 /** Logs a defect's cause on the server and answers with a defect of no detail. */
-const withoutDefectDetail = <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+export const withoutDefectDetail = <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
 	Effect.catchDefect(self, (defect) =>
 		Effect.logError("graph-eventstore-api: a procedure died", defect).pipe(
 			Effect.andThen(Effect.die("Internal error"))
