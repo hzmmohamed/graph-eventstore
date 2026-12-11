@@ -127,7 +127,15 @@ export const ErrorCatalogue = {
 	RequirementFailed: expected("command", 409, "The command's requirements refused it; `violations` lists each failed requirement."),
 	UndeclaredEventEmitted: defect("command", "A handler's chain holds a tag its command does not declare in `.emits([...])`."),
 	ChainExecutionError: expected("command", 400, "A chain node's payload failed to decode or encode, so the chain could not be executed."),
+	ConflictRetryExhausted: expected(
+		"command",
+		409,
+		"A command's append conflicted with a concurrent one more often than its retries allow (the public name of `OptimisticLockError`).",
+		{ retryable: true },
+	),
 
+	// surface
+	InvalidInput: expected("surface", 400, "The input of an exposed command did not decode with its schema; nothing was read or appended."),
 	// sync (legacy: no published entry exports sync after T43)
 	AuthorizationError: expected("sync", 403, "The sync gatekeeper refused the request.", { ...legacy, sync: "refused" }),
 	SyncAuthDenied: expected("sync", 401, "The sync RPC caller presented no valid token (deliberately without detail).", {
