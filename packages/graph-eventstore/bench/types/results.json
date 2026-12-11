@@ -1,0 +1,3999 @@
+{
+	"machine": "12th Gen Intel(R) Core(TM) i7-12700H, 20 cores, 31 GB",
+	"tsgo": "Version 7.0.0-dev.20260707.2",
+	"runs": 1,
+	"styles": [
+		{
+			"style": "chained",
+			"form": "one",
+			"N": 100,
+			"D": 5,
+			"info": {
+				"sizes": [
+					6,
+					23,
+					23,
+					23,
+					25
+				],
+				"backlinks": 208,
+				"commutes": 20,
+				"revisions": 2,
+				"commands": 78,
+				"lastDomain": 4
+			},
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 0.955,
+				"emit": 0,
+				"total": 1.168,
+				"inst": 1569982,
+				"types": 131797,
+				"mem": 237
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 0.656,
+				"emit": 0,
+				"total": 0.861,
+				"inst": 866263,
+				"types": 121539,
+				"mem": 225
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.529,
+				"emit": 0,
+				"total": 0.752,
+				"inst": 566934,
+				"types": 107775,
+				"mem": 212
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.529,
+				"emit": 0,
+				"total": 0.752,
+				"inst": 566934,
+				"types": 107775,
+				"mem": 212
+			}
+		},
+		{
+			"style": "chained",
+			"form": "modules",
+			"N": 100,
+			"D": 5,
+			"info": {
+				"sizes": [
+					6,
+					23,
+					23,
+					23,
+					25
+				],
+				"backlinks": 208,
+				"commutes": 20,
+				"revisions": 2,
+				"commands": 78,
+				"lastDomain": 4
+			},
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 0.842,
+				"emit": 0,
+				"total": 1.057,
+				"inst": 1315013,
+				"types": 141047,
+				"mem": 240
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 0.629,
+				"emit": 0,
+				"total": 0.852,
+				"inst": 914567,
+				"types": 129176,
+				"mem": 227
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.48,
+				"emit": 0,
+				"total": 0.705,
+				"inst": 649127,
+				"types": 117174,
+				"mem": 216
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.475,
+				"emit": 0,
+				"total": 0.668,
+				"inst": 643695,
+				"types": 117118,
+				"mem": 216
+			},
+			"modulesOnly": {
+				"ok": true,
+				"errors": [],
+				"check": 0.481,
+				"emit": 0,
+				"total": 0.669,
+				"inst": 643716,
+				"types": 117136,
+				"mem": 216
+			}
+		},
+		{
+			"style": "literal",
+			"form": "one",
+			"N": 100,
+			"D": 5,
+			"info": {
+				"sizes": [
+					6,
+					23,
+					23,
+					23,
+					25
+				],
+				"backlinks": 208,
+				"commutes": 20,
+				"revisions": 2,
+				"commands": 78,
+				"lastDomain": 4
+			},
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 0.708,
+				"emit": 0,
+				"total": 0.907,
+				"inst": 772945,
+				"types": 140184,
+				"mem": 241
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 0.56,
+				"emit": 0,
+				"total": 0.76,
+				"inst": 672446,
+				"types": 129865,
+				"mem": 230
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.397,
+				"emit": 0,
+				"total": 0.605,
+				"inst": 556961,
+				"types": 109426,
+				"mem": 209
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.397,
+				"emit": 0,
+				"total": 0.605,
+				"inst": 556961,
+				"types": 109426,
+				"mem": 209
+			}
+		},
+		{
+			"style": "literal",
+			"form": "modules",
+			"N": 100,
+			"D": 5,
+			"info": {
+				"sizes": [
+					6,
+					23,
+					23,
+					23,
+					25
+				],
+				"backlinks": 208,
+				"commutes": 20,
+				"revisions": 2,
+				"commands": 78,
+				"lastDomain": 4
+			},
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 0.565,
+				"emit": 0,
+				"total": 0.754,
+				"inst": 741796,
+				"types": 135366,
+				"mem": 236
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 0.479,
+				"emit": 0,
+				"total": 0.673,
+				"inst": 633101,
+				"types": 122628,
+				"mem": 221
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.398,
+				"emit": 0,
+				"total": 0.585,
+				"inst": 561217,
+				"types": 110627,
+				"mem": 210
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.401,
+				"emit": 0,
+				"total": 0.586,
+				"inst": 560809,
+				"types": 110571,
+				"mem": 210
+			},
+			"modulesOnly": {
+				"ok": true,
+				"errors": [],
+				"check": 0.406,
+				"emit": 0,
+				"total": 0.598,
+				"inst": 560825,
+				"types": 110584,
+				"mem": 210
+			}
+		},
+		{
+			"style": "classes",
+			"form": "one",
+			"N": 100,
+			"D": 5,
+			"info": {
+				"sizes": [
+					6,
+					23,
+					23,
+					23,
+					25
+				],
+				"backlinks": 208,
+				"commutes": 20,
+				"revisions": 2,
+				"commands": 78,
+				"lastDomain": 4
+			},
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 0.724,
+				"emit": 0,
+				"total": 0.921,
+				"inst": 1061483,
+				"types": 141148,
+				"mem": 241
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 0.573,
+				"emit": 0,
+				"total": 0.789,
+				"inst": 915232,
+				"types": 130502,
+				"mem": 229
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.412,
+				"emit": 0,
+				"total": 0.604,
+				"inst": 567379,
+				"types": 113482,
+				"mem": 212
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.412,
+				"emit": 0,
+				"total": 0.604,
+				"inst": 567379,
+				"types": 113482,
+				"mem": 212
+			}
+		},
+		{
+			"style": "classes",
+			"form": "modules",
+			"N": 100,
+			"D": 5,
+			"info": {
+				"sizes": [
+					6,
+					23,
+					23,
+					23,
+					25
+				],
+				"backlinks": 208,
+				"commutes": 20,
+				"revisions": 2,
+				"commands": 78,
+				"lastDomain": 4
+			},
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 0.556,
+				"emit": 0,
+				"total": 0.743,
+				"inst": 843290,
+				"types": 141892,
+				"mem": 242
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 0.465,
+				"emit": 0,
+				"total": 0.652,
+				"inst": 667094,
+				"types": 127222,
+				"mem": 226
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.425,
+				"emit": 0,
+				"total": 0.608,
+				"inst": 569082,
+				"types": 113740,
+				"mem": 213
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.401,
+				"emit": 0,
+				"total": 0.588,
+				"inst": 568770,
+				"types": 113684,
+				"mem": 213
+			},
+			"modulesOnly": {
+				"ok": true,
+				"errors": [],
+				"check": 0.395,
+				"emit": 0,
+				"total": 0.586,
+				"inst": 568791,
+				"types": 113702,
+				"mem": 213
+			}
+		},
+		{
+			"style": "chained",
+			"form": "one",
+			"N": 300,
+			"D": 10,
+			"info": {
+				"sizes": [
+					18,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					34
+				],
+				"backlinks": 617,
+				"commutes": 53,
+				"revisions": 6,
+				"commands": 232,
+				"lastDomain": 9
+			},
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 4.379,
+				"emit": 0,
+				"total": 4.578,
+				"inst": 8866557,
+				"types": 209604,
+				"mem": 346
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 1.603,
+				"emit": 0,
+				"total": 1.805,
+				"inst": 2193644,
+				"types": 175556,
+				"mem": 307
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 1.027,
+				"emit": 0,
+				"total": 1.233,
+				"inst": 1197782,
+				"types": 156346,
+				"mem": 283
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 1.027,
+				"emit": 0,
+				"total": 1.233,
+				"inst": 1197782,
+				"types": 156346,
+				"mem": 283
+			}
+		},
+		{
+			"style": "chained",
+			"form": "modules",
+			"N": 300,
+			"D": 10,
+			"info": {
+				"sizes": [
+					18,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					34
+				],
+				"backlinks": 617,
+				"commutes": 53,
+				"revisions": 6,
+				"commands": 232,
+				"lastDomain": 9
+			},
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 2.014,
+				"emit": 0,
+				"total": 2.225,
+				"inst": 5424581,
+				"types": 211463,
+				"mem": 318
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 1.023,
+				"emit": 0,
+				"total": 1.231,
+				"inst": 2145883,
+				"types": 172078,
+				"mem": 272
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.797,
+				"emit": 0,
+				"total": 1.008,
+				"inst": 1361034,
+				"types": 158914,
+				"mem": 258
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.769,
+				"emit": 0,
+				"total": 0.988,
+				"inst": 1345678,
+				"types": 158823,
+				"mem": 256
+			},
+			"modulesOnly": {
+				"ok": true,
+				"errors": [],
+				"check": 0.785,
+				"emit": 0,
+				"total": 0.982,
+				"inst": 1345719,
+				"types": 158856,
+				"mem": 256
+			}
+		},
+		{
+			"style": "literal",
+			"form": "one",
+			"N": 300,
+			"D": 10,
+			"info": {
+				"sizes": [
+					18,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					34
+				],
+				"backlinks": 617,
+				"commutes": 53,
+				"revisions": 6,
+				"commands": 232,
+				"lastDomain": 9
+			},
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 2.328,
+				"emit": 0,
+				"total": 2.553,
+				"inst": 1610621,
+				"types": 208124,
+				"mem": 320
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 0.951,
+				"emit": 0,
+				"total": 1.151,
+				"inst": 1018745,
+				"types": 173858,
+				"mem": 281
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.569,
+				"emit": 0,
+				"total": 0.77,
+				"inst": 763255,
+				"types": 134958,
+				"mem": 235
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.569,
+				"emit": 0,
+				"total": 0.77,
+				"inst": 763255,
+				"types": 134958,
+				"mem": 235
+			}
+		},
+		{
+			"style": "literal",
+			"form": "modules",
+			"N": 300,
+			"D": 10,
+			"info": {
+				"sizes": [
+					18,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					34
+				],
+				"backlinks": 617,
+				"commutes": 53,
+				"revisions": 6,
+				"commands": 232,
+				"lastDomain": 9
+			},
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 1.393,
+				"emit": 0,
+				"total": 1.641,
+				"inst": 1284198,
+				"types": 192740,
+				"mem": 301
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 0.793,
+				"emit": 0,
+				"total": 1.012,
+				"inst": 868469,
+				"types": 151092,
+				"mem": 251
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.646,
+				"emit": 0,
+				"total": 0.894,
+				"inst": 776190,
+				"types": 137923,
+				"mem": 238
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.623,
+				"emit": 0,
+				"total": 0.833,
+				"inst": 775448,
+				"types": 137832,
+				"mem": 238
+			},
+			"modulesOnly": {
+				"ok": true,
+				"errors": [],
+				"check": 0.593,
+				"emit": 0,
+				"total": 0.805,
+				"inst": 775479,
+				"types": 137855,
+				"mem": 238
+			}
+		},
+		{
+			"style": "classes",
+			"form": "one",
+			"N": 300,
+			"D": 10,
+			"info": {
+				"sizes": [
+					18,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					34
+				],
+				"backlinks": 617,
+				"commutes": 53,
+				"revisions": 6,
+				"commands": 232,
+				"lastDomain": 9
+			},
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 2.285,
+				"emit": 0,
+				"total": 2.495,
+				"inst": 4038294,
+				"types": 212667,
+				"mem": 320
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 1.274,
+				"emit": 0,
+				"total": 1.486,
+				"inst": 3036872,
+				"types": 177361,
+				"mem": 280
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.601,
+				"emit": 0,
+				"total": 0.798,
+				"inst": 796220,
+				"types": 148248,
+				"mem": 245
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.601,
+				"emit": 0,
+				"total": 0.798,
+				"inst": 796220,
+				"types": 148248,
+				"mem": 245
+			}
+		},
+		{
+			"style": "classes",
+			"form": "modules",
+			"N": 300,
+			"D": 10,
+			"info": {
+				"sizes": [
+					18,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					31,
+					34
+				],
+				"backlinks": 617,
+				"commutes": 53,
+				"revisions": 6,
+				"commands": 232,
+				"lastDomain": 9
+			},
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 1.212,
+				"emit": 0,
+				"total": 1.417,
+				"inst": 1789505,
+				"types": 214539,
+				"mem": 323
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 0.712,
+				"emit": 0,
+				"total": 0.926,
+				"inst": 933941,
+				"types": 164091,
+				"mem": 265
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.547,
+				"emit": 0,
+				"total": 0.743,
+				"inst": 802634,
+				"types": 148970,
+				"mem": 247
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.561,
+				"emit": 0,
+				"total": 0.766,
+				"inst": 802058,
+				"types": 148879,
+				"mem": 247
+			},
+			"modulesOnly": {
+				"ok": true,
+				"errors": [],
+				"check": 0.561,
+				"emit": 0,
+				"total": 0.748,
+				"inst": 802099,
+				"types": 148912,
+				"mem": 247
+			}
+		}
+	],
+	"features": [
+		{
+			"style": "chained",
+			"form": "one",
+			"feature": "leaf5",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.907,
+				"emit": 0,
+				"total": 2.096,
+				"inst": 4757594,
+				"types": 198922,
+				"mem": 328
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.603,
+				"emit": 0,
+				"total": 1.805,
+				"inst": 2193644,
+				"types": 175556,
+				"mem": 307
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 1.027,
+				"emit": 0,
+				"total": 1.233,
+				"inst": 1197782,
+				"types": 156346,
+				"mem": 283
+			}
+		},
+		{
+			"style": "chained",
+			"form": "one",
+			"feature": "relation",
+			"uses": 16,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.519,
+				"emit": 0,
+				"total": 1.717,
+				"inst": 2296863,
+				"types": 186525,
+				"mem": 316
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.603,
+				"emit": 0,
+				"total": 1.805,
+				"inst": 2193644,
+				"types": 175556,
+				"mem": 307
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 1.027,
+				"emit": 0,
+				"total": 1.233,
+				"inst": 1197782,
+				"types": 156346,
+				"mem": 283
+			}
+		},
+		{
+			"style": "chained",
+			"form": "one",
+			"feature": "pathref",
+			"uses": 7,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.509,
+				"emit": 0,
+				"total": 1.699,
+				"inst": 2265619,
+				"types": 186517,
+				"mem": 315
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.603,
+				"emit": 0,
+				"total": 1.805,
+				"inst": 2193644,
+				"types": 175556,
+				"mem": 307
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 1.027,
+				"emit": 0,
+				"total": 1.233,
+				"inst": 1197782,
+				"types": 156346,
+				"mem": 283
+			}
+		},
+		{
+			"style": "chained",
+			"form": "one",
+			"feature": "ghosts",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.51,
+				"emit": 0,
+				"total": 1.701,
+				"inst": 2255783,
+				"types": 186575,
+				"mem": 316
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.603,
+				"emit": 0,
+				"total": 1.805,
+				"inst": 2193644,
+				"types": 175556,
+				"mem": 307
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 1.027,
+				"emit": 0,
+				"total": 1.233,
+				"inst": 1197782,
+				"types": 156346,
+				"mem": 283
+			}
+		},
+		{
+			"style": "chained",
+			"form": "one",
+			"feature": "foldkit",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.897,
+				"emit": 0,
+				"total": 2.091,
+				"inst": 4523854,
+				"types": 199420,
+				"mem": 329
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.603,
+				"emit": 0,
+				"total": 1.805,
+				"inst": 2193644,
+				"types": 175556,
+				"mem": 307
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 1.027,
+				"emit": 0,
+				"total": 1.233,
+				"inst": 1197782,
+				"types": 156346,
+				"mem": 283
+			}
+		},
+		{
+			"style": "chained",
+			"form": "one",
+			"feature": "curried",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.908,
+				"emit": 0,
+				"total": 2.096,
+				"inst": 4583492,
+				"types": 199012,
+				"mem": 328
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.603,
+				"emit": 0,
+				"total": 1.805,
+				"inst": 2193644,
+				"types": 175556,
+				"mem": 307
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 1.027,
+				"emit": 0,
+				"total": 1.233,
+				"inst": 1197782,
+				"types": 156346,
+				"mem": 283
+			}
+		},
+		{
+			"style": "chained",
+			"form": "one",
+			"feature": "kit",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 2.093,
+				"emit": 0,
+				"total": 2.291,
+				"inst": 4459571,
+				"types": 199267,
+				"mem": 329
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.603,
+				"emit": 0,
+				"total": 1.805,
+				"inst": 2193644,
+				"types": 175556,
+				"mem": 307
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 1.027,
+				"emit": 0,
+				"total": 1.233,
+				"inst": 1197782,
+				"types": 156346,
+				"mem": 283
+			}
+		},
+		{
+			"style": "chained",
+			"form": "one",
+			"feature": "free",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.986,
+				"emit": 0,
+				"total": 2.197,
+				"inst": 4199244,
+				"types": 198905,
+				"mem": 328
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.603,
+				"emit": 0,
+				"total": 1.805,
+				"inst": 2193644,
+				"types": 175556,
+				"mem": 307
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 1.027,
+				"emit": 0,
+				"total": 1.233,
+				"inst": 1197782,
+				"types": 156346,
+				"mem": 283
+			}
+		},
+		{
+			"style": "chained",
+			"form": "modules",
+			"feature": "leaf5",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.415,
+				"emit": 0,
+				"total": 1.618,
+				"inst": 4442038,
+				"types": 185444,
+				"mem": 287
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.023,
+				"emit": 0,
+				"total": 1.231,
+				"inst": 2145883,
+				"types": 172078,
+				"mem": 272
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.769,
+				"emit": 0,
+				"total": 0.988,
+				"inst": 1345678,
+				"types": 158823,
+				"mem": 256
+			}
+		},
+		{
+			"style": "chained",
+			"form": "modules",
+			"feature": "relation",
+			"uses": 16,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.023,
+				"emit": 0,
+				"total": 1.223,
+				"inst": 2193743,
+				"types": 173048,
+				"mem": 273
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.023,
+				"emit": 0,
+				"total": 1.231,
+				"inst": 2145883,
+				"types": 172078,
+				"mem": 272
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.769,
+				"emit": 0,
+				"total": 0.988,
+				"inst": 1345678,
+				"types": 158823,
+				"mem": 256
+			}
+		},
+		{
+			"style": "chained",
+			"form": "modules",
+			"feature": "pathref",
+			"uses": 7,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.008,
+				"emit": 0,
+				"total": 1.202,
+				"inst": 2165199,
+				"types": 173041,
+				"mem": 273
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.023,
+				"emit": 0,
+				"total": 1.231,
+				"inst": 2145883,
+				"types": 172078,
+				"mem": 272
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.769,
+				"emit": 0,
+				"total": 0.988,
+				"inst": 1345678,
+				"types": 158823,
+				"mem": 256
+			}
+		},
+		{
+			"style": "chained",
+			"form": "modules",
+			"feature": "ghosts",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.968,
+				"emit": 0,
+				"total": 1.164,
+				"inst": 2156030,
+				"types": 173054,
+				"mem": 273
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.023,
+				"emit": 0,
+				"total": 1.231,
+				"inst": 2145883,
+				"types": 172078,
+				"mem": 272
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.769,
+				"emit": 0,
+				"total": 0.988,
+				"inst": 1345678,
+				"types": 158823,
+				"mem": 256
+			}
+		},
+		{
+			"style": "chained",
+			"form": "modules",
+			"feature": "foldkit",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.394,
+				"emit": 0,
+				"total": 1.585,
+				"inst": 4228816,
+				"types": 185689,
+				"mem": 288
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.023,
+				"emit": 0,
+				"total": 1.231,
+				"inst": 2145883,
+				"types": 172078,
+				"mem": 272
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.769,
+				"emit": 0,
+				"total": 0.988,
+				"inst": 1345678,
+				"types": 158823,
+				"mem": 256
+			}
+		},
+		{
+			"style": "chained",
+			"form": "modules",
+			"feature": "curried",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.416,
+				"emit": 0,
+				"total": 1.618,
+				"inst": 4283162,
+				"types": 185533,
+				"mem": 288
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.023,
+				"emit": 0,
+				"total": 1.231,
+				"inst": 2145883,
+				"types": 172078,
+				"mem": 272
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.769,
+				"emit": 0,
+				"total": 0.988,
+				"inst": 1345678,
+				"types": 158823,
+				"mem": 256
+			}
+		},
+		{
+			"style": "chained",
+			"form": "modules",
+			"feature": "kit",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.319,
+				"emit": 0,
+				"total": 1.52,
+				"inst": 4170041,
+				"types": 185536,
+				"mem": 288
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.023,
+				"emit": 0,
+				"total": 1.231,
+				"inst": 2145883,
+				"types": 172078,
+				"mem": 272
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.769,
+				"emit": 0,
+				"total": 0.988,
+				"inst": 1345678,
+				"types": 158823,
+				"mem": 256
+			}
+		},
+		{
+			"style": "chained",
+			"form": "modules",
+			"feature": "free",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.27,
+				"emit": 0,
+				"total": 1.471,
+				"inst": 3932502,
+				"types": 185426,
+				"mem": 288
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.023,
+				"emit": 0,
+				"total": 1.231,
+				"inst": 2145883,
+				"types": 172078,
+				"mem": 272
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.769,
+				"emit": 0,
+				"total": 0.988,
+				"inst": 1345678,
+				"types": 158823,
+				"mem": 256
+			}
+		},
+		{
+			"style": "literal",
+			"form": "one",
+			"feature": "leaf5",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.91,
+				"emit": 0,
+				"total": 1.104,
+				"inst": 1065043,
+				"types": 187226,
+				"mem": 294
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.951,
+				"emit": 0,
+				"total": 1.151,
+				"inst": 1018745,
+				"types": 173858,
+				"mem": 281
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.569,
+				"emit": 0,
+				"total": 0.77,
+				"inst": 763255,
+				"types": 134958,
+				"mem": 235
+			}
+		},
+		{
+			"style": "literal",
+			"form": "one",
+			"feature": "relation",
+			"uses": 16,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.872,
+				"emit": 0,
+				"total": 1.063,
+				"inst": 1021765,
+				"types": 174829,
+				"mem": 282
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.951,
+				"emit": 0,
+				"total": 1.151,
+				"inst": 1018745,
+				"types": 173858,
+				"mem": 281
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.569,
+				"emit": 0,
+				"total": 0.77,
+				"inst": 763255,
+				"types": 134958,
+				"mem": 235
+			}
+		},
+		{
+			"style": "literal",
+			"form": "one",
+			"feature": "pathref",
+			"uses": 7,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.873,
+				"emit": 0,
+				"total": 1.074,
+				"inst": 1021246,
+				"types": 174821,
+				"mem": 282
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.951,
+				"emit": 0,
+				"total": 1.151,
+				"inst": 1018745,
+				"types": 173858,
+				"mem": 281
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.569,
+				"emit": 0,
+				"total": 0.77,
+				"inst": 763255,
+				"types": 134958,
+				"mem": 235
+			}
+		},
+		{
+			"style": "literal",
+			"form": "one",
+			"feature": "ghosts",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.883,
+				"emit": 0,
+				"total": 1.077,
+				"inst": 1022351,
+				"types": 174843,
+				"mem": 282
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.951,
+				"emit": 0,
+				"total": 1.151,
+				"inst": 1018745,
+				"types": 173858,
+				"mem": 281
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.569,
+				"emit": 0,
+				"total": 0.77,
+				"inst": 763255,
+				"types": 134958,
+				"mem": 235
+			}
+		},
+		{
+			"style": "literal",
+			"form": "one",
+			"feature": "foldkit",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.962,
+				"emit": 0,
+				"total": 1.159,
+				"inst": 1064813,
+				"types": 187725,
+				"mem": 296
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.951,
+				"emit": 0,
+				"total": 1.151,
+				"inst": 1018745,
+				"types": 173858,
+				"mem": 281
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.569,
+				"emit": 0,
+				"total": 0.77,
+				"inst": 763255,
+				"types": 134958,
+				"mem": 235
+			}
+		},
+		{
+			"style": "literal",
+			"form": "one",
+			"feature": "curried",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.929,
+				"emit": 0,
+				"total": 1.125,
+				"inst": 1064230,
+				"types": 187317,
+				"mem": 295
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.951,
+				"emit": 0,
+				"total": 1.151,
+				"inst": 1018745,
+				"types": 173858,
+				"mem": 281
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.569,
+				"emit": 0,
+				"total": 0.77,
+				"inst": 763255,
+				"types": 134958,
+				"mem": 235
+			}
+		},
+		{
+			"style": "literal",
+			"form": "one",
+			"feature": "kit",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.981,
+				"emit": 0,
+				"total": 1.171,
+				"inst": 1063209,
+				"types": 187572,
+				"mem": 296
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.951,
+				"emit": 0,
+				"total": 1.151,
+				"inst": 1018745,
+				"types": 173858,
+				"mem": 281
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.569,
+				"emit": 0,
+				"total": 0.77,
+				"inst": 763255,
+				"types": 134958,
+				"mem": 235
+			}
+		},
+		{
+			"style": "literal",
+			"form": "one",
+			"feature": "free",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.959,
+				"emit": 0,
+				"total": 1.149,
+				"inst": 1062201,
+				"types": 187210,
+				"mem": 295
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.951,
+				"emit": 0,
+				"total": 1.151,
+				"inst": 1018745,
+				"types": 173858,
+				"mem": 281
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.569,
+				"emit": 0,
+				"total": 0.77,
+				"inst": 763255,
+				"types": 134958,
+				"mem": 235
+			}
+		},
+		{
+			"style": "literal",
+			"form": "modules",
+			"feature": "leaf5",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.705,
+				"emit": 0,
+				"total": 0.894,
+				"inst": 964961,
+				"types": 164463,
+				"mem": 267
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.793,
+				"emit": 0,
+				"total": 1.012,
+				"inst": 868469,
+				"types": 151092,
+				"mem": 251
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.623,
+				"emit": 0,
+				"total": 0.833,
+				"inst": 775448,
+				"types": 137832,
+				"mem": 238
+			}
+		},
+		{
+			"style": "literal",
+			"form": "modules",
+			"feature": "relation",
+			"uses": 16,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.642,
+				"emit": 0,
+				"total": 0.832,
+				"inst": 872489,
+				"types": 152062,
+				"mem": 252
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.793,
+				"emit": 0,
+				"total": 1.012,
+				"inst": 868469,
+				"types": 151092,
+				"mem": 251
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.623,
+				"emit": 0,
+				"total": 0.833,
+				"inst": 775448,
+				"types": 137832,
+				"mem": 238
+			}
+		},
+		{
+			"style": "literal",
+			"form": "modules",
+			"feature": "pathref",
+			"uses": 7,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.661,
+				"emit": 0,
+				"total": 0.849,
+				"inst": 871345,
+				"types": 152055,
+				"mem": 252
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.793,
+				"emit": 0,
+				"total": 1.012,
+				"inst": 868469,
+				"types": 151092,
+				"mem": 251
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.623,
+				"emit": 0,
+				"total": 0.833,
+				"inst": 775448,
+				"types": 137832,
+				"mem": 238
+			}
+		},
+		{
+			"style": "literal",
+			"form": "modules",
+			"feature": "ghosts",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.647,
+				"emit": 0,
+				"total": 0.833,
+				"inst": 872059,
+				"types": 152078,
+				"mem": 252
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.793,
+				"emit": 0,
+				"total": 1.012,
+				"inst": 868469,
+				"types": 151092,
+				"mem": 251
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.623,
+				"emit": 0,
+				"total": 0.833,
+				"inst": 775448,
+				"types": 137832,
+				"mem": 238
+			}
+		},
+		{
+			"style": "literal",
+			"form": "modules",
+			"feature": "foldkit",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.72,
+				"emit": 0,
+				"total": 0.91,
+				"inst": 959979,
+				"types": 164708,
+				"mem": 268
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.793,
+				"emit": 0,
+				"total": 1.012,
+				"inst": 868469,
+				"types": 151092,
+				"mem": 251
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.623,
+				"emit": 0,
+				"total": 0.833,
+				"inst": 775448,
+				"types": 137832,
+				"mem": 238
+			}
+		},
+		{
+			"style": "literal",
+			"form": "modules",
+			"feature": "curried",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.733,
+				"emit": 0,
+				"total": 0.931,
+				"inst": 960621,
+				"types": 164552,
+				"mem": 268
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.793,
+				"emit": 0,
+				"total": 1.012,
+				"inst": 868469,
+				"types": 151092,
+				"mem": 251
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.623,
+				"emit": 0,
+				"total": 0.833,
+				"inst": 775448,
+				"types": 137832,
+				"mem": 238
+			}
+		},
+		{
+			"style": "literal",
+			"form": "modules",
+			"feature": "kit",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.752,
+				"emit": 0,
+				"total": 0.946,
+				"inst": 957100,
+				"types": 164555,
+				"mem": 268
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.793,
+				"emit": 0,
+				"total": 1.012,
+				"inst": 868469,
+				"types": 151092,
+				"mem": 251
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.623,
+				"emit": 0,
+				"total": 0.833,
+				"inst": 775448,
+				"types": 137832,
+				"mem": 238
+			}
+		},
+		{
+			"style": "literal",
+			"form": "modules",
+			"feature": "free",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.789,
+				"emit": 0,
+				"total": 0.982,
+				"inst": 950817,
+				"types": 164445,
+				"mem": 268
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.793,
+				"emit": 0,
+				"total": 1.012,
+				"inst": 868469,
+				"types": 151092,
+				"mem": 251
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.623,
+				"emit": 0,
+				"total": 0.833,
+				"inst": 775448,
+				"types": 137832,
+				"mem": 238
+			}
+		},
+		{
+			"style": "classes",
+			"form": "one",
+			"feature": "leaf5",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.181,
+				"emit": 0,
+				"total": 1.38,
+				"inst": 3166128,
+				"types": 191287,
+				"mem": 294
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.274,
+				"emit": 0,
+				"total": 1.486,
+				"inst": 3036872,
+				"types": 177361,
+				"mem": 280
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.601,
+				"emit": 0,
+				"total": 0.798,
+				"inst": 796220,
+				"types": 148248,
+				"mem": 245
+			}
+		},
+		{
+			"style": "classes",
+			"form": "one",
+			"feature": "relation",
+			"uses": 16,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.144,
+				"emit": 0,
+				"total": 1.333,
+				"inst": 3098462,
+				"types": 178332,
+				"mem": 281
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.274,
+				"emit": 0,
+				"total": 1.486,
+				"inst": 3036872,
+				"types": 177361,
+				"mem": 280
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.601,
+				"emit": 0,
+				"total": 0.798,
+				"inst": 796220,
+				"types": 148248,
+				"mem": 245
+			}
+		},
+		{
+			"style": "classes",
+			"form": "one",
+			"feature": "pathref",
+			"uses": 7,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.146,
+				"emit": 0,
+				"total": 1.346,
+				"inst": 3113163,
+				"types": 178324,
+				"mem": 281
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.274,
+				"emit": 0,
+				"total": 1.486,
+				"inst": 3036872,
+				"types": 177361,
+				"mem": 280
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.601,
+				"emit": 0,
+				"total": 0.798,
+				"inst": 796220,
+				"types": 148248,
+				"mem": 245
+			}
+		},
+		{
+			"style": "classes",
+			"form": "one",
+			"feature": "ghosts",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.136,
+				"emit": 0,
+				"total": 1.327,
+				"inst": 3158054,
+				"types": 178406,
+				"mem": 281
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.274,
+				"emit": 0,
+				"total": 1.486,
+				"inst": 3036872,
+				"types": 177361,
+				"mem": 280
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.601,
+				"emit": 0,
+				"total": 0.798,
+				"inst": 796220,
+				"types": 148248,
+				"mem": 245
+			}
+		},
+		{
+			"style": "classes",
+			"form": "one",
+			"feature": "foldkit",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.203,
+				"emit": 0,
+				"total": 1.404,
+				"inst": 3196829,
+				"types": 191786,
+				"mem": 295
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.274,
+				"emit": 0,
+				"total": 1.486,
+				"inst": 3036872,
+				"types": 177361,
+				"mem": 280
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.601,
+				"emit": 0,
+				"total": 0.798,
+				"inst": 796220,
+				"types": 148248,
+				"mem": 245
+			}
+		},
+		{
+			"style": "classes",
+			"form": "one",
+			"feature": "curried",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.187,
+				"emit": 0,
+				"total": 1.379,
+				"inst": 3151135,
+				"types": 190756,
+				"mem": 294
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.274,
+				"emit": 0,
+				"total": 1.486,
+				"inst": 3036872,
+				"types": 177361,
+				"mem": 280
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.601,
+				"emit": 0,
+				"total": 0.798,
+				"inst": 796220,
+				"types": 148248,
+				"mem": 245
+			}
+		},
+		{
+			"style": "classes",
+			"form": "one",
+			"feature": "kit",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.209,
+				"emit": 0,
+				"total": 1.409,
+				"inst": 3195942,
+				"types": 191633,
+				"mem": 295
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.274,
+				"emit": 0,
+				"total": 1.486,
+				"inst": 3036872,
+				"types": 177361,
+				"mem": 280
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.601,
+				"emit": 0,
+				"total": 0.798,
+				"inst": 796220,
+				"types": 148248,
+				"mem": 245
+			}
+		},
+		{
+			"style": "classes",
+			"form": "one",
+			"feature": "free",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 1.185,
+				"emit": 0,
+				"total": 1.377,
+				"inst": 3222500,
+				"types": 191271,
+				"mem": 294
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 1.274,
+				"emit": 0,
+				"total": 1.486,
+				"inst": 3036872,
+				"types": 177361,
+				"mem": 280
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.601,
+				"emit": 0,
+				"total": 0.798,
+				"inst": 796220,
+				"types": 148248,
+				"mem": 245
+			}
+		},
+		{
+			"style": "classes",
+			"form": "modules",
+			"feature": "leaf5",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.691,
+				"emit": 0,
+				"total": 0.888,
+				"inst": 989699,
+				"types": 178016,
+				"mem": 281
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.712,
+				"emit": 0,
+				"total": 0.926,
+				"inst": 933941,
+				"types": 164091,
+				"mem": 265
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.561,
+				"emit": 0,
+				"total": 0.766,
+				"inst": 802058,
+				"types": 148879,
+				"mem": 247
+			}
+		},
+		{
+			"style": "classes",
+			"form": "modules",
+			"feature": "relation",
+			"uses": 16,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.627,
+				"emit": 0,
+				"total": 0.841,
+				"inst": 943799,
+				"types": 165061,
+				"mem": 267
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.712,
+				"emit": 0,
+				"total": 0.926,
+				"inst": 933941,
+				"types": 164091,
+				"mem": 265
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.561,
+				"emit": 0,
+				"total": 0.766,
+				"inst": 802058,
+				"types": 148879,
+				"mem": 247
+			}
+		},
+		{
+			"style": "classes",
+			"form": "modules",
+			"feature": "pathref",
+			"uses": 7,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.637,
+				"emit": 0,
+				"total": 0.831,
+				"inst": 945140,
+				"types": 165054,
+				"mem": 267
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.712,
+				"emit": 0,
+				"total": 0.926,
+				"inst": 933941,
+				"types": 164091,
+				"mem": 265
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.561,
+				"emit": 0,
+				"total": 0.766,
+				"inst": 802058,
+				"types": 148879,
+				"mem": 247
+			}
+		},
+		{
+			"style": "classes",
+			"form": "modules",
+			"feature": "ghosts",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.642,
+				"emit": 0,
+				"total": 0.835,
+				"inst": 951233,
+				"types": 165071,
+				"mem": 267
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.712,
+				"emit": 0,
+				"total": 0.926,
+				"inst": 933941,
+				"types": 164091,
+				"mem": 265
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.561,
+				"emit": 0,
+				"total": 0.766,
+				"inst": 802058,
+				"types": 148879,
+				"mem": 247
+			}
+		},
+		{
+			"style": "classes",
+			"form": "modules",
+			"feature": "foldkit",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.67,
+				"emit": 0,
+				"total": 0.867,
+				"inst": 992736,
+				"types": 178261,
+				"mem": 281
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.712,
+				"emit": 0,
+				"total": 0.926,
+				"inst": 933941,
+				"types": 164091,
+				"mem": 265
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.561,
+				"emit": 0,
+				"total": 0.766,
+				"inst": 802058,
+				"types": 148879,
+				"mem": 247
+			}
+		},
+		{
+			"style": "classes",
+			"form": "modules",
+			"feature": "curried",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.668,
+				"emit": 0,
+				"total": 0.862,
+				"inst": 981682,
+				"types": 177483,
+				"mem": 281
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.712,
+				"emit": 0,
+				"total": 0.926,
+				"inst": 933941,
+				"types": 164091,
+				"mem": 265
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.561,
+				"emit": 0,
+				"total": 0.766,
+				"inst": 802058,
+				"types": 148879,
+				"mem": 247
+			}
+		},
+		{
+			"style": "classes",
+			"form": "modules",
+			"feature": "kit",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.683,
+				"emit": 0,
+				"total": 0.874,
+				"inst": 991849,
+				"types": 178108,
+				"mem": 281
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.712,
+				"emit": 0,
+				"total": 0.926,
+				"inst": 933941,
+				"types": 164091,
+				"mem": 265
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.561,
+				"emit": 0,
+				"total": 0.766,
+				"inst": 802058,
+				"types": 148879,
+				"mem": 247
+			}
+		},
+		{
+			"style": "classes",
+			"form": "modules",
+			"feature": "free",
+			"uses": 26,
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.687,
+				"emit": 0,
+				"total": 0.879,
+				"inst": 994467,
+				"types": 177998,
+				"mem": 281
+			},
+			"base": {
+				"ok": true,
+				"errors": [],
+				"check": 0.712,
+				"emit": 0,
+				"total": 0.926,
+				"inst": 933941,
+				"types": 164091,
+				"mem": 265
+			},
+			"eventsLast": {
+				"ok": true,
+				"errors": [],
+				"check": 0.561,
+				"emit": 0,
+				"total": 0.766,
+				"inst": 802058,
+				"types": 148879,
+				"mem": 247
+			}
+		}
+	],
+	"emit": [
+		{
+			"style": "chained",
+			"form": "one",
+			"what": "registry",
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.946,
+				"emit": 0.065,
+				"total": 1.209,
+				"inst": 1199783,
+				"types": 156684,
+				"mem": 289
+			},
+			"bytes": 285221
+		},
+		{
+			"style": "chained",
+			"form": "modules",
+			"what": "one module",
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.746,
+				"emit": 0.243,
+				"total": 1.184,
+				"inst": 1346248,
+				"types": 158906,
+				"mem": 295
+			},
+			"bytes": 508667
+		},
+		{
+			"style": "chained",
+			"form": "modules",
+			"what": "merged",
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.714,
+				"emit": 0.311,
+				"total": 1.217,
+				"inst": 1361604,
+				"types": 158997,
+				"mem": 300
+			},
+			"bytes": 406742
+		},
+		{
+			"style": "literal",
+			"form": "one",
+			"what": "registry",
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.541,
+				"emit": 0.042,
+				"total": 0.77,
+				"inst": 763519,
+				"types": 135041,
+				"mem": 238
+			},
+			"bytes": 168804
+		},
+		{
+			"style": "literal",
+			"form": "modules",
+			"what": "one module",
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.532,
+				"emit": 0.171,
+				"total": 0.889,
+				"inst": 775712,
+				"types": 137915,
+				"mem": 261
+			},
+			"bytes": 300267
+		},
+		{
+			"style": "literal",
+			"form": "modules",
+			"what": "merged",
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.535,
+				"emit": 0.226,
+				"total": 0.951,
+				"inst": 776454,
+				"types": 138006,
+				"mem": 263
+			},
+			"bytes": 228225
+		},
+		{
+			"style": "classes",
+			"form": "one",
+			"what": "registry",
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.529,
+				"emit": 0.062,
+				"total": 0.774,
+				"inst": 796484,
+				"types": 148331,
+				"mem": 250
+			},
+			"bytes": 1240
+		},
+		{
+			"style": "classes",
+			"form": "modules",
+			"what": "one module",
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.545,
+				"emit": 0.08,
+				"total": 0.817,
+				"inst": 802322,
+				"types": 148962,
+				"mem": 252
+			},
+			"bytes": 2401
+		},
+		{
+			"style": "classes",
+			"form": "modules",
+			"what": "merged",
+			"m": {
+				"ok": true,
+				"errors": [],
+				"check": 0.54,
+				"emit": 0.077,
+				"total": 0.81,
+				"inst": 802898,
+				"types": 149053,
+				"mem": 252
+			},
+			"bytes": 1929
+		}
+	],
+	"extras": [
+		{
+			"what": "norev",
+			"style": "chained",
+			"form": "one",
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 4.55,
+				"emit": 0,
+				"total": 4.753,
+				"inst": 8639516,
+				"types": 207655,
+				"mem": 345
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 1.858,
+				"emit": 0,
+				"total": 2.071,
+				"inst": 2126571,
+				"types": 173605,
+				"mem": 306
+			},
+			"base": {
+				"style": "chained",
+				"form": "one",
+				"N": 300,
+				"D": 10,
+				"info": {
+					"sizes": [
+						18,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						34
+					],
+					"backlinks": 617,
+					"commutes": 53,
+					"revisions": 6,
+					"commands": 232,
+					"lastDomain": 9
+				},
+				"whole": {
+					"ok": true,
+					"errors": [],
+					"check": 4.379,
+					"emit": 0,
+					"total": 4.578,
+					"inst": 8866557,
+					"types": 209604,
+					"mem": 346
+				},
+				"domain": {
+					"ok": true,
+					"errors": [],
+					"check": 1.603,
+					"emit": 0,
+					"total": 1.805,
+					"inst": 2193644,
+					"types": 175556,
+					"mem": 307
+				},
+				"events": {
+					"ok": true,
+					"errors": [],
+					"check": 1.027,
+					"emit": 0,
+					"total": 1.233,
+					"inst": 1197782,
+					"types": 156346,
+					"mem": 283
+				},
+				"eventsLast": {
+					"ok": true,
+					"errors": [],
+					"check": 1.027,
+					"emit": 0,
+					"total": 1.233,
+					"inst": 1197782,
+					"types": 156346,
+					"mem": 283
+				}
+			}
+		},
+		{
+			"what": "norev",
+			"style": "chained",
+			"form": "modules",
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 1.864,
+				"emit": 0,
+				"total": 2.057,
+				"inst": 5304758,
+				"types": 210329,
+				"mem": 320
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 0.945,
+				"emit": 0,
+				"total": 1.139,
+				"inst": 2099106,
+				"types": 170972,
+				"mem": 270
+			},
+			"base": {
+				"style": "chained",
+				"form": "modules",
+				"N": 300,
+				"D": 10,
+				"info": {
+					"sizes": [
+						18,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						34
+					],
+					"backlinks": 617,
+					"commutes": 53,
+					"revisions": 6,
+					"commands": 232,
+					"lastDomain": 9
+				},
+				"whole": {
+					"ok": true,
+					"errors": [],
+					"check": 2.014,
+					"emit": 0,
+					"total": 2.225,
+					"inst": 5424581,
+					"types": 211463,
+					"mem": 318
+				},
+				"domain": {
+					"ok": true,
+					"errors": [],
+					"check": 1.023,
+					"emit": 0,
+					"total": 1.231,
+					"inst": 2145883,
+					"types": 172078,
+					"mem": 272
+				},
+				"events": {
+					"ok": true,
+					"errors": [],
+					"check": 0.797,
+					"emit": 0,
+					"total": 1.008,
+					"inst": 1361034,
+					"types": 158914,
+					"mem": 258
+				},
+				"eventsLast": {
+					"ok": true,
+					"errors": [],
+					"check": 0.769,
+					"emit": 0,
+					"total": 0.988,
+					"inst": 1345678,
+					"types": 158823,
+					"mem": 256
+				},
+				"modulesOnly": {
+					"ok": true,
+					"errors": [],
+					"check": 0.785,
+					"emit": 0,
+					"total": 0.982,
+					"inst": 1345719,
+					"types": 158856,
+					"mem": 256
+				}
+			}
+		},
+		{
+			"what": "norev",
+			"style": "literal",
+			"form": "one",
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 2.1,
+				"emit": 0,
+				"total": 2.3,
+				"inst": 1631294,
+				"types": 212074,
+				"mem": 330
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 1.03,
+				"emit": 0,
+				"total": 1.228,
+				"inst": 1039460,
+				"types": 177806,
+				"mem": 289
+			},
+			"base": {
+				"style": "literal",
+				"form": "one",
+				"N": 300,
+				"D": 10,
+				"info": {
+					"sizes": [
+						18,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						34
+					],
+					"backlinks": 617,
+					"commutes": 53,
+					"revisions": 6,
+					"commands": 232,
+					"lastDomain": 9
+				},
+				"whole": {
+					"ok": true,
+					"errors": [],
+					"check": 2.328,
+					"emit": 0,
+					"total": 2.553,
+					"inst": 1610621,
+					"types": 208124,
+					"mem": 320
+				},
+				"domain": {
+					"ok": true,
+					"errors": [],
+					"check": 0.951,
+					"emit": 0,
+					"total": 1.151,
+					"inst": 1018745,
+					"types": 173858,
+					"mem": 281
+				},
+				"events": {
+					"ok": true,
+					"errors": [],
+					"check": 0.569,
+					"emit": 0,
+					"total": 0.77,
+					"inst": 763255,
+					"types": 134958,
+					"mem": 235
+				},
+				"eventsLast": {
+					"ok": true,
+					"errors": [],
+					"check": 0.569,
+					"emit": 0,
+					"total": 0.77,
+					"inst": 763255,
+					"types": 134958,
+					"mem": 235
+				}
+			}
+		},
+		{
+			"what": "norev",
+			"style": "literal",
+			"form": "modules",
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 1.239,
+				"emit": 0,
+				"total": 1.454,
+				"inst": 1276283,
+				"types": 191745,
+				"mem": 300
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 0.684,
+				"emit": 0,
+				"total": 0.878,
+				"inst": 860835,
+				"types": 150133,
+				"mem": 250
+			},
+			"base": {
+				"style": "literal",
+				"form": "modules",
+				"N": 300,
+				"D": 10,
+				"info": {
+					"sizes": [
+						18,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						34
+					],
+					"backlinks": 617,
+					"commutes": 53,
+					"revisions": 6,
+					"commands": 232,
+					"lastDomain": 9
+				},
+				"whole": {
+					"ok": true,
+					"errors": [],
+					"check": 1.393,
+					"emit": 0,
+					"total": 1.641,
+					"inst": 1284198,
+					"types": 192740,
+					"mem": 301
+				},
+				"domain": {
+					"ok": true,
+					"errors": [],
+					"check": 0.793,
+					"emit": 0,
+					"total": 1.012,
+					"inst": 868469,
+					"types": 151092,
+					"mem": 251
+				},
+				"events": {
+					"ok": true,
+					"errors": [],
+					"check": 0.646,
+					"emit": 0,
+					"total": 0.894,
+					"inst": 776190,
+					"types": 137923,
+					"mem": 238
+				},
+				"eventsLast": {
+					"ok": true,
+					"errors": [],
+					"check": 0.623,
+					"emit": 0,
+					"total": 0.833,
+					"inst": 775448,
+					"types": 137832,
+					"mem": 238
+				},
+				"modulesOnly": {
+					"ok": true,
+					"errors": [],
+					"check": 0.593,
+					"emit": 0,
+					"total": 0.805,
+					"inst": 775479,
+					"types": 137855,
+					"mem": 238
+				}
+			}
+		},
+		{
+			"what": "norev",
+			"style": "classes",
+			"form": "one",
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 1.962,
+				"emit": 0,
+				"total": 2.159,
+				"inst": 4027532,
+				"types": 211129,
+				"mem": 319
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 1.12,
+				"emit": 0,
+				"total": 1.312,
+				"inst": 3025950,
+				"types": 175813,
+				"mem": 279
+			},
+			"base": {
+				"style": "classes",
+				"form": "one",
+				"N": 300,
+				"D": 10,
+				"info": {
+					"sizes": [
+						18,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						34
+					],
+					"backlinks": 617,
+					"commutes": 53,
+					"revisions": 6,
+					"commands": 232,
+					"lastDomain": 9
+				},
+				"whole": {
+					"ok": true,
+					"errors": [],
+					"check": 2.285,
+					"emit": 0,
+					"total": 2.495,
+					"inst": 4038294,
+					"types": 212667,
+					"mem": 320
+				},
+				"domain": {
+					"ok": true,
+					"errors": [],
+					"check": 1.274,
+					"emit": 0,
+					"total": 1.486,
+					"inst": 3036872,
+					"types": 177361,
+					"mem": 280
+				},
+				"events": {
+					"ok": true,
+					"errors": [],
+					"check": 0.601,
+					"emit": 0,
+					"total": 0.798,
+					"inst": 796220,
+					"types": 148248,
+					"mem": 245
+				},
+				"eventsLast": {
+					"ok": true,
+					"errors": [],
+					"check": 0.601,
+					"emit": 0,
+					"total": 0.798,
+					"inst": 796220,
+					"types": 148248,
+					"mem": 245
+				}
+			}
+		},
+		{
+			"what": "norev",
+			"style": "classes",
+			"form": "modules",
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 1.045,
+				"emit": 0,
+				"total": 1.244,
+				"inst": 1778763,
+				"types": 212995,
+				"mem": 321
+			},
+			"domain": {
+				"ok": true,
+				"errors": [],
+				"check": 0.623,
+				"emit": 0,
+				"total": 0.812,
+				"inst": 923102,
+				"types": 162516,
+				"mem": 263
+			},
+			"base": {
+				"style": "classes",
+				"form": "modules",
+				"N": 300,
+				"D": 10,
+				"info": {
+					"sizes": [
+						18,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						34
+					],
+					"backlinks": 617,
+					"commutes": 53,
+					"revisions": 6,
+					"commands": 232,
+					"lastDomain": 9
+				},
+				"whole": {
+					"ok": true,
+					"errors": [],
+					"check": 1.212,
+					"emit": 0,
+					"total": 1.417,
+					"inst": 1789505,
+					"types": 214539,
+					"mem": 323
+				},
+				"domain": {
+					"ok": true,
+					"errors": [],
+					"check": 0.712,
+					"emit": 0,
+					"total": 0.926,
+					"inst": 933941,
+					"types": 164091,
+					"mem": 265
+				},
+				"events": {
+					"ok": true,
+					"errors": [],
+					"check": 0.547,
+					"emit": 0,
+					"total": 0.743,
+					"inst": 802634,
+					"types": 148970,
+					"mem": 247
+				},
+				"eventsLast": {
+					"ok": true,
+					"errors": [],
+					"check": 0.561,
+					"emit": 0,
+					"total": 0.766,
+					"inst": 802058,
+					"types": 148879,
+					"mem": 247
+				},
+				"modulesOnly": {
+					"ok": true,
+					"errors": [],
+					"check": 0.561,
+					"emit": 0,
+					"total": 0.748,
+					"inst": 802099,
+					"types": 148912,
+					"mem": 247
+				}
+			}
+		},
+		{
+			"what": "seam",
+			"style": "chained",
+			"form": "one",
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 3.94,
+				"emit": 0,
+				"total": 4.141,
+				"inst": 9078501,
+				"types": 210853,
+				"mem": 347
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.955,
+				"emit": 0,
+				"total": 1.144,
+				"inst": 1222054,
+				"types": 157436,
+				"mem": 284
+			},
+			"base": {
+				"style": "chained",
+				"form": "one",
+				"N": 300,
+				"D": 10,
+				"info": {
+					"sizes": [
+						18,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						34
+					],
+					"backlinks": 617,
+					"commutes": 53,
+					"revisions": 6,
+					"commands": 232,
+					"lastDomain": 9
+				},
+				"whole": {
+					"ok": true,
+					"errors": [],
+					"check": 4.379,
+					"emit": 0,
+					"total": 4.578,
+					"inst": 8866557,
+					"types": 209604,
+					"mem": 346
+				},
+				"domain": {
+					"ok": true,
+					"errors": [],
+					"check": 1.603,
+					"emit": 0,
+					"total": 1.805,
+					"inst": 2193644,
+					"types": 175556,
+					"mem": 307
+				},
+				"events": {
+					"ok": true,
+					"errors": [],
+					"check": 1.027,
+					"emit": 0,
+					"total": 1.233,
+					"inst": 1197782,
+					"types": 156346,
+					"mem": 283
+				},
+				"eventsLast": {
+					"ok": true,
+					"errors": [],
+					"check": 1.027,
+					"emit": 0,
+					"total": 1.233,
+					"inst": 1197782,
+					"types": 156346,
+					"mem": 283
+				}
+			}
+		},
+		{
+			"what": "seam",
+			"style": "chained",
+			"form": "modules",
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 1.922,
+				"emit": 0,
+				"total": 2.122,
+				"inst": 5469426,
+				"types": 213456,
+				"mem": 321
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.717,
+				"emit": 0,
+				"total": 0.911,
+				"inst": 1405872,
+				"types": 160934,
+				"mem": 260
+			},
+			"base": {
+				"style": "chained",
+				"form": "modules",
+				"N": 300,
+				"D": 10,
+				"info": {
+					"sizes": [
+						18,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						34
+					],
+					"backlinks": 617,
+					"commutes": 53,
+					"revisions": 6,
+					"commands": 232,
+					"lastDomain": 9
+				},
+				"whole": {
+					"ok": true,
+					"errors": [],
+					"check": 2.014,
+					"emit": 0,
+					"total": 2.225,
+					"inst": 5424581,
+					"types": 211463,
+					"mem": 318
+				},
+				"domain": {
+					"ok": true,
+					"errors": [],
+					"check": 1.023,
+					"emit": 0,
+					"total": 1.231,
+					"inst": 2145883,
+					"types": 172078,
+					"mem": 272
+				},
+				"events": {
+					"ok": true,
+					"errors": [],
+					"check": 0.797,
+					"emit": 0,
+					"total": 1.008,
+					"inst": 1361034,
+					"types": 158914,
+					"mem": 258
+				},
+				"eventsLast": {
+					"ok": true,
+					"errors": [],
+					"check": 0.769,
+					"emit": 0,
+					"total": 0.988,
+					"inst": 1345678,
+					"types": 158823,
+					"mem": 256
+				},
+				"modulesOnly": {
+					"ok": true,
+					"errors": [],
+					"check": 0.785,
+					"emit": 0,
+					"total": 0.982,
+					"inst": 1345719,
+					"types": 158856,
+					"mem": 256
+				}
+			}
+		},
+		{
+			"what": "seam",
+			"style": "literal",
+			"form": "one",
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 1.975,
+				"emit": 0,
+				"total": 2.174,
+				"inst": 1624365,
+				"types": 209485,
+				"mem": 321
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.539,
+				"emit": 0,
+				"total": 0.731,
+				"inst": 766455,
+				"types": 135648,
+				"mem": 235
+			},
+			"base": {
+				"style": "literal",
+				"form": "one",
+				"N": 300,
+				"D": 10,
+				"info": {
+					"sizes": [
+						18,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						34
+					],
+					"backlinks": 617,
+					"commutes": 53,
+					"revisions": 6,
+					"commands": 232,
+					"lastDomain": 9
+				},
+				"whole": {
+					"ok": true,
+					"errors": [],
+					"check": 2.328,
+					"emit": 0,
+					"total": 2.553,
+					"inst": 1610621,
+					"types": 208124,
+					"mem": 320
+				},
+				"domain": {
+					"ok": true,
+					"errors": [],
+					"check": 0.951,
+					"emit": 0,
+					"total": 1.151,
+					"inst": 1018745,
+					"types": 173858,
+					"mem": 281
+				},
+				"events": {
+					"ok": true,
+					"errors": [],
+					"check": 0.569,
+					"emit": 0,
+					"total": 0.77,
+					"inst": 763255,
+					"types": 134958,
+					"mem": 235
+				},
+				"eventsLast": {
+					"ok": true,
+					"errors": [],
+					"check": 0.569,
+					"emit": 0,
+					"total": 0.77,
+					"inst": 763255,
+					"types": 134958,
+					"mem": 235
+				}
+			}
+		},
+		{
+			"what": "seam",
+			"style": "literal",
+			"form": "modules",
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 1.153,
+				"emit": 0,
+				"total": 1.349,
+				"inst": 1290731,
+				"types": 194069,
+				"mem": 303
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.539,
+				"emit": 0,
+				"total": 0.738,
+				"inst": 782721,
+				"types": 139273,
+				"mem": 240
+			},
+			"base": {
+				"style": "literal",
+				"form": "modules",
+				"N": 300,
+				"D": 10,
+				"info": {
+					"sizes": [
+						18,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						34
+					],
+					"backlinks": 617,
+					"commutes": 53,
+					"revisions": 6,
+					"commands": 232,
+					"lastDomain": 9
+				},
+				"whole": {
+					"ok": true,
+					"errors": [],
+					"check": 1.393,
+					"emit": 0,
+					"total": 1.641,
+					"inst": 1284198,
+					"types": 192740,
+					"mem": 301
+				},
+				"domain": {
+					"ok": true,
+					"errors": [],
+					"check": 0.793,
+					"emit": 0,
+					"total": 1.012,
+					"inst": 868469,
+					"types": 151092,
+					"mem": 251
+				},
+				"events": {
+					"ok": true,
+					"errors": [],
+					"check": 0.646,
+					"emit": 0,
+					"total": 0.894,
+					"inst": 776190,
+					"types": 137923,
+					"mem": 238
+				},
+				"eventsLast": {
+					"ok": true,
+					"errors": [],
+					"check": 0.623,
+					"emit": 0,
+					"total": 0.833,
+					"inst": 775448,
+					"types": 137832,
+					"mem": 238
+				},
+				"modulesOnly": {
+					"ok": true,
+					"errors": [],
+					"check": 0.593,
+					"emit": 0,
+					"total": 0.805,
+					"inst": 775479,
+					"types": 137855,
+					"mem": 238
+				}
+			}
+		},
+		{
+			"what": "seam",
+			"style": "classes",
+			"form": "one",
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 1.968,
+				"emit": 0,
+				"total": 2.165,
+				"inst": 4159238,
+				"types": 213876,
+				"mem": 321
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.525,
+				"emit": 0,
+				"total": 0.716,
+				"inst": 800012,
+				"types": 149107,
+				"mem": 246
+			},
+			"base": {
+				"style": "classes",
+				"form": "one",
+				"N": 300,
+				"D": 10,
+				"info": {
+					"sizes": [
+						18,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						34
+					],
+					"backlinks": 617,
+					"commutes": 53,
+					"revisions": 6,
+					"commands": 232,
+					"lastDomain": 9
+				},
+				"whole": {
+					"ok": true,
+					"errors": [],
+					"check": 2.285,
+					"emit": 0,
+					"total": 2.495,
+					"inst": 4038294,
+					"types": 212667,
+					"mem": 320
+				},
+				"domain": {
+					"ok": true,
+					"errors": [],
+					"check": 1.274,
+					"emit": 0,
+					"total": 1.486,
+					"inst": 3036872,
+					"types": 177361,
+					"mem": 280
+				},
+				"events": {
+					"ok": true,
+					"errors": [],
+					"check": 0.601,
+					"emit": 0,
+					"total": 0.798,
+					"inst": 796220,
+					"types": 148248,
+					"mem": 245
+				},
+				"eventsLast": {
+					"ok": true,
+					"errors": [],
+					"check": 0.601,
+					"emit": 0,
+					"total": 0.798,
+					"inst": 796220,
+					"types": 148248,
+					"mem": 245
+				}
+			}
+		},
+		{
+			"what": "seam",
+			"style": "classes",
+			"form": "modules",
+			"whole": {
+				"ok": true,
+				"errors": [],
+				"check": 1.06,
+				"emit": 0,
+				"total": 1.264,
+				"inst": 1805002,
+				"types": 215715,
+				"mem": 324
+			},
+			"events": {
+				"ok": true,
+				"errors": [],
+				"check": 0.552,
+				"emit": 0,
+				"total": 0.745,
+				"inst": 809361,
+				"types": 150167,
+				"mem": 249
+			},
+			"base": {
+				"style": "classes",
+				"form": "modules",
+				"N": 300,
+				"D": 10,
+				"info": {
+					"sizes": [
+						18,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						34
+					],
+					"backlinks": 617,
+					"commutes": 53,
+					"revisions": 6,
+					"commands": 232,
+					"lastDomain": 9
+				},
+				"whole": {
+					"ok": true,
+					"errors": [],
+					"check": 1.212,
+					"emit": 0,
+					"total": 1.417,
+					"inst": 1789505,
+					"types": 214539,
+					"mem": 323
+				},
+				"domain": {
+					"ok": true,
+					"errors": [],
+					"check": 0.712,
+					"emit": 0,
+					"total": 0.926,
+					"inst": 933941,
+					"types": 164091,
+					"mem": 265
+				},
+				"events": {
+					"ok": true,
+					"errors": [],
+					"check": 0.547,
+					"emit": 0,
+					"total": 0.743,
+					"inst": 802634,
+					"types": 148970,
+					"mem": 247
+				},
+				"eventsLast": {
+					"ok": true,
+					"errors": [],
+					"check": 0.561,
+					"emit": 0,
+					"total": 0.766,
+					"inst": 802058,
+					"types": 148879,
+					"mem": 247
+				},
+				"modulesOnly": {
+					"ok": true,
+					"errors": [],
+					"check": 0.561,
+					"emit": 0,
+					"total": 0.748,
+					"inst": 802099,
+					"types": 148912,
+					"mem": 247
+				}
+			}
+		},
+		{
+			"what": "param",
+			"style": "chained",
+			"form": "modules",
+			"whole": {
+				"ok": false,
+				"errors": [
+					"bench/types/out/chained-modules-300-param/comments.ts(8,98): error TS2322: Type 'readonly [K, ...K[]]' is not assignable to type '(OptionalBacklink<Visible<{}, Cast<OrEmpty<U2I<Cast<Pick<OwnOf<M>, K>, Record<string, { tag: string; payload: SchemaNoContext; currentPayload?: Struct<Fields> | undefined; ... 4 more ...; deprecation?: DeprecationInfo<...> | undefined; }>>>>, Record<...>>>> | readonly Visible<...>[] | Visible<...>) & (string | reado...'."
+				],
+				"check": 1.936,
+				"emit": 0,
+				"total": 2.137,
+				"inst": 5451752,
+				"types": 212108,
+				"mem": 319
+			},
+			"events": {
+				"ok": false,
+				"errors": [
+					"bench/types/out/chained-modules-300-param/comments.ts(8,98): error TS2322: Type 'readonly [K, ...K[]]' is not assignable to type '(OptionalBacklink<Visible<{}, Cast<OrEmpty<U2I<Cast<Pick<OwnOf<M>, K>, Record<string, { tag: string; payload: SchemaNoContext; currentPayload?: Struct<Fields> | undefined; ... 4 more ...; deprecation?: DeprecationInfo<...> | undefined; }>>>>, Record<...>>>> | readonly Visible<...>[] | Visible<...>) & (string | reado...'."
+				],
+				"check": 0.71,
+				"emit": 0,
+				"total": 0.903,
+				"inst": 1388182,
+				"types": 159559,
+				"mem": 258
+			},
+			"comments": {
+				"ok": false,
+				"errors": [
+					"bench/types/out/chained-modules-300-param/comments.ts(8,98): error TS2322: Type 'readonly [K, ...K[]]' is not assignable to type '(OptionalBacklink<Visible<{}, Cast<OrEmpty<U2I<Cast<Pick<OwnOf<M>, K>, Record<string, { tag: string; payload: SchemaNoContext; currentPayload?: Struct<Fields> | undefined; ... 4 more ...; deprecation?: DeprecationInfo<...> | undefined; }>>>>, Record<...>>>> | readonly Visible<...>[] | Visible<...>) & (string | reado...'."
+				],
+				"check": 0.688,
+				"emit": 0,
+				"total": 0.88,
+				"inst": 1351147,
+				"types": 159388,
+				"mem": 257
+			},
+			"base": {
+				"style": "chained",
+				"form": "modules",
+				"N": 300,
+				"D": 10,
+				"info": {
+					"sizes": [
+						18,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						31,
+						34
+					],
+					"backlinks": 617,
+					"commutes": 53,
+					"revisions": 6,
+					"commands": 232,
+					"lastDomain": 9
+				},
+				"whole": {
+					"ok": true,
+					"errors": [],
+					"check": 2.014,
+					"emit": 0,
+					"total": 2.225,
+					"inst": 5424581,
+					"types": 211463,
+					"mem": 318
+				},
+				"domain": {
+					"ok": true,
+					"errors": [],
+					"check": 1.023,
+					"emit": 0,
+					"total": 1.231,
+					"inst": 2145883,
+					"types": 172078,
+					"mem": 272
+				},
+				"events": {
+					"ok": true,
+					"errors": [],
+					"check": 0.797,
+					"emit": 0,
+					"total": 1.008,
+					"inst": 1361034,
+					"types": 158914,
+					"mem": 258
+				},
+				"eventsLast": {
+					"ok": true,
+					"errors": [],
+					"check": 0.769,
+					"emit": 0,
+					"total": 0.988,
+					"inst": 1345678,
+					"types": 158823,
+					"mem": 256
+				},
+				"modulesOnly": {
+					"ok": true,
+					"errors": [],
+					"check": 0.785,
+					"emit": 0,
+					"total": 0.982,
+					"inst": 1345719,
+					"types": 158856,
+					"mem": 256
+				}
+			}
+		}
+	],
+	"probes": [
+		{
+			"style": "chained",
+			"form": "one",
+			"ok": true,
+			"errors": []
+		},
+		{
+			"style": "chained",
+			"form": "modules",
+			"ok": true,
+			"errors": []
+		},
+		{
+			"style": "literal",
+			"form": "one",
+			"ok": true,
+			"errors": []
+		},
+		{
+			"style": "literal",
+			"form": "modules",
+			"ok": true,
+			"errors": []
+		},
+		{
+			"style": "classes",
+			"form": "one",
+			"ok": true,
+			"errors": []
+		},
+		{
+			"style": "classes",
+			"form": "modules",
+			"ok": true,
+			"errors": []
+		}
+	],
+	"floor": {
+		"ok": true,
+		"errors": [],
+		"check": 0.354,
+		"emit": 0,
+		"total": 0.561,
+		"inst": 433016,
+		"types": 94114,
+		"mem": 193
+	}
+}
