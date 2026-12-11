@@ -35,8 +35,8 @@ import * as Arr from "effect/Array"
 import * as Clock from "effect/Clock"
 import * as Schema from "effect/Schema"
 
-import { seqPositionFor, sequenceBounds, sequenceStart } from "./Position.js"
-import type { QueryBounds } from "./Position.js"
+import { positionSequence, seqPositionFor, sequenceBounds, sequenceStart } from "./Position.js"
+import type { PositionFromAnotherInstance, QueryBounds } from "./Position.js"
 import { hashDdl } from "./DdlHash.js"
 import {
 	ensureMetaTable,
@@ -1252,7 +1252,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				/**
 				 * Content-addressed ids of the chain being appended, excluded from
 				 * the scan. If an earlier attempt of this same append already
-				 * landed them they sit above `atSequence`, and an identical retry
+				 * landed them they sit above `at`, and an identical retry
 				 * would otherwise conflict against its own prior work — defeating
 				 * the idempotence the content-addressed insert provides. Writes by
 				 * other actors hash differently and still conflict.
@@ -1263,9 +1263,13 @@ export const make = <Reg extends SealedEventRegistry>(
 					statement: Statement.Statement<A>
 				) => Effect.Effect<ReadonlyArray<A>, SqlError.SqlError>
 			) {
+				// The context's `at`, not its deprecated numeric view: another
+				// instance's (a restore changes the instance id) is refused, never
+				// compared, before anything is read or written.
+				const atSequence = yield* Effect.fromResult(positionSequence(context.at, instanceId))
 				yield* Effect.annotateCurrentSpan({
 					"eventstore.operation": "check_conflicts",
-					"context.at_sequence": context.atSequence,
+					"context.at_sequence": atSequence,
 				})
 
 				// Only the pinned filters: an advisory read never conflicts, and a
@@ -1284,7 +1288,7 @@ export const make = <Reg extends SealedEventRegistry>(
 								filters: pinned.value,
 								eventTags: [],
 							} as unknown as FilterExpr<SealedEventRegistry, string>),
-					{ from: context.atSequence + 1 }
+					{ from: atSequence + 1 }
 				)
 
 				const [{ count, max_seq }] = yield* run(raw<{ count: string; max_seq: string | null }>`
@@ -1300,7 +1304,7 @@ export const make = <Reg extends SealedEventRegistry>(
 
 				if (Number(count) > 0) {
 					return yield* new OptimisticLockError({
-						expectedSequence: context.atSequence,
+						expectedSequence: atSequence,
 						actualSequence: Number(max_seq),
 					})
 				}
@@ -2420,7 +2424,10 @@ export const make = <Reg extends SealedEventRegistry>(
 				): keyof Required extends never
 					? Effect.Effect<
 							AppendResult<Reg, Defined>,
-							OptimisticLockError | GraphStoreError | ChainExecutionError
+							| OptimisticLockError
+							| PositionFromAnotherInstance
+							| GraphStoreError
+							| ChainExecutionError
 						>
 					: never =>
 					Effect.gen(function* () {
@@ -2471,7 +2478,7 @@ export const make = <Reg extends SealedEventRegistry>(
 									if (!options?.validatedAgainst) return
 									// The chain's own ids are exempt — see checkConflicts.
 									yield* Effect.logDebug("Checking for optimistic lock conflicts", {
-										expectedSequence: options.validatedAgainst.atSequence,
+										at: options.validatedAgainst.at,
 									})
 									yield* checkConflicts(options.validatedAgainst, ids, lockedFirst).pipe(
 										Effect.catchTag("OptimisticLockError", (error) =>

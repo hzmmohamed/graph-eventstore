@@ -21,7 +21,7 @@ import type { ConformanceStore } from "./store.js"
  * instance issued is refused (`PositionFromAnotherInstance`), never compared.
  * Every store reads position bounds (the callers read by positions since
  * PR67); Postgres checks conflicts by `at` and refuses another instance's
- * context from T27b (PR69), SQLite from T27c (PR72).
+ * context since T27b (PR69), SQLite from T27c (PR72).
  */
 export const positionRegistry = new EventRegistry()
 	.add("Ledger", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
@@ -33,7 +33,7 @@ export const positionRegistry = new EventRegistry()
 
 type Reg = typeof positionRegistry
 
-const POSITIONS = ["T27b", "T27c"] as const
+const POSITIONS = ["T27c"] as const
 
 /** The same position as `position`, as if another store instance had issued it. */
 const fromAnotherInstance = (position: Position): Position =>
