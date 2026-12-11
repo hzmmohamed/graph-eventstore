@@ -14,26 +14,29 @@ export {
 export {
 	backlinkTagMismatch,
 	backlinkTargets,
-	ensureEmittable,
 	EventRegistry,
 	EventTagSchema,
 	ghostTagOf,
 	isOptionalBacklink,
 	isUnionBacklink,
-	type AnyTypedCommutativityRule,
-	type CommutativityRule,
 	type EmittableTag,
 	type OptionalBacklink,
 	type OptionalBacklinkKeys,
-	type PathBuilder,
-	type PathStep,
 	type RequiredBacklinkKeys,
 	type SchemaNoContext,
 	type SealedEventRegistry,
-	type TypedCommutativityRule,
 	type UnwrapBacklinkTarget,
 	type WritePayloadEncoded,
 } from "./EventRegistry.js"
+export {
+	type AnyTypedCommutativityRule,
+	type CommutativityRule,
+	type PathBuilder,
+	type PathStep,
+	type TypedCommutativityRule,
+} from "./CommutativityPath.js"
+export { ensureEmittable } from "./AppendChecks.js"
+export { eventIdSchema, liveEventNodeSchema } from "./StoreSchemas.js"
 export * as Registry from "./Registry.js"
 export {
 	backlinkMigrationsOf,

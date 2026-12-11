@@ -11,10 +11,11 @@
  */
 import { Effect, HashMap, Option, Predicate } from "effect"
 
-import { backlinkTagMismatch, backlinkTargets, isUnionBacklink } from "./EventRegistry.js"
-import { CommutativityViolationError, InvalidBacklinkTag } from "./GraphEventStoreClient.js"
+import { backlinkTagMismatch, backlinkTargets, deprecationOf, isUnionBacklink } from "./EventRegistry.js"
+import { CommutativityViolationError, DeprecatedEventEmitted, InvalidBacklinkTag } from "./GraphEventStoreClient.js"
 
-import type { CommutativityRule, PathStep, SealedEventRegistry } from "./EventRegistry.js"
+import type { CommutativityRule, PathStep } from "./CommutativityPath.js"
+import type { SealedEventRegistry } from "./EventRegistry.js"
 
 /** What rule checking needs to know about one event. */
 export interface CommutativityNode {
@@ -326,3 +327,28 @@ export const enforceBacklinkTags = <E extends { readonly _tag: string }>(
 		})
 	)
 }
+
+/**
+ * Runtime backstop for `EmittableTag`: fails with `DeprecatedEventEmitted` on
+ * the first deprecated tag. Every store's `append` runs it before writing.
+ */
+export const ensureEmittable = (
+	registry: SealedEventRegistry,
+	tags: ReadonlyArray<string>
+): Effect.Effect<void, DeprecatedEventEmitted> =>
+	Effect.forEach(
+		tags,
+		(tag) =>
+			Option.match(deprecationOf(registry, tag), {
+				onNone: () => Effect.void,
+				onSome: (deprecation) =>
+					Effect.fail(
+						new DeprecatedEventEmitted({
+							tag,
+							reason: deprecation.reason,
+							supersededBy: [...deprecation.supersededBy],
+						})
+					),
+			}),
+		{ discard: true }
+	)

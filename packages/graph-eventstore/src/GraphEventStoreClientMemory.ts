@@ -33,9 +33,10 @@ import {
 	backlinkPathEntry,
 	enforceBacklinkTags,
 	enforceCommutativity,
+	ensureEmittable,
 	presentBacklinks,
-} from "./Commutativity.js"
-import { backlinkTagMismatch, ensureEmittable } from "./EventRegistry.js"
+} from "./AppendChecks.js"
+import { backlinkTagMismatch } from "./EventRegistry.js"
 import { hashEvent, toWireBacklinks, toWireEventId } from "./EventHash.js"
 import {
 	buildEncodedEventNode,
@@ -58,7 +59,7 @@ import { ID_FORMAT_VERSION } from "./Migrations.js"
 
 import type { DraftEventChain } from "./DraftEventChain.js"
 import type { EventChain, PersistedEvent } from "./EventChain.js"
-import type { CommutativityReader } from "./Commutativity.js"
+import type { CommutativityReader } from "./AppendChecks.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { FineGrainedContext } from "./FineGrainedContext.js"
 import type {

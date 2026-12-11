@@ -59,14 +59,14 @@ import {
 	lacksMigratedKey,
 	makeBacklinkMigrator,
 } from "./BacklinkMigration.js"
-import { backlinkPathEntry, enforceCommutativity, presentBacklinks } from "./Commutativity.js"
-import { backlinkTagMismatch, ensureEmittable, EventTagSchema } from "./EventRegistry.js"
+import { backlinkPathEntry, enforceCommutativity, ensureEmittable, presentBacklinks } from "./AppendChecks.js"
+import { backlinkTagMismatch, EventTagSchema } from "./EventRegistry.js"
 import { EventIdSchema, hashEvent } from "./EventHash.js"
 import {
 	buildEncodedEventNode,
 	buildLiveEventNode as buildLiveEventNodeShared,
 } from "./LiveEventNodeBuilder.js"
-import type { CommutativityReader } from "./Commutativity.js"
+import type { CommutativityReader } from "./AppendChecks.js"
 import {
 	EventNotFoundError,
 	EventStoreSchemaPendingError,
