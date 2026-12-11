@@ -1,7 +1,8 @@
 // MD01 at run time: `Model.kit` gives definitions bound to its registry;
 // `Model.make` refuses a command or query naming a tag outside the model's
 // registry and warns (snapshot) about unbounded queries and queries beyond a
-// copy's horizon. The types are in Model.test.types.ts.
+// copy's horizon; it checks each rule statically (V06). The types are in
+// Model.test.types.ts.
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Result, Schema as S } from "effect"
 
@@ -10,6 +11,7 @@ import { EventRegistry } from "../EventRegistry.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import * as Model from "../Model.js"
 import * as Queries from "../Queries.js"
+import * as Rule from "../Rule.js"
 import { assets, assetsKit, company, shipping, shippingKit } from "./modelFixtures.js"
 
 const DeviceHolder = assetsKit.Query.make("DeviceHolder", {
@@ -79,7 +81,9 @@ describe("Model.kit (MD01)", () => {
 
 describe("Model.make (MD01)", () => {
 	it("makes a model of a registry, its commands and queries", () => {
-		const rules = [{ name: "Stored" }] as const
+		const rules = [
+			Rule.always("AReturnIsOfAnIssue", { over: DeviceHolder, forEach: "DeviceIssued", holds: () => true }),
+		] as const
 		const model = Model.make("Company", {
 			registry: company,
 			commands,
@@ -199,5 +203,69 @@ describe("Model.make (MD01)", () => {
 			  },
 			]
 		`)
+	})
+
+	it("refuses a rule whose query selects, or whose forEach names, a tag not in the registry, or whose forEach fills no parameter (V06)", () => {
+		const Pair = assetsKit.Query.make("Pair", {
+			params: S.Struct({ a: assetsKit.Id("DeviceIssued"), b: assetsKit.Id("DeviceIssued") }),
+			sources: () => assetsKit.Filter.tag("DeviceIssued"),
+			fold: (f) => f.count(),
+			bound: { events: 10 },
+		})
+		const rules = [
+			Rule.always("Returns", { over: DeviceHolder, forEach: "DeviceIssued", holds: () => true }),
+			Rule.sometimes("Returns", { over: DeviceHolder, forEach: "DeviceIssued", holds: () => true }),
+			Rule.stable("PairStable", { over: Pair, forEach: "DeviceIssued", holds: () => true }),
+			Rule.always("PairNamed", { over: Pair, forEach: "DeviceIssued", param: "c" as never, holds: () => true }),
+			Rule.always("PairBound", { over: Pair, forEach: "DeviceIssued", param: "b", holds: () => true }),
+		]
+		let error: unknown
+		try {
+			Model.make("Shipping", { registry: shipping, commands: new CommandRegistry(shipping), queries: [], rules })
+		} catch (e) {
+			error = e
+		}
+		expect(error).toBeInstanceOf(Model.ModelInvalid)
+		expect((error as Model.ModelInvalid).problems).toEqual([
+			{ _tag: "RuleSelectsUnknownTag", rule: "Returns", query: "DeviceHolder", tag: "DeviceReturned" },
+			{ _tag: "DuplicateRuleName", rule: "Returns" },
+			{ _tag: "RuleSelectsUnknownTag", rule: "Returns", query: "DeviceHolder", tag: "DeviceReturned" },
+			{
+				_tag: "RuleParamUnbound",
+				rule: "PairStable",
+				reason: 'its query "Pair" has 2 parameters: name the one forEach fills with `param`',
+			},
+			{ _tag: "RuleParamUnbound", rule: "PairNamed", reason: 'its query "Pair" has no parameter "c"' },
+		])
+		// DeviceIssued is in Shipping's registry, so only the queries' tags were refused; on Assets all of it is known.
+		const untyped = Model.make as (name: string, definition: unknown) => unknown
+		expect(() =>
+			untyped("Assets", {
+				registry: assets,
+				commands,
+				queries: [],
+				rules: [Rule.always("Packages", { over: ScanTags, forEach: "PackageRegistered" as never, holds: () => true })],
+			})
+		).toThrow(
+			'rule "Packages": its query "ScanTags" selects "PackageScanned", which is not in the registry; rule "Packages": forEach "PackageRegistered" is not in the registry'
+		)
+	})
+
+	it("warns about a rule whose query's sources could not be probed (V06)", () => {
+		const Unprobed = shippingKit.Query.make("Unprobed", {
+			params: S.Struct({}),
+			sources: (): never => {
+				throw new Error("needs a real parameter")
+			},
+			fold: (f) => f.count(),
+			bound: { events: 10 },
+		})
+		const model = Model.make("Company", {
+			registry: company,
+			commands,
+			queries: [],
+			rules: [Rule.always("Anything", { over: Unprobed, holds: () => true })],
+		})
+		expect(model.warnings.map((w) => w._tag)).toEqual(["RuleSourcesUnprobed"])
 	})
 })

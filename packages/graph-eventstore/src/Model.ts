@@ -27,7 +27,10 @@
  * `model.warnings`, never thrown) about a query with no bound (`queries.md`
  * §6; materialisation policies are 0.3) and about a query selecting a tag the
  * model marks as held only as stubs on a copy (`BeyondHorizon`, rule 1′).
- * The `rules` field is stored; V06 adds its static check.
+ * Each rule (V06) is checked statically too: its query's sources (probed as a
+ * query's are) and its `forEach` tag are in the registry, the parameter its
+ * `forEach` id fills is bound, and no rule name is listed twice. Checking a
+ * rule over histories is `laws/Rules.ts`.
  *
  * Imported as a namespace: `Model.kit(registry)`, `Model.make(name, …)`.
  *
@@ -40,6 +43,7 @@ import { leavesOf } from "./FilterLeaves.js"
 import { queryKit } from "./Query.js"
 import { probeSources } from "./QueryProbe.js"
 import * as Requirement from "./Requirement.js"
+import { bindingOf } from "./RuleParams.js"
 
 import type {
 	AnyCommandDefinition,
@@ -50,6 +54,7 @@ import type { CommandMetadata } from "./CommandBuilder.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { Query, QueryKit } from "./Query.js"
 import type { AnyQuery } from "./QueryRegistry.js"
+import type { AnyRule } from "./Rule.js"
 
 // ============================================================================
 // Kit
@@ -128,6 +133,28 @@ export type ModelProblem =
 			readonly _tag: "HorizonTagUnknown"
 			readonly tag: string
 	  }
+	| {
+			readonly _tag: "DuplicateRuleName"
+			readonly rule: string
+	  }
+	| {
+			/** A rule's query selects a tag not in the registry. */
+			readonly _tag: "RuleSelectsUnknownTag"
+			readonly rule: string
+			readonly query: string
+			readonly tag: string
+	  }
+	| {
+			readonly _tag: "RuleForEachUnknownTag"
+			readonly rule: string
+			readonly tag: string
+	  }
+	| {
+			/** The rule's `forEach` id fills no parameter of its query. */
+			readonly _tag: "RuleParamUnbound"
+			readonly rule: string
+			readonly reason: string
+	  }
 
 /** What `make` warns about: the model is usable, but something is likely wrong. */
 export type ModelWarning =
@@ -150,6 +177,13 @@ export type ModelWarning =
 			readonly query: string
 			readonly message: string
 	  }
+	| {
+			/** A rule's query whose sources could not be computed from generated parameters: its tags are unchecked. */
+			readonly _tag: "RuleSourcesUnprobed"
+			readonly query: string
+			readonly rule: string
+			readonly message: string
+	  }
 
 const problemText = (problem: ModelProblem): string => {
 	switch (problem._tag) {
@@ -161,6 +195,14 @@ const problemText = (problem: ModelProblem): string => {
 			return `query "${problem.query}" is listed more than once`
 		case "HorizonTagUnknown":
 			return `horizon-only tag "${problem.tag}" is not in the registry`
+		case "DuplicateRuleName":
+			return `rule "${problem.rule}" is listed more than once`
+		case "RuleSelectsUnknownTag":
+			return `rule "${problem.rule}": its query "${problem.query}" selects "${problem.tag}", which is not in the registry`
+		case "RuleForEachUnknownTag":
+			return `rule "${problem.rule}": forEach "${problem.tag}" is not in the registry`
+		case "RuleParamUnbound":
+			return `rule "${problem.rule}": forEach fills no parameter: ${problem.reason}`
 	}
 }
 
@@ -191,7 +233,7 @@ export interface Model<
 	Reg extends SealedEventRegistry = SealedEventRegistry,
 	Commands extends AnyCommandRegistry = AnyCommandRegistry,
 	Queries extends ReadonlyArray<AnyQuery> = ReadonlyArray<AnyQuery>,
-	Rules extends ReadonlyArray<unknown> = ReadonlyArray<unknown>,
+	Rules extends ReadonlyArray<AnyRule> = ReadonlyArray<AnyRule>,
 > {
 	readonly _tag: "Model"
 	readonly name: Name
@@ -199,7 +241,7 @@ export interface Model<
 	readonly commands: Commands
 	/** The queries, as listed. Every one is exposed in 0.1. */
 	readonly queries: Queries
-	/** The rules, stored unchecked until V06. */
+	/** The rules, checked statically by {@link make}; over histories by `laws/Rules.ts`. */
 	readonly rules: Rules
 	/** The tags a copy of this model holds only as stubs (rule 1′). */
 	readonly horizonOnly: ReadonlyArray<string>
@@ -216,15 +258,18 @@ const probeTags = (query: AnyQuery): Option.Option<ReadonlyArray<string>> =>
 /**
  * Makes a model and checks it. Throws {@link ModelInvalid} when a command
  * emits, or a query selects, a tag not in `registry`, when a query name is
- * listed twice, or when a `horizonOnly` tag is not in `registry`; returns the
- * model with its `warnings` otherwise.
+ * listed twice, when a `horizonOnly` tag is not in `registry`, or when a rule
+ * fails its static check; returns the model with its `warnings` otherwise.
  *
  * - `commands`: a command registry; its commands' emitted tags are checked
  *   (their requirements are typed by their own registries, R04).
  * - `queries`: every query the model exposes. Each one's tags are found by
  *   probing its sources with generated parameters; a query no probe reaches
  *   is warned about (`QuerySourcesUnprobed`), not refused.
- * - `rules`: stored; V06 checks them.
+ * - `rules`: each rule's query sources (probed) and `forEach` tag must be in
+ *   `registry`, and its `forEach` must fill a parameter (`param`, or the
+ *   query's only one); a rule whose query no probe reaches is warned about
+ *   (`RuleSourcesUnprobed`).
  * - `horizonOnly`: the tags a copy holds only as stubs; a query that can
  *   select one is warned about (`BeyondHorizon`).
  */
@@ -233,7 +278,7 @@ export const make = <
 	Reg extends SealedEventRegistry,
 	Commands extends AnyCommandRegistry,
 	const Queries extends ReadonlyArray<AnyQuery>,
-	const Rules extends ReadonlyArray<unknown> = readonly [],
+	const Rules extends ReadonlyArray<AnyRule> = readonly [],
 >(
 	name: Name,
 	definition: {
@@ -289,9 +334,33 @@ export const make = <
 			})
 	}
 
+	const ruleNames = new Set<string>()
+	for (const rule of (definition.rules ?? []) as ReadonlyArray<AnyRule>) {
+		if (ruleNames.has(rule.name)) problems.push({ _tag: "DuplicateRuleName", rule: rule.name })
+		ruleNames.add(rule.name)
+
+		const probed = probeTags(rule.over)
+		if (Option.isNone(probed))
+			warnings.push({
+				_tag: "RuleSourcesUnprobed",
+				query: rule.over.name,
+				rule: rule.name,
+				message: `rule "${rule.name}": no generated parameters produced the sources of its query "${rule.over.name}", so its tags are unchecked`,
+			})
+		else
+			for (const tag of probed.value)
+				if (!known(tag))
+					problems.push({ _tag: "RuleSelectsUnknownTag", rule: rule.name, query: rule.over.name, tag })
+
+		if (rule.forEach !== undefined && !known(rule.forEach))
+			problems.push({ _tag: "RuleForEachUnknownTag", rule: rule.name, tag: rule.forEach })
+		const binding = bindingOf(rule)
+		if (binding._tag === "Unbound") problems.push({ _tag: "RuleParamUnbound", rule: rule.name, reason: binding.reason })
+	}
+
 	if (problems.length > 0) throw new ModelInvalid({ model: name, problems })
 
-	const order = (w: ModelWarning) => `${w.query}\u0000${w._tag}`
+	const order = (w: ModelWarning) => `${w.query}\u0000${w._tag}\u0000${"rule" in w ? w.rule : ""}`
 	return Object.freeze({
 		_tag: "Model",
 		name,

@@ -37,7 +37,8 @@
  * - **Seeded walks.** {@link walk} draws random sequences for depths beyond
  *   exhaustive search, reproducible from their seed.
  *
- * Out of scope: replicas (V07) and rules (V06).
+ * Out of scope: replicas (V07). Rules (V06) are checked by `Rules.ts` over
+ * the sequences explored here, each read back with {@link replay}.
  *
  * @module
  */
@@ -369,7 +370,10 @@ interface Effects {
 	readonly filters: ReadonlyArray<FilterExpr<SealedEventRegistry>>
 }
 
-const runDecision = (decision: Decision, time: number) =>
+const runDecision = (
+	decision: Pick<Decision, "input" | "snapshot"> & { readonly model: Pick<CommandModel, "command"> },
+	time: number
+) =>
 	Effect.gen(function* () {
 		const filters: Array<FilterExpr<SealedEventRegistry>> = []
 		const result = yield* (
@@ -630,6 +634,37 @@ export const run = (registry: AnyCommandRegistry, options: ExploreOptions = {}):
 	})
 
 // ============================================================================
+// Replay
+// ============================================================================
+
+/**
+ * Replays an explored sequence on a fresh memory store of `registry`: the
+ * setup at logical time 0, then each step's command with its input, snapshot
+ * and logical time, as the search ran it (ids and sequence numbers come out
+ * the same). Then runs `then` on that store. The rules checker (V06) reads
+ * each history this way.
+ */
+export const replay = <A, E>(
+	registry: AnyCommandRegistry,
+	steps: ReadonlyArray<Step>,
+	then: Effect.Effect<A, E, EventStore>,
+	options: Pick<ExploreOptions, "setup"> = {}
+): Effect.Effect<A, E> =>
+	Effect.gen(function* () {
+		if (options.setup !== undefined)
+			yield* Effect.orDie(options.setup).pipe(Effect.provideService(Clock.Clock, fixedClock(0)))
+		for (const step of steps) {
+			const command = registry.commands[step.plan.command]
+			if (command === undefined) return yield* Effect.die(new Error(`Explore.replay: no command "${step.plan.command}" in the registry`))
+			yield* runDecision(
+				{ model: { command }, input: step.input as Readonly<Record<string, unknown>>, snapshot: step.snapshot },
+				step.time
+			)
+		}
+		return yield* then
+	}).pipe(Effect.provide(InMemoryStoreLayer(registry.eventRegistry)))
+
+// ============================================================================
 // Seeded walks
 // ============================================================================
 
@@ -752,7 +787,7 @@ const outcomesOf = (
 	}))
 
 /** One step as the report prints it: the command, its input with event ids as `#pick`, and its lag. */
-const formatStep = (step: Step): string => {
+export const formatStep = (step: Step): string => {
 	const input =
 		typeof step.input === "object" && step.input !== null
 			? `{${Object.entries(step.input)
