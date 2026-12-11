@@ -5,10 +5,13 @@ import { describe, expect, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { RpcClient, RpcClientError, RpcSerialization, RpcTest } from "effect/rpc"
+import { Queries } from "graph-eventstore"
 import { InMemoryStoreLayer } from "graph-eventstore/memory"
 
 import { Api, ConflictRetryExhausted, httpStatusOf, InvalidInput } from "../index.js"
-import { library, libraryRegistry } from "./fixture.js"
+import { library, libraryRegistry, OpenLoans } from "./fixture.js"
+
+import type { EventIdBrand } from "graph-eventstore"
 
 const LibraryApi = Api.make(library, {
 	expose: { commands: ["AddBook", "LoanBook"], queries: ["LoansOf", "Titles"] },
@@ -98,6 +101,21 @@ describe("Api.make (U01)", () => {
 			// @ts-expect-error -- ReturnBook is in the model but not exposed
 			expect(client.ReturnBook).toBeUndefined()
 			expectScenario(yield* scenario(client))
+		}).pipe(
+			Effect.scoped,
+			Effect.provide(LibraryApi.handlers.pipe(Layer.provideMerge(InMemoryStoreLayer(libraryRegistry))))
+		)
+	)
+
+	it.effect("LoanBook's rule is a condition on OpenLoans, and the same query runs alone (Q04)", () =>
+		Effect.gen(function* () {
+			const client = yield* RpcTest.makeClient(LibraryApi.group)
+			const { book, member } = (yield* client.AddBook({ title: "Seeing Like a State", member: "Mary" })).namedIds
+			const loaned = yield* client.LoanBook({ book, member })
+			const refused = yield* Effect.flip(client.LoanBook({ book, member }))
+			expect(refused).toMatchObject({ _tag: "RequirementFailed", errorTypeName: "BookAlreadyLoaned" })
+			const open = yield* Queries.run(OpenLoans, { book: book as EventIdBrand<"BookAdded"> })
+			expect(open.value).toEqual([loaned.namedIds.loan])
 		}).pipe(
 			Effect.scoped,
 			Effect.provide(LibraryApi.handlers.pipe(Layer.provideMerge(InMemoryStoreLayer(libraryRegistry))))

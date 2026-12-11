@@ -8,8 +8,9 @@
  * {@link Sequenced} value. Read-your-writes (`{ after }`, Q03) and live
  * answers (`watch`, U03) come later.
  */
-import { DateTime, Effect, Stream } from "effect"
+import { Effect, Stream } from "effect"
 
+import { runInOrder } from "./Fold.js"
 import { EventStoreReader } from "./GraphEventStoreClient.js"
 import { Sequenced } from "./Sequenced.js"
 
@@ -34,14 +35,6 @@ export interface RunOptions {
 	readonly upTo?: Sequenced
 }
 
-const byOccurredAtThenId = (
-	a: { readonly occurredAt: DateTime.Utc; readonly id: string },
-	b: { readonly occurredAt: DateTime.Utc; readonly id: string }
-): number => {
-	const at = DateTime.toEpochMillis(a.occurredAt) - DateTime.toEpochMillis(b.occurredAt)
-	return at !== 0 ? at : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
-}
-
 /**
  * Folds the query's sources for `params` as of the store's current head (or
  * `options.upTo`), in `(occurredAt, id)` order.
@@ -56,6 +49,6 @@ export const run = <Q extends Query<string, never, unknown>>(
 		const frontier = options?.upTo ?? Sequenced.of((yield* store.getLatestSequenceNumber) as SequenceNumber)
 		const sources = (query.sources as (p: ParamsOf<Q>) => Parameters<typeof store.queryStream>[0])(params)
 		const stream = yield* store.queryStream(sources, frontier.sequence)
-		const events = Array.from(yield* Stream.runCollect(stream)).sort(byOccurredAtThenId)
-		return { value: query.fold.run(events) as AnswerOf<Q>, frontier }
+		const events = yield* Stream.runCollect(stream)
+		return { value: runInOrder(query.fold, events) as AnswerOf<Q>, frontier }
 	}).pipe(Effect.withSpan("Queries.run", { attributes: { "query.name": query.name } }))

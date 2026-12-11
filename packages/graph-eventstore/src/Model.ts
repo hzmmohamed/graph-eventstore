@@ -41,7 +41,11 @@ import { queryKit } from "./Query.js"
 import { probeSources } from "./QueryProbe.js"
 import * as Requirement from "./Requirement.js"
 
-import type { AnyCommandDefinition, RequirementMetadata } from "./CommandRegistry.js"
+import type {
+	AnyCommandDefinition,
+	RequirementDescription,
+	RequirementMetadata,
+} from "./CommandRegistry.js"
 import type { CommandMetadata } from "./CommandBuilder.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { Query, QueryKit } from "./Query.js"
@@ -67,12 +71,18 @@ export interface Kit<Reg extends SealedEventRegistry> extends QueryKit<Reg> {
 	}
 	readonly Requirement: {
 		/**
-		 * Starts a requirement typed by the registry, as `Requirement.make`:
-		 * `Requirement.make(metadata).input(schema).filters(…).validate(…)`.
+		 * A requirement typed by the registry, as `Requirement.make`: a
+		 * condition on a query's answer,
+		 * `Requirement.make(metadata, { over, holds, fails })` (Q04), or the
+		 * builder, `Requirement.make(metadata).input(schema).filters(…).validate(…)`.
 		 */
-		readonly make: <const M extends RequirementMetadata>(
-			metadata: M
-		) => Requirement.Builder<unknown, Reg, {}, M>
+		readonly make: {
+			<const M extends RequirementMetadata>(metadata: M): Requirement.Builder<unknown, Reg, {}, M>
+			<const M extends RequirementMetadata, const Name extends string, P, A>(
+				metadata: M,
+				condition: Requirement.Over<Name, P, A, Reg>
+			): RequirementDescription<P, Reg, Requirement.OverFilters<Name, Reg>, M>
+		}
 	}
 }
 
@@ -86,7 +96,10 @@ export const kit = <Reg extends SealedEventRegistry>(registry: Reg): Kit<Reg> =>
 				commands.defineCommand(name, metadata),
 		},
 		Requirement: {
-			make: (metadata) => Requirement.make(commands, metadata),
+			make: ((metadata: RequirementMetadata, condition?: Requirement.Over<string, unknown, unknown, Reg>) =>
+				condition === undefined
+					? Requirement.make(commands, metadata)
+					: Requirement.make(commands, metadata, condition)) as Kit<Reg>["Requirement"]["make"],
 		},
 	}
 }

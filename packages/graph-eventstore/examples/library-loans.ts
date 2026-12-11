@@ -10,14 +10,13 @@
  * an installed copy of the package, replace the `../src/*.js` imports below
  * with `graph-eventstore`, `graph-eventstore/memory`, etc.
  */
-import { Effect, Schema as S, Stream } from "effect"
+import { Effect, Schema as S } from "effect"
 
 import { CommandRegistry } from "../src/CommandRegistry.js"
 import { DraftEventChain } from "../src/DraftEventChain.js"
 import { EventStore } from "../src/GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../src/GraphEventStoreClientMemory.js"
 import type { EventIdBrand } from "../src/GraphNode.js"
-import { makeLineageEventFilter } from "../src/LineageEventFilter.js"
 import * as Model from "../src/Model.js"
 import * as Queries from "../src/Queries.js"
 import { libraryRegistry } from "../src/test/conformance/libraryRegistry.js"
@@ -36,46 +35,50 @@ import { libraryRegistry } from "../src/test/conformance/libraryRegistry.js"
 const registry = libraryRegistry
 
 // ---------------------------------------------------------------------------
-// 2. Commands: one invariant ("a book can have at most one open loan"),
-//    expressed as a payload-based requirement, not as aggregate state.
+// 2. A query, and a command whose invariant ("a book can have at most one
+//    open loan") is a condition on that query's answer, not aggregate state.
 // ---------------------------------------------------------------------------
 
 // Definitions come from the registry's kit, so they are typed by it: a tag
 // the registry does not hold does not compile.
 const { Command, Requirement, Query, Filter, Id } = Model.kit(registry)
 
-const openLoansForBook = (book: string) =>
-	makeLineageEventFilter(registry, "BookLoaned", {
-		tracesTo: { BookAdded: [book as EventIdBrand<"BookAdded">] },
-	})
+// A query: sources computed from its parameters, and a fold over them in
+// `(occurredAt, id)` order. A loan is open until a return backlinks it.
+const OpenLoans = Query.make("OpenLoans", {
+	params: S.Struct({ book: Id("BookAdded") }),
+	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"], { tracesTo: { BookAdded: [book] } }),
+	fold: (f) =>
+		f.reduce<ReadonlyArray<EventIdBrand<"BookLoaned">>>([], (open, event) =>
+			event.tag === "BookLoaned"
+				? [...open, event.id]
+				: open.filter((loan) => loan !== event.immediateBacklinkIds.loan)
+		),
+	bound: { events: 10_000 },
+})
 
-const BookIsAvailable = Requirement.make({
+// A requirement is a condition on a query's answer. Its input is the query's
+// parameters; the read it pins (what a concurrent command conflicts on) is
+// the query's sources; a command answers it from the context it captured.
+const BookIsAvailable = Requirement.make(
+	{
 		name: "Book is available",
-		description: "The book has no open loan (a BookLoaned with no matching BookReturned).",
+		description: "The book has no open loan (a BookLoaned with no BookReturned of it).",
 		errorTypeName: "BookAlreadyLoaned",
 		defaultMessage: "This book is already on loan.",
-	})
-	.input(S.Struct({ book: S.String }))
-	.filters(({ book }) => ({ loans: openLoansForBook(book) }))
-	// A real version would also check for a BookReturned closing each loan;
-	// kept simple here since this is a 5-minute walkthrough, not the full
-	// library domain.
-	.validate((_input, context) =>
-		Effect.gen(function* () {
-			const rows = yield* Stream.runCollect(context.loans)
-			return rows.length === 0
-		})
-	)
+	},
+	{ over: OpenLoans, holds: (loans) => loans.length === 0 }
+)
 
 const loanBookCmd = Command.make("LoanBook", { version: "1.0.0" })
-	.withInput(S.Struct({ book: S.String, member: S.String }))
+	.withInput(S.Struct({ book: Id("BookAdded"), member: Id("MemberRegistered") }))
 	.emits(["BookLoaned"])
-	.require("available", BookIsAvailable, (p) => ({ book: p.book }))
+	.require("available", BookIsAvailable, ({ book }) => ({ book }))
 	.handler(({ payload }, chain) =>
 		chain.add("loan", {
 			tag: "BookLoaned",
 			payload: {},
-			backlinks: { book: payload.book as any, member: payload.member as any },
+			backlinks: { book: payload.book, member: payload.member },
 		})
 	)
 	.build()
@@ -84,17 +87,9 @@ const loanBookCmd = Command.make("LoanBook", { version: "1.0.0" })
 // the command by name (its input, errors, emitted tags and reply).
 const commands = new CommandRegistry(registry).add(loanBookCmd)
 
-// A query: sources computed from its parameters, and a fold.
-const LoansOfBook = Query.make("LoansOfBook", {
-	params: S.Struct({ book: Id("BookAdded") }),
-	sources: ({ book }) => Filter.tag("BookLoaned", { tracesTo: { BookAdded: [book] } }),
-	fold: (f) => f.count(),
-	bound: { events: 10_000 },
-})
-
 // The model checks itself when it is made: a command emitting, or a query
 // selecting, a tag outside the registry throws; an unbounded query warns.
-const Library = Model.make("Library", { registry, commands, queries: [LoansOfBook] })
+const Library = Model.make("Library", { registry, commands, queries: [OpenLoans] })
 
 // ---------------------------------------------------------------------------
 // 3. Run it: append a DraftEventChain, run the command, query by lineage.
@@ -150,9 +145,9 @@ const program = Effect.gen(function* () {
 			: "unexpectedly accepted"
 	)
 
-	// Query by lineage: every BookLoaned event that traces back to this book.
-	const loans = yield* Queries.run(LoansOfBook, { book: namedIds.book })
-	console.log(`Loans traced to "${namedIds.book}":`, loans.value)
+	// The requirement's query runs on its own too: the open loan is Mary's.
+	const open = yield* Queries.run(OpenLoans, { book: namedIds.book })
+	console.log(`Open loans of "${namedIds.book}":`, open.value)
 	console.log(`Model "${Library.name}" warnings:`, Library.warnings.length)
 })
 

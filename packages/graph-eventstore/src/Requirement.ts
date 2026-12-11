@@ -1,8 +1,25 @@
 /**
  * Requirements: the domain rules a command checks when it decides, whoever
- * the actor is (`.require`). `make` starts one typed by a command registry;
+ * the actor is (`.require`). `make` makes one typed by a command registry;
  * a command of another registry may `.require` it (R04). A command whose
  * requirements refuse it fails with `RequirementFailed`.
+ *
+ * A requirement is a condition on a query's answer (Q04, `queries.md` §5):
+ *
+ *     export const BookNotOnLoan = Requirement.make(commands, metadata, {
+ *       over: OpenLoans,
+ *       holds: (loans) => loans.length === 0,
+ *     })
+ *
+ * Its input is the query's parameters, so `.require(key, BookNotOnLoan,
+ * (payload) => params)`; its pinned read is the query's sources, so a
+ * command's consistency boundary is exactly what its requirements read; and
+ * the command answers the query from the context it captured, never the live
+ * store. The same query runs on its own with `Queries.run`.
+ *
+ * Without a query argument `make` starts the builder
+ * (`.input(…).filters(…).validate(…)`), for a check of the payload alone or
+ * over filters that are not a query.
  *
  * @module
  */
@@ -15,7 +32,10 @@ import type {
 } from "./CommandRegistry.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { FilterExpr } from "./LineageEventFilter.js"
-import { Data, Effect } from "effect"
+import type { Query } from "./Query.js"
+import { Data, Effect, Stream } from "effect"
+
+import { runInOrder } from "./Fold.js"
 
 import type { Schema as S } from "effect"
 
@@ -117,10 +137,82 @@ export class Builder<
 }
 
 /**
- * Starts a requirement typed by `registry`'s event registry:
- * `Requirement.make(commands, metadata).input(schema).filters(…).validate(…)`.
+ * A requirement as a condition on a query's answer (Q04, `queries.md` §5).
  */
-export const make = <EReg extends SealedEventRegistry, const M extends RequirementMetadata>(
-	_registry: CommandRegistry<EReg, any>,
+export interface Over<Name extends string, P, A, EReg extends SealedEventRegistry> {
+	/** The query whose answer the condition is on; its parameters are the requirement's input. */
+	readonly over: Query<Name, P, A, EReg>
+	/** Whether the command may go ahead, given the answer as of the command's context. */
+	readonly holds: (answer: A, params: P) => boolean
+	/**
+	 * The refusal when it does not hold: the subject it ran into, a message,
+	 * or which declared error (`alsoRefusesWith`). Absent: the metadata's own.
+	 */
+	readonly fails?: (params: P, answer: A) => Refused
+}
+
+/** The one filter a requirement over query `Name` reads: the query's sources, keyed by its name. */
+export type OverFilters<Name extends string, EReg extends SealedEventRegistry> = {
+	readonly [K in Name]: FilterExpr<EReg>
+}
+
+const overQuery = <
+	Name extends string,
+	P,
+	A,
+	EReg extends SealedEventRegistry,
+	M extends RequirementMetadata,
+>(
+	metadata: M,
+	{ over: query, holds, fails }: Over<Name, P, A, EReg>
+): RequirementDescription<P, EReg, OverFilters<Name, EReg>, M> => {
+	const validate = (params: P, context: MaterializedContext<EReg, OverFilters<Name, EReg>>) =>
+		Effect.map(Stream.runCollect(context[query.name]), (events): Outcome => {
+			// The context's rows are the sources' events as of the captured
+			// context; the answer folds them as `Queries.run` would.
+			const answer = runInOrder(query.fold as never, events) as A
+			return holds(answer, params) || (fails === undefined ? false : fails(params, answer))
+		})
+	return {
+		_tag: "Global",
+		metadata,
+		inputSchema: query.params,
+		over: query,
+		definition: (params) =>
+			Effect.succeed({
+				filters: { [query.name]: query.sources(params) } as OverFilters<Name, EReg>,
+				validate,
+			}),
+	}
+}
+
+/**
+ * A requirement typed by `registry`'s event registry. With a query, the
+ * condition on its answer (Q04):
+ * `Requirement.make(commands, metadata, { over, holds, fails })`. Without
+ * one, the builder: `Requirement.make(commands, metadata).input(schema).filters(…).validate(…)`.
+ */
+export function make<EReg extends SealedEventRegistry, const M extends RequirementMetadata>(
+	registry: CommandRegistry<EReg, any>,
 	metadata: M
-): Builder<unknown, EReg, {}, M> => new Builder<unknown, EReg, {}, M>(metadata)
+): Builder<unknown, EReg, {}, M>
+export function make<
+	EReg extends SealedEventRegistry,
+	const M extends RequirementMetadata,
+	const Name extends string,
+	P,
+	A,
+>(
+	registry: CommandRegistry<EReg, any>,
+	metadata: M,
+	condition: Over<Name, P, A, EReg>
+): RequirementDescription<P, EReg, OverFilters<Name, EReg>, M>
+export function make<EReg extends SealedEventRegistry, M extends RequirementMetadata>(
+	_registry: CommandRegistry<EReg, any>,
+	metadata: M,
+	condition?: Over<string, unknown, unknown, EReg>
+): Builder<unknown, EReg, {}, M> | RequirementDescription<unknown, EReg, OverFilters<string, EReg>, M> {
+	return condition === undefined
+		? new Builder<unknown, EReg, {}, M>(metadata)
+		: overQuery(metadata, condition)
+}
