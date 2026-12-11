@@ -22,7 +22,6 @@ import {
 	Stream,
 } from "effect"
 import * as Schema from "effect/Schema"
-import { compileFragment, introspectSchema, jsonLogicToSqliteWhere } from "json-logic-effect"
 
 import { seqCursorFor, sequenceStart } from "./Cursor.js"
 import { hashDdl } from "./DdlHash.js"
@@ -38,7 +37,7 @@ import { filterMatcher } from "./FilterMatch.js"
 import { ChainExecutionError } from "./DraftEventChain.js"
 import { makeBacklinkMigrator } from "./BacklinkMigration.js"
 import { planAppend } from "./AppendPlan.js"
-import { presentBacklinks } from "./AppendChecks.js"
+import { backlinkPathEntry, presentBacklinks } from "./AppendChecks.js"
 import { backlinkTagMismatch, EventTagSchema } from "./EventRegistry.js"
 import { EventIdSchema, hashEvent } from "./EventHash.js"
 import {
@@ -64,7 +63,9 @@ import {
 	pinnedFilters,
 	type TagsOfFilter,
 } from "./LineageEventFilter.js"
-import { leavesOf, lineageIds, unionLeaves } from "./FilterLeaves.js"
+import { leavesOf, lineageIds } from "./FilterLeaves.js"
+import { allOf, makeSqliteFilterCompiler, placeholders } from "./SqliteFilterSql.js"
+import type { SqlWithParams } from "./SqliteFilterSql.js"
 import { Fetcher } from "./SyncPorts.js"
 
 import type { SubscribeOptions } from "./Cursor.js"
@@ -144,35 +145,42 @@ const SeqRowSql = Schema.Struct({
 })
 const decodeSeqRow = Schema.decodeUnknownSync(SeqRowSql)
 
+/** A stored event's tag and `backlink_paths`, as its children's paths need them. */
+interface StoredPaths {
+	readonly tag: string
+	readonly paths: Readonly<Record<string, unknown>>
+}
+
+/** A `backlink_paths` column value, parsed; `{}` for one that holds none. */
+const parsePaths = (value: unknown): Readonly<Record<string, unknown>> => {
+	const parsed: unknown = typeof value === "string" ? JSON.parse(value) : value
+	return parsed !== null && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {}
+}
+
 /**
- * A SQL text fragment paired with the bind values its `?` placeholders
- * refer to, in order. SQLite's `?` placeholder carries no fixed numbering
- * (unlike Postgres' `$1, $2, ...`), so joining several of these is just
- * string-joining the `sql` halves and concatenating the `params` arrays in
- * the same order — no renumbering needed.
+ * An event's `backlink_paths` (layout 4): per backlink, `{ _id, …the parent's
+ * paths }`, keyed `[Tag]` for a union (`backlinkPathEntry`), as the memory and
+ * Postgres stores materialise them. A parent `parentOf` does not know
+ * contributes its id alone.
  */
-type SqlWithParams = {
-	readonly sql: string
-	readonly params: ReadonlyArray<string | number | boolean | null>
-}
-
-const EMPTY_SQL: SqlWithParams = { sql: "1=1", params: [] }
-
-function joinSqlWithParams(parts: ReadonlyArray<SqlWithParams>, separator: string): SqlWithParams {
-	if (parts.length === 0) return EMPTY_SQL
-	return {
-		sql: parts.map((p) => p.sql).join(separator),
-		params: parts.flatMap((p) => p.params),
+const backlinkPathsOf = (
+	registry: SealedEventRegistry,
+	tag: string,
+	backlinks: Readonly<Record<string, unknown>>,
+	parentOf: (id: string) => StoredPaths | undefined
+): Record<string, unknown> => {
+	const paths: Record<string, unknown> = {}
+	for (const [key, parentId] of Object.entries(backlinks)) {
+		if (typeof parentId !== "string") continue
+		const parent = parentOf(parentId)
+		paths[key] = backlinkPathEntry(
+			registry.events[tag]?.backlinks[key],
+			parentId,
+			parent?.tag ?? "",
+			parent?.paths ?? {}
+		)
 	}
-}
-
-/** `?, ?, …` for each value, bound in order. */
-const placeholders = (values: ReadonlyArray<unknown>): string => values.map(() => "?").join(", ")
-
-/** Every condition, AND-ed and parenthesised; `1=1` for none. */
-const andAll = (parts: ReadonlyArray<SqlWithParams>): SqlWithParams => {
-	const joined = joinSqlWithParams(parts, " AND ")
-	return { sql: `(${joined.sql})`, params: joined.params }
+	return paths
 }
 
 /** `xs` in consecutive slices of at most `size` (at least one per slice). */
@@ -290,16 +298,9 @@ const makeCachedLookup = <Reg extends SealedEventRegistry>(
 	}).pipe(Effect.map((cache) => ({ cache, fetchStored })))
 }
 
-// JSONLogic→SQL conversion (`jsonLogicToSqliteWhere`) now lives in
-// json-logic-effect, shared with the Postgres client's translator: it
-// validates every field path against the event's introspected payload
-// schema and returns a `Fragment` whose field paths and literal values are
-// all bound parameters, never text spliced into the query. This file
-// compiles that Fragment to `(sql, params)` via `compileFragment` and
-// threads the params through to the final `sql.unsafe(text, params)` call
-// (SQLite's `?` placeholder has no numbering, so params from multiple
-// compiled fragments can simply be concatenated in the order their SQL
-// text appears).
+// Filter expressions compile to SQL in `SqliteFilterSql.ts` (T23): every
+// field path and literal is a bound parameter, never text spliced into the
+// query.
 
 export interface SqliteStoreOptions extends LocalOnlyOptions {
 	readonly tableName?: string
@@ -445,6 +446,58 @@ export const make = <Reg extends SealedEventRegistry>(
 			 */
 			const baselineDdlHash = hashDdl(migrationDdl.map((d) => d.statement))
 
+			/** Layout 4's back-fill: every row's `backlink_paths`, from its stored backlinks. */
+			const backfillBacklinkPaths = Effect.gen(function* () {
+				const batchSize = 500
+				let after = 0
+				for (;;) {
+					const rows = yield* sql<{
+						id: string
+						tag: string
+						backlinks: string
+						sequence_number: number
+					}>`
+						SELECT id, tag, backlinks, sequence_number FROM ${sql(table)}
+						WHERE sequence_number > ${after}
+						ORDER BY sequence_number ASC
+						LIMIT ${batchSize}
+					`
+					if (rows.length === 0) return
+					after = Number(rows[rows.length - 1]!.sequence_number)
+					const backlinksOf = rows.map((row) => parsePaths(row.backlinks))
+					// Parents before this batch, read from the rows already filled.
+					const inBatch = new Set(rows.map((row) => row.id))
+					const earlier = [
+						...new Set(
+							backlinksOf.flatMap((b) =>
+								Object.values(b).filter(
+									(id): id is string => typeof id === "string" && !inBatch.has(id)
+								)
+							)
+						),
+					]
+					const known = new Map<string, StoredPaths>()
+					for (const chunk of chunksOf(earlier, maxBound)) {
+						const parents = yield* sql<{ id: string; tag: string; backlink_paths: string }>`
+							SELECT id, tag, backlink_paths FROM ${sql(table)} WHERE id IN ${sql.in(chunk)}
+						`
+						for (const parent of parents)
+							known.set(parent.id, { tag: parent.tag, paths: parsePaths(parent.backlink_paths) })
+					}
+					for (const [i, row] of rows.entries()) {
+						if (Object.keys(backlinksOf[i]!).length === 0) {
+							known.set(row.id, { tag: row.tag, paths: {} })
+							continue
+						}
+						const paths = backlinkPathsOf(eventRegistry, row.tag, backlinksOf[i]!, (id) =>
+							known.get(id)
+						)
+						known.set(row.id, { tag: row.tag, paths })
+						yield* sql`UPDATE ${sql(table)} SET backlink_paths = ${JSON.stringify(paths)} WHERE id = ${row.id}`
+					}
+				}
+			})
+
 			/**
 			 * The numbered steps of this store's layout (MG01), each run once in a
 			 * transaction of its own and recorded in `schemaMetaTable`
@@ -503,6 +556,22 @@ export const make = <Reg extends SealedEventRegistry>(
 						{ discard: true }
 					),
 				},
+				{
+					// Layout 4: each event's backlink paths, so a lineage leaf that
+					// names a role path matches on them (T23, DR-06). Existing rows
+					// are filled in sequence order, which puts every parent before
+					// its children, in batches, from the stored backlinks.
+					id: 4,
+					name: "backlink_paths",
+					run: Effect.gen(function* () {
+						const columns = yield* sql<{ name: string }>`
+							SELECT name FROM pragma_table_info(${table})
+						`
+						if (!columns.some((c) => c.name === "backlink_paths"))
+							yield* sql`ALTER TABLE ${sql(table)} ADD COLUMN backlink_paths TEXT NOT NULL DEFAULT '{}'`
+						yield* backfillBacklinkPaths
+					}),
+				},
 			]
 			const knownLayout = knownLayoutVersion(migrationSteps)
 
@@ -530,97 +599,15 @@ export const make = <Reg extends SealedEventRegistry>(
 				})
 			)
 
-			/**
-			 * One filter's `ids` as a condition: `id IN (…)`, none for a filter
-			 * without ids, `0` for empty ids (no event). Every id is bound.
-			 */
-			const idsTerm = (ids: ReadonlyArray<string> | undefined): ReadonlyArray<SqlWithParams> =>
-				ids === undefined
-					? []
-					: ids.length === 0
-						? [{ sql: "0", params: [] }]
-						: [{ sql: `id IN (${placeholders(ids)})`, params: ids }]
+			/** Reads, counts and the conflict check build their WHERE clause here (T23). */
+			const { compileFilter } = makeSqliteFilterCompiler(eventRegistry)
 
-			const tagIs = (tag: string): SqlWithParams => ({ sql: "tag = ?", params: [tag] })
-
-			/** Some conditions, OR-ed and parenthesised. */
-			const anyOf = (parts: ReadonlyArray<SqlWithParams>): SqlWithParams => {
-				const joined = joinSqlWithParams(parts, " OR ")
-				return { sql: `(${joined.sql})`, params: joined.params }
-			}
-
-			/** The `ids` of several filters, OR-ed per filter (as the windows are). */
-			const idsCondition = (
-				filters: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>
-			): ReadonlyArray<SqlWithParams> =>
-				filters.some((f) => f.ids !== undefined)
-					? [anyOf(filters.map((f) => andAll([tagIs(f.eventTag), ...idsTerm(f.ids)])))]
-					: []
-
-			/**
-			 * Lineage: every required ancestor is in the row's `flat_ids` JSON
-			 * array, each id bound.
-			 */
-			const ancestorsCondition = (ancestors: ReadonlyArray<string>): ReadonlyArray<SqlWithParams> =>
-				ancestors.length === 0
-					? []
-					: [
-							andAll(
-								ancestors.map((id) => ({
-									sql: "EXISTS (SELECT 1 FROM json_each(flat_ids) WHERE value = ?)",
-									params: [id],
-								}))
-							),
-						]
-
-			const sequenceBounds = (from?: number, to?: number): ReadonlyArray<SqlWithParams> => [
-				...(from === undefined ? [] : [{ sql: "sequence_number >= ?", params: [from] }]),
-				...(to === undefined ? [] : [{ sql: "sequence_number <= ?", params: [to] }]),
-			]
-
-			const payloadCondition = (
-				filter: LineageEventFilter<SealedEventRegistry, string>
-			): SqlWithParams =>
-				compileFragment(
-					jsonLogicToSqliteWhere(
-						filter.payloadPredicate,
-						introspectSchema(eventRegistry["events"][filter.eventTag]["payload"]),
-						"payload"
-					),
-					"sqlite"
-				)
-
-			const buildSingleFilterCondition = <R extends Reg, T extends keyof R["events"] & string>(
-				filter: LineageEventFilter<R, T>,
-				options: {
-					minSequenceNumber?: number
-					maxSequence?: number
-				} = {}
-			): SqlWithParams =>
-				andAll([
-					tagIs(filter.eventTag),
-					payloadCondition(filter as unknown as LineageEventFilter<SealedEventRegistry, string>),
-					...sequenceBounds(options.minSequenceNumber, options.maxSequence),
-					// Role paths are not matched here until T23 (PR41): a superset.
-					...ancestorsCondition(lineageIds(filter.tracesTo as never)),
-					...idsTerm(filter.ids),
-				])
-
-			/**
-			 * An expression from today's single-leaf builder: each leaf on its
-			 * own, `or` as OR, `and` as AND.
-			 */
-			const expressionCondition = (
-				expr: FilterExpr<Reg>,
-				options: { minSequenceNumber?: number; maxSequence?: number } = {}
-			): SqlWithParams => {
-				if (expr._tag === "LineageEventFilter") return buildSingleFilterCondition(expr, options)
-				const parts = joinSqlWithParams(
-					expr.filters.map((f) => expressionCondition(f, options)),
-					expr._tag === "FilterOr" ? " OR " : " AND "
-				)
-				return { sql: `(${parts.sql})`, params: parts.params }
-			}
+			/** The condition of a read: the expression within the read's sequence bounds. */
+			const readCondition = (
+				expr: FilterExpr<SealedEventRegistry, string>,
+				maxSequenceNumber?: number,
+				fromSequenceNumber?: number
+			): SqlWithParams => compileFilter(expr, { from: fromSequenceNumber, to: maxSequenceNumber })
 
 			const checkConflicts = Effect.fn("graph_eventstore.sqlite.check_conflicts")(function* <
 				F extends Record<string, FilterExpr<Reg>>,
@@ -642,36 +629,37 @@ export const make = <Reg extends SealedEventRegistry>(
 				})
 
 				// Only the pinned filters: an advisory read never conflicts, and a
-				// context that pinned none of its reads has nothing to check.
+				// context that pinned none of its reads, or read nothing, has
+				// nothing to be stale about (B4).
 				const pinned = pinnedFilters(context.filters)
-				if (Option.isNone(pinned)) return
-				const filterArray = pinned.value
+				if (Option.isNone(pinned) || pinned.value.length === 0) return
 
-				const conflictConditions = filterArray.map((f) =>
-					expressionCondition(f, {
-						minSequenceNumber: context.atSequence + 1,
-					})
+				// The pinned reads as one `or`, each evaluated as a read evaluates
+				// it, windows included (B39).
+				const where = compileFilter(
+					{
+						_tag: "FilterOr",
+						filters: pinned.value,
+						eventTags: [],
+					} as FilterExpr<SealedEventRegistry, string>,
+					{ from: context.atSequence + 1 }
 				)
-
-				yield* Effect.logDebug(conflictConditions)
-
-				const whereClause = joinSqlWithParams(conflictConditions, " OR ")
-
-				const chainIdExclusion: SqlWithParams =
+				const chainIdExclusion: ReadonlyArray<SqlWithParams> =
 					chainIds.length > 0
-						? { sql: `id NOT IN (${placeholders(chainIds)})`, params: chainIds }
-						: EMPTY_SQL
+						? [{ sql: `id NOT IN (${placeholders(chainIds)})`, params: chainIds }]
+						: []
+				const condition = allOf([where, ...chainIdExclusion])
+
+				yield* Effect.logDebug("SQLite conflict check", { whereClause: condition.sql })
 
 				const rows = yield* sql
 					.unsafe(
 						`
 						SELECT COUNT(*) as count, MAX(sequence_number) as max_seq
 						FROM ${table}
-						WHERE (${whereClause.sql})
-						AND sequence_number > ?
-						AND ${chainIdExclusion.sql}
+						WHERE ${condition.sql}
 					`,
-						[...whereClause.params, context.atSequence, ...chainIdExclusion.params]
+						condition.params
 					)
 					.pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
 
@@ -679,80 +667,13 @@ export const make = <Reg extends SealedEventRegistry>(
 				const count = Number(row?.count ?? 0)
 				const max_seq = row?.max_seq ?? null
 
-				if (Number(count) > 0) {
+				if (count > 0) {
 					return yield* new OptimisticLockError({
 						expectedSequence: context.atSequence,
 						actualSequence: Number(max_seq),
 					})
 				}
 			})
-
-			/**
-			 * The occurredAt windows, OR-ed per filter. `occurred_at` is stored as
-			 * `DateTime.formatIso` text: fixed-width UTC, so string comparison
-			 * orders correctly. Tags and bounds are bound.
-			 */
-			const windowCondition = (
-				filters: ReadonlyArray<LineageEventFilter<SealedEventRegistry>>
-			): ReadonlyArray<SqlWithParams> =>
-				filters.some((f) => f.occurredAt !== undefined)
-					? [
-							anyOf(
-								filters.map((f) =>
-									andAll([
-										tagIs(f.eventTag),
-										...(f.occurredAt?.from === undefined
-											? []
-											: [{ sql: "occurred_at >= ?", params: [DateTime.formatIso(f.occurredAt.from)] }]),
-										...(f.occurredAt?.to === undefined
-											? []
-											: [{ sql: "occurred_at < ?", params: [DateTime.formatIso(f.occurredAt.to)] }]),
-									])
-								)
-							),
-						]
-					: []
-
-			/**
-			 * What `queryStream`, `queryEncodedStream` and `queryCount` select:
-			 * tag, payload predicates, sequence bounds, windows, ids and lineage
-			 * in one condition, every value bound.
-			 */
-			const matchingCondition = (
-				filters: ReadonlyArray<LineageEventFilter<SealedEventRegistry, string>>,
-				maxSequenceNumber?: number,
-				fromSequenceNumber?: number
-			): SqlWithParams => {
-				const tags = filters.map((f) => f.eventTag)
-				return andAll([
-					{ sql: `tag IN (${placeholders(tags)})`, params: tags },
-					joinSqlWithParams(filters.map(payloadCondition), " AND "),
-					...sequenceBounds(fromSequenceNumber, maxSequenceNumber),
-					...windowCondition(filters),
-					...idsCondition(filters),
-					...ancestorsCondition(filters.flatMap((f) => lineageIds(f.tracesTo as never))),
-				])
-			}
-
-			/**
-			 * The condition of a read. A union of leaves (leaves and `or`s) keeps
-			 * today's multi-filter builder, with its pooled lineage and AND-ed
-			 * predicates (B2, B38) until T23 (PR41). An expression with an `and`
-			 * is built leaf by leaf from the single-leaf builder.
-			 */
-			const readCondition = (
-				expr: FilterExpr<SealedEventRegistry, string>,
-				maxSequenceNumber?: number,
-				fromSequenceNumber?: number
-			): SqlWithParams =>
-				Option.match(unionLeaves(expr), {
-					onSome: (filters) => matchingCondition(filters, maxSequenceNumber, fromSequenceNumber),
-					onNone: () =>
-						andAll([
-							expressionCondition(expr as FilterExpr<Reg>),
-							...sequenceBounds(fromSequenceNumber, maxSequenceNumber),
-						]),
-				})
 
 			/** The stored rows `queryStream` and `queryEncodedStream` return, in sequence order. */
 			const selectMatchingRows = Effect.fnUntraced(function* (
@@ -1060,8 +981,8 @@ export const make = <Reg extends SealedEventRegistry>(
 					const parentRows = yield* byIdChunks(
 						[...new Set(parentIds)],
 						0,
-						(chunk) => sql<{ id: string; tag: string; flat_ids: string }>`
-							SELECT id, tag, flat_ids FROM ${sql(table)} WHERE id IN ${sql.in(chunk)}
+						(chunk) => sql<{ id: string; tag: string; flat_ids: string; backlink_paths: string }>`
+							SELECT id, tag, flat_ids, backlink_paths FROM ${sql(table)} WHERE id IN ${sql.in(chunk)}
 						`
 					).pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
 
@@ -1103,6 +1024,9 @@ export const make = <Reg extends SealedEventRegistry>(
 						)
 					}
 
+					const parentPaths = new Map<string, StoredPaths>(
+						parentRows.map((row) => [row.id, { tag: row.tag, paths: parsePaths(row.backlink_paths) }])
+					)
 					const closure = new Set<string>(parentIds)
 					for (const row of parentRows) {
 						for (const id of JSON.parse(row.flat_ids) as ReadonlyArray<string>) {
@@ -1122,6 +1046,15 @@ export const make = <Reg extends SealedEventRegistry>(
 							payload: JSON.stringify(event.payload),
 							backlinks: JSON.stringify(event.backlinks),
 							flat_ids: JSON.stringify([...closure]),
+							// Every parent is held (checked above), so its paths are complete.
+							backlink_paths: JSON.stringify(
+								backlinkPathsOf(
+									eventRegistry,
+									event.tag,
+									event.backlinks as Record<string, unknown>,
+									(id) => parentPaths.get(id)
+								)
+							),
 							occurred_at: DateTime.formatIso(event.occurredAt),
 							persisted_at: DateTime.formatIso(event.persistedAt ?? now),
 							synced_at: DateTime.formatIso(now),
@@ -1616,21 +1549,31 @@ export const make = <Reg extends SealedEventRegistry>(
 								byIdChunks(
 									parentIds,
 									0,
-									(chunk) => sql`SELECT id, tag, flat_ids FROM ${sql(table)} WHERE id IN ${sql.in(chunk)}`
+									(chunk) =>
+										sql`SELECT id, tag, flat_ids, backlink_paths FROM ${sql(table)} WHERE id IN ${sql.in(chunk)}`
 								).pipe(
 									Effect.map(
 										(rows) =>
 											new Map(
 												rows.map((row) => {
 													const r = decodeFlatIdsRow(row)
-													return [r.id, { tag: r.tag, flatIds: r.flat_ids }] as const
+													return [
+														r.id,
+														{
+															tag: r.tag,
+															flatIds: r.flat_ids,
+															backlinkPaths: parsePaths(
+																(row as { backlink_paths?: unknown }).backlink_paths
+															),
+														},
+													] as const
 												})
 											)
 									)
 								),
 							missingParents: "refuse",
-							// No backlink paths here: commutativity reads every step from the store.
-							backlinkPaths: false,
+							// Materialised into `backlink_paths` (layout 4), for role paths.
+							backlinkPaths: true,
 							derivePending: transactionMigrator.derivePending,
 							commutativity: commutativityReader,
 						})
@@ -1646,6 +1589,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							synced_at: now,
 							backlinks: event.backlinks,
 							flat_ids: event.ancestorClosure,
+							backlink_paths: event.backlinkPaths,
 						}))
 
 						let lastSequenceNumber: SequenceNumber
@@ -1701,6 +1645,7 @@ export const make = <Reg extends SealedEventRegistry>(
 									payload: JSON.stringify(row.payload),
 									backlinks: JSON.stringify(row.backlinks),
 									flat_ids: JSON.stringify(row.flat_ids),
+									backlink_paths: JSON.stringify(row.backlink_paths),
 									occurred_at: DateTime.formatIso(row.occurred_at),
 									persisted_at: DateTime.formatIso(row.persisted_at),
 									synced_at: DateTime.formatIso(row.synced_at),
@@ -1866,35 +1811,36 @@ export const make = <Reg extends SealedEventRegistry>(
 							filterTags: tags.join(","),
 						})
 
-						// Rows come by tag; each is matched before the added backlinks
-						// are derived, so a row no filter wants is never migrated.
+						// Rows come by tag; each is matched as stored (its stored payload
+						// and backlink paths, as reads match in SQL) before it is decoded
+						// and its added backlinks derived, so a row no filter wants is
+						// never decoded or migrated. A predicate that throws fails.
 						const decodeRows = (rows: ReadonlyArray<unknown>) =>
 							Stream.fromIterable(rows).pipe(
 								Stream.map((row) => parseJsonFields(row as Record<string, unknown>)),
-								Stream.mapEffect((row) => decodeEntry(row)),
-								Stream.map((decoded) => toLiveEventNode(eventRegistry, decoded)),
-								// No stored backlink paths here until T23 (PR41): a role path
-								// matches as path-free lineage. A predicate that throws fails.
-								Stream.filterEffect((n) =>
+								Stream.filterEffect((row) =>
 									Effect.try({
 										try: () =>
 											matcher({
-												id: n.id,
-												tag: n.tag,
-												occurredAt: DateTime.toEpochMillis(n.occurredAt),
-												payload: n.payload,
-												ancestors: n.ancestorClosure,
+												id: String(row.id),
+												tag: String(row.tag),
+												occurredAt: Date.parse(String(row.occurred_at)),
+												payload: row.payload,
+												ancestors: (row.flat_ids ?? []) as ReadonlyArray<string>,
+												backlinkPaths: parsePaths(row.backlink_paths),
 											}),
 										catch: (cause) => new PersistedStorageError({ message: String(cause), cause }),
 									})
 								),
+								Stream.mapEffect((row) => decodeEntry(row)),
+								Stream.map((decoded) => toLiveEventNode(eventRegistry, decoded)),
 								Stream.mapEffect(migrator.apply)
 							)
 
 						/** Rows of the filters' tags in `(after, upTo]`, in sequence order. */
 						const rowsBetween = (after: number, upTo: number) =>
 							sql.unsafe(
-								`SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at
+								`SELECT id, tag, payload, backlinks, flat_ids, backlink_paths, sequence_number, occurred_at, persisted_at, synced_at
 								FROM ${table}
 								WHERE sequence_number > ? AND sequence_number <= ?
 								  AND tag IN (${placeholders(tags)})
