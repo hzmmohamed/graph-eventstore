@@ -20,7 +20,7 @@ import { SqlClient } from "effect/sql"
 import * as fc from "fast-check"
 
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
-import { PostgresStoreLayer } from "../store-postgres/Store.js"
+import { PostgresStoreLayer } from "../store-postgres/Layers.js"
 import { SqliteStoreLayerWith } from "../store-sqlite/Store.js"
 import * as History from "../laws/History.js"
 import * as StoreLaws from "../laws/StoreLaws.js"

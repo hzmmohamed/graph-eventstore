@@ -9,7 +9,7 @@ import { Effect, Layer, Schema as S } from "effect"
 import { EventRegistry } from "../EventRegistry.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { EventStore } from "../EventStore.js"
-import { PostgresReaderLayer, PostgresStoreLayer } from "../store-postgres/Store.js"
+import { PostgresReaderLayer, PostgresStoreLayer } from "../store-postgres/Layers.js"
 import { Prunable, Sequenced } from "../StoreCapabilities.js"
 import { SyncInbox, SyncQueue, SyncStatus } from "../SyncPorts.js"
 

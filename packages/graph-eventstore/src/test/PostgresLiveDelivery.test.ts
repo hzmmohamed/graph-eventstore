@@ -5,7 +5,7 @@ import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Queue, Stream } from "e
 import { DraftEventChain } from "../DraftEventChain.js"
 import { hashEvent } from "../EventHash.js"
 import { EventStore } from "../EventStore.js"
-import { PostgresStoreLayer } from "../store-postgres/Store.js"
+import { PostgresStoreLayer } from "../store-postgres/Layers.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { describePg, TestSqlLayer } from "./postgresFixtures.js"
 import { subscribeRegistry } from "./conformance/subscribeContract.js"

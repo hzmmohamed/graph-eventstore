@@ -8,6 +8,7 @@
  * the `position` the driver already hands back. That belongs here, behind
  * {@link describeSqlError}, not threaded through the query paths.
  */
+import { PersistedStorageError } from "../StoreErrors.js"
 
 /**
  * What actually went wrong, as text.
@@ -48,3 +49,10 @@ export const describeSqlError = (error: unknown): string => {
 
 	return `${String(error)}: ${parts.join(" ")}`
 }
+
+/** A failed statement as the store's storage error, with {@link describeSqlError}'s text. */
+export const storageError = (e: unknown) =>
+	new PersistedStorageError({
+		message: describeSqlError(e),
+		cause: e,
+	})
