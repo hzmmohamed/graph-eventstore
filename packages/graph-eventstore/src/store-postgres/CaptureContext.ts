@@ -37,7 +37,6 @@ export const makeCaptureContext = <Reg extends SealedEventRegistry>(
 			filters: F,
 			options?: CaptureOptions<F>
 		): Effect.Effect<ReadContext<Reg, F>, PersistedStorageError, never> {
-			// @ts-expect-error -- streams record type cannot be inferred precisely (same shape as EventStoreSqlite.ts / EventStoreMemory.ts's captureContext)
 			return Effect.gen({ self: this }, function* () {
 				const startTime = yield* DateTime.now
 				const filterKeys = Object.keys(filters)
@@ -197,7 +196,9 @@ export const makeCaptureContext = <Reg extends SealedEventRegistry>(
 				})
 
 				return {
-					streams,
+					// TS limitation: `Object.entries`/`Object.fromEntries` drop the
+					// record's keys, so the per-key stream types are restated.
+					streams: streams as ReadContext<Reg, F>["streams"],
 					at: seqPositionFor(instanceId)(maxSeq),
 					filters,
 					...(options?.advisory === undefined ? {} : { advisory: options.advisory }),

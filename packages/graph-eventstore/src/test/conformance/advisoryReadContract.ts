@@ -76,7 +76,7 @@ export const describeAdvisoryReadContract = (subject: ConformanceStore) =>
 				const store = yield* EventStore
 				const account = yield* seed
 				const filters = { reports: reportFilter(account) }
-				const context = yield* store.captureContext<Reg, typeof filters>(filters, {
+				const context = yield* store.captureContext(filters, {
 					advisory: { reports: REASON },
 				})
 				expect(context.advisory).toEqual({ reports: REASON })
@@ -99,7 +99,7 @@ export const describeAdvisoryReadContract = (subject: ConformanceStore) =>
 				const store = yield* EventStore
 				const account = yield* seed
 				const filters = { reports: reportFilter(account) }
-				const context = yield* store.captureContext<Reg, typeof filters>(filters)
+				const context = yield* store.captureContext(filters)
 				yield* reportAfter(account, 1)
 				const result = yield* store
 					.append(work(account, "dispatch"), { validatedAgainst: context })
@@ -120,7 +120,7 @@ export const describeAdvisoryReadContract = (subject: ConformanceStore) =>
 					}),
 				}
 				// A new report only: the pinned works filter matches nothing new.
-				const first = yield* store.captureContext<Reg, typeof filters>(filters, {
+				const first = yield* store.captureContext(filters, {
 					advisory: { reports: REASON },
 				})
 				yield* reportAfter(account, 3)
@@ -131,7 +131,7 @@ export const describeAdvisoryReadContract = (subject: ConformanceStore) =>
 				).toBe("Success")
 
 				// A new work after the snapshot: the pinned filter conflicts.
-				const second = yield* store.captureContext<Reg, typeof filters>(filters, {
+				const second = yield* store.captureContext(filters, {
 					advisory: { reports: REASON },
 				})
 				yield* store.append(work(account, "concurrent"))

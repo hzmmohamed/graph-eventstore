@@ -48,9 +48,9 @@ export const makeReads = <Reg extends SealedEventRegistry>(
 	const { instanceId, eventPosition, compileFilter, migrator, getCached } = deps
 
 	const checkConflicts = Effect.fn("graph_eventstore.check_conflicts")(function* <
-		F extends Record<string, FilterExpr<Reg>>,
+		F extends Record<string, FilterExpr<SealedEventRegistry>>,
 	>(
-		context: ReadContext<Reg, F>,
+		context: ReadContext<SealedEventRegistry, F>,
 		/**
 		 * Content-addressed ids of the chain being appended, excluded from
 		 * the scan. If an earlier attempt of this same append already

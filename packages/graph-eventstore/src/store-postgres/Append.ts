@@ -2,17 +2,14 @@
 import { Cache, DateTime, Duration, Effect, Metric, Option } from "effect"
 import * as Arr from "effect/Array"
 import { seqPositionFor } from "../Position.js"
-import type { PositionFromAnotherInstance } from "../Position.js"
 import { describeSqlError } from "./SqlErrors.js"
 import { planAppend } from "../AppendPlan.js"
 import { ChainExecutionError } from "../DraftEventChain.js"
 import { lacksMigratedKey } from "../BacklinkMigration.js"
 import { OptimisticLockError, PersistedStorageError } from "../StoreErrors.js"
-import type { DraftEventChain } from "../DraftEventChain.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
-import type { ReadContext } from "../ReadContext.js"
-import type { AppendResult } from "../EventStore.js"
-import type { GraphStoreError } from "../StoreErrors.js"
+import type { EventIdBrand } from "../GraphNode.js"
+import type { AppendError, AppendOptions, AppendResult, AppendableChain } from "../EventStore.js"
 import type { SequenceNumber } from "../StoreCapabilities.js"
 import type * as SqlError from "effect/sql/SqlError"
 import type * as Statement from "effect/sql/Statement"
@@ -57,25 +54,12 @@ export const makeAppend = <Reg extends SealedEventRegistry>(
 		materialiseMigrations,
 	} = deps
 
-	const append = <
-		Reg extends SealedEventRegistry,
-		Defined extends Record<string, string>,
-		Required extends Record<string, string>,
-	>(
-		chain: DraftEventChain<Reg, Defined, Required>,
-		options?: {
-			readonly validatedAgainst?: ReadContext<Reg>
-			readonly seed?: Uint8Array
-		}
-	): keyof Required extends never
-		? Effect.Effect<
-				AppendResult<Reg, Defined>,
-				| OptimisticLockError
-				| PositionFromAnotherInstance
-				| GraphStoreError
-				| ChainExecutionError
-			>
-		: never =>
+	// Typed by any registry: the service is untyped (`EventStore`),
+	// and `EventStore.for(registry)` types it once.
+	const append = <Defined extends Record<string, string>, Required extends Record<string, string>>(
+		chain: AppendableChain<SealedEventRegistry, Defined, Required>,
+		options?: AppendOptions
+	): Effect.Effect<AppendResult<SealedEventRegistry, Defined>, AppendError> =>
 		Effect.gen(function* () {
 			const startTime = yield* DateTime.now
 			const eventTags = chain.nodes.map((n) => n.tag).join(",")
@@ -315,9 +299,14 @@ export const makeAppend = <Reg extends SealedEventRegistry>(
 			})
 
 			return {
-				ids: ids,
-				namedIds: namedIds,
-				insertedIds,
+				// Branded-type coercion: ids are content addresses (`EventHash.ts`);
+				// `EventIdBrand`'s brand is a compile-time marker with nothing to
+				// check at run time (as in the SQLite and memory stores' append).
+				ids: ids as ReadonlyArray<string> as ReadonlyArray<EventIdBrand<string>>,
+				namedIds: namedIds as {
+					readonly [K in keyof Defined & string]: EventIdBrand<Defined[K]>
+				},
+				insertedIds: insertedIds as ReadonlyArray<string> as ReadonlyArray<EventIdBrand<string>>,
 				position: seqPositionFor(instanceId)(lastSequenceNumber),
 				parentsRead: outermost ? parentsRead : [],
 			}
@@ -371,14 +360,7 @@ export const makeAppend = <Reg extends SealedEventRegistry>(
 			// Payloads are encoded by planAppend, before any insert, and an
 			// encoding failure is a ChainExecutionError: no SchemaError
 			// reaches this pipe.
-			// TS limitation, re-confirmed after take 4's EventRegistry/
-			// ChainBacklinks tightening (TS2322): append's return type is
-			// `keyof Required extends never ? Effect<AppendResult<Reg,
-			// Defined>, ...> : never` — conditional on the caller's own
-			// Defined/Required, which this one shared implementation (built
-			// once per store instance, not per call) cannot narrow to.
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see above
-		) as any
+		)
 
 	return append
 }

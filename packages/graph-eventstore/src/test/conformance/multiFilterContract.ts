@@ -208,7 +208,7 @@ export const describeMultiFilterContract = (subject: ConformanceStore) =>
 							tracesTo: { Account: { ids: [courier], anyRole: true } },
 						}),
 					}
-					const context = yield* store.captureContext<Reg, typeof filters>(filters)
+					const context = yield* store.captureContext(filters)
 					const names = (stream: Stream.Stream<unknown, unknown>) =>
 						Effect.map(Stream.runCollect(stream), (events) =>
 							Array.from(events).map((e) => (e as { payload: { name: string } }).payload.name)

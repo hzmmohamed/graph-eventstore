@@ -150,6 +150,24 @@ export class StoredPayloadUndecodable extends Schema.TaggedError<StoredPayloadUn
 	}
 }
 /**
+ * StoreRegistryMismatch - `EventStore.for(registry)` (or a view's `for`) was
+ * given a registry with an event the store's registry does not declare, or
+ * declares with another definition.
+ *
+ * A bug in the program's wiring: the typed store's reads would not be what
+ * its types say, so it is raised as a defect instead of handing out the store.
+ */
+export class StoreRegistryMismatch extends Schema.TaggedError<StoreRegistryMismatch>()(
+	"StoreRegistryMismatch",
+	{
+		service: Schema.String,
+	}
+) {
+	get message() {
+		return `${this.service}.for(registry): the store's registry does not declare every event of the given registry (with the same definition)`
+	}
+}
+/**
  * ContentAddressMismatch - A replicated event's content does not hash to its ID.
  *
  * With content-addressed event IDs, an event's ID *is* the hash of its canonical

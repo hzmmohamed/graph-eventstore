@@ -2,6 +2,7 @@
  * The Postgres store's live delivery and subscriptions: the safe frontier and
  * its LISTEN session (`live`), `subscribe`, and the safe head.
  */
+import type { EventStoreShape } from "../EventStore.js"
 import {
 	Filter,
 	DateTime,
@@ -175,6 +176,9 @@ export const makeSubscribe = <Reg extends SealedEventRegistry>(
 	let subscriptionCounter = 0
 	const liveBatchSize = 1_000
 
+	// TS limitation: `subscribe` is typed per caller's filter `F` (its events are
+	// `TagsOfFilter<F>`), and one implementation shared by every `F` cannot
+	// return that type without a cast: it decodes by the store's registry.
 	const subscribe = ((
 		filter: FilterExpr<SealedEventRegistry>,
 		options?: SubscribeOptions
@@ -358,14 +362,7 @@ export const makeSubscribe = <Reg extends SealedEventRegistry>(
 					position: event.stored.position,
 				}))
 			)
-			// TS limitation, re-confirmed after take 4's EventRegistry/
-			// ChainBacklinks tightening (TS2322): the store's EventStore.subscribe
-			// member is typed per concrete filter expression F (`TagsOfFilter<F>`,
-			// Filters>`), but this factory builds one implementation shared by
-			// every caller's F, so its return (over the full `keyof Reg["events"]
-			// & string`) cannot narrow to the caller's own F without this cast.
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see above
-		}).pipe(Effect.withSpan("graph_eventstore.subscribe"))) as any
+		}).pipe(Effect.withSpan("graph_eventstore.subscribe"))) as EventStoreShape["subscribe"]
 	// The safe head. With `live`, the live tracker's frontier
 	// (PostgresLiveDelivery): every sequence number at or below it is
 	// committed or will never appear, so a projector may checkpoint up to

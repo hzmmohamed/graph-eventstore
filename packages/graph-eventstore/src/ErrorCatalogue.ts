@@ -144,6 +144,7 @@ export const ErrorCatalogue = {
 	),
 	PredicateEvaluationError: defect("read", "A payload predicate threw while it was evaluated: a failure of the read, never \"no match\"."),
 	StoredPayloadUndecodable: defect("read", "A stored payload no longer decodes with its tag's schema (an in-place edit where a revision was needed)."),
+	StoreRegistryMismatch: defect("read", "`EventStore.for(registry)` was given a registry with an event the store's registry does not declare with the same definition (a wiring bug: the typed store's reads would not match its types)."),
 	BacklinkMigrationError: defect("read", "A backlink migration failed on a stored event (surfaces as the cause of a `PersistedStorageError`)."),
 
 	// command

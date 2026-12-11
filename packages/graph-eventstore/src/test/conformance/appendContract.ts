@@ -100,7 +100,7 @@ export const describeAppendContract = (subject: ConformanceStore) =>
 				Effect.gen(function* () {
 					const store = yield* EventStore
 					const filters = { ticks: makeLineageEventFilter(tickRegistry, "Tick") }
-					const context = yield* store.captureContext<typeof tickRegistry, typeof filters>(
+					const context = yield* store.captureContext(
 						filters
 					)
 					// The scheduler switches fibers after every operation, so the
@@ -126,7 +126,7 @@ export const describeAppendContract = (subject: ConformanceStore) =>
 				Effect.gen(function* () {
 					const store = yield* EventStore
 					yield* store.append(tick(0))
-					const context = yield* store.captureContext<typeof tickRegistry, {}>({})
+					const context = yield* store.captureContext({})
 					yield* store.append(tick(1))
 					const result = yield* store
 						.append(tick(2), { validatedAgainst: context })
@@ -149,7 +149,7 @@ export const describeAppendContract = (subject: ConformanceStore) =>
 							occurredAt: { from: at(T0), to: at(T0 + 10_000) },
 						}),
 					}
-					const context = yield* store.captureContext<typeof tickRegistry, typeof windowed>(
+					const context = yield* store.captureContext(
 						windowed
 					)
 					expect(Array.from(yield* Stream.runCollect(context.streams.ticks)).length).toBe(1)
@@ -169,7 +169,7 @@ export const describeAppendContract = (subject: ConformanceStore) =>
 						occurredAt: { from: at(T0), to: at(T0 + 10_000) },
 					}),
 				}
-				const context = yield* store.captureContext<typeof tickRegistry, typeof windowed>(
+				const context = yield* store.captureContext(
 					windowed
 				)
 				yield* store.append(tick(5)) // inside the window

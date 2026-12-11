@@ -1,6 +1,6 @@
 import { Context, Data, Effect, Layer } from "effect"
 
-import { EventTagMismatchError, StoredPayloadUndecodable } from "./StoreErrors.js"
+import { EventTagMismatchError, StoredPayloadUndecodable, StoreRegistryMismatch } from "./StoreErrors.js"
 
 import type { Delivered, Position, PositionFromAnotherInstance, QueryBounds, SubscribeOptions } from "./Position.js"
 import type { ChainExecutionError, DraftEventChain } from "./DraftEventChain.js"
@@ -179,18 +179,16 @@ export const projectLayer = <A, E, R, I extends A, S, I2, S2>(
 ): Layer.Layer<I2, E, R> =>
 	Layer.flatMap(self, (context) => Layer.succeed(to, f(Context.get(context, from))))
 
-/** `getById`: by id alone, or by id and the tag the caller expects. */
-export interface GetById {
-	/** The stored event with this id; fails {@link EventNotFoundError} when the store holds none. */
-	<Reg extends SealedEventRegistry, T extends keyof Reg["events"] & string>(
-		id: string
-	): Effect.Effect<StoredEvent<Reg, T>, EventNotFoundError | PersistedStorageError>
+/** `getById` of a store typed by `Reg`: by id alone, or by id and the tag the caller expects. */
+export interface GetById<Reg extends SealedEventRegistry = SealedEventRegistry> {
+	/** The stored event with this id, of any tag; fails {@link EventNotFoundError} when the store holds none. */
+	(id: string): Effect.Effect<StoredEvent<Reg>, EventNotFoundError | PersistedStorageError>
 	/**
 	 * The stored event with this id, of tag `tag`; fails
 	 * {@link EventNotFoundError} when the store holds none and
 	 * {@link EventTagMismatchError} when the event it holds has another tag.
 	 */
-	<Reg extends SealedEventRegistry, T extends keyof Reg["events"] & string>(
+	<T extends keyof Reg["events"] & string>(
 		id: string,
 		tag: T
 	): Effect.Effect<
@@ -200,6 +198,229 @@ export interface GetById {
 }
 
 /**
+ * What `append` accepts: a chain whose input slots are all satisfied
+ * (`Required` is `{}`). A chain with an unfilled slot is refused at the
+ * argument, naming the slots.
+ */
+export type AppendableChain<
+	Reg extends SealedEventRegistry,
+	Defined extends Record<string, string>,
+	Required extends Record<string, string>,
+> = DraftEventChain<ChainRegistry<Reg>, Defined, Required> &
+	([keyof Required] extends [never] ? unknown : { readonly unfilledInputSlots: keyof Required })
+
+/**
+ * The registry an appended chain is typed by: the store's, or, on a store
+ * not typed by a registry (`yield* EventStore`), any: relating a chain of a
+ * concrete registry to one of `SealedEventRegistry` is a structural check
+ * that roughly doubles the program's type instantiations, and the store
+ * refuses a tag it does not declare when it runs.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see above
+type ChainRegistry<Reg extends SealedEventRegistry> = SealedEventRegistry extends Reg ? any : Reg
+
+/** Options of `append`. */
+export interface AppendOptions<Reg extends SealedEventRegistry = SealedEventRegistry> {
+	readonly validatedAgainst?: ReadContext<Reg>
+	/**
+	 * The command run's 32-byte seed (`docs/spec/event-id.md` §4.1): an
+	 * occurrence tag's `$nonce` is derived from it, so a retry with the same
+	 * seed appends the same ids. Drawn for this append when absent.
+	 */
+	readonly seed?: Uint8Array
+}
+
+/** What `append` can fail with. */
+export type AppendError = OptimisticLockError | PositionFromAnotherInstance | GraphStoreError | ChainExecutionError
+
+/**
+ * The registry a decoding read types its events by: the store's, or, on a
+ * store not typed by a registry (`yield* EventStore`), the filter's.
+ */
+export type ReadRegistry<Reg extends SealedEventRegistry, F> = SealedEventRegistry extends Reg
+	? RegistryOfFilter<F>
+	: Reg
+
+/**
+ * The core store service, typed by the registry `Reg` the store was opened
+ * with: every member's events, tags and filters are `Reg`'s, so no method
+ * takes a registry type argument. `EventStore` provides it untyped
+ * (`Reg` = {@link SealedEventRegistry}); `EventStore.for(registry)` gives the
+ * same instance typed by `registry` (DR-03).
+ */
+export interface EventStoreShape<Reg extends SealedEventRegistry = SealedEventRegistry> {
+	/** The registry the store was opened with: it decodes every read, and the store refuses tags it does not declare. */
+	readonly registry: Reg
+
+	/**
+	 * The store's layout: the version of its stored structure after its
+	 * numbered migration steps, and its id format version (MG01). A store
+	 * refuses to open a layout newer than its code (`StoreLayoutTooNew`).
+	 */
+	readonly layout: StoreLayout
+
+	/**
+	 * Appends a chain whose input slots are all satisfied (`Required` is
+	 * `{}`; otherwise the call does not compile), all or nothing.
+	 *
+	 * Ids are content addresses ({@link AppendResult}): an event the store
+	 * already holds is skipped, not written again. With `validatedAgainst`,
+	 * fails {@link OptimisticLockError} when an event a pinned filter of
+	 * that context matches was stored after the context's position, and
+	 * {@link PositionFromAnotherInstance} when another store instance
+	 * captured the context. Every backlink names a stored event or an
+	 * earlier event of the chain ({@link MissingCausalParent}) of a tag the
+	 * registry declares for that key ({@link InvalidBacklinkTag}).
+	 */
+	readonly append: <Defined extends Record<string, string>, Required extends Record<string, string>>(
+		chain: AppendableChain<Reg, Defined, Required>,
+		options?: AppendOptions<Reg>
+	) => Effect.Effect<AppendResult<Reg, Defined>, AppendError>
+
+	/**
+	 * Matching events as they are held: the backlog, then arrivals.
+	 *
+	 * Delivers new events only; a rewrite of an event already held (sync
+	 * bookkeeping) is never delivered. It attaches before returning, so a
+	 * write after this resolves is delivered however late the stream is
+	 * first pulled, and the backlog/tail seam neither drops nor repeats an
+	 * event. The backlog puts parents before children; arrivals come in
+	 * arrival order. See `SubscribeOptions` and `Delivered` for `from`,
+	 * `until` and the cursor contract.
+	 */
+	readonly subscribe: <F extends FilterExpr<Reg>>(
+		filter: F,
+		options?: SubscribeOptions
+	) => Effect.Effect<
+		Stream.Stream<Delivered<StoredEvent<ReadRegistry<Reg, F>, TagsOfFilter<F>>>, PersistedStorageError>,
+		PersistedStorageError,
+		Scope.Scope
+	>
+
+	/** One stored event by id, optionally of an expected tag ({@link GetById}). */
+	readonly getById: GetById<Reg>
+
+	/**
+	 * A snapshot for a command: the store's current position (`at`, issued
+	 * by this store) and, per named filter, the matching events up to and
+	 * including `at`. Each stream reads the snapshot however late it is
+	 * consumed, and each can be consumed on its own.
+	 *
+	 * Passed to `append` as `validatedAgainst`, it makes the append fail
+	 * when an event one of its filters matches was stored after `at`. A
+	 * read named in `options.advisory` is read like any other but left out
+	 * of that check ({@link CaptureOptions}).
+	 */
+	readonly captureContext: <const F extends Record<string, FilterExpr<Reg>>>(
+		filters: F,
+		options?: CaptureOptions<F>
+	) => Effect.Effect<ReadContext<Reg, F>, PersistedStorageError, never>
+
+	/**
+	 * The stored events a filter expression matches, in the store's order,
+	 * within the options' bounds when given (after `from`, up to and
+	 * including `upTo`); a bound another store instance issued fails
+	 * {@link PositionFromAnotherInstance}.
+	 *
+	 * Decoded by the registry by default (added backlinks derived, revised
+	 * payloads upcast): a stored event that does not decode fails the read
+	 * (the defect {@link StoredPayloadUndecodable}) unless `onUndecodable`
+	 * is given, which is told of it instead and the read goes on. With
+	 * `decode: false`, each event as stored ({@link EncodedEventNode}), so
+	 * a caller decodes only the part it needs.
+	 */
+	readonly query: {
+		/** Every matching event, as stored. */
+		<F extends FilterExpr<Reg>>(
+			filter: F,
+			options: EncodedQueryOptions & Unbounded
+		): Effect.Effect<
+			Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
+			PersistedStorageError
+		>
+		/** The matching events within the bounds, as stored. */
+		<F extends FilterExpr<Reg>>(
+			filter: F,
+			options: EncodedQueryOptions
+		): Effect.Effect<
+			Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
+			PersistedStorageError | PositionFromAnotherInstance
+		>
+		/** Every matching event, decoded. */
+		<F extends FilterExpr<Reg>>(
+			filter: F,
+			options?: QueryOptions & Unbounded
+		): Effect.Effect<
+			Stream.Stream<StoredEvent<ReadRegistry<Reg, F>, TagsOfFilter<F>>, PersistedStorageError>,
+			PersistedStorageError
+		>
+		/** The matching events within the bounds, decoded. */
+		<F extends FilterExpr<Reg>>(
+			filter: F,
+			options: QueryOptions
+		): Effect.Effect<
+			Stream.Stream<StoredEvent<ReadRegistry<Reg, F>, TagsOfFilter<F>>, PersistedStorageError>,
+			PersistedStorageError | PositionFromAnotherInstance
+		>
+	}
+
+	/**
+	 * How many events `query` would return for the same filter and
+	 * bounds, without reading or decoding them.
+	 */
+	readonly count: {
+		/** Every matching event. */
+		<F extends FilterExpr<Reg>>(filter: F, options?: Unbounded): Effect.Effect<number, PersistedStorageError>
+		<F extends FilterExpr<Reg>>(
+			filter: F,
+			options: QueryBounds
+		): Effect.Effect<number, PersistedStorageError | PositionFromAnotherInstance>
+	}
+}
+
+/** The members of {@link EventStoreShape} a reader sees: reads and subscriptions. */
+export type EventStoreReaderShape<Reg extends SealedEventRegistry = SealedEventRegistry> = Pick<
+	EventStoreShape<Reg>,
+	(typeof readerMembers)[number]
+>
+
+/** The members of {@link EventStoreShape} a writer sees: append. */
+export type EventStoreWriterShape<Reg extends SealedEventRegistry = SealedEventRegistry> = Pick<
+	EventStoreShape<Reg>,
+	(typeof writerMembers)[number]
+>
+
+/**
+ * Whether a store opened with `opened` may be typed by `registry`: every
+ * event `registry` declares, the store declares with the same definition (so
+ * it decodes those tags as `registry` would). `registry` may be the store's
+ * own, its `.seal()` result, or a module the store's registry merges.
+ */
+const declaresAll = (opened: SealedEventRegistry, registry: SealedEventRegistry): boolean =>
+	opened === registry ||
+	opened.events === registry.events ||
+	Object.keys(registry.events).every((tag) => opened.events[tag] === registry.events[tag])
+
+/**
+ * The store a key provides, typed by `registry`: the same instance, after
+ * checking that the store declares every event of `registry` with the same
+ * definition ({@link declaresAll}). Otherwise it is a defect
+ * ({@link StoreRegistryMismatch}): the typed store's reads would not be what
+ * its types say.
+ */
+const typedBy = <Id, S extends { readonly registry: SealedEventRegistry }, Typed>(
+	key: Context.Key<Id, S>,
+	registry: SealedEventRegistry
+): Effect.Effect<Typed, never, Id> =>
+	Effect.flatMap(key, (store: S) =>
+		declaresAll(store.registry, registry)
+			? // The check above is what makes this sound: the types cannot see
+				// that the store's registry declares `registry`'s events.
+				Effect.succeed(store as unknown as Typed)
+			: Effect.die(new StoreRegistryMismatch({ service: key.key }))
+	)
+
+/**
  * The core store service: what every store implements. A store's layer
  * provides it with its reader and writer views and with each capability the
  * store implements (`Sequenced`, `Prunable`: `StoreCapabilities.ts`), so a
@@ -207,172 +428,20 @@ export interface GetById {
  * against that store's layer instead of failing when it runs.
  * The sync members are on the sync ports (`SyncQueue`, `SyncInbox`,
  * `SyncStatus`: `SyncPorts.ts`), which a store's layer provides beside it.
+ *
+ * `yield* EventStore` gives the store untyped by its registry;
+ * `yield* EventStore.for(registry)` gives it typed by `registry`, so
+ * `store.getById(id, "BookAdded")` and `store.append(chain)` infer from the
+ * store (DR-03).
  */
-export class EventStore extends Context.Service<
-	EventStore,
-	{
-		/** The registry the store was opened with: it decodes every read, and the store refuses tags it does not declare. */
-		readonly registry: SealedEventRegistry
-
-		/**
-		 * The store's layout: the version of its stored structure after its
-		 * numbered migration steps, and its id format version (MG01). A store
-		 * refuses to open a layout newer than its code (`StoreLayoutTooNew`).
-		 */
-		readonly layout: StoreLayout
-
-		/**
-		 * Appends a chain whose input slots are all satisfied (`Required` is
-		 * `{}`; otherwise the call does not compile), all or nothing.
-		 *
-		 * Ids are content addresses ({@link AppendResult}): an event the store
-		 * already holds is skipped, not written again. With `validatedAgainst`,
-		 * fails {@link OptimisticLockError} when an event a pinned filter of
-		 * that context matches was stored after the context's position, and
-		 * {@link PositionFromAnotherInstance} when another store instance
-		 * captured the context. Every backlink names a stored event or an
-		 * earlier event of the chain ({@link MissingCausalParent}) of a tag the
-		 * registry declares for that key ({@link InvalidBacklinkTag}).
-		 */
-		readonly append: <
-			Reg extends SealedEventRegistry,
-			Defined extends Record<string, string>,
-			Required extends Record<string, string>,
-		>(
-			chain: DraftEventChain<Reg, Defined, Required>,
-			options?: {
-				readonly validatedAgainst?: ReadContext<Reg>
-				/**
-				 * The command run's 32-byte seed (`docs/spec/event-id.md` §4.1): an
-				 * occurrence tag's `$nonce` is derived from it, so a retry with the same
-				 * seed appends the same ids. Drawn for this append when absent.
-				 */
-				readonly seed?: Uint8Array
-			}
-		) => keyof Required extends never
-			? Effect.Effect<
-					AppendResult<Reg, Defined>,
-					| OptimisticLockError
-					| PositionFromAnotherInstance
-					| GraphStoreError
-					| ChainExecutionError
-				>
-			: never
-
-		/**
-		 * Matching events as they are held: the backlog, then arrivals.
-		 *
-		 * Delivers new events only; a rewrite of an event already held (sync
-		 * bookkeeping) is never delivered. It attaches before returning, so a
-		 * write after this resolves is delivered however late the stream is
-		 * first pulled, and the backlog/tail seam neither drops nor repeats an
-		 * event. The backlog puts parents before children; arrivals come in
-		 * arrival order. See `SubscribeOptions` and `Delivered` for `from`,
-		 * `until` and the cursor contract.
-		 */
-		readonly subscribe: <
-			Reg extends SealedEventRegistry,
-			Tag extends keyof Reg["events"] & string,
-			Filters extends FilterExpr<Reg, Tag>,
-		>(
-			filter: Filters,
-			options?: SubscribeOptions
-		) => Effect.Effect<
-			Stream.Stream<
-				Delivered<StoredEvent<Reg, TagsOfFilter<Filters>>>,
-				PersistedStorageError
-			>,
-			PersistedStorageError,
-			Scope.Scope
-		>
-
-		/** One stored event by id, optionally of an expected tag ({@link GetById}). */
-		readonly getById: GetById
-
-		/**
-		 * A snapshot for a command: the store's current position (`at`, issued
-		 * by this store) and, per named filter, the matching events up to and
-		 * including `at`. Each stream reads the snapshot however late it is
-		 * consumed, and each can be consumed on its own.
-		 *
-		 * Passed to `append` as `validatedAgainst`, it makes the append fail
-		 * when an event one of its filters matches was stored after `at`. A
-		 * read named in `options.advisory` is read like any other but left out
-		 * of that check ({@link CaptureOptions}).
-		 */
-		readonly captureContext: <
-			Reg extends SealedEventRegistry,
-			F extends Record<string, FilterExpr<Reg>>,
-		>(
-			filters: F,
-			options?: CaptureOptions<F>
-		) => Effect.Effect<ReadContext<Reg, F>, PersistedStorageError, never>
-
-		/**
-		 * The stored events a filter expression matches, in the store's order,
-		 * within the options' bounds when given (after `from`, up to and
-		 * including `upTo`); a bound another store instance issued fails
-		 * {@link PositionFromAnotherInstance}.
-		 *
-		 * Decoded by the registry by default (added backlinks derived, revised
-		 * payloads upcast): a stored event that does not decode fails the read
-		 * (the defect {@link StoredPayloadUndecodable}) unless `onUndecodable`
-		 * is given, which is told of it instead and the read goes on. With
-		 * `decode: false`, each event as stored ({@link EncodedEventNode}), so
-		 * a caller decodes only the part it needs.
-		 */
-		readonly query: {
-			/** Every matching event, as stored. */
-			<F extends FilterExpr<SealedEventRegistry, string>>(
-				filter: F,
-				options: EncodedQueryOptions & Unbounded
-			): Effect.Effect<
-				Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
-				PersistedStorageError
-			>
-			/** The matching events within the bounds, as stored. */
-			<F extends FilterExpr<SealedEventRegistry, string>>(
-				filter: F,
-				options: EncodedQueryOptions
-			): Effect.Effect<
-				Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
-				PersistedStorageError | PositionFromAnotherInstance
-			>
-			/** Every matching event, decoded. */
-			<F extends FilterExpr<SealedEventRegistry, string>, Reg extends SealedEventRegistry = RegistryOfFilter<F>>(
-				filter: F,
-				options?: QueryOptions & Unbounded
-			): Effect.Effect<
-				Stream.Stream<StoredEvent<Reg, TagsOfFilter<F>>, PersistedStorageError>,
-				PersistedStorageError
-			>
-			/** The matching events within the bounds, decoded. */
-			<F extends FilterExpr<SealedEventRegistry, string>, Reg extends SealedEventRegistry = RegistryOfFilter<F>>(
-				filter: F,
-				options: QueryOptions
-			): Effect.Effect<
-				Stream.Stream<StoredEvent<Reg, TagsOfFilter<F>>, PersistedStorageError>,
-				PersistedStorageError | PositionFromAnotherInstance
-			>
-		}
-
-		/**
-		 * How many events `query` would return for the same filter and
-		 * bounds, without reading or decoding them.
-		 */
-		readonly count: {
-			/** Every matching event. */
-			<F extends FilterExpr<SealedEventRegistry, string>>(
-				filter: F,
-				options?: Unbounded
-			): Effect.Effect<number, PersistedStorageError>
-			<F extends FilterExpr<SealedEventRegistry, string>>(
-				filter: F,
-				options: QueryBounds
-			): Effect.Effect<number, PersistedStorageError | PositionFromAnotherInstance>
-		}
+export class EventStore extends Context.Service<EventStore, EventStoreShape>()("EventStore") {
+	/** The store, typed by the registry it was opened with ({@link EventStoreShape}). */
+	static for<Reg extends SealedEventRegistry>(
+		registry: Reg
+	): Effect.Effect<EventStoreShape<Reg>, never, EventStore> {
+		return typedBy(EventStore, registry)
 	}
->()("EventStore") {}
+}
 
 /** Every member of {@link EventStore}: what a store layer puts in the core service. */
 const coreMembers = [
@@ -384,7 +453,7 @@ const coreMembers = [
 	"captureContext",
 	"query",
 	"count",
-] as const satisfies ReadonlyArray<keyof EventStore["Service"]>
+] as const satisfies ReadonlyArray<keyof EventStoreShape>
 
 /**
  * The members of {@link EventStore} a reader sees: reads and subscriptions. {@link EventStoreReader}'s shape is exactly this pick.
@@ -396,7 +465,7 @@ const readerMembers = [
 	"captureContext",
 	"query",
 	"count",
-] as const satisfies ReadonlyArray<keyof EventStore["Service"]>
+] as const satisfies ReadonlyArray<keyof EventStoreShape>
 
 /**
  * The members of {@link EventStore} a writer sees: append. {@link EventStoreWriter}'s shape is exactly this pick.
@@ -404,27 +473,39 @@ const readerMembers = [
 const writerMembers = [
 	"registry",
 	"append",
-] as const satisfies ReadonlyArray<keyof EventStore["Service"]>
+] as const satisfies ReadonlyArray<keyof EventStoreShape>
 
 /**
  * Read-only view of the EventStore: a `Pick` of its members.
  * Use this for consumers that only need to query/subscribe (e.g. projectors).
  * Each store's layer provides it from the same instance as `EventStore` (B9).
  */
-export class EventStoreReader extends Context.Service<
-	EventStoreReader,
-	Pick<EventStore["Service"], (typeof readerMembers)[number]>
->()("EventStoreReader") {}
+export class EventStoreReader extends Context.Service<EventStoreReader, EventStoreReaderShape>()(
+	"EventStoreReader"
+) {
+	/** The reader view, typed by the registry the store was opened with. */
+	static for<Reg extends SealedEventRegistry>(
+		registry: Reg
+	): Effect.Effect<EventStoreReaderShape<Reg>, never, EventStoreReader> {
+		return typedBy(EventStoreReader, registry)
+	}
+}
 
 /**
  * Write-only view of the EventStore: a `Pick` of its members.
  * Use this for consumers that only need to append events (e.g. command handlers).
  * Each store's layer provides it from the same instance as `EventStore` (B9).
  */
-export class EventStoreWriter extends Context.Service<
-	EventStoreWriter,
-	Pick<EventStore["Service"], (typeof writerMembers)[number]>
->()("EventStoreWriter") {}
+export class EventStoreWriter extends Context.Service<EventStoreWriter, EventStoreWriterShape>()(
+	"EventStoreWriter"
+) {
+	/** The writer view, typed by the registry the store was opened with. */
+	static for<Reg extends SealedEventRegistry>(
+		registry: Reg
+	): Effect.Effect<EventStoreWriterShape<Reg>, never, EventStoreWriter> {
+		return typedBy(EventStoreWriter, registry)
+	}
+}
 
 /** The named members of `store` that it defines (an optional member it leaves out stays out). */
 export const pickMembers = <S extends object, K extends keyof S>(

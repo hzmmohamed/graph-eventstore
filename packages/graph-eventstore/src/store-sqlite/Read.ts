@@ -42,9 +42,9 @@ export const makeReads = <Reg extends SealedEventRegistry>(
 	): SqlWithParams => compileFilter(expr, { from: fromSequenceNumber, to: maxSequenceNumber })
 
 	const checkConflicts = Effect.fn("graph_eventstore.sqlite.check_conflicts")(function* <
-		F extends Record<string, FilterExpr<Reg>>,
+		F extends Record<string, FilterExpr<SealedEventRegistry>>,
 	>(
-		context: ReadContext<Reg, F>,
+		context: ReadContext<SealedEventRegistry, F>,
 		/**
 		 * Content-addressed ids of the chain being appended, excluded from
 		 * the scan. If an earlier attempt of this same append already landed

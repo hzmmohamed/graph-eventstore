@@ -101,6 +101,7 @@ export type {
 	AppendResult,
 	EncodedEventNode,
 	EncodedQueryOptions,
+	EventStoreShape,
 	GetById,
 	OnUndecodable,
 	QueryOptions,

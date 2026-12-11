@@ -298,7 +298,7 @@ describePg("PostgresGraphEventStore concurrency", () => {
 				const posts = makeLineageEventFilter(stressRegistry, "Post", {
 					tracesTo: { Organization: [namedIds.org] },
 				})
-				const context = yield* store.captureContext<typeof stressRegistry, { posts: typeof posts }>(
+				const context = yield* store.captureContext(
 					{ posts }
 				)
 
@@ -878,7 +878,7 @@ describePg("Postgres smaller defects (T08)", () => {
 				const posts = makeLineageEventFilter(stressRegistry, "Post", {
 					tracesTo: { Organization: [namedIds.org] },
 				})
-				const context = yield* store.captureContext<typeof stressRegistry, { posts: typeof posts }>(
+				const context = yield* store.captureContext(
 					{ posts }
 				)
 				const appendPost = (title: string) =>

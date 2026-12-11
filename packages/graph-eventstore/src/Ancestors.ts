@@ -182,7 +182,7 @@ const fetchChecked = (tags: ReadonlyArray<string>, idSource: AnyId): Effect.Effe
 		const id = yield* idSource
 		yield* Effect.annotateCurrentSpan({ "ghost.operation": "fetch", "ghost.node_id": id, "ghost.tag": expectedTag })
 		const store = yield* EventStoreReader
-		const event = yield* store.getById<SealedEventRegistry, string>(id)
+		const event = yield* store.getById(id)
 		if (!tags.includes(event.tag)) {
 			return yield* new EventTagMismatchError({ id, expectedTag, actualTag: event.tag })
 		}

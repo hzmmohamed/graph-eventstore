@@ -40,13 +40,8 @@ const countingStore = (captured: Captured) =>
 		const store = yield* EventStore
 		const counted: typeof store = {
 			...store,
-			captureContext: <
-				R extends SealedEventRegistry,
-				F extends Record<string, FilterExpr<R>>,
-			>(
-				filters: F
-			) =>
-				Effect.map(store.captureContext<R, F>(filters), (context) => {
+			captureContext: <const F extends Record<string, FilterExpr<SealedEventRegistry>>>(filters: F) =>
+				Effect.map(store.captureContext(filters), (context) => {
 					captured.filters += Object.keys(filters).length
 					return {
 						...context,
@@ -66,14 +61,14 @@ const countingStore = (captured: Captured) =>
 		return counted
 	})
 
-/** `countingStore`'s capture, for `readContext`. */
+/** `countingStore`'s capture, typed by the registry, for `readContext`. */
 const countingCapture = (captured: Captured) =>
-	Effect.map(
-		countingStore(captured),
-		(store) =>
-			(filters: Record<string, FilterExpr<Reg>>, options: CaptureOptions<Record<string, FilterExpr<Reg>>>) =>
-				store.captureContext<Reg, Record<string, FilterExpr<Reg>>>(filters, options)
-	)
+	Effect.gen(function* () {
+		const counted = yield* countingStore(captured)
+		const store = yield* EventStore.for(stressRegistry).pipe(Effect.provideService(EventStore, counted))
+		return (filters: Record<string, FilterExpr<Reg>>, options: CaptureOptions<Record<string, FilterExpr<Reg>>>) =>
+			store.captureContext(filters, options)
+	})
 
 /** An organization with `posts` posts. */
 const seedPosts = (posts: number) =>

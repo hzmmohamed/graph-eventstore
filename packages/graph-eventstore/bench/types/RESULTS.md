@@ -37,6 +37,13 @@ literal style, 1.07× against 1.08× for classes; 3.28× against 3.01× on today
 its registry adds nothing measurable on the literal and class styles (9% on today's chain), and what each call costs is set by the registry type's shape, not by how
 often it is passed. The store's own types were not prototyped here; T30 should rerun the `kit` case with the store.
 
+**T30's rerun (PR83, 2026-12-11), the `store` feature:** one `EventStore.for(registry)` and one tagged
+`getById(id, tag)` (reading the payload) per command of the last domain, against the real store types, at 300 events
+(26 uses), median of three: chained 1.06× (one) and 1.02× (modules) instantiations, literal 1.01× and 1.01×, classes
+1.00× and 1.00×; check time 0.97–1.05×. Within budget everywhere, so no fallback. Measured outside `run.mjs`'s full
+run, so the generated tables below do not have the row yet. On `main` the generated command files no longer compile
+(`addWithRef` and `CommutesOption` left the library after PR10): the baselines are of the files as they compile now.
+
 ## Per feature
 
 The budget: a command file using the feature costs under twice the same file without it (instantiations; the

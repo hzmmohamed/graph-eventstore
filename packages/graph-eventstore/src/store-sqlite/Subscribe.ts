@@ -1,4 +1,5 @@
 /** The SQLite store's subscriptions and safe head, fed by its in-process notifications. */
+import type { EventStoreShape } from "../EventStore.js"
 import { Duration, Effect, Exit, Filter, identity, PubSub, Ref, Scope, Stream } from "effect"
 import { seqPositionFor, sequenceOf, sequenceStart } from "../Position.js"
 import type { Position } from "../Position.js"
@@ -29,6 +30,9 @@ export const makeSubscribe = <Reg extends SealedEventRegistry>(
 
 	let nextSubId = 0
 
+	// TS limitation: `subscribe` is typed per caller's filter `F` (its events are
+	// `TagsOfFilter<F>`), and one implementation shared by every `F` cannot
+	// return that type without a cast: it decodes by the store's registry.
 	const subscribe = ((
 		filter: FilterExpr<SealedEventRegistry>,
 		options?: SubscribeOptions
@@ -180,15 +184,7 @@ export const makeSubscribe = <Reg extends SealedEventRegistry>(
 			Effect.withSpan("graph_eventstore.sqlite.subscribe", {
 				attributes: { "eventstore.table": table },
 			})
-			// TS limitation, re-confirmed after take 4's EventRegistry/
-			// ChainBacklinks tightening (TS2322): the store's EventStore.subscribe
-			// member is typed per concrete filter expression F
-			// (`TagsOfFilter<F>`), but this factory builds one implementation shared by
-			// every caller's F, so its return (over the full `keyof Reg["events"]
-			// & string`) cannot narrow to the caller's own F without this cast.
-			// Same family as Postgres's subscribe (takes 2/3/4).
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see above
-		)) as any
+		)) as EventStoreShape["subscribe"]
 
 	const head = {
 		current: latestSequenceNumber,
