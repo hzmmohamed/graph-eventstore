@@ -78,7 +78,14 @@ export * from "./DraftEventChain.js"
 export * from "./GraphEventStoreClient.js"
 export { StoreLayoutTooNew, type StoreLayout } from "./Migrations.js"
 export { ErrorCatalogue, type ErrorCatalogueEntry, type ErrorLayer } from "./ErrorCatalogue.js"
-export * from "./PendingChains.js"
+// `buildPendingChains` and `isPending` are the stores' own (T19), not exported.
+export {
+	chainBounds,
+	selectPendingChains,
+	takeWithinBudget,
+	type ChainBounds,
+	type PendingChainsOptions,
+} from "./PendingChains.js"
 export { resolveLocalOnlyTags, type LocalOnlyOptions } from "./LocalOnly.js"
 export {
 	type DistributedEventIdBrand,
