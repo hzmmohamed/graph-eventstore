@@ -1,15 +1,17 @@
 # Blob storage: events that carry a photo, a document or any file
 
-**Date:** 2026-12-11. **Status:** research and a design proposal for the owner. Documents only; no code was
-changed. Names are illustrative, in the style of `docs/architecture/target-api.md` (branch
-`origin/docs/target-api`). Nothing here compiles today.
+**Date:** 2026-12-11. **Status:** research and a design proposal for the owner, revised after review round 1.
+Documents only; no code was changed. Names are illustrative, in the style of [`target-api.md`](target-api.md).
+Nothing here compiles today. Milestone: later, on evidence (`../decisions/2026-12-review-round-1.md` item 3). Todo
+ids are `BL01`–`BL16` (was `B01`–`B16`, which collided with bug ids) and owner questions `BQ1`–`BQ6`; the plan
+([`../plans/2026-12-11-rebuild-plan.md`](../plans/2026-12-11-rebuild-plan.md)) governs ids, order and
+dependencies. Retention uses the storage classes' words (`retain`, `device: { retain }`).
 
 **Read for this.**
 
-- This repository: `target-api.md` (`origin/docs/target-api`), `storage-classes.md` (`origin/docs/storage-classes`),
-  `dynamic-placement.md` (`origin/docs/dynamic-placement`), `authorization.md` (`origin/docs/authorization`),
-  `authentication.md` and `docs/decisions/2026-12-identity-and-access.md` (`origin/docs/authentication`),
-  `docs/decisions/2026-12-contract-rules.md` (`main`), the design history under
+- This repository: `target-api.md`, `storage-classes.md`, `dynamic-placement.md`, `authorization.md`,
+  `authentication.md`, `personal-data.md`, `threat-model.md`, `../decisions/2026-12-identity-and-access.md`,
+  `../decisions/2026-12-contract-rules.md`, the design history under
   `packages/graph-eventstore/docs/`, and `packages/graph-eventstore/src/EventHash.ts`.
 - RouteLab (private, read only): `packages/events/src/events.ts`, `apps/gql-api/src/objects.ts`,
   `packages/schematic`, and the plans named in section 2.
@@ -76,7 +78,7 @@ changed. Names are illustrative, in the style of `docs/architecture/target-api.m
 | `packages/graph-eventstore/docs/history/2026-08-06-ditto-comparison-and-hardening-roadmap.md:94-96` | Tier 1, item 6: "**Blob sidecar** (Ditto's attachments) — questionnaire photos/audio as content-addressed blobs referenced by hash from payloads, lazily fetched, independently evictable. Genuine missing feature." | **Proposed.** One sentence; the whole of the earlier design |
 | `…/history/2026-08-07-sync-design-index.md:197` | "blob sidecar" in the list of open design items, next to eviction and key rotation | **Open**, never picked up |
 | `…/history/2026-08-06-identity-authz-pii-seams.md:77-181` (§2) and `:557-579` (the five laws) | Crypto-shredding under content addressing: commitments in the hash, values and salts in a "shreddable sidecar", keys never in payloads, wrapped-key records that sync like witnesses, erasure by destroying keys | **Designed, deferred.** `authentication.md` §3.3 keeps it as "a separate, later" piece. It is the model for sealed blobs (section 6.5) |
-| `…/history/2026-10-28-tiered-event-storage.md:76-85`, `:246`, `:299` | A `SegmentArchive` port (`put`, `get`, `list`) over S3 or R2 for sealed windows of events; "Alchemy binds it in the deployment (bucket + read/write binding), the store receives it as a Layer"; a point-in-time restore must not outlive the segments it references | **Designed** (todo S09, "on evidence"). The same bucket and the same binding pattern serve blobs; the restore rule applies to them too |
+| `…/history/2026-10-28-tiered-event-storage.md:76-85`, `:246`, `:299` | A `SegmentArchive` port (`put`, `get`, `list`) over S3 or R2 for sealed windows of events; "Alchemy binds it in the deployment (bucket + read/write binding), the store receives it as a Layer"; a point-in-time restore must not outlive the segments it references | **Designed** (todo SC09, "on evidence"). The same bucket and the same binding pattern serve blobs; the restore rule applies to them too |
 | `docs/architecture/cloudflare.md:162`, todo C14 | R2 for archive and export segments | Planned; no blobs |
 | `…/history/2026-07-05-schema-graph-design-revision/2026-07-08-event-naming-philosophy-design.md:27` | The verb `EvidenceAttached`: "Supporting material linked (URLs, photos, documents)" | A naming rule; says nothing about bytes |
 | `…/history/2026-10-11-read-model-portability.md:187-190`, `…/2026-10-28-read-side-without-postgres-and-plan-algebra.md:140-148` | Object storage for pings and for the log itself | About events, not attachments. Not prior work for this |
@@ -197,8 +199,8 @@ export const DeliveryPhoto = Blob.field({
   maxBytes: Blob.MB(8),
   preview: { maxEdge: 320 },                 // the capturing side also records a small second blob
   upload: { preview: "with-event", original: "unmetered" },   // sync policy (section 7)
-  keep: { hot: "1 year", then: "cold" },     // server retention, in the storage classes' vocabulary
-  device: { keep: "until-held-upstream" },   // the phone may drop the original once the hub holds it
+  retain: { hot: "1 year", then: "cold" },   // server retention, in the storage classes' vocabulary
+  device: { retain: "until-held-upstream" }, // the phone may drop the original once the hub holds it
 })
 
 export const shipping = Domain.make("Shipping", { /* … */ })
@@ -223,7 +225,7 @@ export const CaseDocument = Blob.field({ types: ["application/pdf"], maxBytes: B
 export const AnswerPhoto = Blob.field({
   types: ["image/*"], maxBytes: Blob.MB(8), preview: { maxEdge: 320 },
   sealed: { subject: "response" },           // encrypted under a key held for the response (section 6.5)
-  keep: { hot: "12 months", then: "delete" },
+  retain: { hot: "12 months", then: "delete" },
 })
 
   .add("AnswerRecorded", {
@@ -360,7 +362,7 @@ Prefetch failures do not fail the query: the answer arrives, and the reference r
 |---|---|---|
 | Requests | Reads of the same hash issued together are one read (`effect/Request`, `RequestResolver`) | the key is the content |
 | Process | An in-memory cache bounded **by bytes** (`effect/Cache`), default 64 MB, skipped for blobs over 4 MB | immutable content |
-| Device or node | The local `BlobStore` in front of the remote one (`BlobStore.layered`); eviction by the field's `device.keep` | verified on arrival |
+| Device or node | The local `BlobStore` in front of the remote one (`BlobStore.layered`); eviction by the field's `device.retain` | verified on arrival |
 | HTTP | Bytes served by the hub: `ETag` = the hash, `Cache-Control: private, immutable, max-age=31536000` | a URL that names an event and a field always yields the same bytes |
 | Signed URLs | Minted per request and short-lived, so a browser cannot cache across them; cached for their lifetime in the client. Section 8.2 gives the two ways to get stable URLs | |
 
@@ -383,14 +385,15 @@ Server-made variants in other sizes are derived data, as projections are, and ar
 |---|---|---|
 | Unit | a tag | a payload field |
 | What moves | the event's own row | bytes that are not an event |
-| Where | inside one transactional store (K2) | any `BlobStore`, possibly another backend |
+| Where | the append commits inside one transactional store (K2); sealed windows may move to an archive later | any `BlobStore`, possibly another backend, from the first byte |
 | Changes answers? | never | never (the reference is the answer) |
 | Declared | on the tag, deployment may override | on the field, deployment may override |
 | Shares | retention words (`hot`, `then`), device policy, the archive bucket and its binding |
 
-**A field type with a policy, served by its own port.** Making blobs a storage class would break K2 ("a class
-lives inside one transactional store, never in another backend") for the one case that most needs another
-backend. What the two share is real and worth keeping in one vocabulary: retention tiers, device retention, and
+**A field type with a policy, served by its own port.** Making blobs a storage class would break K2 (a class's
+append commits inside one transactional store) for the one case that most needs another backend at append time.
+The archive tier is not a counterexample: it moves sealed windows after the append, with the same read
+contract. What the two share is real and worth keeping in one vocabulary: retention tiers, device retention, and
 the object bucket that the archive tier also writes to.
 
 ---
@@ -434,7 +437,7 @@ sealing on top of one `BlobStore`. The shape is close to Alchemy's own `Git.Blob
 | **Postgres, chunked** (later) | rows `(hash, seq, chunk)` of 256 kB | yes | yes, and ranged reads | hundreds of MB; database size and backup time become the limit | `Resumable` |
 | **SQLite** (`Sqlite.blobs()`) | a `BLOB` column, same shape | yes | no | 16 MB; on Durable Objects a row is limited to about 2 MB **(unverified)**, so that host uses chunk rows or R2 | none |
 | **Directory** (`BlobStore.directory(path)`) | `<root>/<first 2 chars>/<hash>`: written to a temporary file, synced, renamed | no | yes | the disk | `Resumable` |
-| **Phone** (`ExpoBlobs.layer`) | files under the app's document directory; adopts a camera file by moving it | no | yes | the device's free space; `device.keep` evicts | `Resumable` (upload tasks) |
+| **Phone** (`ExpoBlobs.layer`) | files under the app's document directory; adopts a camera file by moving it | no | yes | the device's free space; `device.retain` evicts | `Resumable` (upload tasks) |
 | **Bucket** (`BlobStore.s3(…)`, also R2, MinIO, any S3 API) | objects `blobs/<hash>`, uploads in progress under `uploads/` | no | yes | 5 GB in one request, multipart above 64 MB **(S3's limits, unverified)** | `Presign`, `Resumable` (multipart), `Tiers` |
 | **R2 binding** (`BlobStore.r2(bucket)`, on Workers) | the same layout through the Worker's bucket binding | no | yes | as R2 | `Resumable`; `Presign` with a separate token binding (section 10) |
 
@@ -455,7 +458,7 @@ const onDevice = BlobStore.layered({ local: ExpoBlobs.layer, remote: Sync.blobs(
 
 `tiered` needs no lookup to route a read, because the size is in the reference. The threshold can change at any
 time: reads try the tier the size names first and the other second, and a mover (the same idea as the storage
-classes' mover, todo S06) shifts objects in the background.
+classes' mover, todo SC06) shifts objects in the background.
 
 ### 5.4 How a profile picks
 
@@ -539,13 +542,13 @@ index and heads each blob, reporting references whose bytes are gone; it is the 
 
 ### 6.3 Retention and archival
 
-The field's `keep` uses the storage classes' words (`storage-classes.md` §4.3):
+The field's `retain` uses the storage classes' words (`storage-classes.md` §4.3):
 
 | Policy | Server | Reading afterwards |
 |---|---|---|
 | `{ hot: "1 year", then: "cold" }` | the bucket moves the object to a colder storage class (the `Tiers` capability; a bucket lifecycle rule where the driver can express it) | `BlobUnavailable { reason: "cold", retryAfter }` if the tier needs a restore; otherwise only slower |
 | `{ hot: "12 months", then: "delete" }` | bytes deleted; the event and its reference remain | `BlobErased` |
-| `device: { keep: "until-held-upstream" \| "14 days" \| "pinned" }` | n/a | on the phone: evicted, re-fetched on demand |
+| `device: { retain: "until-held-upstream" \| "14 days" \| "pinned" }` | n/a | on the phone: evicted, re-fetched on demand |
 
 The clock of `hot` is the referencing event's `occurredAt`; a blob referenced by several events is kept by the
 longest policy among them. A device's clock starts only when the hub has acknowledged holding the bytes: a phone
@@ -567,15 +570,17 @@ cost:
 1. **Delete the bytes.** `Blobs.erase(ref | subject)` deletes from the store, purges the caches it can reach and
    records the hash as erased, so later reads fail with `BlobErased` and a re-upload of the same bytes is
    refused. The event keeps the hash, size and type. This level cannot reach backups, signed URLs already handed
-   out (hence short expiry), or devices that are offline; it needs the list of copies that `dynamic-placement.md`
-   leaves open (its question O8, "the library has no erasure story across stores today").
+   out (hence short expiry), or devices that are offline. The list of copies is the one `personal-data.md` §6 uses:
+   every holder purges on `SubjectErased`.
 2. **Sealed blobs.** A field declared `sealed: { subject }` is encrypted before it is stored, under a key held
    for the subject. **The hash in the reference is the hash of the ciphertext**, so the event's id, sync,
    deduplication and verification all work on bytes nobody can read without the key, and identical files under
    two subjects are two objects (which is the desired isolation, and removes the guessable-hash problem of 3.3).
    Erasure is destroying the key: every copy, in every bucket, backup and device, becomes noise at once. This is
    the seams note's design (`2026-08-06-identity-authz-pii-seams.md` §2 and laws 2 and 3: keys never in events,
-   wrapped keys in a sidecar) applied to the largest personal data the system will hold, and it matches what
+   wrapped keys in a sidecar) applied to the largest personal data the system will hold. **It uses the same
+   per-subject key and key store as personal payload fields** (`personal-data.md` §5), so one erasure reaches
+   fields and files together. It matches what
    Alchemy's domain package now ships for fields (`Domain.Sealed`, "Deleting the subject's key makes every copy
    unreadable", with key stores on D1, DynamoDB and SQL and key wrapping by KMS; `packages/domain/src/Vault.ts`
    and the `Cloudflare/` and `AWS/` directories at `v2.0.0-beta.88`).
@@ -643,7 +648,7 @@ oversized object).
 
 - **Lazy on device by default.** A phone that syncs a cone of events receives references. `ref.bytes` looks in
   the local store, then asks the hub (authorised as in section 8), verifies, and keeps the bytes according to
-  `device.keep`. Offline, it fails with `BlobUnavailable { reason: "offline" }`.
+  `device.retain`. Offline, it fails with `BlobUnavailable { reason: "offline" }`.
 - **Declared needs.** A device's selection may ask for blobs up front, by the same declarations queries use:
 
   ```ts
@@ -681,22 +686,27 @@ oversized object).
 no separate blob permission to declare, forget or let drift. In terms of `authorization.md`:
 
 - The check is the event's tag read permission (a read by id, §5.6, answered as not found when refused) plus
-  field-level visibility for that payload path (its catalogue item C26, todo A13). A reviewer who may read an
+  field-level visibility for that payload path (its catalogue item AC26, todo A13). A reviewer who may read an
   answer but not its photo field cannot read the photo.
 - **The hub never serves a bare hash.** The address of a blob is `(event id, field path)`:
   `GET /blobs/<eventId>/<path>`. The hub checks the permission on the event, takes the hash from the payload,
   and only then serves or redirects. So a hash copied from one tenant's payload is useless to another tenant,
   and the reference index is never an access path.
 - **Writes are authorised at command time** (decision 1 of the identity record): staging bytes grants nothing; the
-  command that references them is what is checked. Issuing an upload ticket is bound to the actor, the command,
+  command that references them is what is checked. **A reference must carry proof of possession** (finding B-05):
+  knowing a hash is not enough, since a command's permission is about the act, not about the bytes. A blob
+  reference is accepted in a command, or in a synced event at admission, only if the actor or device **staged
+  that hash** (the stager is recorded in the staging record and copied into the reference index), or **can read
+  an existing event that references it**, at that moment. Otherwise it fails as `BlobMissing`, exactly as an
+  unheld hash, so the check is no existence oracle. Issuing an upload ticket is bound to the actor, the command,
   the field, the hash, the size and the type, and is rate-limited and counted against a quota (the rate-limit
   port of todo I15 serves here too), because staging is the one thing an authenticated actor can do without a
   command.
 - **Sync, receive side** (todo A06): a device receives a blob only through an event its selection may receive.
   **Send side:** bytes are accepted only for hashes staged by, or awaited from, that authenticated device
-  (todo I12).
-- **Sealed fields** make "may not read" and "holds no key" the same branch, as `authorization.md` §5.6 already
-  says of sealed payload fields.
+  (todo I12); an event referencing a hash the device neither staged nor may read is refused at admission.
+- **Sealed fields** make "may not read" and "holds no key" the same branch, as `authorization.md` §5.6 says of
+  personal payload fields.
 
 ### 8.2 Handing bytes to a browser
 
@@ -795,7 +805,7 @@ binding services the code yielded.
 
 ### 10.2 The blob store through Alchemy
 
-The library's Alchemy package (`graph-eventstore-alchemy`, the package of todos C17 to C19) adds two layer
+The library's Alchemy package (`graph-eventstore-alchemy`, the package of todos L01–L17) adds two layer
 factories and one helper, modelled on the code above:
 
 ```ts
@@ -831,8 +841,8 @@ export default Alchemy.app("company", function* () {
   with no cloud account.
 - **Sealed blobs** would take their keys from Alchemy's `KeyStore` and `KeyWrap` layers (D1, DynamoDB, SQL; KMS)
   instead of the library building a key store of its own. Whether to depend on `@alchemy.run/domain` for that or
-  only mirror its port is a question for todo B15.
-- **The archive tier** (todo S09) can take the same bucket with another prefix: `SegmentArchive.r2(Proofs)`.
+  only mirror its port is a question for todo BL15.
+- **The archive tier** (todo SC09) can take the same bucket with another prefix: `SegmentArchive.r2(Proofs)`.
 
 Outside Alchemy, the same port is bound by hand: `BlobStore.s3(S3.client({ bucket, region }))` reads its
 configuration the way the store layers do (`Config`), which is the "environment variables" path the Alchemy
@@ -852,55 +862,56 @@ profile removes.
    is the owner's first idea made exact.
 3. **Then the hub endpoints and the bucket driver**, which unlock browsers and documents.
 4. **Then sync**, the largest piece, alongside the device feed work it depends on.
-5. **Keep sealed blobs boxed** until the personal-data seam is decided; in the meantime declare `keep … then:
+5. **Keep sealed blobs boxed** until the personal-data seam is decided; in the meantime declare `retain … then:
    "delete"` on personal photo fields so that at least retention is real.
 
 Questions for the owner:
 
 | # | Question | This document assumes |
 |---|---|---|
-| Q1 | May a field keep the original file name in the payload? | only with `name: true` |
-| Q2 | Is "events never wait for bytes" the default, with `"before-event"` as the exception? | yes |
-| Q3 | Is the preview recorded in the payload by the capturing device, or derived on the server? | recorded |
-| Q4 | Default way to hand bytes to a browser: through the hub, or a signed URL? | through the hub under 1 MB and for sealed blobs; signed URL above |
-| Q5 | Sealed blobs: build on Alchemy's key store, or a port of our own? | open (B15) |
-| Q6 | The bounds: 16 MB for the table driver, 64 kB in a sync frame, 24 hours staged, 7 days' grace | as stated |
+| BQ1 | May a field keep the original file name in the payload? | only with `name: true` |
+| BQ2 | Is "events never wait for bytes" the default, with `"before-event"` as the exception? | yes |
+| BQ3 | Is the preview recorded in the payload by the capturing device, or derived on the server? | recorded |
+| BQ4 | Default way to hand bytes to a browser: through the hub, or a signed URL? | through the hub under 1 MB and for sealed blobs; signed URL above |
+| BQ5 | Sealed blobs: build on Alchemy's key store, or a port of our own? | open (BL15) |
+| BQ6 | The bounds: 16 MB for the table driver, 64 kB in a sync frame, 24 hours staged, 7 days' grace | as stated |
 
 ### 11.2 Todos
 
-In the format of `docs/plans/2026-12-10-rebuild-todos.md` (its "For every todo" block applies). Numbered `B…` so
-the parent can merge them. Short names as there: PG, SQ, KV, Mem.
+The bodies below are the detail; ids, milestones, dependencies and sizes are governed by
+[`../plans/2026-12-11-rebuild-plan.md`](../plans/2026-12-11-rebuild-plan.md), which wins where they differ (its
+"For every todo" block applies). Numbered `BL…`. Short names as there: PG, SQ, KV, Mem.
 
 | Todo | After | Can run with | Size |
 |---|---|---|---|
-| B01 decision note | T01 | anything | S |
-| B02 `Blob.Ref` and `Blob.field` | B01, T11 | wave 2 | M |
-| B03 `BlobStore` port, memory driver, conformance, `Blobs` service | B02 | B04 | M |
-| B04 table drivers (Postgres, SQLite) | B03 | B05 | M |
-| B05 command check and the reference index | B03, T32, T35 | B04 | M |
-| B06 directory driver, `tiered`, `layered` | B03 | B04, B05 | M |
-| B07 bucket driver (S3 API) | B03 | B06 | M |
-| B08 hub blob endpoints and the generated client | B05, B07, surfaces S01–S03, A05 | B09 design | L |
-| B09 sync: awaited blobs, frames, device uploader | B05, B08, P08, P17, T31, I12 | B10 | L |
-| B10 phone driver (Expo) | B03 | B09 | M |
-| B11 garbage collection and audit | B05 | B07 | M |
-| B12 query prefetch and device blob selection | B03, T26, T27 | B08 | M |
-| B13 previews and the `ImageResizer` port | B03 | anything | S |
-| B14 Alchemy layers | B07, C17–C19 | | S |
-| B15 design note, then sealed blobs and erasure | B01, I10, the seams decision | boxed | L |
-| B16 retention tiers | B07, B11 | on evidence | M |
+| BL01 decision note | T01 | anything | S |
+| BL02 `Blob.Ref` and `Blob.field` | BL01, T11 | wave 2 | M |
+| BL03 `BlobStore` port, memory driver, conformance, `Blobs` service | BL02 | BL04 | M |
+| BL04 table drivers (Postgres, SQLite) | BL03 | BL05 | M |
+| BL05 command check and the reference index | BL03, T32, T35 | BL04 | M |
+| BL06 directory driver, `tiered`, `layered` | BL03 | BL04, BL05 | M |
+| BL07 bucket driver (S3 API) | BL03 | BL06 | M |
+| BL08 hub blob endpoints and the generated client | BL05, BL07, surfaces U01–U03, A05 | BL09 design | L |
+| BL09 sync: awaited blobs, frames, device uploader | BL05, BL08, P08, P17, T31, I12 | BL10 | L |
+| BL10 phone driver (Expo) | BL03 | BL09 | M |
+| BL11 garbage collection and audit | BL05 | BL07 | M |
+| BL12 query prefetch and device blob selection | BL03, T26, T27 | BL08 | M |
+| BL13 previews and the `ImageResizer` port | BL03 | anything | S |
+| BL14 Alchemy layers (merged into L11) | BL07, L04, L11 | | — |
+| BL15 sealed blobs and erasure | BL01, I10, PD02 (the subject keys) | after PD02 | L |
+| BL16 retention tiers | BL07, BL11 | on evidence | M |
 
-#### B01. Decision note: blob rules
+#### BL01. Decision note: blob rules
 
-- **Goal:** the owner's answers to Q1 to Q6 and the three rules, written so later todos can cite them.
+- **Goal:** the owner's answers to BQ1 to BQ6 and the three rules, written so later todos can cite them.
 - **Files:** new `docs/decisions/2026-12-blob-rules.md`. No code.
 - **In scope:** the reference's shape; "no bytes in payloads"; the three rules with one example each; the bounds.
-- **Out of scope:** sealing (B15).
+- **Out of scope:** sealing (BL15).
 - **Depends on:** T01. **Blocks:** every B todo.
 - **Done when:** the file states each rule in one paragraph with an example and says who decided it and when.
 - **Size:** S. **Risk:** low.
 
-#### B02. `Blob.Ref` and `Blob.field`
+#### BL02. `Blob.Ref` and `Blob.field`
 
 - **Goal:** a payload and a command input can declare a blob field; the registry can list blob paths per tag.
 - **Files:** new `packages/graph-eventstore/src/Blob.ts` (`Ref`, `field`, `fieldsOf`, `kB`/`MB`, the error
@@ -910,14 +921,14 @@ the parent can merge them. Short names as there: PG, SQ, KV, Mem.
 - **In scope:** the schema with its annotation; optional, array and nested-struct fields; the canonical encoding
   of a reference and a test that an event's id changes with the hash and not with anything outside the payload;
   media-type patterns (`image/*`); hash form shared with `EventHash.ts`.
-- **Out of scope:** any store, the lazy members (B03), previews (B13), sealing (B15).
-- **Depends on:** B01; T11 if the registry's add path is being reshaped (coordinate with S04, which adds the
-  `traits` and `storage` slots in the same place).
+- **Out of scope:** any store, the lazy members (BL03), previews (BL13), sealing (BL15).
+- **Depends on:** BL01; T11 if the registry's add path is being reshaped (coordinate with SC04, which adds the
+  `storage` slot in the same place).
 - **Done when:** `Blob.fieldsOf` returns the paths for the three example tags of section 4.1; type tests show a
   handler receives `Blob.Ref`; the existing suite passes.
 - **Size:** M. **Risk:** low.
 
-#### B03. The `BlobStore` port, the memory driver, the conformance suite and the `Blobs` service
+#### BL03. The `BlobStore` port, the memory driver, the conformance suite and the `Blobs` service
 
 - **Goal:** bytes can be put and read by reference in one process, verified, cached and batched.
 - **Files:** new `src/BlobStore.ts` (the port and capability tags), `src/Blobs.ts` (`put`, `bytes`, `stream`,
@@ -926,13 +937,13 @@ the parent can merge them. Short names as there: PG, SQ, KV, Mem.
 - **In scope:** hashing while writing; refusing a mismatch; verification on read with eviction; the request
   resolver and the byte-bounded cache; `Blob.Source` for bytes, streams and web `File`; field checks at `put`
   when `as:` is given (size, type, first-bytes check for JPEG, PNG, WebP and PDF).
-- **Out of scope:** `url` (B08), remote fetch (B06), prefetch (B12).
-- **Depends on:** B02.
+- **Out of scope:** `url` (BL08), remote fetch (BL06), prefetch (BL12).
+- **Depends on:** BL02.
 - **Done when:** the conformance suite passes on the memory driver, including a corrupted-bytes case and a
   concurrent double put; two reads of one hash issued together reach the store once.
 - **Size:** M. **Risk:** low.
 
-#### B04. Table drivers: Postgres and SQLite
+#### BL04. Table drivers: Postgres and SQLite
 
 - **Goal:** attachments work with nothing but the event store's database, atomically with the append.
 - **Files:** PG and SQ (table creation beside the events table; the driver in `src/store-postgres/Blobs.ts` and
@@ -940,43 +951,46 @@ the parent can merge them. Short names as there: PG, SQ, KV, Mem.
 - **In scope:** `blobs(hash, size, type, bytes, staged_by, staged_at)`; the 16 MB cap as an option; `put` and
   the event append in one transaction when both are issued in one; conformance.
 - **Out of scope:** chunk rows and ranged reads (a follow-up when a use needs them); Durable Objects.
-- **Depends on:** B03. Rebase with T42/T44 if they have moved the files.
+- **Depends on:** BL03. Rebase with T42/T44 if they have moved the files.
 - **Done when:** conformance passes on both; a test shows that a failed append leaves the blob staged and a
   rolled-back transaction leaves nothing; a 17 MB put fails with `BlobTooLarge`.
 - **Size:** M. **Risk:** low.
 
-#### B05. The command check and the reference index
+#### BL05. The command check and the reference index
 
 - **Goal:** a command cannot reference bytes its store does not hold, and every store knows which events
   reference which blobs.
 - **Files:** `CommandBuilder.ts` / the command pipeline (the check before the handler); the four stores (a
   reference index written on append, removed on deletion: PG and SQ tables, KV keys, Mem map); `GESC` (a member
   to read the index); contract tests.
-- **In scope:** `BlobMissing`, size and type against the field; the index written in the append's transaction
+- **In scope:** `BlobMissing`, size and type against the field; **proof of possession**: the reference is accepted
+  only if the actor staged the hash or can read an existing event that references it, and the stager is recorded
+  in the index (finding B-05); the index written in the append's transaction
   from the registry's blob paths, for local appends and for replicated inserts (where an unheld blob becomes
   *awaited* instead of failing); `EventDeletion.ts` removes rows.
-- **Out of scope:** sync of bytes (B09); garbage collection (B11).
-- **Depends on:** B03, T32, T35 (the pipeline's final shape). Keep the four stores in step, as the "For every
+- **Out of scope:** sync of bytes (BL09); garbage collection (BL11).
+- **Depends on:** BL03, T32, T35 (the pipeline's final shape). Keep the four stores in step, as the "For every
   todo" block requires.
 - **Done when:** on every store, a command with an unknown reference fails with `BlobMissing` and appends
-  nothing; after an append the index has one row per reference; after a replicated insert of an event whose blob
+  nothing; a command by an actor of another tenant that names an existing hash it never staged and cannot read
+  fails the same way; after an append the index has one row per reference; after a replicated insert of an event whose blob
   is not held, `Blobs.status` is `"awaited"`.
 - **Size:** M. **Risk:** medium (it touches the append path of four stores).
 
-#### B06. The directory driver and the two combinators
+#### BL06. The directory driver and the two combinators
 
 - **Goal:** the single-node profile has a blob store; mixed and cached setups compose.
 - **Files:** new `src/blob/Directory.ts` (over `effect/FileSystem` and `Path`), `Tiered.ts`, `Layered.ts`; tests.
 - **In scope:** temporary file, sync, rename; fan-out directories; `tiered` routing by the reference's size with
   a fallback read of the other tier; `layered` read-through with verification and a keep policy.
-- **Out of scope:** the mover between tiers (a follow-up); remote fetch over the network (B09 supplies the
+- **Out of scope:** the mover between tiers (a follow-up); remote fetch over the network (BL09 supplies the
   remote).
-- **Depends on:** B03.
+- **Depends on:** BL03.
 - **Done when:** conformance passes on the directory driver and on `tiered(memory, directory)`; a `layered` read
   of a blob only the remote holds stores it locally and a second read does not touch the remote.
 - **Size:** M. **Risk:** low.
 
-#### B07. The bucket driver
+#### BL07. The bucket driver
 
 - **Goal:** large blobs live in S3, R2 or any S3-compatible store, with presigning and multipart upload.
 - **Files:** new package `packages/graph-eventstore-s3/` (or `src/blob/Bucket.ts` until T44): an `ObjectBucket`
@@ -984,14 +998,14 @@ the parent can merge them. Short names as there: PG, SQ, KV, Mem.
   `@distilled.cloud/aws/s3`; the driver; tests against a local S3 emulator already used for development.
 - **In scope:** keys `blobs/<hash>` and `uploads/<id>`; the SHA-256 supplied on single-part puts; hashing on
   multipart completion; the `Presign` and `Resumable` capabilities; a documented lifecycle rule for `uploads/`.
-- **Out of scope:** the hub's endpoints (B08); storage tiers (B16); Alchemy bindings (B14).
-- **Depends on:** B03.
+- **Out of scope:** the hub's endpoints (BL08); storage tiers (BL16); Alchemy bindings (BL14).
+- **Depends on:** BL03.
 - **Done when:** conformance passes against the emulator; an object uploaded with wrong bytes through a
   presigned PUT is refused or removed on completion; an abandoned multipart upload is aborted by the driver's
   maintenance call.
 - **Size:** M. **Risk:** medium (multipart and checksum behaviour differ between S3 and R2; test both).
 
-#### B08. Hub blob endpoints and the generated client
+#### BL08. Hub blob endpoints and the generated client
 
 - **Goal:** a browser or a phone can upload and read blobs through the generated surfaces, authorised by the
   referencing event.
@@ -1001,62 +1015,63 @@ the parent can merge them. Short names as there: PG, SQ, KV, Mem.
 - **In scope:** the resumable baseline (create, offset, append, complete); upload tickets when the store can
   presign; staging records with actor and time; quota and rate limit hooks; the three delivery strategies of
   8.2 with correct cache headers and forced content type and disposition; `ref.url`.
-- **Out of scope:** device sync (B09); share links (a domain pattern).
-- **Depends on:** B05, B07, the surfaces todos S01 to S03, A05; A13 for field-level visibility (until then the
+- **Out of scope:** device sync (BL09); share links (a domain pattern).
+- **Depends on:** BL05, BL07, the surfaces todos U01 to U03, A05; A13 for field-level visibility (until then the
   tag's read permission alone).
 - **Done when:** an end-to-end test uploads a file from the typed client and runs a command with it; an
   interrupted upload resumes from its offset; a reader without permission on the event gets not found for the
   blob; a hash from another tenant's event cannot be fetched by any route.
 - **Size:** L. **Risk:** medium.
 
-#### B09. Sync: awaited blobs, frames and the device uploader
+#### BL09. Sync: awaited blobs, frames and the device uploader
 
 - **Goal:** a phone captures offline, the event reaches the hub first, bytes follow by the field's policy, and
   nothing is evicted before it is held upstream.
 - **Files:** `SyncServer.ts` and the sync client (or their successors after P08 and P17): the blob section of a
   frame, the `blobs held` acknowledgement, the awaited list; a device upload queue with link policy and retry;
   `Sync.blobs(hub)` as the remote of a `layered` store; tests in `DistributedSync.test.ts` style.
-- **In scope:** the four upload policies; the frame budget; acceptance of bytes only for hashes staged by or
-  awaited from the authenticated device; lazy download with verification; the health list of long-awaited
+- **In scope:** the four upload policies; the batch budget; acceptance of bytes only for hashes staged by or
+  awaited from the authenticated device; admission refuses an event whose blob reference fails the possession
+  check; lazy download with verification; the health list of long-awaited
   blobs.
-- **Out of scope:** peer-to-peer blob exchange; previews (B13) beyond treating them as small blobs.
-- **Depends on:** B05, B08, P08 (feed protocol), P17 (devices on it), T31 (key-value atomicity), I12 (device
+- **Out of scope:** peer-to-peer blob exchange; previews (BL13) beyond treating them as small blobs.
+- **Depends on:** BL05, BL08, P08 (feed protocol), P17 (devices on it), T31 (key-value atomicity), I12 (device
   authentication).
 - **Done when:** a simulated device appends an event with a 3 MB blob offline, reconnects on a "metered" link
   and the hub shows the event with the blob awaited; on "unmetered" the blob arrives, verifies, and the device
   may evict it; a second device reading the event fetches the blob on demand.
 - **Size:** L. **Risk:** high (new protocol surface; the data-loss-shaped case is a device lost before upload).
 
-#### B10. The phone driver
+#### BL10. The phone driver
 
 - **Goal:** the blob store on React Native: files on disk, camera files adopted without copying into memory,
   uploads that survive the app going to the background.
 - **Files:** a new package `packages/graph-eventstore-expo/` (or RouteLab's `apps/observer` first, moved
   later): `ExpoBlobs.ts` over `expo-file-system`; streaming hash of a file; `Blob.file(uri)`; an uploader over
   `createUploadTask`.
-- **In scope:** conformance on a device or simulator run; free-space check before a put; `device.keep` eviction.
-- **Out of scope:** image resizing (B13).
-- **Depends on:** B03. Verify the current `expo-file-system` API before starting; the background session option
+- **In scope:** conformance on a device or simulator run; free-space check before a put; `device.retain` eviction.
+- **Out of scope:** image resizing (BL13).
+- **Depends on:** BL03. Verify the current `expo-file-system` API before starting; the background session option
   was not confirmed in this study.
 - **Done when:** conformance passes; hashing a 10 MB file keeps the JavaScript heap flat; an upload started
   before backgrounding completes.
 - **Size:** M. **Risk:** medium (platform behaviour; hashing speed on low-end Android).
 
-#### B11. Garbage collection and audit
+#### BL11. Garbage collection and audit
 
 - **Goal:** staged blobs nobody referenced and blobs whose events are gone are removed, safely with respect to
   backups; missing bytes are reported.
 - **Files:** new `src/blob/Collector.ts`, `Audit.ts`; a `maintain` hook the profiles schedule; tests.
 - **In scope:** the staging period and the grace period as options; mark, wait, sweep; reconciliation of `list`
   against the index; `Blobs.audit` reporting references without bytes and bytes without references.
-- **Out of scope:** erasure (B15).
-- **Depends on:** B05.
+- **Out of scope:** erasure (BL15).
+- **Depends on:** BL05.
 - **Done when:** with a test clock, an unreferenced staged blob disappears after the staging period plus grace
   and a referenced one never does; deleting an event and advancing the clock removes its blob only if no other
   event references it; the audit finds a blob deleted behind the store's back.
 - **Size:** M. **Risk:** medium (a wrong sweep destroys data: default to dry run and log first).
 
-#### B12. Query prefetch and device blob selection
+#### BL12. Query prefetch and device blob selection
 
 - **Goal:** a query declares the blobs its answer needs; runs prefetch them; devices keep them.
 - **Files:** the query module (`blobs:` on `Query.make`, the run options `"none"` and `"urls"`), `Blob.prefetch`,
@@ -1064,24 +1079,28 @@ the parent can merge them. Short names as there: PG, SQ, KV, Mem.
 - **In scope:** prefetch into the cache without failing the query; the URL map on generated surfaces; the
   device budget and its eviction order.
 - **Out of scope:** materialised projections storing URLs (never; they store references).
-- **Depends on:** B03, T26, T27; B08 for `"urls"`.
+- **Depends on:** BL03, T26, T27; BL08 for `"urls"`.
 - **Done when:** after `Queries.run` with prefetch, reading the declared references performs no store call; a
   device with a 1 MB budget keeps the newest previews and drops the oldest.
 - **Size:** M. **Risk:** low.
 
-#### B13. Previews and the `ImageResizer` port
+#### BL13. Previews and the `ImageResizer` port
 
 - **Goal:** a field can ask for a recorded preview, made where the blob is captured.
 - **Files:** `Blob.ts` (the `preview` option and the reference's `preview` member), new `src/blob/ImageResizer.ts`
   (the port; a browser canvas implementation); adapters for the phone and for a server in their packages.
 - **In scope:** a bounded edge and byte size; failing the put when a required preview cannot be made.
 - **Out of scope:** server-side variants; video posters.
-- **Depends on:** B03.
+- **Depends on:** BL03.
 - **Done when:** a put with `preview` yields a reference whose preview is under the bound and reads back as an
   image of the declared type.
 - **Size:** S. **Risk:** low.
 
-#### B14. Alchemy layers
+#### BL14. Alchemy layers (merged into L11)
+
+Review round 1 (finding A-17): L11 owns the bucket bindings (`BlobStore.r2`, `BlobStore.s3`, presigning,
+lifecycle from `retain`) and depends on BL07 and L04. What remains here, the `blobs` option of `GraphEventStore`,
+is part of L11. The text below is kept as L11's checklist.
 
 - **Goal:** a deployment declared with Alchemy hands a bucket resource to the blob store with no configuration.
 - **Files:** `packages/graph-eventstore-alchemy/Blobs.ts` (`BlobStore.r2(bucket)`, `BlobStore.s3(bucket)`,
@@ -1089,14 +1108,14 @@ the parent can merge them. Short names as there: PG, SQ, KV, Mem.
 - **In scope:** an adapter from `ReadWriteBucketClient` and from the S3 operation bindings to `ObjectBucket`,
   modelled on `packages/git/src/BlobStoreR2.ts` and `BlobStoreS3.ts`; the presign bindings; lifecycle and CORS
   properties; `alchemy dev`.
-- **Out of scope:** key stores for sealing (B15).
-- **Depends on:** B07, C17 to C19. Pin the Alchemy beta as the Yielded adapter does (identity decision 3):
+- **Out of scope:** key stores for sealing (BL15).
+- **Depends on:** BL07, L04 (was C17 to C19, now withdrawn or split). Pin the Alchemy beta as the Yielded adapter does (identity decision 3):
   these binding names changed between betas before.
 - **Done when:** the example deploys under `alchemy dev`, a browser uploads through a presigned URL to the local
   bucket, and the command that references the file succeeds.
 - **Size:** S. **Risk:** medium (a beta dependency).
 
-#### B15. Design note, then sealed blobs and erasure
+#### BL15. Sealed blobs and erasure
 
 - **Goal:** personal files can be erased everywhere by destroying a key, and plain blobs can be erased from every
   copy the deployment knows.
@@ -1105,22 +1124,23 @@ the parent can merge them. Short names as there: PG, SQ, KV, Mem.
   erased-hash record.
 - **In scope:** the hash over ciphertext; `BlobErased`; purge of caches; refusing re-upload of an erased hash.
 - **Out of scope:** shredding of ordinary payload fields (the seams note's wider design).
-- **Depends on:** B01, the `Secret` guard I10, and the owner's decision on the seams note §2. **Boxed** until
-  then.
-- **Done when (note):** the owner has chosen between Alchemy's key store and a port of our own (Q5).
+- **Depends on:** BL01, the `Secret` guard I10, and PD02 (the subject keys and key store; the owner decided
+  erasure by key destruction, `../decisions/2026-12-review-round-1.md` item 2). The key granularity is the
+  subject's, as for personal fields.
+- **Done when (note):** the owner has chosen between Alchemy's key store and a port of our own (BQ5).
   **Done when (code):** after `Blobs.erase(subject)`, no store, cache or backup fixture can produce the plain
   bytes, and every read fails with `BlobErased`.
 - **Size:** L. **Risk:** high.
 
-#### B16. Retention tiers
+#### BL16. Retention tiers
 
-- **Goal:** `keep: { hot, then }` on a field is enforced.
-- **Files:** the bucket driver's `Tiers` capability; the collector (B11) for `then: "delete"`; the read path's
+- **Goal:** `retain: { hot, then }` on a field is enforced.
+- **Files:** the bucket driver's `Tiers` capability; the collector (BL11) for `then: "delete"`; the read path's
   `BlobUnavailable { reason: "cold" }`.
 - **In scope:** the longest-policy rule for shared blobs; a restore request.
 - **Out of scope:** cost reporting.
-- **Depends on:** B07, B11. **Start on evidence** that a deployment's blob volume warrants it; `then: "delete"`
-  alone is small and can be done with B11.
+- **Depends on:** BL07, BL11. **Start on evidence** that a deployment's blob volume warrants it; `then: "delete"`
+  alone is small and can be done with BL11.
 - **Done when:** with a test clock a blob past its hot period is transitioned or deleted according to its
   policy, and a read reports the right error.
 - **Size:** M. **Risk:** low.
@@ -1135,6 +1155,6 @@ the parent can merge them. Short names as there: PG, SQ, KV, Mem.
 - Jazz's file streams (both documentation URLs returned 404) and Automerge's guidance on binaries.
 - Rails' direct-upload order and checksum were read only through a summary of the page.
 - Alchemy's R2 and Presign files were read in full from the vendored beta.84 copy; at `v2.0.0-beta.88` only
-  their presence was confirmed, plus the files listed at the top. Todo B14 should re-read them at the pinned
+  their presence was confirmed, plus the files listed at the top. Todo BL14 should re-read them at the pinned
   version.
 - RouteLab: that no store stands behind `fileRef` rests on a text search, not on reading every caller.
