@@ -21,9 +21,9 @@ The package layout's one picture is [`../architecture/module-restructure.html`](
   [`../architecture/effect-4.2-changelog.md`](../architecture/effect-4.2-changelog.md)). Branch from `main`, after
   `plan/integration` is merged (OA-5).
 - **Checks:** at the root, `pnpm typecheck`, `pnpm lint`, `pnpm build` and `pnpm test` (CI runs the same, from
-  RD01). Until T02 lands, six test files need a Postgres at `localhost:5432/routelab`; after it, set `GES_PG_URL`.
-  A PR that touches a SQL store runs the suite with `GES_PG_URL` against `compose.yaml`'s Postgres 16 and 17 and
-  pastes the summary line. Do not install or download anything without saying so.
+  RD01). `pnpm test` needs no database: without `GES_PG_URL` the Postgres suites are skipped and listed.
+  A PR that touches a SQL store runs the suite with `GES_PG_URL` against `compose.yaml`'s Postgres 16 and 17
+  (PostGIS images) and pastes the summary line. Do not install or download anything without saying so.
 - **Read first:** this plan's entry (its notes, amendments and "Done when (0.1)" line), then the detailed body it
   links, then the module-map file and analysis section the body names. Line references move; verify each against
   the code. No brief needs RouteLab's source; where a body cites `RL:` paths, the facts needed are quoted in the
@@ -357,6 +357,7 @@ flowchart LR
 - **Milestone** 0.1 · **size** S · **depends on** RD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Also (Alchemy amendment):** The self-contained `pnpm test` is also what `GraphTest.stack` runs under `Test.make({ dev: true })`: keep the Postgres start-up behind one Layer the Alchemy test can replace
 - **From PR01:** drop the `--exclude` flags of the `check` job's test step and the `continue-on-error` of the `postgres` job in `.github/workflows/ci.yml`, and point the `postgres` service's database at `ges` (as in `compose.yaml`).
+- **Done in PR04:** `src/test/postgresFixtures.ts` (`GES_PG_URL`, `describePg`, `pgLayer`: the one Postgres start-up of the tests) split from the store-neutral `src/test/fixtures.ts`; the six Postgres files and the eight `src/test/projector/*.pg.test.ts` skip with a one-line reason without `GES_PG_URL`, and `vitest.config.ts` lists the skipped files; `PROJECTOR_IT` is gone (`src/projector/testing.ts` reads `GES_PG_URL`); `src/test/probe.test.ts` deleted. CI: the `check` job runs the whole `pnpm test`; the `postgres` job is required, on `postgis/postgis:{16,17}-3.5-alpine` (the projector emit tests use geometry columns), as is `compose.yaml`. `projector/testing.ts`'s own `layer` stays a second start-up until T40 reshapes it.
 
 #### T03. One conformance suite driven by capabilities, pinning today's behaviour
 

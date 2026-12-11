@@ -1,6 +1,6 @@
 /**
  * Old-builder handlers interpolating `DateTime.Utc` values into `sql`/
- * `schemaSql` (RouteLab projector plan, 2026-11-01). Runs with `PROJECTOR_IT=1`.
+ * `schemaSql` (RouteLab projector plan, 2026-11-01). Runs with `GES_PG_URL` set.
  *
  * `LiveEventNode.occurredAt` and decoded `S.DateTimeUtc` payload fields are
  * Effect `DateTime.Utc` (`GraphNode.ts`). `@effect/sql-pg` 4.0.6 can infer a
@@ -22,6 +22,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { SqlClient } from "effect/sql"
 import { DateTime, Effect, Schema as S } from "effect"
 
+import { describePg } from "../postgresFixtures.js"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
 import { EventStore } from "../../GraphEventStoreClient.js"
@@ -117,7 +118,7 @@ const buildMeasured = (schema: string) =>
 		)
 		.build()
 
-describe.skipIf(!ProjectorTesting.enabled)("old RelationalProjector: array binding", () => {
+describePg("old RelationalProjector: array binding", () => {
 	it.live("a handler binding number arrays mixing int4, int8, float8 and nulls catches up", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -161,7 +162,7 @@ describe.skipIf(!ProjectorTesting.enabled)("old RelationalProjector: array bindi
 	)
 })
 
-describe.skipIf(!ProjectorTesting.enabled)("old RelationalProjector: DateTime.Utc binding", () => {
+describePg("old RelationalProjector: DateTime.Utc binding", () => {
 	it.live(
 		"a handler interpolating event.occurredAt and a DateTime payload field catches up and binds the right timestamps",
 		() =>

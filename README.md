@@ -18,7 +18,12 @@ Node 22.18 or later (`.nvmrc`) and pnpm 12.16.0 (`corepack enable` picks it up f
 
 ### Running the Postgres suite
 
-`compose.yaml` starts Postgres 16 and 17 (user `postgres`, password `password`, database `ges`):
+`pnpm test` needs no database: without `GES_PG_URL` every suite that needs Postgres is skipped,
+and the run ends by listing the skipped files. With `GES_PG_URL` set they run against that
+database (PostGIS required: the projector emit tests use geometry columns).
+
+`compose.yaml` starts Postgres 16 and 17 with PostGIS (user `postgres`, password `password`,
+database `ges`):
 
 ```sh
 docker compose up -d --wait
@@ -29,5 +34,5 @@ Point `GES_PG_URL` at one of them:
 - Postgres 16: `GES_PG_URL=postgres://postgres:password@localhost:5416/ges`
 - Postgres 17: `GES_PG_URL=postgres://postgres:password@localhost:5417/ges`
 
-Until T02 lands, the tests still connect to `localhost:5432/routelab` (user `postgres`, password
-`password`) and ignore `GES_PG_URL`; `PROJECTOR_IT=1` adds the projector suites (`*.pg.test.ts`).
+For example `GES_PG_URL=postgres://postgres:password@localhost:5416/ges pnpm test`. The feed
+load benchmark (`FeedLoad.pg.test.ts`) also needs `FEED_LOAD=1`.

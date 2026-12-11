@@ -1,6 +1,6 @@
 import * as SqlClient from "effect/sql/SqlClient"
 import { PgClient } from "@effect/sql-pg"
-import { Duration, Effect, Fiber, Layer, Option, Random, Redacted, Schedule, Stream } from "effect"
+import { Config, Duration, Effect, Fiber, Layer, Option, Random, Schedule, Stream } from "effect"
 import * as Arr from "effect/Array"
 import type * as SqlError from "effect/sql/SqlError"
 import type { Context, Scope } from "effect"
@@ -14,20 +14,16 @@ import { quoteIdent } from "./Emit.js"
 import * as Runtime from "./Runtime.js"
 import type { BuiltRuntimeProjector, RuntimeSpec } from "./Runtime.js"
 
-/** Whether the SQL integration tests run (`PROJECTOR_IT=1`). */
-export const enabled: boolean = process.env["PROJECTOR_IT"] === "1"
+/** Whether the SQL integration tests run: `GES_PG_URL` names their Postgres. */
+export const enabled: boolean = (process.env["GES_PG_URL"] ?? "") !== ""
 
 /** The prefix of every schema the harness creates, and the only kind it drops. */
 export const SCHEMA_PREFIX = "zz_projtest_"
 
-/** The dev Postgres the integration tests use (the `fixtures.ts` connection; localhost only). */
-export const layer: Layer.Layer<SqlClient.SqlClient | PgClient.PgClient, unknown> = PgClient.layer({
-	host: "localhost",
-	port: 5432,
-	database: "routelab",
-	username: "postgres",
-	password: Redacted.make("password"),
-	maxConnections: 8,
+/** The Postgres the integration tests use: `GES_PG_URL` (fails to build without it). */
+export const layer: Layer.Layer<SqlClient.SqlClient | PgClient.PgClient, unknown> = PgClient.layerConfig({
+	url: Config.Redacted("GES_PG_URL"),
+	maxConnections: Config.succeed(8),
 })
 
 const assertScratch = (schema: string) =>

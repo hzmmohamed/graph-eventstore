@@ -1,10 +1,10 @@
 import { SqlClient } from "effect/sql"
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { Effect, Exit, Ref } from "effect"
 
 import { projectorSetupHash, runGatedSetup } from "../ProjectorSetup.js"
 import { isTransientCause } from "../TransientError.js"
-import { TestSqlLayer } from "./fixtures.js"
+import { describePg, TestSqlLayer } from "./postgresFixtures.js"
 
 const schema = `test_projector_setup_${process.pid}`
 
@@ -23,7 +23,7 @@ const withFreshSchema = <A, E, R>(test: Effect.Effect<A, E, R>) =>
 		Effect.provide(TestSqlLayer)
 	)
 
-describe("runGatedSetup", () => {
+describePg("runGatedSetup", () => {
 	it.effect("runs the DDL once per setup text, and again when it changes", () =>
 		withFreshSchema(
 			Effect.gen(function* () {

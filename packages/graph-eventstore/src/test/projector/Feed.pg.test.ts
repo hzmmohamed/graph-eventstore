@@ -1,7 +1,7 @@
 /** @effect-diagnostics missingEffectContext:skip-file */
 /**
  * The shared feed against Postgres (shared feed plan §4.4, §6, T3/T4/T6).
- * Runs with `PROJECTOR_IT=1`, in a THROWAWAY database (`zz_feed_it_<random>`)
+ * Runs with `GES_PG_URL` set, in a THROWAWAY database (`zz_feed_it_<random>`)
  * created on the dev server for the file and dropped after it, so nothing
  * touches the dev store's events.
  *
@@ -18,7 +18,6 @@
  */
 import { randomBytes } from "node:crypto"
 import { SqlClient } from "effect/sql"
-import { PgClient } from "@effect/sql-pg"
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
 import {
 	DateTime,
@@ -30,7 +29,6 @@ import {
 	Layer,
 	Metric,
 	Option,
-	Redacted,
 	Ref,
 	Schedule,
 	Schema as S,
@@ -40,6 +38,7 @@ import * as Arr from "effect/Array"
 
 import type { Scope } from "effect"
 
+import { describePg, pgLayer } from "../postgresFixtures.js"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { hashEvent } from "../../EventHash.js"
 import { EventRegistry } from "../../EventRegistry.js"
@@ -59,25 +58,16 @@ import type { AnyEvent } from "../../projector/Lookup.js"
 import * as Runtime from "../../projector/Runtime.js"
 import type { HandlerSpec } from "../../projector/Runtime.js"
 
-const enabled = process.env["PROJECTOR_IT"] === "1"
 
 const database = `zz_feed_it_${randomBytes(4).toString("hex")}`
 
-const connection = (db: string, app: string, maxConnections = 20) =>
-	PgClient.layer({
-		host: "localhost",
-		port: 5432,
-		database: db,
-		username: "postgres",
-		password: Redacted.make("password"),
-		maxConnections,
-		applicationName: app,
-	})
+const connection = (db: string | undefined, app: string, maxConnections = 20) =>
+	pgLayer({ database: db, maxConnections, applicationName: app })
 
 const admin = (statement: string) =>
 	Effect.runPromise(
 		Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement)).pipe(
-			Effect.provide(connection("routelab", "feed-it:admin", 1)),
+			Effect.provide(connection(undefined, "feed-it:admin", 1)),
 			Effect.asVoid
 		)
 	)
@@ -304,7 +294,7 @@ const runForked = <A, E>(
 // Tests
 // ============================================================================
 
-describe.skipIf(!enabled)("shared feed: Postgres", () => {
+describePg("shared feed: Postgres", () => {
 	beforeAll(() => admin(`CREATE DATABASE ${database}`), 30_000)
 	afterAll(() => admin(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`), 30_000)
 

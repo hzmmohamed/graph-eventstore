@@ -38,42 +38,33 @@ jobs:
       - run: pnpm lint
       # Fails when api/*.api.md is stale or a package exceeds its budget in api/budget.json.
       - run: pnpm api-report:check
-      # No database here. Until PR04 (T02) makes the suite self-contained, the six files that
-      # need Postgres run only in the `postgres` job below; this step runs everything else.
-      - name: pnpm test (without the Postgres files, until PR04)
-        run: |
-          pnpm --filter json-logic-effect test
-          pnpm --filter graph-eventstore exec vitest run \
-            --exclude 'src/test/Postgres*.test.ts' \
-            --exclude 'src/test/ProjectorSetup.test.ts'
+      # No database here: without GES_PG_URL the Postgres suites skip (the `postgres` job runs them).
+      - run: pnpm test
 
   postgres:
     name: postgres (Postgres ${{ matrix.postgres }})
     runs-on: ubuntu-latest
-    # Advisory: required from PR04 (T02).
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
         postgres: [16, 17]
     services:
       postgres:
-        image: postgres:${{ matrix.postgres }}-alpine
+        # PostGIS: the projector emit tests (Emit.pg.test.ts) declare geometry/geography columns.
+        image: postgis/postgis:${{ matrix.postgres }}-3.5-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: password
-          # Today's tests expect localhost:5432/routelab; PR04 (T02) moves them to GES_PG_URL.
-          POSTGRES_DB: routelab
+          POSTGRES_DB: ges
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d routelab"
+          --health-cmd "pg_isready -h localhost -U postgres -d ges"
           --health-interval 2s
           --health-timeout 5s
           --health-retries 30
     env:
-      GES_PG_URL: postgres://postgres:password@localhost:5432/routelab
-      PROJECTOR_IT: "1"
+      GES_PG_URL: postgres://postgres:password@localhost:5432/ges
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

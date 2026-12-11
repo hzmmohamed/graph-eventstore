@@ -1,12 +1,13 @@
 import { SqlClient, Statement } from "effect/sql"
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { DateTime, Effect, Layer, Ref } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { PostgresStoreLayer } from "../GraphEventStoreClientPostgres.js"
 import type { EventIdBrand } from "../GraphNode.js"
-import { stressRegistry, TestSqlLayer } from "./fixtures.js"
+import { stressRegistry } from "./fixtures.js"
+import { describePg, TestSqlLayer } from "./postgresFixtures.js"
 
 /** A Postgres store on its own table, emptied every time the layer builds. */
 const storeOn = (tableName: string) =>
@@ -69,7 +70,7 @@ const storedRow = (table: string, id: string) =>
 		return row
 	})
 
-describe("Postgres append's parent cache", () => {
+describePg("Postgres append's parent cache", () => {
 	it.effect("reads an external parent once; later appends take it from the cache", () =>
 		Effect.gen(function* () {
 			const store = yield* EventStore

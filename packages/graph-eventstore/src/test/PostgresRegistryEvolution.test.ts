@@ -1,12 +1,12 @@
 import { SqlClient } from "effect/sql"
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { Effect, Layer, Option, Schedule } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { PostgresStoreLayer } from "../GraphEventStoreClientPostgres.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
-import { TestSqlLayer } from "./fixtures.js"
+import { describePg, TestSqlLayer } from "./postgresFixtures.js"
 import {
 	base,
 	network,
@@ -47,7 +47,7 @@ const sideRows = Effect.gen(function* () {
 	`
 })
 
-describe("Postgres: addBacklink migrations", () => {
+describePg("Postgres: addBacklink migrations", () => {
 	it.effect("derives added backlinks and materialises them beside the events", () =>
 		Effect.gen(function* () {
 			yield* clean

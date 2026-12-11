@@ -1,5 +1,5 @@
 import { SqlClient, Statement } from "effect/sql"
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { DateTime, Effect, Exit, Layer, Ref } from "effect"
 import * as Arr from "effect/Array"
 
@@ -8,7 +8,8 @@ import { EventStore } from "../GraphEventStoreClient.js"
 import { PostgresStoreLayer } from "../GraphEventStoreClientPostgres.js"
 import type { EventIdBrand } from "../GraphNode.js"
 import { prefetchParents } from "../projector/CatchUp.js"
-import { stressRegistry, TestSqlLayer } from "./fixtures.js"
+import { stressRegistry } from "./fixtures.js"
+import { describePg, TestSqlLayer } from "./postgresFixtures.js"
 
 const TABLE = "batched_lookup_events"
 
@@ -78,7 +79,7 @@ const trips = (n: number) =>
 		return { project: namedIds.project, ids }
 	})
 
-describe("Postgres getById: cache misses batched", () => {
+describePg("Postgres getById: cache misses batched", () => {
 	it.effect("misses requested together are one read; each node is its own", () =>
 		Effect.gen(function* () {
 			const events = yield* EventStore

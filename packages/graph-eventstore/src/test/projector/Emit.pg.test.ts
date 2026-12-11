@@ -1,7 +1,7 @@
 /**
  * The emitter against Postgres (projector runtime plan P0.4), through the SQL
  * harness (P0.6): the combine property crossing into SQL, idempotence of a
- * replayed batch, the array and PostGIS carriers. Runs with `PROJECTOR_IT=1`.
+ * replayed batch, the array and PostGIS carriers. Runs with `GES_PG_URL` set.
  */
 import { describe, expect, it } from "@effect/vitest"
 import { SqlClient } from "effect/sql"
@@ -10,6 +10,7 @@ import * as fc from "fast-check"
 import * as Arr from "effect/Array"
 import * as Order from "effect/Order"
 
+import { describePg } from "../postgresFixtures.js"
 import type { Batch, BatchItem } from "../../projector/Combine.js"
 import { combine, sequential } from "../../projector/Combine.js"
 import { ddl } from "../../projector/Ddl.js"
@@ -287,7 +288,7 @@ const truncate = (schema: string) =>
 		sql.unsafe(`TRUNCATE "${schema}".t, "${schema}".c, "${schema}".c__applied`)
 	)
 
-describe.skipIf(!ProjectorTesting.enabled)("emit: Postgres", () => {
+describePg("emit: Postgres", () => {
 	it.effect(
 		"a combined batch gives the rows of applying its intents one by one (and of the model)",
 		() =>
