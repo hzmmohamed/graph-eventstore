@@ -11,6 +11,7 @@
  * `reduce` is checked by `Verify.orderIndependent` (V04). `rows` (the intent
  * algebra) comes with T36a.
  */
+import { DateTime } from "effect"
 
 /** Which fold a {@link Fold} is: faster paths (fold caches, SQL) key on it. */
 export type FoldKind = "exists" | "count" | "list" | "reduce"
@@ -67,6 +68,24 @@ const reduce = <Ev, S>(init: S, step: (state: S, event: Ev) => S): Fold<S, Ev> =
 	kind: "reduce",
 	run: (events) => events.reduce(step, init),
 })
+
+const byOccurredAtThenId = (
+	a: { readonly occurredAt: DateTime.Utc; readonly id: string },
+	b: { readonly occurredAt: DateTime.Utc; readonly id: string }
+): number => {
+	const at = DateTime.toEpochMillis(a.occurredAt) - DateTime.toEpochMillis(b.occurredAt)
+	return at !== 0 ? at : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+}
+
+/**
+ * `fold` over `events` in any order: they are put in `(occurredAt, id)` order
+ * first. The reference engine (`Queries.run`) and a requirement over a query
+ * (`Requirement.make`, Q04) answer with it.
+ */
+export const runInOrder = <A, Ev extends { readonly occurredAt: DateTime.Utc; readonly id: string }>(
+	fold: Fold<A, Ev>,
+	events: Iterable<Ev>
+): A => fold.run(Array.from(events).sort(byOccurredAtThenId))
 
 /** The fold kit, at any event type: a query's `fold` is called with it. */
 export const foldKit = <Ev>(): FoldKit<Ev> => ({ exists, count, list, reduce })
