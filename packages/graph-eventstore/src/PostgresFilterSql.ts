@@ -127,9 +127,12 @@ export const makePostgresFilterCompiler = (
 		const tag = leaf.eventTag
 		const parts: Array<Statement.Fragment> = [
 			sql`tag = ${tag}`,
-			// The fragment carries its own bound parameters (field paths are
-			// literal SQL so an expression index matches).
-			jsonLogicToPostgresWhere(leaf.payloadPredicate as never, typeMapOf(tag), "payload"),
+			// The fragment carries its own bound parameters; field keys are
+			// literal SQL (`literalKeys`) so an expression index on a payload
+			// field matches.
+			jsonLogicToPostgresWhere(leaf.payloadPredicate as never, typeMapOf(tag), "payload", {
+				literalKeys: true,
+			}),
 		]
 		if (leaf.occurredAt?.from !== undefined)
 			parts.push(sql`occurred_at >= ${DateTime.formatIso(leaf.occurredAt.from)}::timestamptz`)
