@@ -396,6 +396,24 @@ export const make = Effect.gen(function* () {
 											expectedTags: e.expectedTags,
 										})
 									),
+								// The event itself is wrong (its content does not hash to
+								// its id, or its tag is unknown here): final, never retried.
+								ContentAddressMismatch: (e) =>
+									Effect.fail(
+										new SyncPersistenceError({
+											chainId: chain.chainId,
+											message: String(e),
+											retryable: false,
+										})
+									),
+								UnregisteredEventTag: (e) =>
+									Effect.fail(
+										new SyncPersistenceError({
+											chainId: chain.chainId,
+											message: String(e),
+											retryable: false,
+										})
+									),
 								MissingCausalParent: (e) =>
 									Effect.fail(
 										new SyncPersistenceError({

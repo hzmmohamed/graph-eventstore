@@ -392,6 +392,15 @@ export const makeReplicator = Effect.gen(function* () {
 							message: `content address mismatch: computed ${e.computed}`,
 						})
 					),
+				// A remote served an event of a tag this build does not know.
+				UnregisteredEventTag: (e) =>
+					Effect.fail(
+						new ReplicationIntegrityError({
+							streamKey,
+							eventId,
+							message: `unregistered tag ${e.tag}`,
+						})
+					),
 				// Integrity, not storage. The store refuses to insert an event whose
 				// parents are absent, so reaching this means the closure step missed
 				// an ancestor — a defect in this module, not a failing disk, and

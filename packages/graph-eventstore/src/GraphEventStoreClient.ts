@@ -388,6 +388,23 @@ export class ContentAddressMismatch extends Schema.TaggedError<ContentAddressMis
 	}
 }
 
+/**
+ * A replicated event (`insertReplicatedEvent`, `replicateFromRemote`) whose
+ * tag this store's registry does not declare. The store refuses it rather
+ * than hold an event no read can decode (T19).
+ */
+export class UnregisteredEventTag extends Schema.TaggedError<UnregisteredEventTag>()(
+	"UnregisteredEventTag",
+	{
+		id: Schema.String,
+		tag: Schema.String,
+	}
+) {
+	get message() {
+		return `Replicated event ${this.id} has tag ${this.tag}, which the registry does not declare`
+	}
+}
+
 export class CommutativityViolationError extends Data.TaggedError("CommutativityViolationError")<{
 	readonly violations: ReadonlyArray<{
 		readonly eventTag: string
@@ -830,7 +847,11 @@ export class EventStore extends Context.Service<
 			eventId: string
 		) => Effect.Effect<
 			ReplicationResult,
-			PersistedStorageError | ContentAddressMismatch | MissingCausalParent | InvalidBacklinkTag,
+			| PersistedStorageError
+			| ContentAddressMismatch
+			| UnregisteredEventTag
+			| MissingCausalParent
+			| InvalidBacklinkTag,
 			Fetcher
 		>
 
@@ -844,10 +865,13 @@ export class EventStore extends Context.Service<
 		/**
 		 * Insert an event received from a remote.
 		 *
-		 * Fails {@link MissingCausalParent} when a parent is not local, and
-		 * {@link InvalidBacklinkTag} when a parent is local but of a tag the
-		 * registry does not declare for that backlink key (2026-11-08
-		 * incident). The ancestor closure is DERIVED from those parents rather
+		 * Runs `checkReplicated` (`Replication.ts`) before the "already held"
+		 * shortcut: fails {@link ContentAddressMismatch} when the content does
+		 * not hash to `event.id`, {@link UnregisteredEventTag} when the registry
+		 * does not declare its tag, {@link MissingCausalParent} when a parent is
+		 * not local, and {@link InvalidBacklinkTag} when a parent is local but
+		 * of a tag the registry does not declare for that backlink key
+		 * (2026-11-08 incident). The ancestor closure is DERIVED from those parents rather
 		 * than taken from the sender — reachability is what scopes are built
 		 * on, so a store that restated a remote's claim about it would let a
 		 * peer place an event in scopes it does not belong to, and out of ones
@@ -855,7 +879,14 @@ export class EventStore extends Context.Service<
 		 */
 		readonly insertReplicatedEvent: (
 			event: FetchEventResponse
-		) => Effect.Effect<void, PersistedStorageError | MissingCausalParent | InvalidBacklinkTag>
+		) => Effect.Effect<
+			void,
+			| PersistedStorageError
+			| ContentAddressMismatch
+			| UnregisteredEventTag
+			| MissingCausalParent
+			| InvalidBacklinkTag
+		>
 
 		/**
 		 * Get all local events that have not yet been synced to remotes.
@@ -1161,16 +1192,20 @@ export class EventStoreWriter extends Context.Service<
 			eventId: string
 		) => Effect.Effect<
 			ReplicationResult,
-			PersistedStorageError | ContentAddressMismatch | MissingCausalParent | InvalidBacklinkTag,
+			| PersistedStorageError
+			| ContentAddressMismatch
+			| UnregisteredEventTag
+			| MissingCausalParent
+			| InvalidBacklinkTag,
 			Fetcher
 		>
 
 		/**
 		 * Insert an event received from a remote.
 		 *
-		 * Fails {@link MissingCausalParent} when a parent is not local, and
-		 * {@link InvalidBacklinkTag} when a parent is local but of a tag the
-		 * registry does not declare for that backlink key. The ancestor
+		 * Fails as the store's `insertReplicatedEvent`: {@link ContentAddressMismatch},
+		 * {@link UnregisteredEventTag}, {@link MissingCausalParent} or
+		 * {@link InvalidBacklinkTag} (`checkReplicated`, `Replication.ts`). The ancestor
 		 * closure is DERIVED from those parents rather than taken from the
 		 * sender — reachability is what scopes are built on, so a store that
 		 * restated a remote's claim about it would let a peer place an event in
@@ -1178,7 +1213,14 @@ export class EventStoreWriter extends Context.Service<
 		 */
 		readonly insertReplicatedEvent: (
 			event: FetchEventResponse
-		) => Effect.Effect<void, PersistedStorageError | MissingCausalParent | InvalidBacklinkTag>
+		) => Effect.Effect<
+			void,
+			| PersistedStorageError
+			| ContentAddressMismatch
+			| UnregisteredEventTag
+			| MissingCausalParent
+			| InvalidBacklinkTag
+		>
 
 		readonly markEventsSynced: (
 			eventIds: ReadonlyArray<string>

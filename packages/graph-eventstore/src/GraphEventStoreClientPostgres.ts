@@ -114,7 +114,8 @@ import * as SqlClient from "effect/sql/SqlClient"
 import type * as SqlError from "effect/sql/SqlError"
 import type * as Statement from "effect/sql/Statement"
 import type { Context } from "effect"
-import { type Fetcher } from "./SyncPorts.js"
+import { checkReplicated, replicateFromRemote as replicateShared } from "./Replication.js"
+import type { ReplicatedEventRefused, ReplicatedParent } from "./Replication.js"
 
 const formatIssue = SchemaIssue.makeFormatterDefault()
 
@@ -151,6 +152,17 @@ const EntrySql = Schema.Struct({
 })
 
 const decodeEntry = Schema.decodeUnknownEffect(EntrySql)
+
+/** The columns `replicateFromRemote` reads of an event it already holds. */
+const ReplicateRowSql = Schema.Struct({
+	id: EventIdSchema,
+	tag: EventTagSchema,
+	payload: Schema.Unknown,
+	backlinks: Schema.Record(Schema.String, EventIdSchema),
+	occurred_at: Schema.Union([Schema.DateTimeUtcFromString, Schema.DateTimeUtcFromDate]),
+	persisted_at: Schema.Union([Schema.DateTimeUtcFromString, Schema.DateTimeUtcFromDate]),
+})
+const decodeReplicateRow = Schema.decodeUnknownSync(ReplicateRowSql)
 
 /**
  * A stored row as a node, for the reads that can report per event: with a
@@ -1689,7 +1701,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			 */
 			const insertReplicatedEvent = (
 				event: FetchEventResponse
-			): Effect.Effect<void, PersistedStorageError | MissingCausalParent | InvalidBacklinkTag> =>
+			): Effect.Effect<void, PersistedStorageError | ReplicatedEventRefused> =>
 				Effect.gen(function* () {
 					// The same lock as `append`: replicated inserts also commit in
 					// sequence_number order, so no checkpoint overtakes them.
@@ -1729,50 +1741,19 @@ export const make = <Reg extends SealedEventRegistry>(
 									)
 								)
 
-					const found = new Set(parentRows.map((row) => row.id))
-					const missing = parentIds.find((id) => !found.has(id))
-					if (missing !== undefined) {
-						return yield* Effect.fail(new MissingCausalParent({ id: missing }))
-					}
-
-					// Existence alone is not identity: every parent is here, but one
-					// of them can still be the wrong KIND of parent for its backlink
-					// key. Unconditional — unlike `append`'s version of this check, a
-					// replicated event's parents are, by the `missing` check above,
-					// already known to exist.
-					const tagById = new Map(parentRows.map((row) => [row.id, row.tag]))
-					const mismatchKey = Object.keys(event.backlinks as Record<string, string>).find((key) => {
-						const targetId = (event.backlinks as Record<string, string>)[key]
-						const actualTag = tagById.get(targetId)
-						return (
-							actualTag !== undefined &&
-							backlinkTagMismatch(eventRegistry, event.tag, key, actualTag) !== undefined
+					// `checkReplicated` before the "already held" shortcut (`ON CONFLICT DO NOTHING`).
+					const derived = checkReplicated(
+						eventRegistry,
+						event,
+						new Map(
+							parentRows.map((row): [string, ReplicatedParent] => [
+								row.id,
+								{ tag: row.tag, flatIds: row.flat_ids },
+							])
 						)
-					})
-					if (mismatchKey !== undefined) {
-						const targetId = (event.backlinks as Record<string, string>)[mismatchKey]
-						const actualTag = tagById.get(targetId)!
-						const expectedTags = backlinkTagMismatch(
-							eventRegistry,
-							event.tag,
-							mismatchKey,
-							actualTag
-						)!
-						return yield* Effect.fail(
-							new InvalidBacklinkTag({
-								eventTag: event.tag,
-								backlinkKey: mismatchKey,
-								targetId,
-								actualTag,
-								expectedTags,
-							})
-						)
-					}
-
-					const closure = new Set<string>(parentIds)
-					for (const row of parentRows) {
-						for (const id of row.flat_ids) closure.add(id)
-					}
+					)
+					if (Result.isFailure(derived)) return yield* Effect.fail(derived.failure)
+					const closure = derived.success
 
 					yield* sql`
 						INSERT INTO ${sql(table)} (id, tag, payload, backlinks, flat_ids, occurred_at, persisted_at, synced_at)
@@ -1781,7 +1762,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							${event.tag},
 							${JSON.stringify(event.payload)}::jsonb,
 							${JSON.stringify(event.backlinks)}::jsonb,
-							${JSON.stringify([...closure])}::jsonb,
+							${JSON.stringify(closure)}::jsonb,
 							${DateTime.formatIso(event.occurredAt)}::timestamptz,
 							${DateTime.formatIso(event.persistedAt ?? now)}::timestamptz,
 							${DateTime.formatIso(now)}::timestamptz
@@ -2388,11 +2369,34 @@ export const make = <Reg extends SealedEventRegistry>(
 				)
 			}
 
-			const replicateFromRemote = (
-				_eventId: string
-			): Effect.Effect<ReplicationResult, PersistedStorageError, Fetcher> =>
-				Effect.die(
-					new Error("replicateFromRemote is not supported on the server-side Postgres store")
+			const replicateFromRemote = (eventId: string) =>
+				replicateShared(
+					{
+						has: (id) =>
+							sql`
+								SELECT id, tag, payload, backlinks, occurred_at, persisted_at
+								FROM ${sql(table)} WHERE id = ${id} LIMIT 1
+							`.withoutTransform.pipe(
+								Effect.mapError(
+									(e) => new PersistedStorageError({ message: describeSqlError(e), cause: e })
+								),
+								Effect.map((rows) =>
+									Option.map(Arr.head(rows), (row): FetchEventResponse => {
+										const raw = decodeReplicateRow(row)
+										return {
+											id: raw.id,
+											tag: raw.tag,
+											payload: raw.payload,
+											occurredAt: raw.occurred_at,
+											persistedAt: raw.persisted_at,
+											backlinks: raw.backlinks,
+										}
+									})
+								)
+							),
+						insertReplicated: insertReplicatedEvent,
+					},
+					eventId
 				)
 
 			return {

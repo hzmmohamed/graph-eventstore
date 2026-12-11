@@ -18,9 +18,11 @@ import {
 	Option,
 	PubSub,
 	Ref,
+	Result,
 	Scope,
 	Stream,
 } from "effect"
+import * as Arr from "effect/Array"
 import * as Schema from "effect/Schema"
 
 import { seqCursorFor, sequenceStart } from "./Cursor.js"
@@ -66,7 +68,8 @@ import {
 import { leavesOf, lineageIds } from "./FilterLeaves.js"
 import { allOf, makeSqliteFilterCompiler, placeholders } from "./SqliteFilterSql.js"
 import type { SqlWithParams } from "./SqliteFilterSql.js"
-import { Fetcher } from "./SyncPorts.js"
+import { checkReplicated, replicateFromRemote as replicateShared } from "./Replication.js"
+import type { ReplicatedEventRefused, ReplicatedParent } from "./Replication.js"
 
 import type { SubscribeOptions } from "./Cursor.js"
 import type { CommutativityReader } from "./AppendChecks.js"
@@ -972,7 +975,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			 */
 			const insertReplicatedEvent = (
 				event: FetchEventResponse
-			): Effect.Effect<void, PersistedStorageError | MissingCausalParent | InvalidBacklinkTag> =>
+			): Effect.Effect<void, PersistedStorageError | ReplicatedEventRefused> =>
 				Effect.gen(function* () {
 					const now = yield* DateTime.now
 
@@ -987,53 +990,22 @@ export const make = <Reg extends SealedEventRegistry>(
 						`
 					).pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
 
-					const found = new Set(parentRows.map((row) => row.id))
-					const missing = parentIds.find((id) => !found.has(id))
-					if (missing !== undefined) {
-						return yield* Effect.fail(new MissingCausalParent({ id: missing }))
-					}
-
-					// Existence alone is not identity — see `InvalidBacklinkTag`
-					// (2026-11-08 incident). Unconditional here: every parent is
-					// already known to exist, by the `missing` check above.
-					const tagById = new Map(parentRows.map((row) => [row.id, row.tag]))
-					const mismatchKey = Object.keys(event.backlinks as Record<string, string>).find((key) => {
-						const targetId = (event.backlinks as Record<string, string>)[key]
-						const actualTag = tagById.get(targetId)
-						return (
-							actualTag !== undefined &&
-							backlinkTagMismatch(eventRegistry, event.tag, key, actualTag) !== undefined
+					// `checkReplicated` before the "already held" shortcut.
+					const derived = checkReplicated(
+						eventRegistry,
+						event,
+						new Map(
+							parentRows.map((row): [string, ReplicatedParent] => [
+								row.id,
+								{ tag: row.tag, flatIds: JSON.parse(row.flat_ids) as ReadonlyArray<string> },
+							])
 						)
-					})
-					if (mismatchKey !== undefined) {
-						const targetId = (event.backlinks as Record<string, string>)[mismatchKey]
-						const actualTag = tagById.get(targetId)!
-						const expectedTags = backlinkTagMismatch(
-							eventRegistry,
-							event.tag,
-							mismatchKey,
-							actualTag
-						)!
-						return yield* Effect.fail(
-							new InvalidBacklinkTag({
-								eventTag: event.tag,
-								backlinkKey: mismatchKey,
-								targetId,
-								actualTag,
-								expectedTags,
-							})
-						)
-					}
-
+					)
+					if (Result.isFailure(derived)) return yield* Effect.fail(derived.failure)
+					const closure = derived.success
 					const parentPaths = new Map<string, StoredPaths>(
 						parentRows.map((row) => [row.id, { tag: row.tag, paths: parsePaths(row.backlink_paths) }])
 					)
-					const closure = new Set<string>(parentIds)
-					for (const row of parentRows) {
-						for (const id of JSON.parse(row.flat_ids) as ReadonlyArray<string>) {
-							closure.add(id)
-						}
-					}
 					// An event already held is ignored: no sequence number, no notification (B8).
 					const held = yield* sql`SELECT 1 FROM ${sql(table)} WHERE id = ${event.id} LIMIT 1`
 					if (held.length > 0) return []
@@ -1046,7 +1018,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							tag: event.tag,
 							payload: JSON.stringify(event.payload),
 							backlinks: JSON.stringify(event.backlinks),
-							flat_ids: JSON.stringify([...closure]),
+							flat_ids: JSON.stringify(closure),
 							// Every parent is held (checked above), so its paths are complete.
 							backlink_paths: JSON.stringify(
 								backlinkPathsOf(
@@ -1276,90 +1248,32 @@ export const make = <Reg extends SealedEventRegistry>(
 							})
 						)
 
-			/** Parents first, so every insert can derive its own closure. */
-			const replicateFromRemote = (
-				eventId: string
-			): Effect.Effect<
-				ReplicationResult,
-				PersistedStorageError | ContentAddressMismatch | MissingCausalParent | InvalidBacklinkTag,
-				Fetcher
-			> =>
-				Effect.gen(function* () {
-					// 1. Check if event already exists locally via direct SQL
-					const rows = yield* sql`
-						SELECT id, tag, payload, backlinks, flat_ids, occurred_at, persisted_at
-						FROM ${sql(table)} WHERE id = ${eventId} LIMIT 1
-					`
-						.pipe(Effect.mapError((e) => new PersistedStorageError({ message: String(e) })))
-					if (rows.length > 0) {
-						const raw = decodeReplicateRow(rows[0])
-						const event: FetchEventResponse = {
-							id: raw.id,
-							tag: raw.tag,
-							payload: raw.payload,
-							occurredAt: raw.occurred_at,
-							persistedAt: raw.persisted_at,
-							backlinks: raw.backlinks,
-						}
-						yield* Effect.logInfo(
-							`[EventStore] replicateFromRemote: skipped — event already exists locally (id=${eventId}, tag=${event.tag})`
-						)
-						return { _tag: "AlreadyExists" as const, event }
-					}
-
-					// 2. Fetch from remote
-					yield* Effect.logInfo(
-						`[EventStore] replicateFromRemote: fetching from remote (id=${eventId})`
-					)
-					const fetcher = yield* Fetcher
-					const fetched = yield* fetcher.fetchEvent(eventId).pipe(
-						Effect.tapError((e) =>
-							Effect.logWarning(
-								`[EventStore] replicateFromRemote: remote fetch failed (id=${eventId}, error=${String(e)})`
-							)
-						),
-						Effect.mapError(
-							(e) =>
-								new PersistedStorageError({
-									message: `Remote fetch failed: ${String(e)}`,
-								})
-						)
-					)
-					yield* Effect.logInfo(
-						`[EventStore] replicateFromRemote: received from remote (id=${fetched.id}, tag=${fetched.tag})`
-					)
-
-					// Trust boundary: recompute the content address from the received
-					// content and require it to equal the requested id, else reject.
-					const computed = hashEvent({
-						tag: fetched.tag,
-						payload: fetched.payload,
-						occurredAt: fetched.occurredAt,
-						backlinks: fetched.backlinks,
-					})
-					if (computed !== eventId) {
-						return yield* Effect.fail(new ContentAddressMismatch({ requested: eventId, computed }))
-					}
-
-					// 3. Ancestors first — depth-first, so the deepest lands before
-					// anything that descends from it.
-					yield* Effect.forEach(
-						Object.values(fetched.backlinks as Record<string, string>),
-						(parentId) => replicateFromRemote(parentId),
-						{ concurrency: 1, discard: true }
-					)
-
-					// 4. Insert locally as replicated
-					yield* insertReplicatedEvent(fetched)
-					yield* Effect.logInfo(
-						`[EventStore] replicateFromRemote: stored locally (id=${fetched.id}, tag=${fetched.tag})`
-					)
-
-					return { _tag: "Fetched" as const, event: fetched }
-				}).pipe(
-					Effect.withSpan("graph_eventstore.sqlite.replicate_from_remote", {
-						attributes: { "event.id": eventId },
-					})
+			const replicateFromRemote = (eventId: string) =>
+				replicateShared(
+					{
+						has: (id) =>
+							sql`
+								SELECT id, tag, payload, backlinks, occurred_at, persisted_at
+								FROM ${sql(table)} WHERE id = ${id} LIMIT 1
+							`.pipe(
+								Effect.mapError((e) => new PersistedStorageError({ message: String(e), cause: e })),
+								Effect.map((rows) =>
+									Option.map(Arr.head(rows), (row): FetchEventResponse => {
+										const raw = decodeReplicateRow(row)
+										return {
+											id: raw.id,
+											tag: raw.tag,
+											payload: raw.payload,
+											occurredAt: raw.occurred_at,
+											persistedAt: raw.persisted_at,
+											backlinks: raw.backlinks,
+										}
+									})
+								)
+							),
+						insertReplicated: insertReplicatedEvent,
+					},
+					eventId
 				)
 
 			/**

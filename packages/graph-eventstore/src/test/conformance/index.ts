@@ -22,6 +22,7 @@ import { describeMultiFilterContract } from "./multiFilterContract.js"
 import { describeQueryContract } from "./queryContract.js"
 import { describeQueryWindowContract } from "./queryWindowContract.js"
 import { describeReadContract } from "./readContract.js"
+import { describeReplicationContract } from "./replicationContract.js"
 import { describeSubscribeContract } from "./subscribeContract.js"
 import { describeUnionCommutativityContract } from "./unionCommutativityContract.js"
 
@@ -99,5 +100,6 @@ export const runConformance = (
 		describeReadContract(subject)
 		describeDeliveryContract(subject)
 		describeQueryContract(subject)
+		describeReplicationContract(subject)
 	})
 }

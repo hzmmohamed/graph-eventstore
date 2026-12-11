@@ -120,6 +120,9 @@ export const ErrorCatalogue = {
 		retryable: true,
 	}),
 	ContentAddressMismatch: expected("append", 400, "An event's content does not hash to the id it claims.", { sync: "refused" }),
+	UnregisteredEventTag: expected("append", 400, "A replicated event's tag is not declared by this store's registry (`insertReplicatedEvent`, `replicateFromRemote`).", {
+		sync: "refused",
+	}),
 
 	// read
 	EventNotFoundError: expected("read", 404, "No event with the requested id (or the target is masked)."),
