@@ -6,7 +6,7 @@
  * `PayloadNotCanonical` before anything is stored, even when its id matches.
  */
 import { describe, expect, it } from "@effect/vitest"
-import { DateTime, Effect, Result, Schema as S } from "effect"
+import { DateTime, Effect, Result, Schema as S, Stream } from "effect"
 
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { hashEvent, toWireEventId } from "../../EventHash.js"
@@ -149,8 +149,12 @@ export const describeCanonicalFormContract = (subject: ConformanceStore) =>
 						const store = yield* EventStore
 						const event = sent({ name: "x" }, { rev: 3 })
 						yield* store.insertReplicatedEvent(event)
-						const node = yield* store.getById(event.id as never)
-						expect(node.rev).toBe(3)
+						// Read back as stored: rev 3 is newer than this registry
+						// knows, so a decoding read reports it (NEWER_REVISION).
+						const [node] = yield* store
+							.queryEncodedStream(makeLineageEventFilter(registry, "Named"))
+							.pipe(Effect.flatMap(Stream.runCollect))
+						expect(node?.rev).toBe(3)
 					})
 				)
 			)

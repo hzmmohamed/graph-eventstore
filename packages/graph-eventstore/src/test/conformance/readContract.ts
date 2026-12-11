@@ -148,6 +148,30 @@ const describeStoredRows = (subject: ConformanceStore) =>
 				}).pipe(Effect.provide(subject.layer(revisedRegistry)))
 		)
 
+		// `evolution.md` §2 rule 2: a row whose recorded revision is newer than
+		// the registry knows is kept unread and reported, never decoded by shape.
+		itEffectUnless(subject, "B20")(
+			"a stored row of a newer payload revision is reported as NEWER_REVISION, and skipped (B20)",
+			() =>
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const newer = { ...stored("Thing", { name: "new", area: "x" }, {}), rev: 2 }
+					const good = stored("Thing", { name: "fine", area: "here" }, {})
+					yield* store.insertReplicatedEvent(newer)
+					yield* store.insertReplicatedEvent(good)
+					const reports: Array<UndecodableEvent> = []
+					const events = yield* store
+						.queryStream(makeLineageEventFilter(revisedRegistry, "Thing"), undefined, undefined, {
+							onUndecodable: (e) => Effect.sync(() => void reports.push(e)),
+						})
+						.pipe(Effect.flatMap(Stream.runCollect))
+					expect({
+						read: Array.from(events).map((e) => e.id),
+						reports: reports.map((r) => [r.eventId, r.reason]),
+					}).toEqual({ read: [good.id], reports: [[newer.id, "NEWER_REVISION"]] })
+				}).pipe(Effect.provide(subject.layer(revisedRegistry)))
+		)
+
 		// Without a reporter the read cannot leave a hole: it dies, named.
 		itEffectUnless(subject, "B20")(
 			"a read that does not ask, and getById, die with StoredPayloadUndecodable (B20)",
