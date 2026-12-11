@@ -49,6 +49,7 @@ import { Data, DateTime, Duration, Effect, Metric, Option, Order, pipe, Ref, Str
 import * as Arr from "effect/Array"
 
 import type { SealedEventRegistry } from "../EventRegistry.js"
+import { or } from "../Filter.js"
 import { EventStoreReader, UndecodableEvent } from "../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { readSetupRecord } from "../ProjectorSetup.js"
@@ -413,7 +414,7 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 				onNone: () =>
 					Effect.gen(function* () {
 						const unreadable = yield* Ref.make<ReadonlyArray<UndecodableEvent>>([])
-						const stream = yield* store.queryStream(filters, upTo, after + 1, {
+						const stream = yield* store.queryStream(or(...filters), upTo, after + 1, {
 							onUndecodable: (u) => Ref.update(unreadable, Arr.append(u)),
 						})
 						const events: ReadonlyArray<AnyEvent> = yield* Stream.runCollect(

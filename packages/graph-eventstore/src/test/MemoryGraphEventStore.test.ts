@@ -47,7 +47,7 @@ describe("In-Memory Graph Event Store", () => {
 				const filter = makeLineageEventFilter(libraryRegistry, "BookLoaned", {
 					tracesTo: { BookAdded: [ids.book] },
 				})
-				const stream = yield* store.queryStream([filter])
+				const stream = yield* store.queryStream(filter)
 				const results = yield* stream.pipe(Stream.runCollect)
 				expect(results.length).toBe(1)
 			})
@@ -105,7 +105,7 @@ describe("In-Memory Graph Event Store", () => {
 				const returnFilter = makeLineageEventFilter(libraryRegistry, "BookReturned", {
 					tracesTo: { BookLoaned: [ids.loan] },
 				})
-				const returnCount = yield* store.queryCount([returnFilter])
+				const returnCount = yield* store.queryCount(returnFilter)
 				expect(returnCount).toBe(0)
 
 				// Return the book
@@ -116,7 +116,7 @@ describe("In-Memory Graph Event Store", () => {
 				})
 				yield* store.append(returnChain)
 
-				const returnCountAfter = yield* store.queryCount([returnFilter])
+				const returnCountAfter = yield* store.queryCount(returnFilter)
 				expect(returnCountAfter).toBe(1)
 			})
 		)
@@ -146,7 +146,7 @@ describe("In-Memory Graph Event Store", () => {
 						MemberRegistered: [ids1.namedIds.member],
 					},
 				})
-				const results = yield* (yield* store.queryStream([filter])).pipe(Stream.runCollect)
+				const results = yield* (yield* store.queryStream(filter)).pipe(Stream.runCollect)
 				expect(results.length).toBe(1)
 				expect(results[0].id).toBe(ids1.namedIds.loan)
 			})
@@ -277,6 +277,6 @@ runConformance(
 	"in-memory store",
 	InMemoryStoreLayer,
 	memoryCapabilities,
-	["B1", "B3", "B9", "B20", "B38", "B39"],
+	["B1", "B3", "B9", "B20", "B39"],
 	memoryViews
 )

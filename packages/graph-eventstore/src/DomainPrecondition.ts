@@ -5,7 +5,7 @@ import type {
 } from "./CmdRegistry.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { EventStoreReader } from "./GraphEventStoreClient.js"
-import type { LineageEventFilter } from "./LineageEventFilter.js"
+import type { FilterExpr } from "./LineageEventFilter.js"
 import { Data, Effect } from "effect"
 
 import type { Schema as S } from "effect"
@@ -28,7 +28,7 @@ export type PreconditionOutcome = boolean | PreconditionViolated
 export class PreconditionBuilder<
 	I = unknown,
 	EReg extends SealedEventRegistry = SealedEventRegistry,
-	F extends Record<string, LineageEventFilter<EReg>> = Record<string, LineageEventFilter<EReg>>,
+	F extends Record<string, FilterExpr<EReg>> = Record<string, FilterExpr<EReg>>,
 > {
 	constructor(
 		private readonly metadata: PreconditionMetadata,
@@ -52,7 +52,7 @@ export class PreconditionBuilder<
 	 * Step 2: Define the filters and capture the exact shape of 'F'
 	 * The 'const' modifier on F ensures property literal types (Tags) are preserved.
 	 */
-	filters<const NewF extends Record<string, LineageEventFilter<EReg>>>(
+	filters<const NewF extends Record<string, FilterExpr<EReg>>>(
 		fn: (input: I) => NewF
 	): PreconditionBuilder<I, EReg, NewF> {
 		return new PreconditionBuilder(this.metadata, this.reg, this._input, (input) =>
@@ -68,7 +68,7 @@ export class PreconditionBuilder<
 	 * resolves of a command's preconditions run concurrently, so a batching
 	 * resolver shares one read between them.
 	 */
-	resolvedFilters<R, const NewF extends Record<string, LineageEventFilter<EReg>>>(
+	resolvedFilters<R, const NewF extends Record<string, FilterExpr<EReg>>>(
 		resolve: (input: I) => Effect.Effect<R, never, EventStoreReader>,
 		fn: (input: I, resolved: R) => NewF
 	): PreconditionBuilder<I, EReg, NewF> {

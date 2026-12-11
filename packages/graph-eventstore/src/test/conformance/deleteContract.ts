@@ -67,9 +67,7 @@ const seed = Effect.gen(function* () {
 const idsOf = (tag: "Fix" | "Draft" | "Item", network: EventIdBrand<"Network">) =>
 	Effect.flatMap(EventStore, (store) =>
 		store
-			.queryStream([
-				makeLineageEventFilter(deleteRegistry, tag, { tracesTo: { Network: [network] } }),
-			])
+			.queryStream(makeLineageEventFilter(deleteRegistry, tag, { tracesTo: { Network: [network] } }))
 			.pipe(
 				Effect.flatMap(Stream.runCollect),
 				Effect.map((events) => Array.from(events, (e) => String(e.id)).sort())

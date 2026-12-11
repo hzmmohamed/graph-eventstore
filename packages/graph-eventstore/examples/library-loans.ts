@@ -138,7 +138,7 @@ const program = Effect.gen(function* () {
 	const filter = makeLineageEventFilter(registry, "BookLoaned", {
 		tracesTo: { BookAdded: [namedIds.book] },
 	})
-	const stream = yield* store.queryStream([filter])
+	const stream = yield* store.queryStream(filter)
 	const loans = yield* Stream.runCollect(stream)
 	console.log(`Loans traced to "${namedIds.book}":`, loans.length)
 })

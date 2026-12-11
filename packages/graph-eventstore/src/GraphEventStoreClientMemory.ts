@@ -22,7 +22,7 @@ import {
 import type { Scope } from "effect"
 
 import { seqCursorFor, sequenceStart } from "./Cursor.js"
-import { filterMatcher, matchesPayload } from "./FilterMatch.js"
+import { filterMatcher } from "./FilterMatch.js"
 
 import type { SubscribeOptions } from "./Cursor.js"
 
@@ -72,9 +72,10 @@ import type {
 import type { ReplicationResult } from "./SyncPorts.js"
 import type { EventIdBrand, LiveEventNode } from "./GraphNode.js"
 import {
+	type FilterExpr,
 	type LineageEventFilter,
 	pinnedFilters,
-	type TagsFromFilters,
+	type TagsOfFilter,
 } from "./LineageEventFilter.js"
 import type { FetchEventResponse } from "./SyncPorts.js"
 import { Fetcher } from "./SyncPorts.js"
@@ -154,15 +155,39 @@ const toLiveEventNode = <
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 /**
- * Filter events from state based on LineageEventFilters.
+ * What the matcher needs of a stored node. A node with backlinks but no
+ * materialised paths (a replicated event) gives none, so a role path matches
+ * it as path-free lineage rather than never.
+ */
+const matchable = (node: EventNode) => ({
+	id: node.id,
+	tag: node.tag,
+	occurredAt: DateTime.toEpochMillis(node.occurredAt),
+	payload: node.payload,
+	ancestors: node.flatIds,
+	...(Object.keys(node.backlinkPaths).length === 0 && Object.keys(node.backlinks).length > 0
+		? {}
+		: { backlinkPaths: node.backlinkPaths }),
+})
+
+/** Every leaf of `expr` without its window (see `checkConflicts`, B39). */
+const withoutWindows = <Reg extends SealedEventRegistry>(expr: FilterExpr<Reg>): FilterExpr<Reg> => {
+	if (expr._tag !== "LineageEventFilter")
+		return { ...expr, filters: expr.filters.map(withoutWindows) }
+	const { occurredAt: _window, ...leaf } = expr
+	return leaf
+}
+
+/**
+ * Filter events from state by a filter expression (`filterMatcher`).
  */
 const filterEvents = <Reg extends SealedEventRegistry>(
 	state: StoreState,
-	filters: ReadonlyArray<LineageEventFilter<Reg>>,
+	filter: FilterExpr<Reg>,
 	maxSequenceNumber?: number,
 	fromSequenceNumber?: number
 ): ReadonlyArray<EventNode> => {
-	const matcher = filterMatcher(filters)
+	const matcher = filterMatcher(filter)
 
 	const nodes: EventNode[] = []
 
@@ -172,16 +197,7 @@ const filterEvents = <Reg extends SealedEventRegistry>(
 		if (maxSequenceNumber !== undefined && nodeData.sequenceNumber > maxSequenceNumber) continue
 
 		// Tag, lineage, window and payload
-		if (
-			!matcher({
-				id: nodeData.id,
-				tag: nodeData.tag,
-				occurredAt: DateTime.toEpochMillis(nodeData.occurredAt),
-				payload: nodeData.payload,
-				ancestors: nodeData.flatIds,
-			})
-		)
-			continue
+		if (!matcher(matchable(nodeData))) continue
 
 		nodes.push(nodeData)
 	}
@@ -190,6 +206,28 @@ const filterEvents = <Reg extends SealedEventRegistry>(
 	nodes.sort((a, b) => a.sequenceNumber - b.sequenceNumber)
 	return nodes
 }
+
+/** {@link filterEvents} as an effect: a predicate that throws fails the read. */
+const matching = <Reg extends SealedEventRegistry>(
+	state: StoreState,
+	filter: FilterExpr<Reg>,
+	maxSequenceNumber?: number,
+	fromSequenceNumber?: number
+): Effect.Effect<ReadonlyArray<EventNode>, PersistedStorageError> =>
+	Effect.try({
+		try: () => filterEvents(state, filter, maxSequenceNumber, fromSequenceNumber),
+		catch: (cause) => new PersistedStorageError({ message: String(cause), cause }),
+	})
+
+/** One node against a matcher: a predicate that throws fails the stream. */
+const matchesNode = (
+	matcher: ReturnType<typeof filterMatcher>,
+	node: EventNode
+): Effect.Effect<boolean, PersistedStorageError> =>
+	Effect.try({
+		try: () => matcher(matchable(node)),
+		catch: (cause) => new PersistedStorageError({ message: String(cause), cause }),
+	})
 
 // ============================================================================
 // Store Factory
@@ -305,21 +343,21 @@ export const make = <Reg extends SealedEventRegistry>(
 		const queryStream = <
 			R extends Reg,
 			T extends keyof R["events"] & string,
-			F extends ReadonlyArray<LineageEventFilter<R, T>>,
+			F extends FilterExpr<R, T>,
 		>(
-			filters: F,
+			filter: F,
 			maxSequenceNumber?: number,
 			fromSequenceNumber?: number
 		): Effect.Effect<
-			Stream.Stream<LiveEventNode<Reg, TagsFromFilters<Reg, F>>, PersistedStorageError>,
+			Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
 			PersistedStorageError
 		> =>
 			Effect.tx(TxRef.get(stateRef)).pipe(
-				Effect.map((state) => {
-					const filtered = filterEvents(state, filters, maxSequenceNumber, fromSequenceNumber)
+				Effect.flatMap((state) => matching(state, filter, maxSequenceNumber, fromSequenceNumber)),
+				Effect.map((filtered) => {
 					return Stream.fromIterable(filtered).pipe(
 						Stream.map((node) =>
-							toLiveEventNode<Reg, TagsFromFilters<Reg, F>>(eventRegistry, node)
+							toLiveEventNode<Reg, TagsOfFilter<F>>(eventRegistry, node)
 						),
 						Stream.mapEffect(migrator.apply)
 					)
@@ -331,22 +369,21 @@ export const make = <Reg extends SealedEventRegistry>(
 		const queryEncodedStream = <
 			R extends Reg,
 			T extends keyof R["events"] & string,
-			F extends ReadonlyArray<LineageEventFilter<R, T>>,
+			F extends FilterExpr<R, T>,
 		>(
-			filters: F,
+			filter: F,
 			maxSequenceNumber?: number,
 			fromSequenceNumber?: number
 		): Effect.Effect<
-			Stream.Stream<EncodedEventNode<TagsFromFilters<Reg, F>>, PersistedStorageError>,
+			Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
 			PersistedStorageError
 		> =>
 			Effect.tx(TxRef.get(stateRef)).pipe(
-				Effect.map((state) =>
-					Stream.fromIterable(
-						filterEvents(state, filters, maxSequenceNumber, fromSequenceNumber)
-					).pipe(
+				Effect.flatMap((state) => matching(state, filter, maxSequenceNumber, fromSequenceNumber)),
+				Effect.map((filtered) =>
+					Stream.fromIterable(filtered).pipe(
 						Stream.map((node) =>
-							buildEncodedEventNode<TagsFromFilters<Reg, F>>(
+							buildEncodedEventNode<TagsOfFilter<F>>(
 								{ ...node, ancestorClosure: node.flatIds },
 								node.payload
 							)
@@ -359,17 +396,15 @@ export const make = <Reg extends SealedEventRegistry>(
 		const queryCount = <
 			R extends Reg,
 			T extends keyof R["events"] & string,
-			F extends ReadonlyArray<LineageEventFilter<R, T>>,
+			F extends FilterExpr<R, T>,
 		>(
-			filters: F,
+			filter: F,
 			maxSequenceNumber?: number,
 			fromSequenceNumber?: number
 		): Effect.Effect<number, PersistedStorageError> =>
 			Effect.tx(TxRef.get(stateRef)).pipe(
-				Effect.map((state) => {
-					const filtered = filterEvents(state, filters, maxSequenceNumber, fromSequenceNumber)
-					return filtered.length
-				}),
+				Effect.flatMap((state) => matching(state, filter, maxSequenceNumber, fromSequenceNumber)),
+				Effect.map((filtered) => filtered.length),
 				Effect.mapError((e) => new PersistedStorageError({ cause: e }))
 			)
 
@@ -411,9 +446,9 @@ export const make = <Reg extends SealedEventRegistry>(
 		const subscribe = <
 			R extends Reg,
 			T extends keyof R["events"] & string,
-			Filters extends ReadonlyArray<LineageEventFilter<R, T>>,
+			Filters extends FilterExpr<R, T>,
 		>(
-			filters: Filters,
+			filter: Filters,
 			options?: SubscribeOptions
 		) =>
 			Effect.gen(function* () {
@@ -426,10 +461,10 @@ export const make = <Reg extends SealedEventRegistry>(
 				const until = options?.until
 				const state = yield* Effect.tx(TxRef.get(stateRef))
 				const untilHeld = until !== undefined && HashMap.has(state.idToIndex, until)
-				const matcher = filterMatcher(filters)
+				const matcher = filterMatcher(filter)
 
 				const backlog =
-					start >= cutoff ? Stream.empty : Stream.unwrap(queryStream(filters, cutoff, start + 1))
+					start >= cutoff ? Stream.empty : Stream.unwrap(queryStream(filter, cutoff, start + 1))
 
 				const notified = Stream.fromEffectRepeat(TxQueue.take(dequeue)).pipe(
 					Stream.filter((n) => n.sequence_number > cutoff)
@@ -447,17 +482,9 @@ export const make = <Reg extends SealedEventRegistry>(
 								)
 							),
 							Stream.filterMap(Filter.fromPredicateOption((node) => node)),
-							Stream.filter((node) =>
-								matcher({
-									id: node.id,
-									tag: node.tag,
-									occurredAt: DateTime.toEpochMillis(node.occurredAt),
-									payload: node.payload,
-									ancestors: node.flatIds,
-								})
-							),
+							Stream.filterEffect((node) => matchesNode(matcher, node)),
 							Stream.map((node) =>
-								toLiveEventNode<Reg, TagsFromFilters<Reg, Filters>>(eventRegistry, node)
+								toLiveEventNode<Reg, TagsOfFilter<Filters>>(eventRegistry, node)
 							),
 							Stream.mapEffect(migrator.apply)
 						)
@@ -470,7 +497,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				)
 			})
 
-		const captureContext = function <const F extends Record<string, LineageEventFilter<Reg>>>(
+		const captureContext = function <const F extends Record<string, FilterExpr<Reg>>>(
 			filters: F
 		): Effect.Effect<FineGrainedContext<Reg, F>, PersistedStorageError, never> {
 			// @ts-expect-error — streams record type cannot be inferred precisely
@@ -479,7 +506,7 @@ export const make = <Reg extends SealedEventRegistry>(
 
 				const streams = yield* Effect.all(
 					Object.fromEntries(
-						Object.entries(filters).map(([key, filter]) => [key, queryStream([filter], maxSeq, 0)])
+						Object.entries(filters).map(([key, filter]) => [key, queryStream(filter, maxSeq, 0)])
 					)
 				)
 
@@ -884,7 +911,7 @@ export const make = <Reg extends SealedEventRegistry>(
 		// Append
 		// ================================================================
 
-		const checkConflicts = <F extends Record<string, LineageEventFilter<Reg>>>(
+		const checkConflicts = <F extends Record<string, FilterExpr<Reg>>>(
 			context: FineGrainedContext<Reg, F>,
 			state: StoreState,
 			/**
@@ -898,26 +925,21 @@ export const make = <Reg extends SealedEventRegistry>(
 		): Effect.Effect<void, OptimisticLockError> => {
 			// Only the pinned filters: an advisory read never conflicts. With no
 			// filters the scan below finds nothing, so `none` and an empty list agree.
-			const filterArray: ReadonlyArray<LineageEventFilter<Reg>> = Option.getOrElse(
-				pinnedFilters<LineageEventFilter<Reg>>(context.filters),
+			const pinned: ReadonlyArray<FilterExpr<Reg>> = Option.getOrElse(
+				pinnedFilters<Reg>(context.filters),
 				() => []
 			)
+			// Each pinned expression on its own (the reference matcher), windows
+			// left out as before: the window half of the conflict rule is B39 (T21).
+			const matchers = pinned.map((f) => filterMatcher(withoutWindows(f)))
 
 			// Find if any events matching our filters exist AFTER our snapshot
 			const matchingNodes: EventNode[] = []
 			for (const [, nodeData] of state.graph) {
 				if (nodeData.sequenceNumber <= context.atSequence) continue
 				if (chainIds.has(nodeData.id)) continue
-				for (const filter of filterArray) {
-					if (nodeData.tag !== filter.eventTag) continue
-					if (filter.ids !== undefined && !filter.ids.includes(nodeData.id)) continue
-					const ancestors = Object.values(filter.tracesTo).flat() as string[]
-					if (ancestors.length > 0 && !ancestors.every((a) => nodeData.flatIds.includes(a)))
-						continue
-					if (!matchesPayload(nodeData.payload, filter.payloadPredicate)) continue
-					matchingNodes.push(nodeData)
-					break
-				}
+				const event = matchable(nodeData)
+				if (matchers.some((matches) => matches(event))) matchingNodes.push(nodeData)
 			}
 
 			if (matchingNodes.length > 0) {

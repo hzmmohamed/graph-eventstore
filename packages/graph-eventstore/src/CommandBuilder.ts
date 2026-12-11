@@ -44,7 +44,7 @@ import type {
 	AppendResult,
 	PersistedStorageError,
 } from "./GraphEventStoreClient.js"
-import type { LineageEventFilter } from "./LineageEventFilter.js"
+import type { FilterExpr, LineageEventFilter } from "./LineageEventFilter.js"
 
 /**
  * Domain outcomes — the system worked correctly, the command was rejected
@@ -307,7 +307,7 @@ export type ChainHandler<
 	Input,
 	Emits extends keyof EReg["events"] & string,
 	Requirements extends Record<string, AnyBoundPrecondition<EReg>>,
-	Queries extends Record<string, LineageEventFilter<EReg>>,
+	Queries extends Record<string, FilterExpr<EReg>>,
 	C extends SatisfiedChain<EReg> = SatisfiedChain<EReg>,
 	Reply = undefined,
 > = (
@@ -320,7 +320,7 @@ export type ChainHandlerEffect<
 	Input,
 	Emits extends keyof EReg["events"] & string,
 	Requirements extends Record<string, AnyBoundPrecondition<EReg>>,
-	Queries extends Record<string, LineageEventFilter<EReg>>,
+	Queries extends Record<string, FilterExpr<EReg>>,
 	C extends SatisfiedChain<EReg> = SatisfiedChain<EReg>,
 	Reply = undefined,
 	Services = never,
@@ -333,7 +333,7 @@ export interface HandlerInput<
 	EReg extends SealedEventRegistry,
 	Input,
 	Requirements extends Record<string, AnyBoundPrecondition<EReg>>,
-	Queries extends Record<string, LineageEventFilter<EReg>>,
+	Queries extends Record<string, FilterExpr<EReg>>,
 > {
 	payload: Input
 	filterResults: {
@@ -392,7 +392,7 @@ export class CommandBuilder<
 	/** The services declared with `.uses(Tag)`, by their identifiers. */
 	Services = never,
 	Requirements extends Record<string, AnyBoundPrecondition<EReg>> = {},
-	Queries extends Record<string, LineageEventFilter<EReg>> = {},
+	Queries extends Record<string, FilterExpr<EReg>> = {},
 	HandlerState extends HasHandler | NoHandler = NoHandler,
 	Reply = NoReply,
 	Named extends DraftEventChain.Defined = {},
@@ -473,7 +473,7 @@ export class CommandBuilder<
 	 * Adds a business rule requirement. Its input is computed from the payload
 	 * only; requirements never read the `Actor` (DR-29).
 	 */
-	require<K extends string, I, F extends Record<string, LineageEventFilter<EReg>>>(
+	require<K extends string, I, F extends Record<string, FilterExpr<EReg>>>(
 		key: K,
 		precondition: PreconditionDescription<I, EReg, F>,
 		map: (payload: S.Schema.Type<Input>) => I
@@ -514,7 +514,7 @@ export class CommandBuilder<
 	/**
 	 * Adds supplementary data fetching.
 	 */
-	query<C extends Record<string, LineageEventFilter<EReg>>>(
+	query<C extends Record<string, FilterExpr<EReg>>>(
 		queryFn: (payload: S.Schema.Type<Input>) => C
 	): CommandBuilder<
 		EReg,

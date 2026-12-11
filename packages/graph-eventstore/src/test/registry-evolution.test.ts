@@ -104,10 +104,10 @@ describe("addBacklink: read-time migration", () => {
 			Effect.gen(function* () {
 				const store = yield* seed
 				const filter = makeLineageEventFilter(registry, "TripObserved")
-				const queried = yield* (yield* store.queryStream([filter])).pipe(Stream.runCollect)
+				const queried = yield* (yield* store.queryStream(filter)).pipe(Stream.runCollect)
 				const subscribed = yield* Effect.scoped(
 					Effect.flatMap(
-						store.subscribe([makeLineageEventFilter(registry, "TripObserved")], {
+						store.subscribe(makeLineageEventFilter(registry, "TripObserved"), {
 							until: oldTrip.id,
 						}),
 						(stream) =>
@@ -130,13 +130,17 @@ describe("addBacklink: read-time migration", () => {
 			Effect.gen(function* () {
 				const store = yield* seed
 				const count = (ids: ReadonlyArray<string>) =>
-					store.queryCount([
+					store.queryCount(
 						makeLineageEventFilter(registry, "TripObserved", {
 							tracesTo: {
-								NetworkCreated: ids as ReadonlyArray<EventIdBrand<"NetworkCreated">>,
+								// Reachable directly and through the route (DR-06): any role.
+								NetworkCreated: {
+									ids: ids as ReadonlyArray<EventIdBrand<"NetworkCreated">>,
+									anyRole: true,
+								},
 							},
-						}),
-					])
+						})
+					)
 				// The migrated target is in the causal past by construction, so
 				// the stored ancestor closure already answers the lineage query.
 				expect(yield* count([network.id])).toBe(1)
@@ -339,7 +343,7 @@ describe("deprecate", () => {
 
 				const held = yield* store.getById(oldThing.id)
 				expect(held.payload).toEqual({ name: "legacy" })
-				expect(yield* store.queryCount([makeLineageEventFilter(registry, "OldThing")])).toBe(1)
+				expect(yield* store.queryCount(makeLineageEventFilter(registry, "OldThing"))).toBe(1)
 			}).pipe(Effect.provide(layer(registry)))
 		)
 	)

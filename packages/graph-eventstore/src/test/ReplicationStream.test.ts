@@ -278,7 +278,7 @@ describe("convergence", () => {
 				"myWork",
 				(p: { user: EventIdBrand<"UserAccountCreated"> }) => [
 					makeLineageEventFilter(registry, "SurveyAssigned", {
-						tracesTo: { UserAccountCreated: [p.user] },
+						tracesTo: { UserAccountCreated: { ids: [p.user], anyRole: true } },
 					}),
 				]
 			)
@@ -413,7 +413,7 @@ describe("convergence", () => {
 			const stateLayer = Layer.effect(StreamStateStore, makeMemoryStreamStateStore)
 			const localTerminals = Effect.gen(function* () {
 				const store = yield* EventStore
-				return yield* store.queryCount([makeLineageEventFilter(registry, "TerminalDocumented")])
+				return yield* store.queryCount(makeLineageEventFilter(registry, "TerminalDocumented"))
 			})
 
 			const outcome = yield* Effect.gen(function* () {
@@ -495,7 +495,7 @@ describe("convergence", () => {
 
 			const scope = define("myWork", (p: { user: EventIdBrand<"UserAccountCreated"> }) => [
 				makeLineageEventFilter(registry, "SurveyAssigned", {
-					tracesTo: { UserAccountCreated: [p.user] },
+					tracesTo: { UserAccountCreated: { ids: [p.user], anyRole: true } },
 				}),
 			])
 

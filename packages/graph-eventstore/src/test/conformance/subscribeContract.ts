@@ -4,6 +4,7 @@ import { DateTime, Effect, Fiber, Schema as S, Stream } from "effect"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { hashEvent } from "../../EventHash.js"
 import { EventRegistry } from "../../EventRegistry.js"
+import { or } from "../../Filter.js"
 import { EventStore } from "../../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 
@@ -80,7 +81,7 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 					const store = yield* EventStore
 					const login = yield* appendLogin(T0)
 					yield* appendFix(login, 1, T0 + 1_000)
-					const stream = yield* store.subscribe([fixes])
+					const stream = yield* store.subscribe(fixes)
 					yield* appendFix(login, 2, T0 + 2_000) // before the first pull
 					expect(ns(yield* takeN(stream, 2))).toEqual([1, 2])
 				})
@@ -93,7 +94,7 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 					const store = yield* EventStore
 					const login = yield* appendLogin(T0 + 60_000) // this clock runs a minute ahead
 					yield* appendFix(login, 1, T0)
-					const got = yield* takeN(yield* store.subscribe([logins, fixes]), 2)
+					const got = yield* takeN(yield* store.subscribe(or(logins, fixes)), 2)
 					expect(got.map((d) => d.event.tag)).toEqual(["Login", "Fix"])
 				})
 			)
@@ -105,7 +106,7 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 					const store = yield* EventStore
 					const login = yield* appendLogin(T0)
 					yield* appendFix(login, 1, T0 + 1_000)
-					const stream = yield* store.subscribe([fixes], { from: "now" })
+					const stream = yield* store.subscribe(fixes, { from: "now" })
 					yield* appendFix(login, 2, T0 + 2_000)
 					expect(ns(yield* takeN(stream, 1))).toEqual([2])
 				})
@@ -117,7 +118,7 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 				Effect.gen(function* () {
 					const store = yield* EventStore
 					const login = yield* appendLogin(T0)
-					const stream = yield* store.subscribe([fixes], { from: "now" })
+					const stream = yield* store.subscribe(fixes, { from: "now" })
 					const first = yield* appendFix(login, 1, T0 + 1_000)
 					yield* store.markEventsSynced([first])
 					yield* appendFix(login, 2, T0 + 2_000) // sentinel
@@ -137,7 +138,7 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 					const windowed = makeLineageEventFilter(subscribeRegistry, "Fix", {
 						occurredAt: { from: at(T0 + 1_000), to: at(T0 + 3_000) },
 					})
-					const stream = yield* store.subscribe([windowed])
+					const stream = yield* store.subscribe(windowed)
 					yield* appendFix(login, 2, T0 + 2_000) // live, in
 					yield* appendFix(login, 4, T0 + 500) // live, late, out
 					yield* appendFix(login, 5, T0 + 2_500) // sentinel, in
@@ -153,10 +154,10 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 					const login = yield* appendLogin(T0)
 					yield* appendFix(login, 1, T0 + 1_000)
 					yield* appendFix(login, 2, T0 + 2_000)
-					const first = yield* takeN(yield* store.subscribe([fixes]), 2)
+					const first = yield* takeN(yield* store.subscribe(fixes), 2)
 					const saved: CursorToken = first[1]!.cursor
 					yield* appendFix(login, 3, T0 + 3_000)
-					const resumed = yield* takeN(yield* store.subscribe([fixes], { from: saved }), 1)
+					const resumed = yield* takeN(yield* store.subscribe(fixes, { from: saved }), 1)
 					expect(ns(resumed)).toEqual([3])
 				})
 			)
@@ -172,12 +173,12 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 						const login = yield* appendLogin(T0)
 						yield* appendFix(login, 1, T0 + 1_000)
 						const head = yield* appendFix(login, 2, T0 + 2_000)
-						const first = yield* takeN(yield* store.subscribe([fixes]), 2)
+						const first = yield* takeN(yield* store.subscribe(fixes), 2)
 						const saved: CursorToken = first[1]!.cursor
 						yield* store.markEventsSynced([head])
 						expect(yield* store.deleteEvents([head])).toBe(1)
 						yield* appendFix(login, 3, T0 + 3_000)
-						const resumed = yield* takeN(yield* store.subscribe([fixes], { from: saved }), 1)
+						const resumed = yield* takeN(yield* store.subscribe(fixes, { from: saved }), 1)
 						expect(ns(resumed)).toEqual([3])
 					})
 				)
@@ -190,9 +191,9 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 					const login = yield* appendLogin(T0)
 					yield* appendFix(login, 1, T0 + 1_000)
 					yield* appendFix(login, 2, T0 + 2_000)
-					const first = yield* takeN(yield* store.subscribe([fixes]), 1)
+					const first = yield* takeN(yield* store.subscribe(fixes), 1)
 					const resumed = yield* takeN(
-						yield* store.subscribe([fixes], { from: first[0]!.cursor }),
+						yield* store.subscribe(fixes, { from: first[0]!.cursor }),
 						1
 					)
 					// A sequenced store's cursor is a position: it resumes right after 1.
@@ -210,7 +211,7 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 					const login = yield* appendLogin(T0)
 					yield* appendFix(login, 1, T0 + 1_000)
 					const got = yield* takeN(
-						yield* store.subscribe([fixes], { from: "garbage" as CursorToken }),
+						yield* store.subscribe(fixes, { from: "garbage" as CursorToken }),
 						1
 					)
 					expect(ns(got)).toEqual([1])
@@ -225,7 +226,7 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 					const login = yield* appendLogin(T0)
 					const target = yield* appendFix(login, 1, T0 + 1_000)
 					const all = yield* Stream.runCollect(
-						yield* store.subscribe([fixes], { until: target })
+						yield* store.subscribe(fixes, { until: target })
 					).pipe(Effect.timeout("3 seconds"))
 					expect(ns(Array.from(all))).toEqual([1])
 				})
@@ -244,7 +245,7 @@ export const describeSubscribeContract = (subject: ConformanceStore) =>
 						occurredAt: at(T0 + 9_000),
 						backlinks: {},
 					})
-					const stream = yield* store.subscribe([fixes], {
+					const stream = yield* store.subscribe(fixes, {
 						from: "now",
 						until: targetId,
 					})

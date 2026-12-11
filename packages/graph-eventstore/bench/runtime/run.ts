@@ -19,7 +19,8 @@ import { parseArgs } from "node:util"
 
 import { Effect, Stream } from "effect"
 import type { Layer } from "effect"
-import { EventStore, makeLineageEventFilter } from "graph-eventstore"
+
+import { EventStore, Filter, makeLineageEventFilter } from "graph-eventstore"
 import pg from "pg"
 
 import { measureBundles } from "./bundle.ts"
@@ -195,7 +196,7 @@ const allTags = (["BookAdded", "MemberRegistered", "BookLoaned", "BookReturned"]
 /** The memory store's snapshot: every event, encoded, in sequence order. */
 const snapshot = Effect.gen(function* () {
 	const store = yield* EventStore
-	const rows = yield* Stream.runCollect(yield* store.queryEncodedStream(allTags))
+	const rows = yield* Stream.runCollect(yield* store.queryEncodedStream(Filter.or(...allTags)))
 	return [...rows]
 		.sort((a, b) => a.sequenceNumber - b.sequenceNumber)
 		.map((e) => ({

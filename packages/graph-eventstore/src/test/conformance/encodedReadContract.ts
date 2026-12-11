@@ -3,6 +3,7 @@ import { DateTime, Effect, Schema as S, SchemaTransformation, Stream } from "eff
 
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
+import { or } from "../../Filter.js"
 import { EventStore } from "../../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 
@@ -102,13 +103,13 @@ const bothReads = (
 		const store = yield* EventStore
 		const live = Array.from(
 			yield* store
-				.queryStream(filters, maxSequenceNumber, fromSequenceNumber)
+				.queryStream(or(...filters), maxSequenceNumber, fromSequenceNumber)
 				.pipe(Effect.flatMap(Stream.runCollect))
 		)
 		const before = decodes.count
 		const encoded = Array.from(
 			yield* store
-				.queryEncodedStream(filters, maxSequenceNumber, fromSequenceNumber)
+				.queryEncodedStream(or(...filters), maxSequenceNumber, fromSequenceNumber)
 				.pipe(Effect.flatMap(Stream.runCollect))
 		)
 		return { live, encoded, decodesDuringEncodedRead: decodes.count - before }

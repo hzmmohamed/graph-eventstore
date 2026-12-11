@@ -1,10 +1,13 @@
-import { DateTime } from "effect"
+import { DateTime, Predicate } from "effect"
 
 // eslint-disable-next-line import-x/default
 import jsonLogicJs from "json-logic-js"
 
+import { lineageConditions } from "./FilterLeaves.js"
+
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { LineageEventFilter, OccurredAtWindow } from "./LineageEventFilter.js"
+import type { FilterExpr, LineageEventFilter, OccurredAtWindow } from "./LineageEventFilter.js"
+import type { LineageCondition } from "./FilterLeaves.js"
 
 const { apply: jsonLogicApply } = jsonLogicJs
 
@@ -18,12 +21,24 @@ export const windowContains = (
 	return (occurredAtMs) => occurredAtMs >= lo && occurredAtMs < hi
 }
 
+/** A payload predicate threw while it was evaluated: a failure of the read, never "no match". */
+export class PredicateEvaluationError extends Error {
+	override readonly name = "PredicateEvaluationError"
+	constructor(
+		readonly predicate: unknown,
+		override readonly cause: unknown
+	) {
+		super(`A payload predicate threw while it was evaluated: ${String(cause)}`)
+	}
+}
+
+/** Does `payload` satisfy `predicate`? Throws {@link PredicateEvaluationError} when the predicate throws. */
 export const matchesPayload = (payload: unknown, predicate: unknown): boolean => {
 	if (predicate === true) return true
 	try {
 		return !!jsonLogicApply(predicate as never, payload)
-	} catch {
-		return false
+	} catch (cause) {
+		throw new PredicateEvaluationError(predicate, cause)
 	}
 }
 
@@ -37,59 +52,116 @@ export interface MatchableEvent {
 	readonly payload: unknown
 	/** Transitive ancestor ids (`flatIds` / `ancestorClosure`). */
 	readonly ancestors: ReadonlyArray<string>
+	/**
+	 * The event's materialised `backlink_paths`, for role paths (`via`).
+	 * Absent where a store keeps none (SQLite until T23): a role path then
+	 * matches as path-free lineage, a superset.
+	 */
+	readonly backlinkPaths?: Readonly<Record<string, unknown>>
 }
 
-interface CompiledFilter {
+/** Is `id` reached from `paths` through the backlink keys `via`? Unions are keyed `[Tag]` in between. */
+const reachedThrough = (
+	paths: Readonly<Record<string, unknown>>,
+	via: ReadonlyArray<string>,
+	id: string
+): boolean => {
+	let node: unknown = paths
+	for (const key of via) {
+		if (!Predicate.isObject(node)) return false
+		let next: unknown = (node as Record<string, unknown>)[key]
+		if (Predicate.isObject(next) && !("_id" in next)) {
+			const members = Object.keys(next).filter((k) => k.startsWith("["))
+			next = members.length === 1 ? (next as Record<string, unknown>)[members[0]] : undefined
+		}
+		node = next
+	}
+	return Predicate.isObject(node) && (node as { _id?: unknown })._id === id
+}
+
+interface CompiledLeaf {
+	readonly _tag: "Leaf"
+	readonly tag: string
 	readonly inWindow: (occurredAtMs: number) => boolean
 	/** The filter's `ids`, as a set; none when it names no ids (any id). */
 	readonly ids: ReadonlySet<string> | undefined
+	readonly lineage: ReadonlyArray<LineageCondition>
 	readonly predicate: unknown
 }
 
+type Compiled =
+	| CompiledLeaf
+	| { readonly _tag: "Or" | "And"; readonly parts: ReadonlyArray<Compiled> }
+
+const compile = (expr: FilterExpr<SealedEventRegistry, string>): Compiled =>
+	expr._tag === "LineageEventFilter"
+		? compileLeaf(expr)
+		: { _tag: expr._tag === "FilterOr" ? "Or" : "And", parts: expr.filters.map(compile) }
+
+const compileLeaf = (f: LineageEventFilter<SealedEventRegistry, string>): CompiledLeaf => ({
+	_tag: "Leaf",
+	tag: f.eventTag,
+	inWindow: windowContains(f.occurredAt),
+	ids: f.ids === undefined ? undefined : new Set(f.ids),
+	lineage: lineageConditions(f.tracesTo as never),
+	predicate: f.payloadPredicate,
+})
+
+const lineageHolds = (leaf: CompiledLeaf, event: Omit<MatchableEvent, "payload">): boolean =>
+	leaf.lineage.every(
+		(c) =>
+			event.ancestors.includes(c.id) &&
+			(c.via === undefined ||
+				event.backlinkPaths === undefined ||
+				reachedThrough(event.backlinkPaths, c.via, c.id))
+	)
+
+/** A leaf on everything but the payload. */
+const leafAdmits = (leaf: CompiledLeaf, event: Omit<MatchableEvent, "payload">): boolean =>
+	leaf.tag === event.tag &&
+	leaf.inWindow(event.occurredAt) &&
+	(leaf.ids === undefined || leaf.ids.has(event.id)) &&
+	lineageHolds(leaf, event)
+
+const evaluate = (
+	node: Compiled,
+	event: Omit<MatchableEvent, "payload">,
+	payloadOk: (leaf: CompiledLeaf) => boolean
+): boolean => {
+	switch (node._tag) {
+		case "Leaf":
+			return leafAdmits(node, event) && payloadOk(node)
+		case "Or":
+			return node.parts.some((p) => evaluate(p, event, payloadOk))
+		case "And":
+			return node.parts.every((p) => evaluate(p, event, payloadOk))
+	}
+}
+
 /**
- * Exact match of one event against a filter set, shared by every store.
+ * The reference semantics of a filter expression, shared by every store
+ * (contract rule 3).
  *
- * - tag: any filter's tag;
- * - lineage: every ancestor named by ANY filter must be present (pooled, the
- *   stores' existing semantics);
- * - window, ids AND payload: evaluated per filter, so one filter's window
- *   or ids never combine with another filter's predicate.
+ * - a leaf matches on its own tag, window, ids, payload predicate and
+ *   lineage: every id under `tracesTo` must be an ancestor (several ids
+ *   under one key mean all of them), reached through the leaf's role path
+ *   (`via`) when it names one;
+ * - `or` matches when any part does, `and` when every part does; lineage is
+ *   never pooled across leaves.
  *
- * `matcher.admitsWithoutPayload` answers from tag, lineage and window alone, so
- * a store can skip payload reads for events no filter could accept.
+ * A predicate that throws is a failure: `matches` throws
+ * {@link PredicateEvaluationError}. `matcher.admitsWithoutPayload` answers
+ * with every payload predicate taken as true, so a store can skip payload
+ * reads for events no leaf could accept (with no `not`, it is a superset).
  */
-export const filterMatcher = <Reg extends SealedEventRegistry>(
-	filters: ReadonlyArray<LineageEventFilter<Reg>>
-) => {
-	const ancestors = filters.flatMap((f) =>
-		Object.values(f.tracesTo).flat()
-	) as ReadonlyArray<string>
-	const byTag = filters.reduce<Map<string, ReadonlyArray<CompiledFilter>>>((acc, f) => {
-		acc.set(f.eventTag, [
-			...(acc.get(f.eventTag) ?? []),
-			{
-				inWindow: windowContains(f.occurredAt),
-				ids: f.ids === undefined ? undefined : new Set(f.ids),
-				predicate: f.payloadPredicate,
-			},
-		])
-		return acc
-	}, new Map())
-
-	const lineageOk = (event: Pick<MatchableEvent, "ancestors">) =>
-		ancestors.every((id) => event.ancestors.includes(id))
-
-	const admitsAt = (f: CompiledFilter, event: Omit<MatchableEvent, "payload">) =>
-		f.inWindow(event.occurredAt) && (f.ids === undefined || f.ids.has(event.id))
+export const filterMatcher = <Reg extends SealedEventRegistry>(expr: FilterExpr<Reg>) => {
+	const compiled = compile(expr as FilterExpr<SealedEventRegistry, string>)
 
 	const admitsWithoutPayload = (event: Omit<MatchableEvent, "payload">): boolean =>
-		lineageOk(event) && (byTag.get(event.tag) ?? []).some((f) => admitsAt(f, event))
+		evaluate(compiled, event, () => true)
 
 	const matches = (event: MatchableEvent): boolean =>
-		lineageOk(event) &&
-		(byTag.get(event.tag) ?? []).some(
-			(f) => admitsAt(f, event) && matchesPayload(event.payload, f.predicate)
-		)
+		evaluate(compiled, event, (leaf) => matchesPayload(event.payload, leaf.predicate))
 
 	return Object.assign(matches, { admitsWithoutPayload })
 }

@@ -1,3 +1,5 @@
+import { backlinkTargets } from "./EventRegistry.js"
+import { isIdList, pinnedPart } from "./FilterLeaves.js"
 import type { OptionalBacklink, SealedEventRegistry } from "./EventRegistry.js"
 import type { EventIdBrand } from "./GraphNode.js"
 import { Option } from "effect"
@@ -5,35 +7,12 @@ import type { DateTime, Schema } from "effect"
 import type { TypedRulesLogic } from "json-logic-effect"
 
 /**
- * Extracts a union of all possible EventIdBrands that can exist
- * in the causal history of a specific Tag.
- */
-export type GetLineageUnion<
-	Events extends Record<
-		string,
-		{
-			backlinks: Record<string, string | readonly string[] | OptionalBacklink<string>>
-		}
-	>,
-	Tag extends string,
-> = Tag extends keyof Events
-	? {
-			[K in keyof Events[Tag]["backlinks"]]: Events[Tag]["backlinks"][K] extends readonly string[]
-				?
-						| EventIdBrand<Events[Tag]["backlinks"][K][number]>
-						| GetLineageUnion<Events, Events[Tag]["backlinks"][K][number]>
-				:
-						| EventIdBrand<Events[Tag]["backlinks"][K] & string>
-						| GetLineageUnion<Events, Events[Tag]["backlinks"][K] & string>
-		}[keyof Events[Tag]["backlinks"]]
-	: never
-
-/**
- * Transforms the recursive lineage into a Map-like structure:
+ * A leaf's lineage, keyed by the ancestor's tag:
  * {
  * "TerminalCreated": [id1, id2],
- * "NetworkModelCreated": [id3]
+ * "NetworkModelCreated": { ids: [id3], via: "network" }
  * }
+ * Several ids under one key mean "all of them". See {@link LineageIds}.
  */
 export type GetLineageRecord<
 	Events extends Record<
@@ -45,8 +24,25 @@ export type GetLineageRecord<
 	Tag extends string,
 > = {
 	// We use the union of all reachable tags as the keys
-	readonly [T in GetLineageTags<Events, Tag>]?: ReadonlyArray<EventIdBrand<T>>
+	readonly [T in GetLineageTags<Events, Tag>]?: LineageIds<EventIdBrand<T>>
 }
+
+/**
+ * The ancestors one `tracesTo` key names (role paths, decision DR-06):
+ *
+ * - `[id, …]`: path-free, for a target reachable from the leaf's tag by one
+ *   backlink path only (checked by {@link makeLineageEventFilter});
+ * - `{ ids, via: "trip.network" }`: reached through that backlink path, the
+ *   backlink keys from the leaf's event to the ancestor, dot-separated;
+ * - `{ ids, anyRole: true }`: path-free, written out, for a target reachable
+ *   by more than one path (an account that is both actor and courier).
+ *
+ * Several ids mean "all of them", each through the same path.
+ */
+export type LineageIds<Id extends string = string> =
+	| ReadonlyArray<Id>
+	| { readonly ids: ReadonlyArray<Id>; readonly via: string }
+	| { readonly ids: ReadonlyArray<Id>; readonly anyRole: true }
 
 /**
  * Helper to get the union of all reachable TAGS (strings) in the lineage.
@@ -87,8 +83,11 @@ export interface LineageEventFilter<
 	readonly eventTag: Tag
 	readonly payloadPredicate: TypedRulesLogic<Payload>
 	/**
-	 * Directed reachability grouped by Tag for optimized lookup.
-	 * Example: { "TripCreated": ["trip_123"] }
+	 * Lineage, keyed by the ancestor's tag: every id named must be in the
+	 * event's causal past, through the role path given (see {@link LineageIds}).
+	 * Example: { "TripCreated": ["trip_123"] }. Several ids under one key mean
+	 * "all of them". Lineage is this leaf's own: it never pools with another
+	 * leaf's (contract rule 3).
 	 */
 	readonly tracesTo: LineageRecord
 	/**
@@ -135,18 +134,90 @@ export const isPinned = (filter: { readonly advisory?: AdvisoryRead }): boolean 
 	filter.advisory === undefined
 
 /**
- * The filters a context pins: every filter but the advisory ones. Every
+ * The expressions a context pins (each entry's {@link pinnedPart}). Every
  * store's `checkConflicts` scans for these only. `Option.none()` when the
  * context read something and pinned none of it (every read advisory), in
  * which case there is nothing to check; a context with no filters at all
  * keeps each store's existing rule.
  */
-export const pinnedFilters = <F extends { readonly advisory?: AdvisoryRead }>(
-	filters: Readonly<Record<string, F>>
-): Option.Option<ReadonlyArray<F>> => {
+export const pinnedFilters = <Reg extends SealedEventRegistry>(
+	filters: Readonly<Record<string, FilterExpr<Reg>>>
+): Option.Option<ReadonlyArray<FilterExpr<Reg>>> => {
 	const all = Object.values(filters)
-	const pinned = all.filter(isPinned)
+	const pinned = all.flatMap((f) => Option.toArray(pinnedPart(f)))
 	return all.length > 0 && pinned.length === 0 ? Option.none() : Option.some(pinned)
+}
+
+/**
+ * Backlink paths from `tag` to an ancestor tagged `target`, up to `limit` of
+ * them. A cycle on the way to `target` counts as many paths.
+ */
+const pathsTo = (
+	registry: SealedEventRegistry,
+	tag: string,
+	target: string,
+	limit: number
+): ReadonlyArray<ReadonlyArray<string>> => {
+	const found: Array<ReadonlyArray<string>> = []
+	const walk = (current: string, path: ReadonlyArray<string>, onPath: ReadonlySet<string>) => {
+		for (const [key, definition] of Object.entries(registry.events[current]?.backlinks ?? {})) {
+			for (const next of backlinkTargets(definition)) {
+				if (found.length >= limit) return
+				const nextPath = [...path, key]
+				if (next === target) found.push(nextPath)
+				if (onPath.has(next)) {
+					// A cycle: if it leads to the target at all, the target is
+					// reachable by unboundedly many paths.
+					if (pathsTo(registry, next, target, 1).length > 0) found.push(nextPath, nextPath)
+					continue
+				}
+				walk(next, nextPath, new Set([...onPath, next]))
+			}
+		}
+	}
+	walk(tag, [], new Set([tag]))
+	return found.slice(0, limit)
+}
+
+/** Does the backlink path `via` lead from `tag` to an event of `target`? */
+const pathReaches = (
+	registry: SealedEventRegistry,
+	tag: string,
+	via: ReadonlyArray<string>,
+	target: string
+): boolean => {
+	let current: ReadonlyArray<string> = [tag]
+	for (const key of via) {
+		current = current.flatMap((t) => backlinkTargets(registry.events[t]?.backlinks[key]))
+		if (current.length === 0) return false
+	}
+	return current.includes(target)
+}
+
+/**
+ * The role-path rule (DR-06): a `via` path must lead from the leaf's tag to
+ * the key's tag, and a key whose tag is reachable by more than one path must
+ * name one (`via`) or say `anyRole`. Throws: a filter is built from code, so
+ * a wrong one is a defect.
+ */
+const checkRolePaths = (
+	registry: SealedEventRegistry,
+	tag: string,
+	tracesTo: Readonly<Record<string, LineageIds | undefined>>
+): void => {
+	// A registry without event definitions (a test double) has nothing to check against.
+	if (registry.events?.[tag] === undefined) return
+	for (const [target, entry] of Object.entries(tracesTo)) {
+		if (entry === undefined) continue
+		if (isIdList(entry)) {
+			if (pathsTo(registry, tag, target, 2).length > 1)
+				throw new Error(
+					`Filter on ${tag}: ${target} is reachable by more than one backlink path; name one with { ids, via } or write { ids, anyRole: true } (DR-06)`
+				)
+		} else if ("via" in entry && !pathReaches(registry, tag, entry.via.split("."), target)) {
+			throw new Error(`Filter on ${tag}: the backlink path "${entry.via}" does not lead to ${target}`)
+		}
+	}
 }
 
 export const makeLineageEventFilter = <
@@ -154,7 +225,7 @@ export const makeLineageEventFilter = <
 	Tag extends keyof Reg["events"] & string,
 	_Payload = Schema.Schema.Type<Reg["events"][Tag]["payload"]>,
 >(
-	_registry: Reg,
+	registry: Reg,
 	tag: Tag,
 	options?: {
 		readonly payload?: TypedRulesLogic<Schema.Schema.Type<Reg["events"][Tag]["payload"]>>
@@ -170,31 +241,69 @@ export const makeLineageEventFilter = <
 	Tag,
 	Schema.Schema.Type<Reg["events"][Tag]["payload"]>,
 	GetLineageRecord<Reg["events"], Tag>
-> => ({
-	_tag: "LineageEventFilter",
-	eventTag: tag,
-	payloadPredicate: options?.payload ?? true,
-	tracesTo: options?.tracesTo ?? {},
-	...(options?.occurredAt === undefined ? {} : { occurredAt: options.occurredAt }),
-	...(options?.advisory === undefined ? {} : { advisory: options.advisory }),
-	...(options?.ids === undefined ? {} : { ids: options.ids }),
-})
-
-/**
- * Extracts the event tag from a single LineageEventFilter.
- * Uses the `eventTag` property directly for accurate extraction.
- */
-export type ExtractFilterTag<Filter> = Filter extends {
-	readonly eventTag: infer Tag extends string
+> => {
+	const tracesTo = options?.tracesTo ?? {}
+	checkRolePaths(registry, tag, tracesTo)
+	return {
+		_tag: "LineageEventFilter",
+		eventTag: tag,
+		payloadPredicate: options?.payload ?? true,
+		tracesTo,
+		...(options?.occurredAt === undefined ? {} : { occurredAt: options.occurredAt }),
+		...(options?.advisory === undefined ? {} : { advisory: options.advisory }),
+		...(options?.ids === undefined ? {} : { ids: options.ids }),
+	}
 }
-	? Tag
-	: never
 
 /**
- * Extracts all event tags from an array of filters as a union type.
- * Works by extracting from the array element type directly.
+ * Leaves of either side, any of them (contract rule 3). An event matches when
+ * it matches at least one part, each part evaluated on its own.
  */
-export type TagsFromFilters<
+export interface FilterOr<
 	Reg extends SealedEventRegistry,
-	Filters extends ReadonlyArray<LineageEventFilter<Reg>>,
-> = Filters extends ReadonlyArray<infer Filter> ? ExtractFilterTag<Filter> : never
+	Tag extends keyof Reg["events"] & string = keyof Reg["events"] & string,
+> {
+	readonly _tag: "FilterOr"
+	readonly filters: ReadonlyArray<FilterExpr<Reg, Tag>>
+	/** Every tag a part can select. */
+	readonly eventTags: ReadonlyArray<Tag>
+}
+
+/** Every part at once: an event matches when it matches each part. */
+export interface FilterAnd<
+	Reg extends SealedEventRegistry,
+	Tag extends keyof Reg["events"] & string = keyof Reg["events"] & string,
+> {
+	readonly _tag: "FilterAnd"
+	readonly filters: ReadonlyArray<FilterExpr<Reg, Tag>>
+	/** Every tag a part can select (an event must have one of them). */
+	readonly eventTags: ReadonlyArray<Tag>
+}
+
+/**
+ * A filter expression: a leaf ({@link LineageEventFilter}) or an explicit
+ * `or` / `and` of expressions (`Filter.or`, `Filter.and`). Every read, count,
+ * subscription and context entry takes one. There is no `not` (DR-01):
+ * absence is a query answer.
+ */
+export type FilterExpr<
+	Reg extends SealedEventRegistry,
+	Tag extends keyof Reg["events"] & string = keyof Reg["events"] & string,
+> = LineageEventFilter<Reg, Tag> | FilterOr<Reg, Tag> | FilterAnd<Reg, Tag>
+
+/** The tags an expression can select. */
+export type TagsOfFilter<F> = F extends { readonly eventTag: infer Tag extends string }
+	? Tag
+	: F extends { readonly eventTags: ReadonlyArray<infer Tag extends string> }
+		? Tag
+		: never
+
+/** The registry an expression is typed by. */
+export type RegistryOfFilter<F> =
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- infer requires any in conditional type
+	F extends LineageEventFilter<infer R, any>
+		? R
+		: // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as above
+			F extends FilterOr<infer R, any> | FilterAnd<infer R, any>
+			? R
+			: SealedEventRegistry

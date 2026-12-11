@@ -25,6 +25,7 @@ import type { Context, Scope } from "effect"
 import { WideEvent, withWideEvent } from "effect-wide-event"
 
 import { sequenceCursor } from "../Cursor.js"
+import { or } from "../Filter.js"
 import { EventStoreReader, UndecodableEvent } from "../GraphEventStoreClient.js"
 import type { PersistedStorageError } from "../GraphEventStoreClient.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
@@ -775,7 +776,7 @@ export const make = <const Id extends string = string>(
 			const store = yield* EventStoreReader
 			const unreadable = yield* Ref.make<ReadonlyArray<UndecodableEvent>>([])
 			const events = yield* store
-				.queryStream(filters, to, from + 1, {
+				.queryStream(or(...filters), to, from + 1, {
 					onUndecodable: (undecodable) => Ref.update(unreadable, Arr.append(undecodable)),
 				})
 				.pipe(Effect.flatMap(Stream.runCollect))
@@ -810,7 +811,7 @@ export const make = <const Id extends string = string>(
 			const frontier = yield* store.safeFrontier ?? store.getLatestSequenceNumber
 			const checkpoint = yield* tenure.checkpoint
 			if (frontier <= checkpoint) return
-			const pending = yield* store.queryCount(filters, frontier, checkpoint + 1)
+			const pending = yield* store.queryCount(or(...filters), frontier, checkpoint + 1)
 			if (pending > 0) return
 			yield* Undecodable.warnUnregistered(store, projectorName, checkpoint, frontier)
 			yield* tenure.advanceTo(frontier)
@@ -845,7 +846,7 @@ export const make = <const Id extends string = string>(
 			const queue = yield* Queue.unbounded<LaneItem>()
 			// A row that does not decode is reported in stream order and queued
 			// like an event, so its skip waits for the events before it.
-			const subscription = yield* store.subscribe(filters, {
+			const subscription = yield* store.subscribe(or(...filters), {
 				from: sequenceCursor(start),
 				onUndecodable: (undecodable) => Effect.asVoid(Queue.offer(queue, undecodable)),
 			})

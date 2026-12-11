@@ -47,7 +47,7 @@ export const describeDeliveryContract = (subject: ConformanceStore) =>
 			it.live("a replicated insert of an event already held is not delivered again", () =>
 				Effect.gen(function* () {
 					const store = yield* EventStore
-					const stream = yield* store.subscribe([pings], { from: "now" })
+					const stream = yield* store.subscribe(pings, { from: "now" })
 					const held = stored("Ping", { n: 1 }, {})
 					yield* store.insertReplicatedEvent(held)
 					yield* store.insertReplicatedEvent(held) // already held: ignored
@@ -75,7 +75,7 @@ export const describeDeliveryContract = (subject: ConformanceStore) =>
 							yield* store.append(ping(2)) // sentinel
 							// The numbers the two stored events hold.
 							const assigned = Array.from(
-								yield* store.queryEncodedStream([pings]).pipe(Effect.flatMap(Stream.runCollect))
+								yield* store.queryEncodedStream(pings).pipe(Effect.flatMap(Stream.runCollect))
 							).map((e) => e.sequenceNumber)
 							// Wait until the sentinel's number has been announced.
 							yield* Effect.sync(() => seen.includes(assigned[1]!)).pipe(
@@ -101,9 +101,9 @@ export const describeDeliveryContract = (subject: ConformanceStore) =>
 						const writer = yield* EventStoreWriter
 						yield* writer.append(ping(1))
 						const backlog = yield* reader
-							.queryStream([pings])
+							.queryStream(pings)
 							.pipe(Effect.flatMap(Stream.runCollect))
-						const stream = yield* reader.subscribe([pings], { from: "now" })
+						const stream = yield* reader.subscribe(pings, { from: "now" })
 						yield* writer.append(ping(2))
 						expect({
 							backlog: Array.from(backlog).map((e) => (e.payload as { n: number }).n),

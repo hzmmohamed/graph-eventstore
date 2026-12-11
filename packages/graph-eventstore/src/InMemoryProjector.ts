@@ -1,6 +1,7 @@
 import { Array as Arr, Cause, Effect, Stream, SubscriptionRef } from "effect"
 import type { Chunk, Duration, Scope } from "effect"
 
+import { or } from "./Filter.js"
 import { EventStoreReader } from "./GraphEventStoreClient.js"
 import type { PersistedStorageError } from "./GraphEventStoreClient.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
@@ -207,7 +208,7 @@ export class InMemoryProjectorBuilder<
 		const execute = Effect.gen(function* () {
 			const store = yield* EventStoreReader
 			const startSeq = yield* config.startFrom
-			const stream = yield* store.queryStream(filters, undefined, startSeq)
+			const stream = yield* store.queryStream(or(...filters), undefined, startSeq)
 			const events = yield* Stream.runCollect(stream).pipe(Effect.map(Arr.fromIterable))
 			return yield* Effect.reduce(events, config.initialState, foldEvent)
 		}).pipe(Effect.orDie)
@@ -238,7 +239,7 @@ export class InMemoryProjectorBuilder<
 		const execute = Effect.gen(function* () {
 			const store = yield* EventStoreReader
 			const startSeq = yield* config.startFrom
-			const stream = yield* store.queryStream(filters, undefined, startSeq)
+			const stream = yield* store.queryStream(or(...filters), undefined, startSeq)
 			return yield* handler(
 				stream as unknown as Stream.Stream<LiveEventNode<Reg, Tags[number]>, PersistedStorageError>
 			)
@@ -275,7 +276,7 @@ const foldLive = <A>(
 > =>
 	Effect.gen(function* () {
 		const store = yield* EventStoreReader
-		const arrivals = yield* store.subscribe(filters, { from: "now" })
+		const arrivals = yield* store.subscribe(or(...filters), { from: "now" })
 		const ref = yield* SubscriptionRef.make(yield* execute)
 		const label = filters.map((f) => f.eventTag).join(",") || "unlabelled projection"
 
@@ -429,7 +430,7 @@ const makeExecuteLive = <A, R = EventStoreReader>(
 			)
 			// Attach before the refold below, so a write landing between the
 			// initial fold and here is still seen.
-			const arrivals = yield* store.subscribe(everyTag, { from: "now" })
+			const arrivals = yield* store.subscribe(or(...everyTag), { from: "now" })
 			yield* SubscriptionRef.set(ref, yield* execute)
 			yield* Stream.runForEach(
 				arrivals.pipe(Stream.debounce(strategy.debounce ?? "100 millis")),

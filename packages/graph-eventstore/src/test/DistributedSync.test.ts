@@ -63,7 +63,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				const filter = makeLineageEventFilter(libraryRegistry, "BookLoaned", {
 					tracesTo: { BookAdded: [ids.book] },
 				})
-				const stream = yield* store.queryStream([filter])
+				const stream = yield* store.queryStream(filter)
 				const results = yield* stream.pipe(Stream.runCollect)
 				expect(results.length).toBe(1)
 			})
@@ -261,7 +261,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 							MemberRegistered: [remoteResponses.ids.member],
 						},
 					})
-					const stream = yield* store.queryStream([filter])
+					const stream = yield* store.queryStream(filter)
 					const results = yield* stream.pipe(Stream.runCollect)
 					expect(results.length).toBe(1)
 				}).pipe(Effect.provide(storeBLayer))
@@ -359,7 +359,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 							BookAdded: [storeAIds.book],
 						},
 					})
-					const stream = yield* store.queryStream([filter])
+					const stream = yield* store.queryStream(filter)
 					const results = yield* stream.pipe(Stream.runCollect)
 					expect(results.length).toBe(1)
 				}).pipe(Effect.provide(storeALayer))
@@ -626,7 +626,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				const filter = makeLineageEventFilter(libraryRegistry, "BookLoaned", {
 					tracesTo: { BookAdded: [ids.book] },
 				})
-				const count = yield* store.queryCount([filter])
+				const count = yield* store.queryCount(filter)
 				expect(count).toBe(1)
 			})
 		)
@@ -640,7 +640,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				const filter = makeLineageEventFilter(libraryRegistry, "BookReturned", {
 					tracesTo: {},
 				})
-				const count = yield* store.queryCount([filter])
+				const count = yield* store.queryCount(filter)
 				expect(count).toBe(0)
 			})
 		)
@@ -740,7 +740,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				// The replicated member has the seeded one's id, so INSERT OR IGNORE
 				// leaves one member.
 				const filter = makeLineageEventFilter(libraryRegistry, "MemberRegistered", { tracesTo: {} })
-				const count = yield* store.queryCount([filter])
+				const count = yield* store.queryCount(filter)
 				// Original member + replicated attempt (same ID → still 1)
 				expect(count).toBe(1)
 			})

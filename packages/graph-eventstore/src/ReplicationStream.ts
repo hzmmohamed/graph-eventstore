@@ -40,9 +40,10 @@
 import { Data } from "effect"
 
 import { hashCanonical } from "./EventHash.js"
+import { lineageIds } from "./FilterLeaves.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { LineageEventFilter } from "./LineageEventFilter.js"
+import type { LineageEventFilter, LineageIds } from "./LineageEventFilter.js"
 
 // ============================================================================
 // Wire-shaped seed
@@ -133,6 +134,9 @@ export class ReplicationStreamDescriptor extends Data.Class<{
  * field for them, and without them the seed would serve every event of the
  * tag under its lineage. A scope names what it follows by lineage; a read of
  * known events is a `FetchEvent` per id.
+ *
+ * Role paths (`via`) do not cross the wire either: each key's ids are sent
+ * path-free, so a seed with a role path fetches a superset.
  */
 export const seedOf = (filter: LineageEventFilter<SealedEventRegistry>): StreamSeed => {
 	if (filter.ids !== undefined)
@@ -142,7 +146,11 @@ export const seedOf = (filter: LineageEventFilter<SealedEventRegistry>): StreamS
 	return {
 		eventTag: filter.eventTag,
 		payloadPredicate: filter.payloadPredicate ?? true,
-		tracesTo: filter.tracesTo as Record<string, ReadonlyArray<string>>,
+		tracesTo: Object.fromEntries(
+			Object.entries(filter.tracesTo as Record<string, LineageIds | undefined>).map(
+				([tag, entry]) => [tag, lineageIds({ [tag]: entry })]
+			)
+		),
 	}
 }
 

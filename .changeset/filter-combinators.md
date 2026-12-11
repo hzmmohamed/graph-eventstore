@@ -1,0 +1,5 @@
+---
+"graph-eventstore": minor
+---
+
+Filters combine only through explicit combinators (T22). `queryStream`, `queryEncodedStream`, `queryCount`, `subscribe` and every context entry take one `FilterExpr` (a leaf, `Filter.or(...)`, `Filter.and(...)`; `Filter.tag(registry, ["A", "B"], options)` for several tags) instead of a list, with no alias: `queryStream([a, b])` becomes `queryStream(Filter.or(a, b))` and `queryStream([a])` becomes `queryStream(a)`. Each leaf is evaluated on its own (lineage is no longer pooled on memory; the SQL stores keep their list reading for a union until T23). `tracesTo` entries take role paths, `{ ids, via: "courier" }` or `{ ids, anyRole: true }`; `makeLineageEventFilter` throws on a bare id list whose tag is reachable by more than one backlink path (DR-06). A payload predicate that throws fails the read (`PredicateEvaluationError`, new). `TagsFromFilters` and `ExtractFilterTag` are replaced by `TagsOfFilter`; `GetLineageUnion` is removed; new `FilterExpr`, `FilterOr`, `FilterAnd`, `LineageIds`, `RegistryOfFilter`.

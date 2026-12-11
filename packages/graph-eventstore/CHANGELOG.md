@@ -60,6 +60,34 @@ has used in production since 2026. Not yet published to npm — see README
 
 ### Changed
 
+- Filters combine only through explicit combinators (T22, contract rule 3).
+  `queryStream`, `queryEncodedStream`, `queryCount` and `subscribe` take one
+  filter expression (`FilterExpr`: a leaf, `Filter.or(...)` or
+  `Filter.and(...)`) instead of a list, and each `captureContext` entry, command
+  `.query`/precondition filter and `FineGrainedContext` entry may be one.
+  Migrate a list by naming its meaning: `store.queryStream([a, b])` becomes
+  `store.queryStream(Filter.or(a, b))`, and `queryStream([a])` becomes
+  `queryStream(a)`. Each leaf is evaluated on its own: lineage is no longer
+  pooled across the filters of a read (B38, fixed on memory; SQLite and
+  Postgres keep their list reading for a union of leaves until T23).
+  `Filter.tag(registry, ["A", "B"], options)` is one leaf per tag with the same
+  narrowing. There is no `not` (DR-01).
+- Role paths in lineage (DR-06): a `tracesTo` entry may be
+  `{ ids, via: "courier" }` (reached through that backlink path, dot-separated
+  for several steps) or `{ ids, anyRole: true }`. `makeLineageEventFilter`
+  throws on a bare id list whose tag is reachable from the leaf's tag by more
+  than one backlink path, and on a `via` that does not lead to the key's tag.
+  The memory store matches role paths on its stored backlink paths; SQLite and
+  Postgres match them as `anyRole` (a superset) until T23. Replication seeds
+  send role-path lineage path-free.
+- `filterMatcher(expr)` takes an expression and is the reference semantics. A
+  payload predicate that throws is a failure (`PredicateEvaluationError`, new;
+  the memory store fails the read with `PersistedStorageError`), never "no
+  match". `matchesPayload` throws it too.
+- Types: `TagsFromFilters` and `ExtractFilterTag` are replaced by
+  `TagsOfFilter<F>`; new `FilterExpr`, `FilterOr`, `FilterAnd`, `LineageIds`,
+  `RegistryOfFilter`. `GetLineageUnion` (unused) is removed. `pinnedFilters`
+  takes a record of expressions.
 - `EventRegistry.add` throws on a tag already registered; `addBacklink` throws
   when the target is the tag itself, a tag registered after it, or no
   registered tag (T11).
