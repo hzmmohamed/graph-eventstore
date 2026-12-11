@@ -11,6 +11,8 @@ import { Context, DateTime, Effect, Result, Layer, Ref, Stream } from "effect"
 import { EventChain, type EventChain as EventChainType } from "./EventChain.js"
 import {
 	EventIdSchema,
+	PayloadNotCanonical,
+	checkCanonical,
 	hashEvent,
 	toWireBacklinks,
 	toWireEventId,
@@ -278,6 +280,17 @@ const topologicalSort = (chains: readonly EventChainType[]): readonly EventChain
 // Layer Implementation
 // ============================================================================
 
+/** The {@link PayloadNotCanonical} refusal of a pushed event, if it breaks the canonical-form rules. */
+const canonicalRefusal = (event: Parameters<typeof checkCanonical>[0]): PayloadNotCanonical | undefined => {
+	try {
+		checkCanonical(event)
+		return undefined
+	} catch (e) {
+		if (e instanceof PayloadNotCanonical) return e
+		throw e
+	}
+}
+
 /** The fields of a stored event node that serving it to a peer reads. */
 type ServedNode = Pick<
 	LiveEventNodeSingle<SealedEventRegistry, string>,
@@ -287,6 +300,7 @@ type ServedNode = Pick<
 	| "encodedBacklinks"
 	| "occurredAt"
 	| "persistedAt"
+	| "rev"
 	| "immediateBacklinkIds"
 	| "ancestorClosure"
 	| "sequenceNumber"
@@ -373,6 +387,7 @@ export const make = Effect.gen(function* () {
 							backlinks: event.backlinks,
 							occurredAt: event.occurredAt ?? now,
 							persistedAt: now,
+							...(event.rev === undefined ? {} : { rev: event.rev }),
 						})
 						.pipe(
 							// `InvalidBacklinkTag` is a verdict, not a transient failure —
@@ -396,8 +411,17 @@ export const make = Effect.gen(function* () {
 											expectedTags: e.expectedTags,
 										})
 									),
-								// The event itself is wrong (its content does not hash to
-								// its id, or its tag is unknown here): final, never retried.
+								// The event itself is wrong (it breaks the canonical-form
+								// rules, its content does not hash to its id, or its tag is
+								// unknown here): final, never retried.
+								PayloadNotCanonical: (e) =>
+									Effect.fail(
+										new SyncPersistenceError({
+											chainId: chain.chainId,
+											message: String(e),
+											retryable: false,
+										})
+									),
 								ContentAddressMismatch: (e) =>
 									Effect.fail(
 										new SyncPersistenceError({
@@ -496,6 +520,23 @@ export const make = Effect.gen(function* () {
 						backlinkKey: validation.backlinkKey,
 					})
 				)
+			}
+
+			// 3a. Every event keeps the canonical-form rules (`docs/spec/event-id.md`
+			// §6), checked before it is hashed: a string the hub's `jsonb` cannot
+			// hold, or one not NFC, is refused here rather than at the insert.
+			for (const [eventIndex, event] of chain.events.entries()) {
+				const refusal = canonicalRefusal(event)
+				if (refusal !== undefined) {
+					return yield* Effect.fail(
+						new ChainValidationError({
+							chainId: chain.chainId,
+							message: refusal.message,
+							eventIndex,
+							eventId: EventIdSchema.make(event.id),
+						})
+					)
+				}
 			}
 
 			// 3. Every id must be the content address of what was sent. This is the
@@ -685,6 +726,7 @@ export const make = Effect.gen(function* () {
 				occurredAt: node.occurredAt,
 				persistedAt: node.persistedAt,
 				backlinks: toWireBacklinks(node.encodedBacklinks as Record<string, EventIdBrand>),
+				...(node.rev === undefined ? {} : { rev: node.rev }),
 			} satisfies FetchEventResponse
 		}).pipe(
 			Effect.withSpan("sync_server.fetch_event", {
@@ -822,6 +864,7 @@ export const make = Effect.gen(function* () {
 						occurredAt: node.occurredAt,
 						persistedAt: node.persistedAt,
 						backlinks: toWireBacklinks(node.encodedBacklinks as Record<string, EventIdBrand>),
+						...(node.rev === undefined ? {} : { rev: node.rev }),
 					}) satisfies FetchEventResponse
 			)
 

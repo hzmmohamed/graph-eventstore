@@ -98,6 +98,8 @@ interface EventNode {
 	readonly occurredAt: DateTime.Utc
 	readonly persistedAt: DateTime.Utc
 	readonly syncedAt: DateTime.Utc
+	/** The payload revision (`docs/spec/event-id.md` §2), outside the id's preimage. */
+	readonly rev?: number | undefined
 	readonly isReplicated: boolean
 	readonly isSynced: boolean
 }
@@ -241,7 +243,7 @@ const decodeNode = <
 	if (definition === undefined) {
 		return undecodable("UNKNOWN_TAG", `tag ${node.tag} is not in this build's registry`)
 	}
-	return Result.match(Schema.decodeUnknownResult(definition.payload)(node.payload), {
+	return Result.match(Schema.decodeUnknownResult(definition.payload)(node.payload, { onExcessProperty: "error" }), {
 		onFailure: (error) => undecodable("PAYLOAD", formatIssue(error.issue)),
 		onSuccess: (payload) =>
 			Result.succeed(
@@ -256,6 +258,7 @@ const decodeNode = <
 						persistedAt: node.persistedAt,
 						syncedAt: node.syncedAt,
 						ancestorClosure: node.flatIds,
+						rev: node.rev,
 					},
 					payload,
 					node.payload
@@ -685,6 +688,7 @@ export const make = <Reg extends SealedEventRegistry>(
 									payload: event.payload,
 									backlinks: toWireBacklinks(event.backlinks as Record<string, EventIdBrand>),
 									occurredAt: event.occurredAt,
+									...(event.rev === undefined ? {} : { rev: event.rev }),
 								})
 							),
 							{ ...options, deviceId }
@@ -747,6 +751,7 @@ export const make = <Reg extends SealedEventRegistry>(
 								occurredAt: event.occurredAt,
 								persistedAt: event.persistedAt ?? now,
 								syncedAt: now,
+								rev: event.rev,
 								isReplicated: true,
 								isSynced: true,
 							})
@@ -808,6 +813,7 @@ export const make = <Reg extends SealedEventRegistry>(
 												occurredAt: node.occurredAt,
 												persistedAt: node.persistedAt,
 												backlinks: node.backlinks,
+												...(node.rev === undefined ? {} : { rev: node.rev }),
 											}) as FetchEventResponse
 									)
 								)
@@ -959,6 +965,7 @@ export const make = <Reg extends SealedEventRegistry>(
 									occurredAt: event.occurredAt,
 									persistedAt: now,
 									syncedAt: now,
+									rev: event.rev,
 									isReplicated: false,
 									isSynced: false,
 								})

@@ -25,6 +25,7 @@
  */
 import { Arbitrary, Effect, Exit, Layer, Option, Result, Schema } from "effect"
 
+import { isCanonicalValue } from "./EventHash.js"
 import { EventStore } from "./GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "./GraphEventStoreClientMemory.js"
 import { leavesOf, pinnedPart } from "./FilterLeaves.js"
@@ -205,6 +206,10 @@ const missReason = (exit: Exit.Exit<unknown, unknown>): string => {
 	return "failed before the capture (input decoding, a resolve step or a defect)"
 }
 
+/** How many times an input with non-canonical strings is drawn again, and the seed step between draws. */
+const CANONICAL_REDRAWS = 16
+const REDRAW_STRIDE = 1_000_003
+
 /** The command's inputs, generated from its input schema by seeds and encoded. */
 const generatedInputs = (command: AnyCommandDefinition, count: number, seed: number) =>
 	Effect.gen(function* () {
@@ -212,12 +217,22 @@ const generatedInputs = (command: AnyCommandDefinition, count: number, seed: num
 		const arbitrary = Arbitrary.schema(schema)
 		const encode = Schema.encodeUnknownEffect(schema)
 		const inputs: Array<Option.Option<unknown>> = []
-		for (let i = 0; i < count; i++) {
-			const drawn = yield* Effect.option(Arbitrary.sampleEffect(arbitrary, { count: 1, seed: seed + i }))
-			const encoded = yield* Option.match(Option.flatMap(drawn, (values) => Option.fromNullishOr(values[0])), {
-				onNone: () => Effect.succeedNone,
-				onSome: (value) => Effect.option(encode(value) as Effect.Effect<unknown, unknown>),
+		const draw = (s: number) =>
+			Effect.gen(function* () {
+				const drawn = yield* Effect.option(Arbitrary.sampleEffect(arbitrary, { count: 1, seed: s }))
+				return yield* Option.match(Option.flatMap(drawn, (values) => Option.fromNullishOr(values[0])), {
+					onNone: () => Effect.succeedNone,
+					onSome: (value) => Effect.option(encode(value) as Effect.Effect<unknown, unknown>),
+				})
 			})
+		for (let i = 0; i < count; i++) {
+			// An input whose strings an append would refuse (U+0000, a lone
+			// surrogate, not NFC: `docs/spec/event-id.md` §3) is drawn again from
+			// a further seed, a bounded number of times.
+			let encoded = yield* draw(seed + i)
+			for (let retry = 1; retry <= CANONICAL_REDRAWS && Option.exists(encoded, (v) => !isCanonicalValue(v)); retry++) {
+				encoded = yield* draw(seed + i + retry * REDRAW_STRIDE)
+			}
 			inputs.push(encoded)
 		}
 		return inputs

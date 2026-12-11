@@ -392,6 +392,16 @@ export const makeReplicator = Effect.gen(function* () {
 							message: `content address mismatch: computed ${e.computed}`,
 						})
 					),
+				// A remote served an event that breaks the canonical-form rules
+				// (`docs/spec/event-id.md` §6): the remote's data, not this disk.
+				PayloadNotCanonical: (e) =>
+					Effect.fail(
+						new ReplicationIntegrityError({
+							streamKey,
+							eventId,
+							message: `payload not canonical: ${e.reason} at ${e.path}`,
+						})
+					),
 				// A remote served an event of a tag this build does not know.
 				UnregisteredEventTag: (e) =>
 					Effect.fail(

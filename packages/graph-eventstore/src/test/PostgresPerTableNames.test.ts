@@ -232,8 +232,8 @@ describePg("Postgres: layout 2 migrates a layout-1 table (T06)", () => {
 				yield* Effect.scoped(
 					Effect.gen(function* () {
 						const a = yield* openStore(tableA)
-						expect(a.layout.version).toBe(2)
-						expect(yield* metaValue(tableA, "layout_version")).toBe("2")
+						expect(a.layout.version).toBe(POSTGRES_LAYOUT_VERSION)
+						expect(yield* metaValue(tableA, "layout_version")).toBe(String(POSTGRES_LAYOUT_VERSION))
 						expect(JSON.parse((yield* metaValue(tableA, "migration:2")) ?? "{}")).toMatchObject({
 							name: "per-table object names",
 						})
@@ -274,7 +274,7 @@ describePg("Postgres: layout 2 migrates a layout-1 table (T06)", () => {
 				yield* sql`DELETE FROM ${sql(`${tableA}_schema_meta`)} WHERE key = 'migration:2'`
 				yield* sql`UPDATE ${sql(`${tableA}_schema_meta`)} SET value = '1' WHERE key = 'layout_version'`
 				yield* Effect.scoped(openStore(tableA))
-				expect(yield* metaValue(tableA, "layout_version")).toBe("2")
+				expect(yield* metaValue(tableA, "layout_version")).toBe(String(POSTGRES_LAYOUT_VERSION))
 				expect(yield* triggersOn(tableA)).toEqual([notifyTriggerOf(tableA)])
 				const [fn] = yield* sql<{ n: number }>`
 					SELECT count(*)::int AS n FROM pg_proc WHERE proname = ${notifyFunctionOf(tableA)}`

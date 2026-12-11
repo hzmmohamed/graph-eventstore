@@ -3,6 +3,7 @@ import { Context, Data, Effect, Layer, Schema } from "effect"
 import type { Delivered, SubscribeOptions } from "./Cursor.js"
 import type { ChainExecutionError, DraftEventChain } from "./DraftEventChain.js"
 import type { EventChain } from "./EventChain.js"
+import type { PayloadNotCanonical } from "./EventHash.js"
 import type { PendingChainsOptions } from "./PendingChains.js"
 import type { SealedEventRegistry, WritePayloadEncoded } from "./EventRegistry.js"
 import type { FineGrainedContext } from "./FineGrainedContext.js"
@@ -325,6 +326,12 @@ export interface EncodedEventNode<Tag extends string = string> {
 	readonly occurredAt: DateTime.Utc
 	readonly persistedAt: DateTime.Utc
 	readonly syncedAt: DateTime.Utc
+	/**
+	 * The payload revision the writer encoded with (`docs/spec/event-id.md` §2),
+	 * stored beside the event and outside its id's preimage; absent for an event
+	 * stored before revisions were recorded.
+	 */
+	readonly rev?: number | undefined
 }
 
 /**
@@ -848,6 +855,7 @@ export class EventStore extends Context.Service<
 		) => Effect.Effect<
 			ReplicationResult,
 			| PersistedStorageError
+			| PayloadNotCanonical
 			| ContentAddressMismatch
 			| UnregisteredEventTag
 			| MissingCausalParent
@@ -866,7 +874,9 @@ export class EventStore extends Context.Service<
 		 * Insert an event received from a remote.
 		 *
 		 * Runs `checkReplicated` (`Replication.ts`) before the "already held"
-		 * shortcut: fails {@link ContentAddressMismatch} when the content does
+		 * shortcut: fails {@link PayloadNotCanonical} when the event breaks the
+		 * canonical-form rules (`docs/spec/event-id.md` §6),
+		 * {@link ContentAddressMismatch} when the content does
 		 * not hash to `event.id`, {@link UnregisteredEventTag} when the registry
 		 * does not declare its tag, {@link MissingCausalParent} when a parent is
 		 * not local, and {@link InvalidBacklinkTag} when a parent is local but
@@ -882,6 +892,7 @@ export class EventStore extends Context.Service<
 		) => Effect.Effect<
 			void,
 			| PersistedStorageError
+			| PayloadNotCanonical
 			| ContentAddressMismatch
 			| UnregisteredEventTag
 			| MissingCausalParent

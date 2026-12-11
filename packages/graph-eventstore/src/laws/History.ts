@@ -34,6 +34,7 @@ import { Arbitrary, DateTime, Effect, Option, Schema } from "effect"
 import * as fc from "fast-check"
 
 import { DraftEventChain } from "../DraftEventChain.js"
+import { isCanonicalValue } from "../EventHash.js"
 import { backlinkTargets, deprecationOf, isOptionalBacklink } from "../EventRegistry.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
@@ -404,7 +405,16 @@ const payloadDrawer = (registry: HistoryRegistry) => {
 			const schema = (definition.currentPayload ?? definition.payload) as Schema.Top
 			const arbitrary = Arbitrary.schema(schema)
 			const encode = Schema.encodeUnknownSync(schema as Schema.Codec<unknown, unknown>)
-			draw = (s) => encode(Effect.runSync(Arbitrary.sampleEffect(arbitrary, { count: 1, seed: s }))[0])
+			const drawOnce = (s: number) =>
+				encode(Effect.runSync(Arbitrary.sampleEffect(arbitrary, { count: 1, seed: s }))[0])
+			// A payload an append would refuse (U+0000, a lone surrogate, a
+			// string not NFC: `docs/spec/event-id.md` §3) is drawn again from a
+			// further seed, so every drawn payload appends as drawn.
+			draw = (s) => {
+				let payload = drawOnce(s)
+				for (let retry = 1; retry <= 32 && !isCanonicalValue(payload); retry++) payload = drawOnce(s + retry * 1_000_003)
+				return payload
+			}
 			cache.set(tag, draw)
 		}
 		return draw(seed)

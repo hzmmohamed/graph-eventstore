@@ -1,6 +1,7 @@
 import { Effect, Option, SchemaGetter, SchemaIssue, Predicate, Schema as S } from "effect"
 import * as Schema from "effect/Schema"
 
+import { RESERVED_PAYLOAD_MEMBERS } from "./EventHash.js"
 import { resolveCommutes } from "./CommutativityPath.js"
 
 import type { BacklinkMigrationSpec, ClosureNodeSingle } from "./BacklinkMigration.js"
@@ -135,6 +136,22 @@ type OptFn<RegisteredEvents> = <T extends keyof RegisteredEvents & string>(
 	tag: T
 ) => OptionalBacklink<T>
 
+/**
+ * The payload members the id format reserves (`docs/spec/event-id.md` §2):
+ * `$nonce` and `$personal` are declared by the registry in the payload schemas
+ * it builds (identity modes, ID03; personal fields, PD02), never by a tag's own
+ * schema, so a stored `$nonce` or commitment always means what the spec says.
+ */
+const refuseReservedMembers = (method: string, tag: string, payload: unknown): void => {
+	const fields = (payload as { readonly fields?: unknown }).fields
+	if (typeof fields !== "object" || fields === null) return
+	const reserved = RESERVED_PAYLOAD_MEMBERS.filter((name) => Object.hasOwn(fields, name))
+	if (reserved.length > 0) {
+		throw new Error(
+			`EventRegistry.${method}: "${tag}" declares ${reserved.map((name) => `"${name}"`).join(", ")}, a payload member the id format reserves`
+		)
+	}
+}
 
 /**
  * Adds (or overwrites) one entry on a record, keyed by `key`, and returns the
@@ -241,6 +258,7 @@ export class EventRegistry<
 		if (Object.hasOwn(this.events, tag)) {
 			throw new Error(`EventRegistry.add: "${tag}" is already registered`)
 		}
+		refuseReservedMembers("add", tag, options.payload)
 		// Resolve backlinks — plain record or callback
 		const resolvedBacklinks: Links =
 			typeof options.backlinks === "function" ? options.backlinks(mkOptional) : options.backlinks
@@ -347,6 +365,7 @@ export class EventRegistry<
 			}
 		}
 	> {
+		refuseReservedMembers("revisePayload", tag, options.payload)
 		const previous: SchemaNoContext = this.events[tag].payload
 		const priorFields: Readonly<Record<string, unknown>> =
 			this.events[tag].currentPayload?.fields ?? {}

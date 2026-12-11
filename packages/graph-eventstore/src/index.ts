@@ -63,6 +63,8 @@ export {
 export {
 	EventIdSchema,
 	EventIdString,
+	CanonicalRefusal,
+	PayloadNotCanonical,
 	canonicalStringify,
 	hashCanonical,
 	hashEvent,

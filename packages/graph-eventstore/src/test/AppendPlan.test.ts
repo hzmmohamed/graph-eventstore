@@ -29,7 +29,7 @@ import { planAppend } from "../AppendPlan.js"
 import type { PlannedEvent, StoredParent } from "../AppendPlan.js"
 import { decodeFailureOf } from "../ChainDecodeFailure.js"
 import { ChainExecutionError, DraftEventChain, isInputSlot, isNodeRef } from "../DraftEventChain.js"
-import { hashEvent } from "../EventHash.js"
+import { hashEvent, isCanonicalValue } from "../EventHash.js"
 import { EventRegistry } from "../EventRegistry.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
@@ -200,9 +200,10 @@ const Pick = S.Int.check(S.isBetween({ minimum: 0, maximum: 1000 }))
 
 const step = Arbitrary.all({
 	tag: Arbitrary.schema(S.Literals(["Root", "Child", "Link"])),
-	root: Arbitrary.schema(RootPayload),
-	child: Arbitrary.schema(ChildPayload),
-	link: Arbitrary.schema(LinkPayload),
+	// Only payloads an append accepts as drawn: no U+0000, lone surrogate or NFD string (spec §3).
+	root: Arbitrary.schema(RootPayload.check(S.makeFilter(isCanonicalValue))),
+	child: Arbitrary.schema(ChildPayload.check(S.makeFilter((p) => isCanonicalValue(S.encodeSync(ChildPayload)(p))))),
+	link: Arbitrary.schema(LinkPayload.check(S.makeFilter(isCanonicalValue))),
 	pickA: Arbitrary.schema(Pick),
 	pickB: Arbitrary.schema(Pick),
 	withOther: Arbitrary.schema(S.Boolean),

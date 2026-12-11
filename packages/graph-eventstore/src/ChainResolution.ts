@@ -15,7 +15,7 @@ import { Effect, Schema } from "effect"
 
 import { decodeFailureOf } from "./ChainDecodeFailure.js"
 import { ChainExecutionError, isInputSlot, isNodeRef } from "./DraftEventChain.js"
-import { hashEvent } from "./EventHash.js"
+import { PayloadNotCanonical, hashEvent, normalizePayload } from "./EventHash.js"
 
 import type { DateTime } from "effect"
 import type { SealedEventRegistry } from "./EventRegistry.js"
@@ -41,8 +41,13 @@ export interface ResolvedEvent {
 	/** The node's name in the chain, or `null` for an anonymous node. */
 	readonly name: string | null
 	readonly tag: string
-	/** The payload encoded through the event's declared schema (what is hashed and stored). */
+	/** The payload encoded through the event's declared schema and normalised (`normalizePayload`): what is hashed and stored. */
 	readonly encodedPayload: unknown
+	/**
+	 * The payload revision the payload was encoded with (`docs/spec/event-id.md`
+	 * §2): stored as `rev` beside the event, outside the preimage.
+	 */
+	readonly rev: number
 	readonly occurredAt: DateTime.Utc
 	/** Backlinks as written, key → parent id. */
 	readonly backlinks: Readonly<Record<string, string>>
@@ -68,20 +73,34 @@ const encodePayload = (
 			})
 		)
 	}
+	const refName = node.name ?? node.tag
 	return Schema.encodeEffect(registry.events[node.tag].payload)(node.payload).pipe(
 		Effect.mapError(
 			(e) =>
 				new ChainExecutionError({
-					refName: node.name ?? node.tag,
-					message: `Payload encoding failed for node "${node.name ?? node.tag}": ${String(e)}`,
+					refName,
+					message: `Payload encoding failed for node "${refName}": ${String(e)}`,
 				})
+		),
+		// The payload encode step's canonical normalisation (`docs/spec/event-id.md` §3):
+		// NFC strings; U+0000, lone surrogates and non-finite numbers refused.
+		Effect.flatMap((encoded) =>
+			Effect.try({
+				try: () => normalizePayload(encoded),
+				catch: (e) =>
+					new ChainExecutionError({
+						refName,
+						message: `Payload encoding failed for node "${refName}": ${e instanceof PayloadNotCanonical ? e.message : String(e)}`,
+					}),
+			})
 		)
 	)
 }
 
 /**
  * Encodes, resolves and hashes every node of `chain`, in chain order. Fails
- * with `ChainExecutionError` on a payload that does not encode, a reference to
+ * with `ChainExecutionError` on a payload that does not encode or has no
+ * canonical form (its message names the `PayloadNotCanonical` refusal), a reference to
  * a name not defined earlier, an unsatisfied input slot or a null backlink.
  */
 export const resolveChain = (
@@ -143,6 +162,7 @@ export const resolveChain = (
 				name: node.name,
 				tag: node.tag,
 				encodedPayload: encodedPayloads[i],
+				rev: registry.events[node.tag].revision ?? 0,
 				occurredAt,
 				backlinks,
 			})

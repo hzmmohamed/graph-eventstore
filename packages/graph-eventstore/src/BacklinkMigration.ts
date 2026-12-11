@@ -298,7 +298,8 @@ export const makeBacklinkMigrator = (
 						return yield* fail(node, "*", `unknown tag ${node.tag}`)
 					}
 					const payload = yield* Schema.decodeUnknownEffect(definition.payload)(
-						node.encodedPayload
+						node.encodedPayload,
+						{ onExcessProperty: "error" }
 					).pipe(
 						Effect.mapError((e) =>
 							fail(node, "*", `payload does not decode: ${formatIssue(e.issue)}`)
