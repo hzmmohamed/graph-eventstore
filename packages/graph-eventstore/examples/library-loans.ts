@@ -12,7 +12,7 @@
  */
 import { Effect, Schema as S, Stream } from "effect"
 
-import { CommandRegistry } from "../src/CmdRegistry.js"
+import { CommandRegistry } from "../src/CommandRegistry.js"
 import { DraftEventChain } from "../src/DraftEventChain.js"
 import { EventStore } from "../src/GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../src/GraphEventStoreClientMemory.js"
@@ -78,7 +78,9 @@ const loanBookCmd = cmdRegistry
 	)
 	.build()
 
-cmdRegistry.registerCommand(loanBookCmd)
+// The command registry is a value: `add` returns a new one whose type records
+// the command by name (its input, errors, emitted tags and reply).
+const commands = cmdRegistry.add(loanBookCmd)
 
 // ---------------------------------------------------------------------------
 // 3. Run it: append a DraftEventChain, run the command, query by lineage.
@@ -110,14 +112,14 @@ const program = Effect.gen(function* () {
 
 	// Mary borrows the book. `execute` returns what the command created: the
 	// chain's ids by name, and a commit token (`position`).
-	const marysLoan = yield* loanBookCmd
+	const marysLoan = yield* commands.commands.LoanBook
 		.execute({ book: namedIds.book, member: namedIds.mary })
 		.pipe(Effect.provideService(EventStore, store))
 
 	// Tom tries to borrow the same (still out) book — a genuinely different
 	// fact (a different member), so it is not deduplicated by content address;
 	// the "Book is available" precondition rejects it instead.
-	const secondAttempt = yield* loanBookCmd
+	const secondAttempt = yield* commands.commands.LoanBook
 		.execute({ book: namedIds.book, member: namedIds.tom })
 		.pipe(Effect.provideService(EventStore, store))
 

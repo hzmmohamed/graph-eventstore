@@ -30,7 +30,8 @@ import type {
 	MaterializedContext,
 	PreconditionDescription,
 	PreconditionMetadata,
-} from "./CmdRegistry.js"
+	RequirementErrors,
+} from "./CommandRegistry.js"
 import type { ChainExecutionError } from "./DraftEventChain.js"
 import type { PreconditionOutcome } from "./DomainPrecondition.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
@@ -100,15 +101,6 @@ export type CommandHandlerDefect =
 	| DeprecatedEventEmitted
 	| UndeclaredEventEmitted
 
-/**
- * All possible errors from command execution.
- * @deprecated Use CommandDomainError (Either.left) and CommandInfrastructureError (error channel).
- */
-export type CommandExecutionError =
-	| CommandDomainError
-	| CommandInfrastructureError
-	| CommandHandlerDefect
-
 /** One failed requirement: which, the error it refused with, and why. */
 export const PreconditionViolation = S.Struct({
 	preconditionName: S.NonEmptyString,
@@ -175,8 +167,8 @@ export interface CommandSuccess<
 	readonly reply: Reply
 }
 
-export interface PreconditionErrorInfo {
-	readonly errorTypeName: string
+export interface PreconditionErrorInfo<ErrorTypeName extends string = string> {
+	readonly errorTypeName: ErrorTypeName
 	readonly defaultMessage: string
 }
 
@@ -186,14 +178,18 @@ export interface CommandDefinition<
 	Named extends DraftEventChain.Defined = DraftEventChain.Defined,
 	Reply = unknown,
 	R = never,
+	Name extends string = string,
+	Emits extends keyof EReg["events"] & string = keyof EReg["events"] & string,
+	Errors extends string = string,
 > {
-	readonly name: string
+	readonly name: Name
 	readonly metadata: CommandMetadata
 	readonly inputSchema: Input
-	readonly emits: ReadonlyArray<keyof EReg["events"] & string>
+	readonly emits: ReadonlyArray<Emits>
 	/** The schema declared with `.reply(schema)`, if any. */
 	readonly replySchema: S.Top | undefined
-	readonly preconditionErrors: ReadonlyArray<PreconditionErrorInfo>
+	/** The errors the command's requirements refuse with (`ErrorsOf`), in declaration order. */
+	readonly preconditionErrors: ReadonlyArray<PreconditionErrorInfo<Errors>>
 	/** The orchestrated execution logic.
 	 *
 	 * Returns Result.succeed(CommandSuccess) on success, Result.fail(CommandDomainError)
@@ -257,7 +253,7 @@ interface ResolvedPrecondition<EReg extends SealedEventRegistry> {
 
 /** Resolves precondition inputs and rules, in declaration order. */
 const resolvePreconditions = <EReg extends SealedEventRegistry>(
-	requirements: Record<string, AnyBoundPrecondition<EReg>>,
+	requirements: Record<string, AnyBoundPrecondition>,
 	payload: unknown,
 	facts: FactReader<EReg>,
 	concurrency: number
@@ -375,7 +371,7 @@ export type ChainHandler<
 	EReg extends SealedEventRegistry,
 	Input,
 	Emits extends keyof EReg["events"] & string,
-	Requirements extends Record<string, AnyBoundPrecondition<EReg>>,
+	Requirements extends Record<string, AnyBoundPrecondition>,
 	Queries extends Record<string, FilterExpr<EReg>>,
 	C extends SatisfiedChain<EReg> = SatisfiedChain<EReg>,
 	Reply = undefined,
@@ -388,7 +384,7 @@ export type ChainHandlerEffect<
 	EReg extends SealedEventRegistry,
 	Input,
 	Emits extends keyof EReg["events"] & string,
-	Requirements extends Record<string, AnyBoundPrecondition<EReg>>,
+	Requirements extends Record<string, AnyBoundPrecondition>,
 	Queries extends Record<string, FilterExpr<EReg>>,
 	C extends SatisfiedChain<EReg> = SatisfiedChain<EReg>,
 	Reply = undefined,
@@ -401,12 +397,12 @@ export type ChainHandlerEffect<
 export interface HandlerInput<
 	EReg extends SealedEventRegistry,
 	Input,
-	Requirements extends Record<string, AnyBoundPrecondition<EReg>>,
+	Requirements extends Record<string, AnyBoundPrecondition>,
 	Queries extends Record<string, FilterExpr<EReg>>,
 > {
 	payload: Input
 	filterResults: {
-		readonly preconditions: CombinedContext<EReg, Requirements>
+		readonly preconditions: CombinedContext<Requirements>
 		readonly queries: MaterializedContext<EReg, Queries>
 	}
 }
@@ -443,7 +439,7 @@ export type HandlerOutput<C, Emits extends string, Reply> = [Reply] extends [und
 
 /** The handler as the builder stores it: types erased, output normalized. */
 type ErasedHandler<EReg extends SealedEventRegistry, Services> = (
-	input: HandlerInput<EReg, unknown, Record<string, AnyBoundPrecondition<EReg>>, {}>,
+	input: HandlerInput<EReg, unknown, Record<string, AnyBoundPrecondition>, {}>,
 	chain: DraftEventChain<EReg, {}, {}>
 ) => Effect.Effect<{ readonly chain: SatisfiedChain<EReg>; readonly reply: unknown }, never, Services>
 
@@ -468,15 +464,17 @@ export class CommandBuilder<
 	Emits extends keyof EReg["events"] & string,
 	/** The services declared with `.uses(Tag)`, by their identifiers. */
 	Services = never,
-	Requirements extends Record<string, AnyBoundPrecondition<EReg>> = {},
+	Requirements extends Record<string, AnyBoundPrecondition> = {},
 	Queries extends Record<string, FilterExpr<EReg>> = {},
 	HandlerState extends HasHandler | NoHandler = NoHandler,
 	Reply = NoReply,
 	Named extends DraftEventChain.Defined = {},
+	/** The command's name, as a literal: a command registry records it. */
+	Name extends string = string,
 > {
 	constructor(
 		private readonly eventRegistry: EReg,
-		private readonly name: string,
+		private readonly name: Name,
 		private readonly metadata: CommandMetadata,
 		private readonly inputSchema: Input,
 		private readonly emitTags: ReadonlyArray<Emits>,
@@ -523,7 +521,8 @@ export class CommandBuilder<
 			Queries,
 			NoHandler,
 			Reply,
-			Named
+			Named,
+			Name
 		>,
 		_tag: T
 	): CommandBuilder<
@@ -534,7 +533,9 @@ export class CommandBuilder<
 		Requirements,
 		Queries,
 		HandlerState,
-		Reply
+		Reply,
+		{},
+		Name
 	> {
 		this.assertNoHandlerYet("uses")
 		return new CommandBuilder(
@@ -568,9 +569,17 @@ export class CommandBuilder<
 
 	/**
 	 * Adds a business rule requirement. Its input is computed from the payload
-	 * only; requirements never read the `Actor` (DR-29).
+	 * only; requirements never read the `Actor` (DR-29). The requirement may be
+	 * defined against another registry than the command's, a domain's rule over
+	 * its own tags (R04): its context in the handler is typed by its registry.
 	 */
-	require<K extends string, I, F extends Record<string, FilterExpr<EReg>>>(
+	require<
+		K extends string,
+		I,
+		PReg extends SealedEventRegistry,
+		F extends Record<string, FilterExpr<PReg>>,
+		M extends PreconditionMetadata,
+	>(
 		this: CommandBuilder<
 			EReg,
 			Input,
@@ -580,10 +589,11 @@ export class CommandBuilder<
 			Queries,
 			NoHandler,
 			Reply,
-			Named
+			Named,
+			Name
 		>,
 		key: K,
-		precondition: PreconditionDescription<I, EReg, F>,
+		precondition: PreconditionDescription<I, PReg, F, M>,
 		map: (payload: S.Schema.Type<Input>) => I
 	): CommandBuilder<
 		EReg,
@@ -591,14 +601,16 @@ export class CommandBuilder<
 		Emits,
 		Services,
 		Requirements & {
-			[P in K]: BoundPrecondition<S.Schema.Type<Input>, I, EReg, F>
+			[P in K]: BoundPrecondition<S.Schema.Type<Input>, I, PReg, F, M>
 		},
 		Queries,
 		HandlerState,
-		Reply
+		Reply,
+		{},
+		Name
 	> {
 		this.assertNoHandlerYet("require")
-		const bound: BoundPrecondition<S.Schema.Type<Input>, I, EReg, F> = {
+		const bound: BoundPrecondition<S.Schema.Type<Input>, I, PReg, F, M> = {
 			description: precondition,
 			map,
 		}
@@ -610,7 +622,7 @@ export class CommandBuilder<
 			this.emitTags,
 			// The computed key `[key]` widens to `{ [x: string]: … }`; it is `K`.
 			{ ...this.requirements, [key]: bound } as Requirements & {
-				[P in K]: BoundPrecondition<S.Schema.Type<Input>, I, EReg, F>
+				[P in K]: BoundPrecondition<S.Schema.Type<Input>, I, PReg, F, M>
 			},
 			this.queryFilters,
 			undefined,
@@ -634,7 +646,8 @@ export class CommandBuilder<
 			Queries,
 			NoHandler,
 			Reply,
-			Named
+			Named,
+			Name
 		>,
 		queryFn: (payload: S.Schema.Type<Input>) => C & NewQueryKeys<keyof C, keyof Queries>
 	): CommandBuilder<
@@ -645,7 +658,9 @@ export class CommandBuilder<
 		Requirements,
 		Queries & C,
 		HandlerState,
-		Reply
+		Reply,
+		{},
+		Name
 	> {
 		this.assertNoHandlerYet("query")
 		return new CommandBuilder(
@@ -692,7 +707,8 @@ export class CommandBuilder<
 			Queries,
 			NoHandler,
 			Reply,
-			Named
+			Named,
+			Name
 		>,
 		key: K & NewQueryKeys<K, keyof Queries>,
 		getId: (payload: S.Schema.Type<Input>) => string,
@@ -776,7 +792,8 @@ export class CommandBuilder<
 		Queries,
 		HasHandler,
 		Reply,
-		DraftEventChain.InferDefined<C>
+		DraftEventChain.InferDefined<C>,
+		Name
 	> {
 		return this.handlerEffect<C>((...args) => Effect.sync(() => fn(...args)))
 	}
@@ -800,7 +817,8 @@ export class CommandBuilder<
 		Queries,
 		HasHandler,
 		Reply,
-		DraftEventChain.InferDefined<C>
+		DraftEventChain.InferDefined<C>,
+		Name
 	> {
 		const hasReply = this.replySchema !== undefined
 		// The handler's own types are checked at its definition (above); stored,
@@ -843,7 +861,8 @@ export class CommandBuilder<
 			Queries,
 			NoHandler,
 			Reply,
-			Named
+			Named,
+			Name
 		>,
 		schema: R
 	): CommandBuilder<
@@ -854,7 +873,9 @@ export class CommandBuilder<
 		Requirements,
 		Queries,
 		HandlerState,
-		S.Schema.Type<R>
+		S.Schema.Type<R>,
+		{},
+		Name
 	> {
 		this.assertNoHandlerYet("reply")
 		return new CommandBuilder(
@@ -889,7 +910,8 @@ export class CommandBuilder<
 		Queries,
 		HandlerState,
 		Reply,
-		Named
+		Named,
+		Name
 	> {
 		return new CommandBuilder(
 			this.eventRegistry,
@@ -922,7 +944,8 @@ export class CommandBuilder<
 		Queries,
 		HandlerState,
 		Reply,
-		Named
+		Named,
+		Name
 	> {
 		const { requirementConcurrency, contextRowBudget } = limits
 		return new CommandBuilder(
@@ -970,9 +993,19 @@ export class CommandBuilder<
 			Queries,
 			HasHandler,
 			Reply,
-			Named
+			Named,
+			Name
 		>
-	): CommandDefinition<EReg, Input, Named, Reply, Services> {
+	): CommandDefinition<
+		EReg,
+		Input,
+		Named,
+		Reply,
+		Services,
+		Name,
+		Emits,
+		RequirementErrors<Requirements>
+	> {
 		if (!this.chainHandlerFn) {
 			throw new Error(
 				`Cannot build command "${this.name}": handler() must be called before build()`
@@ -995,8 +1028,10 @@ export class CommandBuilder<
 		const requirementConcurrency =
 			execution.requirementConcurrency ?? DEFAULT_REQUIREMENT_CONCURRENCY
 
-		const preconditionErrors: PreconditionErrorInfo[] = Object.values(requirements).flatMap(
-			(bound) => [
+		// Erased here; the metadata's `errorTypeName`s are the literals
+		// `RequirementErrors<Requirements>` reads.
+		const preconditionErrors = Object.values(requirements).flatMap(
+			(bound): ReadonlyArray<PreconditionErrorInfo> => [
 				{
 					errorTypeName: bound.description.metadata.errorTypeName,
 					defaultMessage: bound.description.metadata.defaultMessage,
@@ -1011,7 +1046,9 @@ export class CommandBuilder<
 			inputSchema,
 			emits: emitTags,
 			replySchema,
-			preconditionErrors,
+			preconditionErrors: preconditionErrors as ReadonlyArray<
+				PreconditionErrorInfo<RequirementErrors<Requirements>>
+			>,
 			execute: Effect.fn(`command.${name}.execute`)(
 				function* (_payload: unknown) {
 					const startTime = yield* DateTime.now
@@ -1371,8 +1408,4 @@ export interface CommandMetadata {
 	/** Optional: a command needs no version to run. */
 	readonly version?: string
 	readonly summary?: string
-	readonly deprecated?: {
-		readonly reason: string
-		readonly supersededBy?: string
-	}
 }

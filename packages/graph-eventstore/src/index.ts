@@ -1,5 +1,5 @@
 export * as Actor from "./Actor.js"
-export * from "./CmdRegistry.js"
+export * from "./CommandRegistry.js"
 export { PreconditionViolated, type PreconditionOutcome } from "./DomainPrecondition.js"
 export {
 	type CommandDefinition,

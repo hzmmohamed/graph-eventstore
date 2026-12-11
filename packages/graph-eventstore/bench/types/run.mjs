@@ -65,7 +65,7 @@ const t0 = Date.now()
 const log = (s) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${s}`)
 
 // 0. The floor: a file that only imports the library and effect.
-writeFileSync(join(OUT, "floor.ts"), `import { EventRegistry } from "../../../src/EventRegistry.js"\nimport { CommandRegistry } from "../../../src/CmdRegistry.js"\nexport const r = new CommandRegistry(new EventRegistry())\n`)
+writeFileSync(join(OUT, "floor.ts"), `import { EventRegistry } from "../../../src/EventRegistry.js"\nimport { CommandRegistry } from "../../../src/CommandRegistry.js"\nexport const r = new CommandRegistry(new EventRegistry())\n`)
 results.floor = measure(["bench/types/out/floor.ts"])
 log(`floor ${results.floor.check}s`)
 
