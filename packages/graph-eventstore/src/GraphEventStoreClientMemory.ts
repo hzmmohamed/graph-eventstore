@@ -13,8 +13,6 @@ import {
 	HashMap,
 	Layer,
 	Option,
-	Schema,
-	SchemaIssue,
 	Stream,
 	TxPubSub,
 	TxQueue,
@@ -36,6 +34,8 @@ import { hashEvent, toWireBacklinks, toWireEventId } from "./EventHash.js"
 import {
 	buildEncodedEventNode,
 	buildLiveEventNode as buildLiveEventNodeShared,
+	decodeStoredPayload,
+	reportUndecodable,
 } from "./LiveEventNodeBuilder.js"
 import {
 	ContentAddressMismatch,
@@ -49,7 +49,6 @@ import {
 	PersistedStorageError,
 	projectLayer,
 	readerOf,
-	UndecodableEvent,
 	writerOf,
 } from "./GraphEventStoreClient.js"
 import { makeUuid7s } from "./Uuid7.js"
@@ -68,7 +67,7 @@ import type {
 	OnUndecodable,
 	ReadOptions,
 	SequenceNumber,
-	UndecodableReason,
+	UndecodableEvent,
 } from "./GraphEventStoreClient.js"
 import type { ReplicationResult } from "./SyncPorts.js"
 import type { EventIdBrand, LiveEventNode } from "./GraphNode.js"
@@ -215,12 +214,11 @@ const candidates = <Reg extends SealedEventRegistry>(
 	return nodes
 }
 
-const formatIssue = SchemaIssue.makeFormatterDefault()
-
 /**
  * A stored node as a `LiveEventNode` (payload decoded against its event's
- * schema, ghost backlinks built by the shared builder), or the
- * {@link UndecodableEvent} that says why it cannot be one.
+ * schema by the shared {@link decodeStoredPayload}, ghost backlinks built by
+ * the shared builder), or the {@link UndecodableEvent} that says why it cannot
+ * be one.
  */
 const decodeNode = <
 	Reg extends SealedEventRegistry,
@@ -228,44 +226,33 @@ const decodeNode = <
 >(
 	registry: Reg,
 	node: EventNode
-): Result.Result<LiveEventNode<Reg, Tag>, UndecodableEvent> => {
-	const undecodable = (reason: UndecodableReason, detail: string) =>
-		Result.fail(
-			new UndecodableEvent({
-				sequenceNumber: node.sequenceNumber,
-				eventId: node.id,
-				tag: node.tag,
-				reason,
-				detail,
-			})
-		)
-	const definition = (registry.events as Partial<Record<string, Reg["events"][Tag]>>)[node.tag]
-	if (definition === undefined) {
-		return undecodable("UNKNOWN_TAG", `tag ${node.tag} is not in this build's registry`)
-	}
-	return Result.match(Schema.decodeUnknownResult(definition.payload)(node.payload, { onExcessProperty: "error" }), {
-		onFailure: (error) => undecodable("PAYLOAD", formatIssue(error.issue)),
-		onSuccess: (payload) =>
-			Result.succeed(
-				buildLiveEventNodeShared<Reg, Tag>(
-					registry,
-					{
-						id: node.id,
-						tag: node.tag,
-						backlinks: node.backlinks,
-						sequenceNumber: node.sequenceNumber,
-						occurredAt: node.occurredAt,
-						persistedAt: node.persistedAt,
-						syncedAt: node.syncedAt,
-						ancestorClosure: node.flatIds,
-						rev: node.rev,
-					},
-					payload,
-					node.payload
-				)
-			),
-	})
-}
+): Result.Result<LiveEventNode<Reg, Tag>, UndecodableEvent> =>
+	Result.map(
+		decodeStoredPayload(registry, {
+			id: node.id,
+			tag: node.tag,
+			sequenceNumber: node.sequenceNumber,
+			payload: node.payload,
+			rev: node.rev,
+		}),
+		(payload) =>
+			buildLiveEventNodeShared<Reg, Tag>(
+				registry,
+				{
+					id: node.id,
+					tag: node.tag,
+					backlinks: node.backlinks,
+					sequenceNumber: node.sequenceNumber,
+					occurredAt: node.occurredAt,
+					persistedAt: node.persistedAt,
+					syncedAt: node.syncedAt,
+					ancestorClosure: node.flatIds,
+					rev: node.rev,
+				},
+				payload,
+				node.payload
+			)
+	)
 
 /**
  * {@link decodeNode} for reads that cannot report per event: a node that does
@@ -284,9 +271,8 @@ const toLiveEventNode = <
 	})
 
 /**
- * {@link decodeNode} for the reads that can report per event: with a
- * reporter, a node that does not decode is handed to it and left out
- * (`None`); without one, the read dies with `StoredPayloadUndecodable`.
+ * {@link decodeNode} for the reads that can report per event
+ * ({@link reportUndecodable}).
  */
 const decodeOrReport = <
 	Reg extends SealedEventRegistry,
@@ -296,15 +282,7 @@ const decodeOrReport = <
 	node: EventNode,
 	onUndecodable: OnUndecodable | undefined
 ): Effect.Effect<Option.Option<LiveEventNode<Reg, Tag>>> =>
-	Result.match(decodeNode<Reg, Tag>(registry, node), {
-		onSuccess: (live) => Effect.succeed(Option.some(live)),
-		onFailure: (undecodable) =>
-			onUndecodable === undefined
-				? Effect.die(undecodable.toDefect())
-				: Effect.logDebug(
-						`Stored ${undecodable.tag} ${undecodable.eventId} (seq ${undecodable.sequenceNumber}) does not decode (${undecodable.reason}); reported and left out of the read`
-					).pipe(Effect.andThen(onUndecodable(undecodable)), Effect.as(Option.none())),
-	})
+	reportUndecodable(decodeNode<Reg, Tag>(registry, node), onUndecodable)
 
 /**
  * What the matcher needs of a stored node. A node with backlinks but no

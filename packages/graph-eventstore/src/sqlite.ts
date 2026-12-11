@@ -1,4 +1,5 @@
 export {
+	decodeLiveEventNode,
 	SqliteStoreLayerWith,
 	toLiveEventNode,
 } from "./GraphEventStoreClientSqlite.js"

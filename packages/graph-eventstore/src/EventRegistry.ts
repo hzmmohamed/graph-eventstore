@@ -458,14 +458,12 @@ export class EventRegistry<
 	 *
 	 * At runtime the event's `payload` becomes a read schema:
 	 * `Union(newPayload, previous → upcast)`, where `previous` is the event's
-	 * read schema before this revision. The Postgres, Memory and KV stores decode
-	 * stored rows with `events[tag].payload`, so payloads persisted in an older
+	 * read schema before this revision. Every store decodes stored rows with
+	 * `events[tag].payload` (contract rule 4), so payloads persisted in an older
 	 * shape decode through `upcast` into the new shape (in memory — rows are
 	 * never rewritten), while current-shape payloads decode and encode unchanged
 	 * (the first union member matches first). Encoding back to a previous shape
-	 * is forbidden. The Sqlite (mobile) store does NOT decode: its nodes carry
-	 * the raw stored payload, so mobile readers of a revised event must decode
-	 * it themselves with `registry.events[tag].payload`.
+	 * is forbidden.
 	 *
 	 * The previous-shape branch only accepts input that genuinely has the
 	 * previous shape: raw input carrying any key the revision adds (new fields

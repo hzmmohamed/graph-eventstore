@@ -180,12 +180,9 @@ export interface LiveEventNodeSingle<
 	 * The payload exactly as stored — the canonical encoded (JSON) form the
 	 * event's content-addressed id was hashed from.
 	 *
-	 * In the Postgres, Memory and KV stores `payload` is the DECODED value, and
-	 * decoding may upcast a previous payload shape (see
-	 * `EventRegistry.revisePayload`), so re-encoding `payload` can yield
-	 * different bytes than were hashed. The Sqlite (mobile) store does not decode:
-	 * there `payload` is the raw stored payload (equal to this field), and mobile
-	 * readers of a revised event must decode it with `registry.events[tag].payload`.
+	 * In every store `payload` is the DECODED value, and decoding may upcast a
+	 * previous payload shape (see `EventRegistry.revisePayload`), so
+	 * re-encoding `payload` can yield different bytes than were hashed.
 	 * Anything that transmits an existing event to a peer or recomputes its id
 	 * must use this field, never `Schema.encode(payload)`.
 	 */
