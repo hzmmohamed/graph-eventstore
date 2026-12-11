@@ -230,7 +230,7 @@ Status is one of `not started`, `in progress`, `PR open`, `merged`. Each thread 
 | PR54 | merged | [#51](https://github.com/hzmmohamed/graph-eventstore/pull/51) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR55 | merged | [#50](https://github.com/hzmmohamed/graph-eventstore/pull/50) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR56 | merged | [#68](https://github.com/hzmmohamed/graph-eventstore/pull/68) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
-| PR57 | not started | | |
+| PR57 | merged | [#81](https://github.com/hzmmohamed/graph-eventstore/pull/81) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR58 | merged | [#52](https://github.com/hzmmohamed/graph-eventstore/pull/52) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR59 | merged | [#62](https://github.com/hzmmohamed/graph-eventstore/pull/62) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR60 | merged | [#69](https://github.com/hzmmohamed/graph-eventstore/pull/69) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
