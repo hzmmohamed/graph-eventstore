@@ -6,6 +6,7 @@
  * @module
  */
 import * as SqlClient from "effect/sql/SqlClient"
+import { sequenceOf } from "../Position.js"
 import { PgClient } from "@effect/sql-pg"
 import { Config, Duration, Effect, Fiber, Layer, Option, Random, Schedule, Stream } from "effect"
 import * as Arr from "effect/Array"
@@ -298,7 +299,7 @@ export const withOldProjector = <A, E, R>(
 							Stream.runFold(
 								stream,
 								() => 0,
-								(max, e: { readonly sequenceNumber: number }) => Math.max(max, e.sequenceNumber)
+								(max, e) => Math.max(max, sequenceOf(e))
 							)
 						)
 					)

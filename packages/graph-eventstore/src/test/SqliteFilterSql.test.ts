@@ -175,7 +175,7 @@ describe("SQLite filter compiler (T23)", () => {
 							)
 						),
 						occurredAt: event.occurredAt,
-						persistedAt: event.persistedAt,
+						persistedAt: event.stored.persistedAt,
 					} as never)
 				return yield* rolePathReads(source.ids)
 			}).pipe(Effect.provide(sqliteLayer()))

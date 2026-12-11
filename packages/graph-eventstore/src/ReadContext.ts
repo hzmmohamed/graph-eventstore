@@ -1,5 +1,5 @@
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { LiveEventNode } from "./GraphNode.js"
+import type { StoredEvent } from "./Event.js"
 import type { FilterExpr, TagsOfFilter } from "./LineageEventFilter.js"
 import type { Position } from "./Position.js"
 import type { Stream } from "effect"
@@ -19,7 +19,7 @@ export interface ReadContext<
 	 * This provides the same developer experience as MaterializedContext.
 	 */
 	readonly streams: {
-		readonly [K in keyof F]: Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F[K]>>, never, never>
+		readonly [K in keyof F]: Stream.Stream<StoredEvent<Reg, TagsOfFilter<F[K]>>, never, never>
 	}
 	/* eslint-enable @typescript-eslint/no-explicit-any */
 

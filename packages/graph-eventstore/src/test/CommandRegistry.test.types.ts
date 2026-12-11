@@ -21,7 +21,8 @@ import type {
 	InputOf,
 	ReplyOf,
 } from "../CommandRegistry.js"
-import type { BasicLiveEventNode, EventIdBrand } from "../GraphNode.js"
+import type { EventIdBrand } from "../GraphNode.js"
+import type { StoredEvent } from "../Event.js"
 
 /** `true` only when `A` and `B` are the same type. */
 type Equals<A, B> =
@@ -161,7 +162,7 @@ const scan = shippingCommands
 	.require("held", DeviceStillHeld, (p) => ({ issue: p.deviceIssue }))
 	.handler(({ payload, filterResults }, chain) => {
 		// The requirement's context is typed by Assets' registry, not Shipping's.
-		const returns: Stream.Stream<BasicLiveEventNode<typeof assets, "DeviceReturned">> =
+		const returns: Stream.Stream<StoredEvent<typeof assets, "DeviceReturned">> =
 			filterResults.requirements.held.returns
 		void returns
 		return chain.add("scan", {

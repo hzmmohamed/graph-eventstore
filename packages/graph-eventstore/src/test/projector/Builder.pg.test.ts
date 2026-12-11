@@ -43,7 +43,7 @@ const registry = new EventRegistry()
 		backlinks: { thing: "ThingDefined" },
 	})
 
-const backlink = (e: AnyEvent, key: string) => e.encodedBacklinks[key] ?? ""
+const backlink = (e: AnyEvent, key: string) => (e.parents as Readonly<Record<string, string>>)[key] ?? ""
 
 const thingsDdl = ddl`
 	CREATE TABLE things (

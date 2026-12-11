@@ -7,7 +7,8 @@ import type { ChainExecutionError, DraftEventChain } from "./DraftEventChain.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { CaptureOptions, ReadContext } from "./ReadContext.js"
 import type { StoreLayout } from "./Migrations.js"
-import type { EventIdBrand, LiveEventNode, LiveEventNodeSingle } from "./GraphNode.js"
+import type { EventIdBrand } from "./GraphNode.js"
+import type { StoredAt, StoredEvent, StoredEventSingle } from "./Event.js"
 import type { FilterExpr, RegistryOfFilter, TagsOfFilter } from "./LineageEventFilter.js"
 import type {
 	EventNotFoundError,
@@ -136,25 +137,26 @@ export interface Unbounded {
 }
 
 /**
- * A stored event as `query` with `decode: false` returns it: identity, timing and the
- * payload and backlinks exactly as stored, never decoded by the registry.
+ * A stored event as `query` with `decode: false` returns it: identity, timing,
+ * the payload and backlinks exactly as stored (never decoded by the registry),
+ * its ancestor closure and what the store recorded about holding it.
  *
- * The fields mean what the same-named fields of `LiveEventNodeSingle` mean
- * (`encodedPayload` is the canonical JSON form the id was hashed from).
- * Backlinks added by `EventRegistry.addBacklink` are NOT derived here, and a
- * revised payload is NOT upcast: the reader decodes the part it needs with its
- * own (narrow) schema.
+ * The fields mean what the same-named fields of {@link StoredEventSingle}
+ * mean, except: `encodedPayload` is the canonical JSON form the id was hashed
+ * from, and `parents` is the record exactly as stored, the one the id was
+ * hashed from. Backlinks added by `EventRegistry.addBacklink` are NOT derived
+ * here, and a revised payload is NOT upcast: the reader decodes the part it
+ * needs with its own (narrow) schema. Anything that transmits an existing
+ * event to a peer or recomputes its id reads this form.
  */
 export interface EncodedEventNode<Tag extends string = string> {
 	readonly id: EventIdBrand<Tag>
 	readonly tag: Tag
 	readonly encodedPayload: unknown
-	readonly encodedBacklinks: Readonly<Record<string, string>>
-	/** Where the store placed the event in its order. */
-	readonly sequenceNumber: number
+	readonly parents: Readonly<Record<string, string>>
 	readonly occurredAt: DateTime.Utc
-	readonly persistedAt: DateTime.Utc
-	readonly syncedAt: DateTime.Utc
+	readonly ancestors: ReadonlyArray<string>
+	readonly stored: StoredAt
 	/**
 	 * The payload revision the writer encoded with (`docs/spec/event-id.md` §2),
 	 * stored beside the event and outside its id's preimage; absent for an event
@@ -182,7 +184,7 @@ export interface GetById {
 	/** The stored event with this id; fails {@link EventNotFoundError} when the store holds none. */
 	<Reg extends SealedEventRegistry, T extends keyof Reg["events"] & string>(
 		id: string
-	): Effect.Effect<LiveEventNode<Reg, T>, EventNotFoundError | PersistedStorageError>
+	): Effect.Effect<StoredEvent<Reg, T>, EventNotFoundError | PersistedStorageError>
 	/**
 	 * The stored event with this id, of tag `tag`; fails
 	 * {@link EventNotFoundError} when the store holds none and
@@ -192,7 +194,7 @@ export interface GetById {
 		id: string,
 		tag: T
 	): Effect.Effect<
-		LiveEventNodeSingle<Reg, T>,
+		StoredEventSingle<Reg, T>,
 		EventNotFoundError | EventTagMismatchError | PersistedStorageError
 	>
 }
@@ -277,7 +279,7 @@ export class EventStore extends Context.Service<
 			options?: SubscribeOptions
 		) => Effect.Effect<
 			Stream.Stream<
-				Delivered<LiveEventNode<Reg, TagsOfFilter<Filters>>>,
+				Delivered<StoredEvent<Reg, TagsOfFilter<Filters>>>,
 				PersistedStorageError
 			>,
 			PersistedStorageError,
@@ -341,7 +343,7 @@ export class EventStore extends Context.Service<
 				filter: F,
 				options?: QueryOptions & Unbounded
 			): Effect.Effect<
-				Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
+				Stream.Stream<StoredEvent<Reg, TagsOfFilter<F>>, PersistedStorageError>,
 				PersistedStorageError
 			>
 			/** The matching events within the bounds, decoded. */
@@ -349,7 +351,7 @@ export class EventStore extends Context.Service<
 				filter: F,
 				options: QueryOptions
 			): Effect.Effect<
-				Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
+				Stream.Stream<StoredEvent<Reg, TagsOfFilter<F>>, PersistedStorageError>,
 				PersistedStorageError | PositionFromAnotherInstance
 			>
 		}
@@ -457,7 +459,7 @@ export const getByIdWithTag = (
 	lookup: (
 		id: string
 	) => Effect.Effect<
-		LiveEventNode<SealedEventRegistry, string>,
+		StoredEvent<SealedEventRegistry, string>,
 		EventNotFoundError | PersistedStorageError
 	>
 ): GetById =>

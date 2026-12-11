@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Option, Schema as S, Stream } from "effect"
+import { DateTime, Effect, Option, Schema as S, Stream } from "effect"
 
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
@@ -99,6 +99,30 @@ export const describePositionContract = (subject: ConformanceStore) =>
 					yield* store.query(entries(ledgerId), { ...between, decode: false })
 				)
 				expect(Array.from(encoded).map((e) => e.encodedPayload)).toEqual([{ amount: 2 }])
+			}).pipe(Effect.provide(subject.layer(positionRegistry)))
+		)
+
+		it.effect("a read event's `stored.position` bounds reads, and `stored.persistedAt` is set", () =>
+			Effect.gen(function* () {
+				const store = yield* EventStore
+				const ledgerId = yield* ledger
+				const first = yield* entry(ledgerId, 1)
+				const second = yield* entry(ledgerId, 2)
+				yield* entry(ledgerId, 3)
+				const read = Array.from(yield* Stream.runCollect(yield* store.query(entries(ledgerId))))
+				const byId = yield* store.getById(String(second.ids[0]))
+				// The same event, read two ways, at the same place in the store.
+				expect(byId.stored.position).toBe(read[1]!.stored.position)
+				// The position of the event an append wrote is the append's position.
+				expect(read[0]!.stored.position).toBe(first.position)
+				const between = { from: read[0]!.stored.position, upTo: read[1]!.stored.position }
+				expect(yield* amounts(yield* store.query(entries(ledgerId), between))).toEqual([2])
+				expect(yield* amounts(yield* store.query(entries(ledgerId), { from: read[1]!.stored.position }))).toEqual([3])
+				const encoded = Array.from(
+					yield* Stream.runCollect(yield* store.query(entries(ledgerId), { decode: false }))
+				)
+				expect(encoded.map((e) => e.stored)).toEqual(read.map((e) => e.stored))
+				for (const event of read) expect(DateTime.isDateTime(event.stored.persistedAt)).toBe(true)
 			}).pipe(Effect.provide(subject.layer(positionRegistry)))
 		)
 

@@ -19,6 +19,7 @@ import { SyncInbox } from "../../SyncPorts.js"
 import type { FetchEventResponse } from "../../SyncPorts.js"
 import type { ConformanceStore } from "./store.js"
 import type { Capability } from "./capabilities.js"
+import { storedFormOf } from "../storedForm.js"
 
 const registry = new EventRegistry()
 	.add("Named", { identity: { key: ["name"] }, payload: S.Struct({ name: S.String }), backlinks: {} })
@@ -67,8 +68,7 @@ export const describeCanonicalFormContract = (subject: ConformanceStore) =>
 						)
 						const id = namedIds["e"]!
 						expect(id).toBe(hashEvent({ tag: "Named", payload: { name: NFC }, occurredAt: at, backlinks: {} }))
-						const node = yield* store.getById(id as never)
-						expect(node.encodedPayload).toEqual({ name: NFC })
+						expect((yield* storedFormOf(id)).encodedPayload).toEqual({ name: NFC })
 					})
 				)
 			)
@@ -101,8 +101,8 @@ export const describeCanonicalFormContract = (subject: ConformanceStore) =>
 								.add("named", { tag: "Named", payload: { name: "n" }, backlinks: {}, occurredAt: at })
 								.add("revised", { tag: "Revised", payload: { name: "r", city: "Giza" }, backlinks: {}, occurredAt: at })
 						)
-						const named = yield* store.getById(namedIds["named"]! as never)
-						const revised = yield* store.getById(namedIds["revised"]! as never)
+						const named = yield* storedFormOf(namedIds["named"]!)
+						const revised = yield* storedFormOf(namedIds["revised"]!)
 						expect(named.rev).toBe(0)
 						expect(revised.rev).toBe(1)
 						expect(revised.id).toBe(

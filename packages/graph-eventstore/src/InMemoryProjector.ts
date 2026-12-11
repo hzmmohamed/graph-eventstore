@@ -13,7 +13,7 @@ import { or } from "./Filter.js"
 import { EventStoreReader } from "./EventStore.js"
 import type { PersistedStorageError } from "./StoreErrors.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { LiveEventNode } from "./GraphNode.js"
+import type { StoredEvent } from "./Event.js"
 import { makeLineageEventFilter } from "./LineageEventFilter.js"
 import type { Position } from "./Position.js"
 
@@ -73,12 +73,12 @@ export interface BuiltInMemoryProjector<A> {
 
 type FoldHandler<Reg extends SealedEventRegistry, Tag extends keyof Reg["events"] & string, A> = (
 	state: A,
-	event: LiveEventNode<Reg, Tag>
+	event: StoredEvent<Reg, Tag>
 ) => Effect.Effect<A, never, EventStoreReader>
 
 type ErasedFoldHandler<A> = (
 	state: A,
-	event: LiveEventNode<SealedEventRegistry, string>
+	event: StoredEvent<SealedEventRegistry, string>
 ) => Effect.Effect<A, never, EventStoreReader>
 
 type HandlersMap<
@@ -210,7 +210,7 @@ export class InMemoryProjectorBuilder<
 
 		const foldEvent = (
 			state: A,
-			event: LiveEventNode<SealedEventRegistry, string>
+			event: StoredEvent<SealedEventRegistry, string>
 		): Effect.Effect<A, never, EventStoreReader> => {
 			const handler = handlers[event.tag]
 			return handler ? handler(state, event) : Effect.succeed(state)
@@ -241,7 +241,7 @@ export class InMemoryProjectorBuilder<
 	buildStream<B>(
 		this: HasTags extends true ? this : never,
 		handler: (
-			stream: Stream.Stream<LiveEventNode<Reg, Tags[number]>, PersistedStorageError>
+			stream: Stream.Stream<StoredEvent<Reg, Tags[number]>, PersistedStorageError>
 		) => Effect.Effect<B, never, EventStoreReader>
 	): BuiltInMemoryProjector<B> {
 		const config = this.config
@@ -252,7 +252,7 @@ export class InMemoryProjectorBuilder<
 			const from = yield* config.startFrom
 			const stream = yield* store.query(or(...filters), from === undefined ? {} : { from })
 			return yield* handler(
-				stream as unknown as Stream.Stream<LiveEventNode<Reg, Tags[number]>, PersistedStorageError>
+				stream as unknown as Stream.Stream<StoredEvent<Reg, Tags[number]>, PersistedStorageError>
 			)
 		}).pipe(Effect.orDie)
 
@@ -276,7 +276,7 @@ const foldLive = <A>(
 	execute: Effect.Effect<A, never, EventStoreReader>,
 	foldEvent: (
 		state: A,
-		event: LiveEventNode<SealedEventRegistry, string>
+		event: StoredEvent<SealedEventRegistry, string>
 	) => Effect.Effect<A, never, EventStoreReader>,
 	filters: ReturnType<typeof makeLineageEventFilter>[],
 	window: Duration.Input | undefined
@@ -300,7 +300,7 @@ const foldLive = <A>(
 						batch,
 						() => state,
 						(acc, delivered) =>
-							foldEvent(acc, delivered.event as LiveEventNode<SealedEventRegistry, string>)
+							foldEvent(acc, delivered.event as StoredEvent<SealedEventRegistry, string>)
 					)
 				),
 				Effect.flatMap((next) => SubscriptionRef.set(ref, next)),

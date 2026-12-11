@@ -711,7 +711,7 @@ describe("CommandBuilder - execution (T34)", () => {
 							Effect.orDie(
 								Effect.gen(function* () {
 									const node = yield* facts.getById(project, "Project")
-									const parent = yield* facts.follow(node.backlinks.org)
+									const parent = yield* facts.follow(node, "org")
 									resolvedOrgs.push(parent.id)
 									return parent.id
 								})

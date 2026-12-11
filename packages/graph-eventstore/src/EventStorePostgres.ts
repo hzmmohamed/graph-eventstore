@@ -34,8 +34,8 @@ import * as Arr from "effect/Array"
 import * as Clock from "effect/Clock"
 import * as Schema from "effect/Schema"
 
-import { ownPositions, positionSequence, seqPositionFor, sequenceBounds, sequencePosition, sequenceStart } from "./Position.js"
-import type { PositionFromAnotherInstance, QueryBounds } from "./Position.js"
+import { ownPositions, positionSequence, seqPositionFor, sequenceBounds, sequenceOf, sequencePosition, sequenceStart } from "./Position.js"
+import type { Position, PositionFromAnotherInstance, QueryBounds } from "./Position.js"
 import { hashDdl } from "./DdlHash.js"
 import {
 	ensureMetaTable,
@@ -62,10 +62,10 @@ import { backlinkTagMismatch, EventTagSchema } from "./EventRegistry.js"
 import { EventIdSchema } from "./EventHash.js"
 import {
 	buildEncodedEventNode,
-	buildLiveEventNode as buildLiveEventNodeShared,
+	buildStoredEvent,
 	decodeStoredPayload,
 	reportUndecodable,
-} from "./LiveEventNodeBuilder.js"
+} from "./Event.js"
 import type { CommutativityReader } from "./AppendChecks.js"
 import {
 	EventStore,
@@ -124,7 +124,7 @@ import type {
 	SequenceNumber,
 } from "./StoreCapabilities.js"
 import type { ReplicationResult } from "./SyncPorts.js"
-import type { LiveEventNode } from "./GraphNode.js"
+import type { RawEventRecord, StoredEvent } from "./Event.js"
 import type { FetchEventResponse } from "./SyncPorts.js"
 import * as SqlClient from "effect/sql/SqlClient"
 import * as SqlResolver from "effect/sql/SqlResolver"
@@ -192,9 +192,10 @@ const decodeOrReport = <
 >(
 	registry: Reg,
 	row: typeof EntrySql.Type,
+	positionOf: (seq: number) => Position,
 	onUndecodable: OnUndecodable | undefined
-): Effect.Effect<Option.Option<LiveEventNode<Reg, Tag>>> =>
-	reportUndecodable(decodeLiveEventNode<Reg, Tag>(registry, row), onUndecodable)
+): Effect.Effect<Option.Option<StoredEvent<Reg, Tag>>> =>
+	reportUndecodable(decodeStoredEvent<Reg, Tag>(registry, row, positionOf), onUndecodable)
 
 /** Ids read by one statement of the batched cache lookup. */
 const BATCHED_LOOKUP_MAX_IDS = 1000
@@ -229,6 +230,7 @@ const makeCachedLookup = <Reg extends SealedEventRegistry>(
 	registry: Reg,
 	sql: PgClient.PgClient,
 	table: string,
+	positionOf: (seq: number) => Position,
 	cacheMissesTotal: Metric.Counter<number>
 ) =>
 	Effect.gen(function* () {
@@ -248,7 +250,7 @@ const makeCachedLookup = <Reg extends SealedEventRegistry>(
 		/** A miss: counted, then read with the misses requested alongside it (in the caller's transaction, if any). */
 		const lookup = (
 			id: string
-		): Effect.Effect<LiveEventNode<SealedEventRegistry, string>, SqlError.SqlError | EventNotFoundError> =>
+		): Effect.Effect<StoredEvent<SealedEventRegistry, string>, SqlError.SqlError | EventNotFoundError> =>
 			Metric.update(cacheMissesTotal, 1).pipe(
 				Effect.andThen(SqlResolver.request(id, resolver)),
 				Effect.catchTags({
@@ -260,7 +262,7 @@ const makeCachedLookup = <Reg extends SealedEventRegistry>(
 					SchemaError: (e) => Effect.die(e),
 				}),
 				Effect.flatMap((row) =>
-					Effect.sync(() => toLiveEventNode(registry, Schema.decodeUnknownSync(EntrySql)(row)))
+					Effect.sync(() => toStoredEvent(registry, Schema.decodeUnknownSync(EntrySql)(row), positionOf))
 				),
 				Effect.withSpan("graph_eventstore.cache_lookup", { attributes: { "cache.key": id } })
 			)
@@ -297,7 +299,7 @@ const makeCachedLookup = <Reg extends SealedEventRegistry>(
 		const get = (
 			id: string
 		): Effect.Effect<
-			readonly [LiveEventNode<SealedEventRegistry, string>, hit: boolean],
+			readonly [StoredEvent<SealedEventRegistry, string>, hit: boolean],
 			SqlError.SqlError | EventNotFoundError
 		> =>
 			Effect.flatMap(
@@ -1245,6 +1247,8 @@ export const make = <Reg extends SealedEventRegistry>(
 							: Effect.succeed(String(rows[0]["value"]))
 					)
 				)
+			/** A stored event's position in this store instance. */
+			const eventPosition = seqPositionFor(instanceId)
 
 			// One WHERE builder for reads, counts, conflict checks and context
 			// batches (T23): each leaf on its own, `or` as OR, `and` as AND.
@@ -1438,6 +1442,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						decodeOrReport<Reg, TagsOfFilter<F>>(
 							eventRegistry,
 							decoded,
+							eventPosition,
 							readOptions?.onUndecodable
 						)
 					),
@@ -1505,20 +1510,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				return query.stream.pipe(
 					Stream.mapEffect((row) => decodeEntry(row)),
 					Stream.map((row) =>
-						buildEncodedEventNode<TagsOfFilter<F>>(
-							{
-								id: row.id,
-								tag: row.tag,
-								backlinks: row.backlinks,
-								sequenceNumber: row.sequence_number,
-								occurredAt: row.occurred_at,
-								persistedAt: row.persisted_at,
-								rev: row.rev ?? undefined,
-								syncedAt: row.synced_at,
-								ancestorClosure: row.flat_ids ?? [],
-							},
-							row.payload
-						)
+						buildEncodedEventNode<TagsOfFilter<F>>(rawOfRow(row, eventPosition), row.payload)
 					),
 					Stream.onEnd(Metric.update(queriesTotal, 1)),
 					Stream.mapError(
@@ -1549,6 +1541,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				eventRegistry,
 				sql,
 				table,
+				eventPosition,
 				cacheMissesTotal
 			)
 
@@ -1656,9 +1649,9 @@ export const make = <Reg extends SealedEventRegistry>(
 						Effect.map(([node, rows]) => ({
 							id,
 							tag: node.tag,
-							backlinks: presentBacklinks(node.immediateBacklinkIds),
+							backlinks: presentBacklinks(node.parents),
 							backlinkPaths: rows[0]?.backlink_paths ?? {},
-							ancestorClosure: node.ancestorClosure,
+							ancestorClosure: node.ancestors,
 						}))
 					),
 				withTag: (ids, tag) =>
@@ -2144,7 +2137,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						decodeEntry(row).pipe(
 							Effect.mapError(storageError),
 							Effect.flatMap((entry) =>
-								Result.match(decodeLiveEventNode(eventRegistry, entry), {
+								Result.match(decodeStoredEvent(eventRegistry, entry, eventPosition), {
 									onFailure: (undecodable) =>
 										Effect.succeed(
 											undecodable.reason === "UNKNOWN_TAG"
@@ -2742,7 +2735,7 @@ export const make = <Reg extends SealedEventRegistry>(
 									}).pipe(
 										Effect.flatMap((selected) =>
 											selected
-												? decodeOrReport(eventRegistry, e, options?.onUndecodable)
+												? decodeOrReport(eventRegistry, e, eventPosition, options?.onUndecodable)
 												: Effect.succeed(Option.none())
 										),
 										Effect.tap((node) =>
@@ -2772,7 +2765,7 @@ export const make = <Reg extends SealedEventRegistry>(
 									`.stream.pipe(
 										Stream.mapEffect(decodeRow),
 										Stream.filterMap(Filter.fromPredicateOption(identity)),
-										Stream.tap((event) => markHwm(event.sequenceNumber))
+										Stream.tap((event) => markHwm(sequenceOf(event)))
 									)
 
 						// Live: read by sequence from the high-water mark up to the safe
@@ -2863,7 +2856,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							),
 							Stream.map((event) => ({
 								event,
-								position: positionOf(event.sequenceNumber),
+								position: event.stored.position,
 							}))
 						)
 						// TS limitation, re-confirmed after take 4's EventRegistry/
@@ -2930,7 +2923,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						})
 
 						// A lookup already in flight for `id` is awaited, and can fail.
-						// The cache holds registry-erased nodes; narrowed to the caller's LiveEventNode<R, T>
+						// The cache holds registry-erased nodes; narrowed to the caller's StoredEvent<R, T>
 						const [node, hit] = yield* getCached(id).pipe(
 							Effect.mapError(
 								(e): PersistedStorageError | EventNotFoundError =>
@@ -3041,18 +3034,18 @@ export const make = <Reg extends SealedEventRegistry>(
 						const decodeBatchRows = (
 							rows: ReadonlyArray<unknown>
 						): Effect.Effect<
-							ReadonlyArray<LiveEventNode<Reg, keyof Reg["events"] & string>>,
+							ReadonlyArray<StoredEvent<Reg, keyof Reg["events"] & string>>,
 							PersistedStorageError
 						> =>
 							Effect.forEach(rows, (row) =>
 								decodeEntry(row).pipe(
 									Effect.mapError(storageError),
-									Effect.flatMap((e) => decodeOrReport(eventRegistry, e, undefined)),
+									Effect.flatMap((e) => decodeOrReport(eventRegistry, e, eventPosition, undefined)),
 									Effect.flatMap(
 										Option.match({
 											onNone: () =>
 												Effect.succeed(
-													Option.none<LiveEventNode<Reg, keyof Reg["events"] & string>>()
+													Option.none<StoredEvent<Reg, keyof Reg["events"] & string>>()
 												),
 											onSome: (node) => Effect.map(migrator.apply(node), Option.some),
 										})
@@ -3226,18 +3219,31 @@ export const PostgresWriterLayer = (
 		writerOf
 	)
 
+/** A decoded row as the store-agnostic raw record, at its position in this store. */
+const rawOfRow = (row: typeof EntrySql.Type, positionOf: (seq: number) => Position): RawEventRecord => ({
+	id: row.id,
+	tag: row.tag,
+	backlinks: row.backlinks,
+	position: positionOf(row.sequence_number),
+	occurredAt: row.occurred_at,
+	persistedAt: row.persisted_at,
+	ancestorClosure: row.flat_ids ?? [],
+	rev: row.rev ?? undefined,
+})
+
 /**
- * A stored row as a `LiveEventNode`, or the {@link UndecodableEvent} that says
- * why it cannot be one ({@link decodeStoredPayload}, shared by every store).
- * Pure apart from the node-creation metric.
+ * A stored row as a {@link StoredEvent}, or the {@link UndecodableEvent} that
+ * says why it cannot be one ({@link decodeStoredPayload}, shared by every
+ * store). Pure apart from the node-creation metric.
  */
-export const decodeLiveEventNode = <
+const decodeStoredEvent = <
 	Reg extends SealedEventRegistry,
 	Tag extends keyof Reg["events"] & string = keyof Reg["events"] & string,
 >(
 	registry: Reg,
-	row: typeof EntrySql.Type
-): Result.Result<LiveEventNode<Reg, Tag>, UndecodableEvent> =>
+	row: typeof EntrySql.Type,
+	positionOf: (seq: number) => Position
+): Result.Result<StoredEvent<Reg, Tag>, UndecodableEvent> =>
 	Result.map(
 		decodeStoredPayload(registry, {
 			id: row.id,
@@ -3246,67 +3252,32 @@ export const decodeLiveEventNode = <
 			payload: row.payload,
 			rev: row.rev ?? undefined,
 		}),
-		(payload) => buildLiveEventNode<Reg, Tag>(registry, row, payload)
+		(payload) => {
+			// Track node creation (synchronously to avoid Effect context issues)
+			Effect.runSync(
+				Effect.gen(function* () {
+					yield* Metric.update(liveNodesCreatedTotal, 1)
+					yield* Effect.logDebug("Creating StoredEvent", {
+						eventId: row.id,
+						tag: row.tag,
+						sequenceNumber: row.sequence_number,
+					})
+				}).pipe(Effect.orDie)
+			)
+			return buildStoredEvent<Reg, Tag>(registry, rawOfRow(row, positionOf), payload)
+		}
 	)
 
 /**
- * {@link decodeLiveEventNode} for reads that cannot report per event: a row
+ * {@link decodeStoredEvent} for reads that cannot report per event: a row
  * that does not decode is the named defect `StoredPayloadUndecodable`.
  */
-export const toLiveEventNode = <
-	Reg extends SealedEventRegistry,
-	Tag extends keyof Reg["events"] & string = keyof Reg["events"] & string,
->(
-	registry: Reg,
-	row: typeof EntrySql.Type
-): LiveEventNode<Reg, Tag> =>
-	Result.getOrThrowWith(decodeLiveEventNode<Reg, Tag>(registry, row), (u) => u.toDefect())
-
-/**
- * Maps the decoded row to the store-agnostic {@link RawEventRecord} shape,
- * tracks the live-node-creation metric (this store's own concern — the
- * SQLite store tracks the same metric at its own call site), and hands off
- * to the shared {@link buildLiveEventNodeShared} for the ghost-backlink
- * construction every store shares.
- */
-const buildLiveEventNode = <
+const toStoredEvent = <
 	Reg extends SealedEventRegistry,
 	Tag extends keyof Reg["events"] & string = keyof Reg["events"] & string,
 >(
 	registry: Reg,
 	row: typeof EntrySql.Type,
-	payload: unknown
-): LiveEventNode<Reg, Tag> => {
-	const definition = registry.events[row.tag as keyof Reg["events"] & string]
-	const backlinkCount = Object.keys(definition.backlinks).length
-
-	// Track live node creation (synchronously to avoid Effect context issues)
-	Effect.runSync(
-		Effect.gen(function* () {
-			yield* Metric.update(liveNodesCreatedTotal, 1)
-			yield* Effect.logDebug("Creating LiveEventNode", {
-				eventId: row.id,
-				tag: row.tag,
-				sequenceNumber: row.sequence_number,
-				backlinkCount,
-			})
-		}).pipe(Effect.orDie)
-	)
-
-	return buildLiveEventNodeShared<Reg, Tag>(
-		registry,
-		{
-			id: row.id,
-			tag: row.tag,
-			backlinks: row.backlinks,
-			sequenceNumber: row.sequence_number,
-			occurredAt: row.occurred_at,
-			persistedAt: row.persisted_at,
-			rev: row.rev ?? undefined,
-			syncedAt: row.synced_at,
-			ancestorClosure: row.flat_ids ?? [],
-		},
-		payload,
-		row.payload
-	)
-}
+	positionOf: (seq: number) => Position
+): StoredEvent<Reg, Tag> =>
+	Result.getOrThrowWith(decodeStoredEvent<Reg, Tag>(registry, row, positionOf), (u) => u.toDefect())

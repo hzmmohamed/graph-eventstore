@@ -115,7 +115,7 @@ export const describeDeleteContract = (subject: ConformanceStore) =>
 				).toBe("EventNotFoundError")
 				const itemAfter = yield* store.getById(item)
 				expect(itemAfter.id).toBe(itemBefore.id)
-				expect(itemAfter.ancestorClosure).toEqual(itemBefore.ancestorClosure)
+				expect(itemAfter.ancestors).toEqual(itemBefore.ancestors)
 				const stats = yield* status.syncProgress()
 				expect(stats.find((s) => s.tag === "Draft")?.localOnly ?? 0).toBe(0)
 				expect(

@@ -1,3 +1,4 @@
+import { sequenceOf } from "../Position.js"
 import { Sequenced } from "../StoreCapabilities.js"
 import { SqlClient, Statement } from "effect/sql"
 import { describe, expect, it } from "@effect/vitest"
@@ -44,6 +45,7 @@ import type {
 	ConformanceStore,
 	ConformanceViewsFactory,
 } from "./conformance/index.js"
+import { ghostsOf } from "../GraphNode.js"
 
 
 /** A Postgres store on its own table, emptied every time the layer builds. */
@@ -264,7 +266,7 @@ describePg("Graph Polymorphism", () => {
 
 				// Access the polymorphic path: Comment -> Ghost(Post|Video) -> Ghost(Org)
 				// The Proxy handles the fact that 'parent' is defined as ["Post", "Video"]
-				const orgGhost = commentNode.backlinks.parent.backlinks.org
+				const orgGhost = ghostsOf(store.registry, commentNode).parent.backlinks.org
 
 				// Materialize the Org from the ghost
 				const orgNode = yield* orgGhost.fetch
@@ -274,7 +276,7 @@ describePg("Graph Polymorphism", () => {
 				expect(orgNode.id).toBe(orgId)
 
 				// Verify the parent identity (narrowing the union)
-				const parentNode = yield* commentNode.backlinks.parent.fetch
+				const parentNode = yield* ghostsOf(store.registry, commentNode).parent.fetch
 
 				expect(parentNode.tag).toBe("Post")
 				if (parentNode.tag === "Post") {
@@ -667,7 +669,7 @@ describePg("live: false", () => {
 					tags: ["Organization"],
 					limit: 10,
 				})
-				expect(range.items.map((i) => i.item.sequenceNumber)).toEqual([head])
+				expect(range.items.map((i) => sequenceOf(i.item))).toEqual([head])
 				expect(appended.namedIds.org).toBeDefined()
 
 				const latest = sequenced.head.changes
@@ -750,7 +752,7 @@ describePg("readRange per tag", () => {
 				expect(
 					cut.items.map((i) => (i.item instanceof UndecodableEvent ? i.item.eventId : i.item.id))
 				).toEqual([mixed.namedIds.org, mixed.namedIds.p1])
-				expect(cut.complete).toBe(cut.items[1]!.item.sequenceNumber)
+				expect(cut.complete).toBe(sequenceOf(cut.items[1]!.item))
 			}).pipe(Effect.scoped)
 		)
 	})

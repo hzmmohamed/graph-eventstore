@@ -4,6 +4,7 @@
  * over the memory store. The Postgres behaviour (late join under concurrent
  * appends, slow lanes, lease loss) is in Feed.pg.test.ts.
  */
+import { sequenceOf } from "../../Position.js"
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Option, Schema as S, SubscriptionRef } from "effect"
 import * as fc from "fast-check"
@@ -152,7 +153,7 @@ describe("feed window", () => {
 						rows,
 						(r) => r.seq > cursor && r.seq <= upTo && wanted.has(r.tag)
 					)
-					expect(Arr.map(taken.items, (i) => i.sequenceNumber)).toEqual(
+					expect(Arr.map(taken.items, (i) => sequenceOf(i))).toEqual(
 						Arr.map(Arr.take(expected, limit), (r) => r.seq)
 					)
 					// Nothing of the tags lies in (cursor, upTo] beyond what was taken.
@@ -203,7 +204,7 @@ const appendMany = (from: number, count: number) =>
 		)
 	)
 
-const seqs = (items: ReadonlyArray<FeedItem>) => Arr.map(items, (i) => i.sequenceNumber)
+const seqs = (items: ReadonlyArray<FeedItem>) => Arr.map(items, (i) => sequenceOf(i))
 
 describe("feed over the memory store", () => {
 	it.effect(

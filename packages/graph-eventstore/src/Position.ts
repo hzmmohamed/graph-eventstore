@@ -207,6 +207,21 @@ export const sequenceStart = (
 	return Result.getOrElse(positionSequence(from, instanceId), () => 0)
 }
 
+/**
+ * @internal. For code that keeps integer checkpoints on a sequence store (the
+ * relational projectors, the sync hub's paging): the sequence number inside a
+ * stored event's position (an `UndecodableEvent` carries its number). A
+ * sequence store's own positions always decode.
+ */
+export const sequenceOf = (
+	event: { readonly stored: { readonly position: Position } } | { readonly sequenceNumber: number }
+): number => {
+	if ("sequenceNumber" in event) return event.sequenceNumber
+	const envelope = decodePosition(event.stored.position)
+	if (Option.isNone(envelope)) throw new Error(`a store issued a position it cannot read: ${event.stored.position}`)
+	return envelope.value.seq
+}
+
 /** @internal */
 export const seqPositionFor =
 	(instanceId: string) =>

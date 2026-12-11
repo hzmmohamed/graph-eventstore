@@ -58,7 +58,7 @@ import type { SealedEventRegistry } from "../EventRegistry.js"
 import { or } from "../Filter.js"
 import { EventStoreReader, UndecodableEvent } from "../EventStore.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
-import { ownPositions, sequenceRange } from "../Position.js"
+import { ownPositions, sequenceRange, sequenceOf } from "../Position.js"
 import { readSetupRecord } from "../ProjectorSetup.js"
 import type { SetupRecord } from "../ProjectorSetup.js"
 import { retryConflicts } from "../TransientError.js"
@@ -239,7 +239,7 @@ export const prefetchParents = (
 		const inRun = new Set<string>(Arr.map(events, (e) => e.id))
 		const parents = Arr.dedupe(
 			Arr.filter(
-				Arr.flatMap(events, (e) => Object.values(e.encodedBacklinks)),
+				Arr.flatMap(events, (e) => Object.values(e.parents as Readonly<Record<string, string>>)),
 				(id) => !inRun.has(id)
 			)
 		)
@@ -318,7 +318,7 @@ const isEvent = (item: FeedItem): item is AnyEvent => !(item instanceof Undecoda
 
 const bySequence: Order.Order<FeedItem> = Order.mapInput(
 	Order.Number,
-	(item) => item.sequenceNumber
+	(item) => sequenceOf(item)
 )
 
 /** Rows of the tags in `(after, …]`, sequence order, and how far they are complete. */
@@ -379,7 +379,7 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 						Metric.update(total, events.length),
 						Metric.update(
 							within,
-							Arr.filter(events, (e) => committedAtMs - DateTime.toEpochMillis(e.persistedAt) <= ms)
+							Arr.filter(events, (e) => committedAtMs - DateTime.toEpochMillis(e.stored.persistedAt) <= ms)
 								.length
 						),
 					],
@@ -433,7 +433,7 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 						const complete = pipe(
 							Arr.last(events),
 							Option.filter(() => events.length >= limit),
-							Option.match({ onNone: () => upTo, onSome: (e) => e.sequenceNumber })
+							Option.match({ onNone: () => upTo, onSome: (e) => sequenceOf(e) })
 						)
 						const skipped = Arr.filter(
 							yield* Ref.get(unreadable),
@@ -460,7 +460,7 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 			),
 			Option.match({
 				onNone: () => r,
-				onSome: ([i, next]) => ({ items: Arr.take(r.items, i), complete: next.sequenceNumber - 1 }),
+				onSome: ([i, next]) => ({ items: Arr.take(r.items, i), complete: sequenceOf(next) - 1 }),
 			})
 		)
 	}
@@ -534,8 +534,8 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 							(cause) =>
 								new ApplyFailed({
 									checkpoint: state.checkpoint,
-									firstSequence: Arr.headNonEmpty(events).sequenceNumber,
-									lastSequence: Arr.lastNonEmpty(events).sequenceNumber,
+									firstSequence: sequenceOf(Arr.headNonEmpty(events)),
+									lastSequence: sequenceOf(Arr.lastNonEmpty(events)),
 									tags: Arr.dedupe(Arr.map(events, (e) => e.tag)),
 									events: events.length,
 									cause,
@@ -547,7 +547,7 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 			const oldestPending =
 				taken.complete < upTo
 					? Option.getOrNull(
-							Option.map(Arr.last(events), (e) => DateTime.toEpochMillis(e.persistedAt))
+							Option.map(Arr.last(events), (e) => DateTime.toEpochMillis(e.stored.persistedAt))
 						)
 					: null
 			const written = yield* advanceCheckpointStep({

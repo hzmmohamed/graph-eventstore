@@ -17,6 +17,7 @@ import { PersonalCommitmentSchema, deriveOccurrenceNonce, hashEvent } from "../E
 import { EventRegistry, personalFieldsOf } from "../EventRegistry.js"
 import { EventStore } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
+import { storedFormOf } from "./storedForm.js"
 
 const vectors = JSON.parse(readFileSync(new URL("../../test-vectors/event-id-v1.json", import.meta.url), "utf8")) as {
 	readonly fixtures: Record<string, string>
@@ -212,7 +213,7 @@ describe("occurrence events in a store", () => {
 
 			// The stored payload keeps its nonce and decodes; the id re-hashes from it.
 			const node = yield* store.getById(once.namedIds.c)
-			expect(node.encodedPayload).toEqual({ count: 1, $nonce: deriveOccurrenceNonce(seed, "MicrobusCounted", 0) })
+			expect((yield* storedFormOf(once.namedIds.c)).encodedPayload).toEqual({ count: 1, $nonce: deriveOccurrenceNonce(seed, "MicrobusCounted", 0) })
 			expect(node.payload.count).toBe(1)
 		}).pipe(Effect.provide(InMemoryStoreLayer(registry)))
 	)

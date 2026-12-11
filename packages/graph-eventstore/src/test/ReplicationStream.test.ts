@@ -36,6 +36,7 @@ import { SyncServer, SyncServerLive } from "../SyncServer.js"
 
 import type { EventIdBrand } from "../GraphNode.js"
 import type { StreamKey, StreamSeed } from "../ReplicationStream.js"
+import { ghostsOf } from "../GraphNode.js"
 
 // ============================================================================
 // Registry — an assignment graph shaped like the real one
@@ -298,7 +299,7 @@ describe("convergence", () => {
 				// named. That IS the closure property, asserted structurally.
 				const assignment = yield* store.getById(String(seeded.assignment))
 				const user =
-					yield* assignment.backlinks.terminal.backlinks.networkModelCreation.backlinks.createdBy
+					yield* ghostsOf(store.registry, assignment).terminal.backlinks.networkModelCreation.backlinks.createdBy
 						.fetch
 
 				expect(String(user.id)).toBe(String(seeded.user))

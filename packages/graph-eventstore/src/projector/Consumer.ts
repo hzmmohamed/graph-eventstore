@@ -25,6 +25,7 @@
  *
  * @internal
  */
+import { sequenceOf } from "../Position.js"
 import {
 	Clock,
 	Context,
@@ -59,7 +60,7 @@ export const applyLatencyOf = (projector: string) =>
 	Metric.withAttributes(metrics.applyLatency, { projector: projector })
 
 const persistedMs = (item: FeedItem): Option.Option<number> =>
-	isUndecodable(item) ? Option.none() : Option.some(DateTime.toEpochMillis(item.persistedAt))
+	isUndecodable(item) ? Option.none() : Option.some(DateTime.toEpochMillis(item.stored.persistedAt))
 
 /**
  * persisted_at → now (the local clock) for the events among `items`: the old
@@ -463,7 +464,7 @@ export const runQueueProducer = <E, R>(
 				// Before the offers: the idle advance must not pass an item in flight.
 				yield* Option.match(Arr.last(awaited), {
 					onNone: () => Effect.void,
-					onSome: (last) => Ref.set(lastAwaited, last.sequenceNumber),
+					onSome: (last) => Ref.set(lastAwaited, sequenceOf(last)),
 				})
 				yield* Effect.forEach(taken.items, options.offer, { discard: true })
 				yield* Ref.set(readCursor, taken.upTo)

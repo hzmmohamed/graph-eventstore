@@ -21,6 +21,7 @@
  * process room (NODE_OPTIONS=--max-old-space-size=6144) so the numbers show
  * its peak instead of an OOM.
  */
+import { sequenceOf } from "../../Position.js"
 import { randomBytes } from "node:crypto"
 import { SqlClient } from "effect/sql"
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
@@ -128,7 +129,7 @@ const projectorOf = (i: number) =>
 				{
 					run: (e) =>
 						Effect.succeed<ReadonlyArray<Intent>>([
-							insert("seen", { id: e.id }, { seq: e.sequenceNumber }, stamp(e)),
+							insert("seen", { id: e.id }, { seq: sequenceOf(e) }, stamp(e)),
 						]),
 				},
 			])

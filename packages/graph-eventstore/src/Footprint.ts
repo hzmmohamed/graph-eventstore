@@ -31,6 +31,7 @@
  *
  * @module
  */
+import { sequenceOf } from "./Position.js"
 import { Arbitrary, Effect, Exit, Layer, Option, Result, Schema, Stream } from "effect"
 
 import { isCanonicalValue } from "./EventHash.js"
@@ -321,7 +322,7 @@ const idPools = (eventRegistry: SealedEventRegistry, tags: ReadonlyArray<string>
 			pools.set(
 				tag,
 				Array.from(nodes)
-					.sort((a, b) => a.sequenceNumber - b.sequenceNumber)
+					.sort((a, b) => sequenceOf(a) - sequenceOf(b))
 					.map((node) => node.id as string)
 			)
 		}

@@ -13,13 +13,13 @@
  * backlink — server and phone converge without coordinating. The result is
  * also checked at runtime: it must name an event in the closure, of the target
  * tag. A consequence the stores rely on: a migrated backlink points INTO the
- * ancestor closure, so `flat_ids` / `ancestorClosure` already contain it and
+ * ancestor closure, so `flat_ids` / `ancestors` already contain it and
  * lineage filters (`tracesTo`) need no change.
  *
  * Stored backlinks always win: an event that carries the key is never
- * migrated. Re-hashing and transmitting an event must use `encodedBacklinks`
- * (the stored record), never `immediateBacklinkIds`, which carries the
- * migrated keys.
+ * migrated. Re-hashing and transmitting an event must use the stored record
+ * (`EncodedEventNode.parents`), never a read event's `parents`, which carries
+ * the migrated keys.
  *
  * See docs/plans/2026-10-09-registry-evolution-migrate-deprecate.md.
  */
@@ -27,7 +27,7 @@ import { Cache, Effect, HashMap, HashSet, Option, SchemaIssue, Predicate, Schema
 
 import { BacklinkMigrationError, PersistedStorageError } from "./StoreErrors.js"
 import type { EventNotFoundError } from "./StoreErrors.js"
-import { ghostTagOf, isOptionalBacklink } from "./EventRegistry.js"
+import { isOptionalBacklink } from "./EventRegistry.js"
 import type {
 	OptionalBacklink,
 	OptionalBacklinkKeys,
@@ -35,8 +35,8 @@ import type {
 	SealedEventRegistry,
 	UnwrapBacklinkTarget,
 } from "./EventRegistry.js"
-import { makeGhost } from "./GraphNode.js"
-import type { DistributedEventIdBrand, EventIdBrand, LiveEventNode } from "./GraphNode.js"
+import type { DistributedEventIdBrand, EventIdBrand } from "./GraphNode.js"
+import type { StoredEvent } from "./Event.js"
 import type { DateTime } from "effect"
 
 const formatIssue = SchemaIssue.makeFormatterDefault()
@@ -84,13 +84,14 @@ export interface ClosureNodeSingle<
 	readonly payload: Schema.Schema.Type<Events[Tag]["payload"]>
 	readonly occurredAt: DateTime.Utc
 	/** Ids of every event in this event's causal past. */
-	readonly ancestorClosure: ReadonlyArray<string>
-	readonly immediateBacklinkIds: {
+	readonly ancestors: ReadonlyArray<string>
+	/** Direct parent ids by backlink key, as on a read event; an optional key is absent when not set. */
+	readonly parents: {
 		readonly [K in RequiredBacklinkKeys<Events[Tag]["backlinks"]> &
 			string]: DistributedEventIdBrand<BacklinkTargets<Events[Tag]["backlinks"][K]> & string>
 	} & {
-		readonly [K in OptionalBacklinkKeys<Events[Tag]["backlinks"]> & string]: Option.Option<
-			DistributedEventIdBrand<UnwrapBacklinkTarget<Events[Tag]["backlinks"][K]> & string>
+		readonly [K in OptionalBacklinkKeys<Events[Tag]["backlinks"]> & string]?: DistributedEventIdBrand<
+			UnwrapBacklinkTarget<Events[Tag]["backlinks"][K]> & string
 		>
 	}
 	readonly backlinks: ClosureBacklinks<Events, Tag>
@@ -167,11 +168,11 @@ export interface MigrationMaterialisation {
 
 export interface BacklinkMigrator {
 	/**
-	 * The node with every added backlink its stored record lacks filled in
-	 * (`immediateBacklinkIds` and ghost `backlinks`). Identity for events that
-	 * need nothing — the common case costs one registry lookup.
+	 * The event with every added backlink its stored record lacks filled in
+	 * (`parents`). Identity for events that need nothing — the common case
+	 * costs one registry lookup.
 	 */
-	readonly apply: <N extends LiveEventNode<SealedEventRegistry, string>>(
+	readonly apply: <N extends StoredEvent<SealedEventRegistry, string>>(
 		node: N
 	) => Effect.Effect<N, PersistedStorageError>
 	/**
@@ -188,18 +189,24 @@ export interface BacklinkMigrator {
 }
 
 /** A stored event, as the migrator needs to read it. */
-type RawNode = LiveEventNode<SealedEventRegistry, string>
+type RawNode = StoredEvent<SealedEventRegistry, string>
 
-/** What the migrator reads of an event, stored or about to be. */
-export interface SourceEvent {
-	readonly id: string
-	readonly tag: string
-	readonly encodedPayload: unknown
-	/** Backlinks as written: key → parent id. */
-	readonly encodedBacklinks: unknown
-	readonly occurredAt: DateTime.Utc
-	readonly ancestorClosure: ReadonlyArray<string>
-}
+/**
+ * What the migrator reads of an event: a stored one read decoded and
+ * unmigrated (a {@link StoredEvent}, whose `parents` are then the stored
+ * record's), or one about to be appended, which carries its `encodedPayload`.
+ */
+export type SourceEvent =
+	| RawNode
+	| {
+			readonly id: string
+			readonly tag: string
+			readonly encodedPayload: unknown
+			/** Backlinks as written: key → parent id. */
+			readonly parents: unknown
+			readonly occurredAt: DateTime.Utc
+			readonly ancestors: ReadonlyArray<string>
+	  }
 
 type FetchSource = (
 	id: string
@@ -253,7 +260,7 @@ export const makeBacklinkMigrator = (
 			node: SourceEvent,
 			migrated: MigratedBacklinks
 		): Readonly<Record<string, string>> =>
-			HashMap.reduce(migrated, { ...asRecord(node.encodedBacklinks) }, (acc, target, key) =>
+			HashMap.reduce(migrated, { ...asRecord(node.parents) }, (acc, target, key) =>
 				Option.match(target, {
 					onNone: () => acc,
 					onSome: (id) => ({ ...acc, [key]: id }),
@@ -297,14 +304,15 @@ export const makeBacklinkMigrator = (
 					if (definition === undefined) {
 						return yield* fail(node, "*", `unknown tag ${node.tag}`)
 					}
-					const payload = yield* Schema.decodeUnknownEffect(definition.payload)(
-						node.encodedPayload,
-						{ onExcessProperty: "error" }
-					).pipe(
-						Effect.mapError((e) =>
-							fail(node, "*", `payload does not decode: ${formatIssue(e.issue)}`)
-						)
-					)
+					const payload = !("encodedPayload" in node)
+						? node.payload
+						: yield* Schema.decodeUnknownEffect(definition.payload)(node.encodedPayload, {
+								onExcessProperty: "error",
+							}).pipe(
+								Effect.mapError((e) =>
+									fail(node, "*", `payload does not decode: ${formatIssue(e.issue)}`)
+								)
+							)
 					const keys = Object.keys(definition.backlinks).filter((key) => !HashSet.has(hidden, key))
 					const follow = (key: string) => {
 						const optional = isOptionalBacklink(definition.backlinks[key])
@@ -336,14 +344,9 @@ export const makeBacklinkMigrator = (
 						tag: node.tag,
 						payload,
 						occurredAt: node.occurredAt,
-						ancestorClosure: node.ancestorClosure,
-						immediateBacklinkIds: Object.fromEntries(
-							keys.map((key) => [
-								key,
-								isOptionalBacklink(definition.backlinks[key])
-									? Option.fromNullishOr(backlinks[key])
-									: backlinks[key],
-							])
+						ancestors: node.ancestors,
+						parents: Object.fromEntries(
+							keys.flatMap((key) => (backlinks[key] == null ? [] : [[key, backlinks[key]]]))
 						),
 						backlinks: Object.fromEntries(keys.map((key) => [key, follow(key)])),
 					}
@@ -390,7 +393,7 @@ export const makeBacklinkMigrator = (
 			): Effect.Effect<Option.Option<string>, BacklinkMigrationError> =>
 				typeof id !== "string"
 					? Effect.fail(fail(node, spec.key, `migrate returned ${String(id)}, not an event id`))
-					: !node.ancestorClosure.includes(id)
+					: !node.ancestors.includes(id)
 						? Effect.fail(
 								fail(
 									node,
@@ -417,7 +420,7 @@ export const makeBacklinkMigrator = (
 			): Effect.Effect<MigratedBacklinks, BacklinkMigrationError> =>
 				Effect.gen(function* () {
 					const specs = backlinkMigrationsOf(registry, node.tag)
-					const stored = asRecord(node.encodedBacklinks)
+					const stored = asRecord(node.parents)
 					const missing = specs.filter((spec) => !Predicate.hasProperty(stored, spec.key))
 					if (missing.length === 0) return HashMap.empty()
 
@@ -484,10 +487,10 @@ export const makeBacklinkMigrator = (
 		const resolveStored = resolverFor(options.fetchRaw, HashSet.empty())
 
 		const apply = <N extends RawNode>(node: N): Effect.Effect<N, PersistedStorageError> =>
-			!lacksMigratedKey(registry, node.tag, asRecord(node.encodedBacklinks))
+			!lacksMigratedKey(registry, node.tag, asRecord(node.parents))
 				? Effect.succeed(node)
 				: resolveStored(node).pipe(
-						Effect.map((migrated) => withMigratedBacklinks(registry, node, migrated)),
+						Effect.map((migrated) => withMigratedBacklinks(node, migrated)),
 						Effect.mapError(toStorageError),
 						Effect.withSpan("graph_eventstore.backlink_migration", {
 							attributes: {
@@ -510,8 +513,8 @@ export const makeBacklinkMigrator = (
 				HashSet.fromIterable(HashMap.keys(byId))
 			)
 			return Effect.forEach(pending, (event) =>
-				!lacksMigratedKey(registry, event.tag, asRecord(event.encodedBacklinks))
-					? Effect.succeed(asRecord(event.encodedBacklinks))
+				!lacksMigratedKey(registry, event.tag, asRecord(event.parents))
+					? Effect.succeed(asRecord(event.parents))
 					: resolve(event).pipe(Effect.map((migrated) => effectiveRecord(event, migrated)))
 			).pipe(Effect.mapError(toStorageError))
 		}
@@ -520,45 +523,21 @@ export const makeBacklinkMigrator = (
 	})
 
 /**
- * Present migrated keys on a node: `immediateBacklinkIds` (Option-wrapped for
- * optional backlinks) and the ghost `backlinks`. `encodedBacklinks` and
- * `ancestorClosure` are untouched — the stored event is what it was.
+ * Present migrated keys on an event's `parents` (a key that resolved to no
+ * event stays absent). `ancestors` is untouched: a migrated backlink points
+ * into the closure, so the stored event is what it was.
  */
 export const withMigratedBacklinks = <N extends RawNode>(
-	registry: SealedEventRegistry,
 	node: N,
 	migrated: MigratedBacklinks
-): N => {
-	const definition = registry.events[node.tag]
-	const entries = [...HashMap.entries(migrated)]
-	const idEntries = entries.map(([key, target]) => [
-		key,
-		isOptionalBacklink(definition.backlinks[key]) ? target : Option.getOrUndefined(target),
-	])
-	const ghostEntries = entries.map(([key, target]) => {
-		const targetTag = ghostTagOf(definition.backlinks[key])
-		const ghost = (id: string) =>
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ghost tag/id are runtime-dispatched
-			makeGhost(registry, targetTag as any, id as any)
-		return [
-			key,
-			isOptionalBacklink(definition.backlinks[key])
-				? Effect.succeed(Option.map(target, ghost))
-				: Option.match(target, {
-						onNone: () => undefined,
-						onSome: ghost,
-					}),
-		]
-	})
-	return {
-		...node,
-		immediateBacklinkIds: {
-			...(node.immediateBacklinkIds as object),
-			...Object.fromEntries(idEntries),
-		},
-		backlinks: {
-			...(node.backlinks as object),
-			...Object.fromEntries(ghostEntries),
-		},
-	}
-}
+): N => ({
+	...node,
+	parents: {
+		...(node.parents as object),
+		...Object.fromEntries(
+			[...HashMap.entries(migrated)].flatMap(([key, target]) =>
+				Option.match(target, { onNone: () => [], onSome: (id) => [[key, id]] })
+			)
+		),
+	},
+})

@@ -16,6 +16,7 @@
  * - the old builders on the feed, without a gap filler;
  * - the window's byte estimate against the heap (`FEED_BYTES_FACTOR`).
  */
+import { sequenceOf } from "../../Position.js"
 import { Sequenced } from "../../StoreCapabilities.js"
 import { randomBytes } from "node:crypto"
 import { SqlClient } from "effect/sql"
@@ -229,13 +230,13 @@ const recorder = (
 				HashMap.modifyAt(String(e.id), (n) => Option.some(Option.getOrElse(n, () => 0) + 1))
 			)
 			yield* Ref.update(rec.order, (o) => ({
-				last: e.sequenceNumber,
-				violations: o.violations + (e.sequenceNumber <= o.last ? 1 : 0),
+				last: sequenceOf(e),
+				violations: o.violations + (sequenceOf(e) <= o.last ? 1 : 0),
 			}))
 			if (options.gate !== undefined) yield* options.gate(e)
 			if (options.delay !== undefined) yield* Effect.sleep(options.delay)
 			return [
-				insert("seen", { id: e.id }, { seq: e.sequenceNumber, tag: e.tag }, stamp(e)),
+				insert("seen", { id: e.id }, { seq: sequenceOf(e), tag: e.tag }, stamp(e)),
 			] as ReadonlyArray<Intent>
 		}),
 })
@@ -530,7 +531,7 @@ describePg("shared feed: Postgres", () => {
 					.handle("Ping", (event, _sql, schemaSql) =>
 						Ref.update(invocations, (n) => n + 1).pipe(
 							Effect.andThen(
-								schemaSql`INSERT INTO pings (id, seq) VALUES (${event.id}, ${event.sequenceNumber}) ON CONFLICT (id) DO NOTHING`
+								schemaSql`INSERT INTO pings (id, seq) VALUES (${event.id}, ${sequenceOf(event)}) ON CONFLICT (id) DO NOTHING`
 							),
 							Effect.asVoid
 						)
@@ -555,7 +556,7 @@ describePg("shared feed: Postgres", () => {
 									Effect.forEach(
 										chunk,
 										(event) =>
-											schemaSql`INSERT INTO notes (id, seq) VALUES (${event.id}, ${event.sequenceNumber}) ON CONFLICT (id) DO NOTHING`,
+											schemaSql`INSERT INTO notes (id, seq) VALUES (${event.id}, ${sequenceOf(event)}) ON CONFLICT (id) DO NOTHING`,
 										{ discard: true }
 									)
 								).pipe(
@@ -725,7 +726,7 @@ describePg("shared feed: Postgres", () => {
 								freshness: Freshness.of("1 minute", { maxBatch: 100 }),
 								bulk: true,
 								gate: (e) =>
-									e.sequenceNumber % 50 === 0 ? Effect.sleep("2 seconds") : Effect.void,
+									sequenceOf(e) % 50 === 0 ? Effect.sleep("2 seconds") : Effect.void,
 							}).execute
 						)
 					)

@@ -203,20 +203,18 @@ const allTags = (["BookAdded", "MemberRegistered", "BookLoaned", "BookReturned"]
 	makeLineageEventFilter(registry, tag)
 )
 
-/** The memory store's snapshot: every event, encoded, in sequence order. */
+/** The memory store's snapshot: every event, encoded, in sequence order (a read's order). */
 const snapshot = Effect.gen(function* () {
 	const store = yield* EventStore
 	const rows = yield* Stream.runCollect(yield* store.query(Filter.or(...allTags), { decode: false }))
-	return [...rows]
-		.sort((a, b) => a.sequenceNumber - b.sequenceNumber)
-		.map((e) => ({
-			id: e.id,
-			tag: e.tag,
-			payload: e.encodedPayload,
-			occurredAt: e.occurredAt,
-			persistedAt: e.persistedAt,
-			backlinks: e.encodedBacklinks,
-		}))
+	return [...rows].map((e) => ({
+		id: e.id,
+		tag: e.tag,
+		payload: e.encodedPayload,
+		occurredAt: e.occurredAt,
+		persistedAt: e.stored.persistedAt,
+		backlinks: e.parents,
+	}))
 })
 
 const startupScenario = async (store: StoreName, n: number) => {

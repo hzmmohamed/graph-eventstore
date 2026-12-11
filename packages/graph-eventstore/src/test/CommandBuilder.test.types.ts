@@ -215,7 +215,7 @@ Requirement.make(registry, { name: "Facts", description: "", errorTypeName: "Fac
 			Effect.orDie(
 				Effect.gen(function* () {
 					const node = yield* facts.getById(project, "Project")
-					const org = yield* facts.follow(node.backlinks.org)
+					const org = yield* facts.follow(node, "org")
 					const orgId: string = org.id
 					// @ts-expect-error -- no query through the facts reader
 					void facts.query

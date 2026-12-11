@@ -301,8 +301,8 @@ type StepValue = {
 
 // --- the property ----------------------------------------------------------------
 
-const noMigrations = (pending: ReadonlyArray<{ readonly encodedBacklinks: unknown }>) =>
-	Effect.succeed(pending.map((e) => e.encodedBacklinks as Record<string, string>))
+const noMigrations = (pending: ReadonlyArray<{ readonly parents: unknown }>) =>
+	Effect.succeed(pending.map((e) => e.parents as Record<string, string>))
 const noStoredReads = {
 	node: (id: string) => Effect.die(`unexpected read of ${id}`),
 	withTag: () => Effect.succeed([]),
@@ -385,7 +385,7 @@ const agrees = (input: { readonly stored: ReadonlyArray<StepValue>; readonly cha
 			equal(planned.events.map((e) => e.encodedPayload), old.encodedPayloads) &&
 			equal(appended.ids, old.ids) &&
 			equal(appended.namedIds, old.namedIds) &&
-			equal(readBack.map((node) => node.ancestorClosure), old.ancestorClosures)
+			equal(readBack.map((node) => node.ancestors), old.ancestorClosures)
 		)
 	}).pipe(Effect.provide(InMemoryStoreLayer(registry)))
 

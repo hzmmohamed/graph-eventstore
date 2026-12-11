@@ -167,16 +167,16 @@ const sortById = (events: ReadonlyArray<StoredEvent>): ReadonlyArray<StoredEvent
 const snapshot = (registry: SealedEventRegistry) =>
 	Effect.gen(function* () {
 		const store = yield* EventStore
-		const stream = yield* store.query(tagFilter(registry, Object.keys(registry.events)))
+		const stream = yield* store.query(tagFilter(registry, Object.keys(registry.events)), { decode: false })
 		const nodes = yield* Stream.runCollect(stream)
 		return sortById(
 			Array.from(nodes, (node) => ({
 				id: node.id,
 				tag: node.tag,
 				payload: canonical(node.encodedPayload),
-				backlinks: { ...node.encodedBacklinks },
+				backlinks: { ...node.parents },
 				occurredAt: DateTime.toEpochMillis(node.occurredAt),
-				closure: [...node.ancestorClosure].sort(),
+				closure: [...node.ancestors].sort(),
 			}))
 		)
 	})
@@ -1076,7 +1076,7 @@ export interface EvolutionCoverage {
 	readonly migrated: number
 }
 
-/** The ids a node's `immediateBacklinkIds` names, by key (a required key, an `Option`, or a list). */
+/** The ids a node's `parents` names, by key (a required key, an `Option`, or a list). */
 const backlinkIds = (value: unknown): ReadonlyArray<string> =>
 	Option.isOption(value)
 		? Option.match(value as Option.Option<unknown>, { onNone: () => [], onSome: backlinkIds })
@@ -1093,7 +1093,7 @@ const backlinkIds = (value: unknown): ReadonlyArray<string> =>
  * store of `after`, in plan order. Then `query` and `subscribe` under
  * `after` each give every event, every payload decoding, the stored bytes and
  * closures as written; and every backlink of the current view
- * (`immediateBacklinkIds`, the keys `addBacklink` added derived at read time)
+ * (`parents`, the keys `addBacklink` added derived at read time)
  * names an event inside that event's ancestor closure. Returns what it covered.
  */
 export const evolution = <R>(
@@ -1110,10 +1110,11 @@ export const evolution = <R>(
 	interface Node {
 		readonly id: string
 		readonly tag: string
-		readonly encodedBacklinks: Readonly<Record<string, string>>
-		readonly immediateBacklinkIds: Readonly<Record<string, unknown>>
-		readonly ancestorClosure: ReadonlyArray<string>
+		readonly parents: Readonly<Record<string, unknown>>
+		readonly ancestors: ReadonlyArray<string>
 	}
+	/** Each event's backlinks as revision n wrote (and the store holds) them. */
+	const written = new Map(history.events.map((event) => [String(event.id), event.backlinks] as const))
 	const check = (via: string, nodes: ReadonlyArray<Node>) =>
 		Effect.gen(function* () {
 			const got = new Set(nodes.map((node) => String(node.id)))
@@ -1123,10 +1124,10 @@ export const evolution = <R>(
 			}
 			let migrated = 0
 			for (const node of nodes) {
-				const closure = new Set(node.ancestorClosure)
-				for (const [key, value] of Object.entries(node.immediateBacklinkIds)) {
+				const closure = new Set(node.ancestors)
+				for (const [key, value] of Object.entries(node.parents)) {
 					const named = backlinkIds(value)
-					if (!(key in node.encodedBacklinks) && named.length > 0) migrated++
+					if (!(key in (written.get(String(node.id)) ?? {})) && named.length > 0) migrated++
 					const outside = named.filter((id) => !closure.has(id))
 					if (outside.length > 0) {
 						return yield* violation(

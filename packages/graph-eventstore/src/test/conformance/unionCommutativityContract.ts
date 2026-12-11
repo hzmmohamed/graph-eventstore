@@ -16,9 +16,12 @@ import { stored } from "../registryEvolutionFixtures.js"
 import { SyncInbox } from "../../SyncPorts.js"
 
 import type { CommutativityViolationError } from "../../StoreErrors.js"
-import type { DistributedEventIdBrand, EventIdBrand, LiveEventNodeSingle } from "../../GraphNode.js"
+import type { DistributedEventIdBrand, EventIdBrand } from "../../GraphNode.js"
+import type { StoredEventSingle } from "../../Event.js"
 import type { ConformanceStore } from "./store.js"
 import type { Capability } from "./capabilities.js"
+import { ghostsOf } from "../../GraphNode.js"
+import { storedFormOf } from "../storedForm.js"
 
 // ============================================================================
 // Registry
@@ -44,12 +47,12 @@ export const registry = base
 		target: DIRECTION,
 		required: true,
 		// Every old scheduling was of the route's first direction.
-		migrate: (event) => Effect.succeed(event.immediateBacklinkIds.route),
+		migrate: (event) => Effect.succeed(event.parents.route),
 	})
 	.addBacklink("Scheduled", {
 		key: "previousDirection",
 		target: DIRECTION,
-		migrate: (event) => Effect.succeed(Option.some(event.immediateBacklinkIds.direction)),
+		migrate: (event) => Effect.succeed(Option.some(event.parents.direction)),
 	})
 	// A rule over the added key: the direction belongs to the scheduled route.
 	.addRules("Scheduled", (path, rule) => [
@@ -85,7 +88,7 @@ export const registry = base
 	})
 	.seal()
 
-type Scheduled = LiveEventNodeSingle<typeof registry, "Scheduled">
+type Scheduled = StoredEventSingle<typeof registry, "Scheduled">
 
 // ============================================================================
 // Fixtures
@@ -277,19 +280,20 @@ export const describeUnionCommutativityContract = (subject: ConformanceStore) =>
 						yield* (yield* SyncInbox).insertReplicatedEvent(old)
 						const node = (yield* store.getById(old.id)) as unknown as Scheduled
 
-						expect(node.immediateBacklinkIds.direction).toBe(ids.r1)
-						expect(node.immediateBacklinkIds.previousDirection).toEqual(Option.some(ids.r1))
-						expect(node.encodedBacklinks).toEqual({ route: ids.r1 })
+						expect(node.parents.direction).toBe(ids.r1)
+						expect(node.parents.previousDirection).toBe(ids.r1)
+						expect((yield* storedFormOf(old.id)).parents).toEqual({ route: ids.r1 })
 
-						const branch = yield* node.backlinks.direction.match({
+						const ghosts = ghostsOf(store.registry as typeof registry, node)
+						const branch = yield* ghosts.direction.match({
 							RouteDocumented: (route) => Effect.succeed<string>(route.tag),
 							RouteReturnDirectionDocumented: (direction) => Effect.succeed(direction.tag),
 						})
 						expect(branch).toBe("RouteDocumented")
-						const narrowed = yield* node.backlinks.direction.narrow("RouteDocumented")
+						const narrowed = yield* ghosts.direction.narrow("RouteDocumented")
 						expect(yield* narrowed.id).toBe(ids.r1)
 
-						const previous = yield* node.backlinks.previousDirection
+						const previous = yield* ghosts.previousDirection
 						expect(Option.isSome(previous)).toBe(true)
 						const previousRoute = yield* Option.getOrThrow(previous).narrow("RouteDocumented")
 						expect(yield* previousRoute.id).toBe(ids.r1)

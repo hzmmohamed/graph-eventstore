@@ -12,7 +12,7 @@ import * as Arr from "effect/Array"
 
 import type { SealedEventRegistry } from "../EventRegistry.js"
 import type { EventStoreReader } from "../EventStore.js"
-import type { LiveEventNode } from "../GraphNode.js"
+import type { StoredEvent } from "../Event.js"
 import type { DdlText } from "./Ddl.js"
 import type { Freshness } from "./Freshness.js"
 import * as Declaration from "./Declaration.js"
@@ -30,7 +30,7 @@ type TagOf<Reg extends SealedEventRegistry> = keyof Reg["events"] & string
 
 /** A handler's writes, as intents; it may read the event DAG (`backlinks.x.fetch`): the runtime provides the store. */
 export type ProjectorHandler<Reg extends SealedEventRegistry, Tag extends TagOf<Reg>> = (
-	event: LiveEventNode<Reg, Tag>,
+	event: StoredEvent<Reg, Tag>,
 	ctx: HandlerContext
 ) => Effect.Effect<ReadonlyArray<Intent>, unknown, EventStoreReader>
 
@@ -127,15 +127,15 @@ export class ProjectorBuilder<
 	/** Wide-event fields of an event (e.g. its org), merged over each batch. */
 	withWideEventContext(
 		context: (
-			event: LiveEventNode<Reg, TagOf<Reg>>
+			event: StoredEvent<Reg, TagOf<Reg>>
 		) => Effect.Effect<Record<string, unknown>, unknown, EventStoreReader>
 	): ProjectorBuilder<Reg, Tags, R, HasId, HasName, HasFreshness, Id> {
 		return this.with({
 			// TS limitation, confirmed by removing the cast (TS2322): `Config["wideEventContext"]`
 			// is stored once per builder instance over the erased `AnyEvent =
-			// LiveEventNode<SealedEventRegistry, string>`, but `context` is typed over this
-			// builder's own `Reg`/`Tag`. `LiveEventNodeSingle<SealedEventRegistry, string>` is not
-			// assignable to `LiveEventNode<Reg, TagOf<Reg>>` ("the types of 'id[TypeId]' are
+			// StoredEvent<SealedEventRegistry, string>`, but `context` is typed over this
+			// builder's own `Reg`/`Tag`. `StoredEventSingle<SealedEventRegistry, string>` is not
+			// assignable to `StoredEvent<Reg, TagOf<Reg>>` ("the types of 'id[TypeId]' are
 			// incompatible… Type '{ readonly [x: string]: string }' is not assignable to type
 			// '{ readonly [K in TagOf<Reg>]: TagOf<Reg>] }'"). Safe at runtime: `Runtime.ts` only
 			// ever invokes this with events the registry itself produced.

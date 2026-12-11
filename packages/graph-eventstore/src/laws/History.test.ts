@@ -194,7 +194,7 @@ const idOf = (raw: unknown): string | undefined =>
 
 interface StoredView {
 	readonly tag: string
-	readonly immediateBacklinkIds: Readonly<Record<string, unknown>>
+	readonly parents: Readonly<Record<string, unknown>>
 }
 
 const getStored = (id: string) =>
@@ -210,7 +210,7 @@ const resolveStored = (id: string, path: ReadonlyArray<PathStep>) =>
 		let at: string = id
 		for (const step of path) {
 			const node: StoredView = yield* getStored(at)
-			const next = idOf(node.immediateBacklinkIds[typeof step === "string" ? step : step.key])
+			const next = idOf(node.parents[typeof step === "string" ? step : step.key])
 			if (next === undefined) return undefined
 			if (typeof step !== "string" && (yield* getStored(next)).tag !== step.narrow) return undefined
 			at = next
@@ -233,7 +233,7 @@ const appendAndAgree = (registry: History.HistoryRegistry, plan: History.History
 				const node = yield* getStored(ids[i])
 				expect(node.tag).toBe(event.tag)
 				const stored = Object.fromEntries(
-					Object.entries(node.immediateBacklinkIds).flatMap(([key, raw]) => {
+					Object.entries(node.parents).flatMap(([key, raw]) => {
 						const id = idOf(raw)
 						return id === undefined ? [] : [[key, id]]
 					})

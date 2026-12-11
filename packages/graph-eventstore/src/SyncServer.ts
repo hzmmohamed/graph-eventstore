@@ -25,11 +25,13 @@ import {
 } from "./EventHash.js"
 import { or } from "./Filter.js"
 import { EventStore } from "./EventStore.js"
+import type { EncodedEventNode } from "./EventStore.js"
 import { InvalidBacklinkTag, PersistedStorageError } from "./StoreErrors.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { EventIdBrand, LiveEventNodeSingle } from "./GraphNode.js"
+import type { EventIdBrand } from "./GraphNode.js"
+import { makeLineageEventFilter } from "./LineageEventFilter.js"
 import type { LineageEventFilter } from "./LineageEventFilter.js"
-import { decodePosition, sequencePosition } from "./Position.js"
+import { decodePosition, sequenceOf, sequencePosition } from "./Position.js"
 import type { Position, QueryBounds } from "./Position.js"
 import type {
 	ChainAck,
@@ -59,7 +61,7 @@ import {
 export interface GateReadableNode {
 	readonly id: string
 	readonly tag: string
-	readonly ancestorClosure: ReadonlyArray<string>
+	readonly ancestors: ReadonlyArray<string>
 }
 
 /**
@@ -300,20 +302,8 @@ const canonicalRefusal = (event: Parameters<typeof checkCanonical>[0]): PayloadN
 	}
 }
 
-/** The fields of a stored event node that serving it to a peer reads. */
-type ServedNode = Pick<
-	LiveEventNodeSingle<SealedEventRegistry, string>,
-	| "id"
-	| "tag"
-	| "encodedPayload"
-	| "encodedBacklinks"
-	| "occurredAt"
-	| "persistedAt"
-	| "rev"
-	| "immediateBacklinkIds"
-	| "ancestorClosure"
-	| "sequenceNumber"
->
+/** A stored event as served to a peer: its stored form, as the id was hashed from it. */
+type ServedNode = EncodedEventNode
 
 /**
  * Create the SyncServer service.
@@ -706,7 +696,7 @@ export const make = Effect.gen(function* () {
 		gate?: SyncCallerGate
 	): Effect.Effect<FetchEventResponse, EventNotFoundInRemoteError | PersistedStorageError> =>
 		Effect.gen(function* () {
-			const node = yield* eventStore.getById(request.eventId).pipe(
+			const found = yield* eventStore.getById(request.eventId).pipe(
 				Effect.mapError((e) => {
 					if (e._tag === "EventNotFoundError") {
 						return new EventNotFoundInRemoteError({
@@ -716,6 +706,25 @@ export const make = Effect.gen(function* () {
 					return e as PersistedStorageError
 				})
 			)
+			// The stored form, which a read event does not carry: the same event,
+			// read by its tag and id without decoding.
+			const node: ServedNode = yield* eventStore
+				.query(
+					makeLineageEventFilter(eventStore.registry, found.tag, {
+						tracesTo: {},
+						ids: [found.id],
+					}),
+					{ decode: false }
+				)
+				.pipe(
+					Effect.flatMap(Stream.runHead),
+					Effect.flatMap(
+						Option.match({
+							onNone: () => Effect.fail(new EventNotFoundInRemoteError({ eventId: request.eventId })),
+							onSome: Effect.succeed,
+						})
+					)
+				)
 
 			// An event the caller may not read is answered as absent: whether it
 			// exists is not theirs to learn.
@@ -726,17 +735,16 @@ export const make = Effect.gen(function* () {
 
 			// Send the payload and backlinks exactly as stored: the id was hashed
 			// from them. Re-encoding the decoded `payload` is not equivalent —
-			// decoding may upcast a revised payload shape — nor is
-			// `immediateBacklinkIds`, which carries read-time migrated backlinks
-			// and Option-wrapped optional ones. The receiver's content-address
-			// check would reject either.
+			// decoding may upcast a revised payload shape — nor is a read
+			// event's `parents`, which carries read-time migrated backlinks. The
+			// receiver's content-address check would reject either.
 			return {
 				id: toWireEventId(node.id),
 				tag: node.tag,
 				payload: node.encodedPayload,
 				occurredAt: node.occurredAt,
-				persistedAt: node.persistedAt,
-				backlinks: toWireBacklinks(node.encodedBacklinks as Record<string, EventIdBrand>),
+				persistedAt: node.stored.persistedAt,
+				backlinks: toWireBacklinks(node.parents as Record<string, EventIdBrand>),
 				...(node.rev === undefined ? {} : { rev: node.rev }),
 			} satisfies FetchEventResponse
 		}).pipe(
@@ -836,7 +844,7 @@ export const make = Effect.gen(function* () {
 
 			// 4. Stream matching events up to limit
 			const stream = yield* eventStore
-				.query(or(...(filters as unknown as AnyLineageFilters)), bounds)
+				.query(or(...(filters as unknown as AnyLineageFilters)), { ...bounds, decode: false })
 				.pipe(
 					Effect.catch(
 						(e) =>
@@ -879,8 +887,8 @@ export const make = Effect.gen(function* () {
 						tag: node.tag,
 						payload: node.encodedPayload,
 						occurredAt: node.occurredAt,
-						persistedAt: node.persistedAt,
-						backlinks: toWireBacklinks(node.encodedBacklinks as Record<string, EventIdBrand>),
+						persistedAt: node.stored.persistedAt,
+						backlinks: toWireBacklinks(node.parents as Record<string, EventIdBrand>),
 						...(node.rev === undefined ? {} : { rev: node.rev }),
 					}) satisfies FetchEventResponse
 			)
@@ -891,12 +899,13 @@ export const make = Effect.gen(function* () {
 			const pageIds = new Set(events.map((event) => String(event.id)))
 			const ancestorIds = new Set<string>()
 			for (const node of nodes) {
-				for (const id of node.ancestorClosure) {
+				for (const id of node.ancestors) {
 					if (!pageIds.has(String(id))) ancestorIds.add(String(id))
 				}
 			}
 
-			const lastSeq = matched.length > 0 ? matched[matched.length - 1]?.sequenceNumber : undefined
+			const lastEvent = matched[matched.length - 1]
+			const lastSeq = lastEvent === undefined ? undefined : sequenceOf(lastEvent)
 			const nextCursor =
 				matched.length >= request.limit && lastSeq ? sequencePosition(lastSeq) : undefined
 

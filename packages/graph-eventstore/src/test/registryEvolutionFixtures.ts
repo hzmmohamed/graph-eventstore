@@ -11,7 +11,8 @@ import { EventStore } from "../EventStore.js"
 import { SyncInbox } from "../SyncPorts.js"
 
 import type { EventId } from "../EventHash.js"
-import type { EventIdBrand, LiveEventNodeSingle } from "../GraphNode.js"
+import type { EventIdBrand } from "../GraphNode.js"
+import type { StoredEventSingle } from "../Event.js"
 
 // ============================================================================
 // Registry: Network ← Route ← Trip, then Trip gains `network` (required,
@@ -65,7 +66,7 @@ export const registry = base
 		// The trip's network is its route's network: reached by following the
 		// event's own backlinks, nothing else.
 		migrate: (event) =>
-			event.backlinks.route.pipe(Effect.map((route) => route.immediateBacklinkIds.network)),
+			event.backlinks.route.pipe(Effect.map((route) => route.parents.network)),
 	})
 	.addBacklink("TripObserved", {
 		key: "originRoute",
@@ -74,8 +75,8 @@ export const registry = base
 		// A later migration sees the key derived by the earlier one.
 		migrate: (event) =>
 			Effect.succeed(
-				event.immediateBacklinkIds.network.length > 0
-					? Option.some(event.immediateBacklinkIds.route)
+				event.parents.network.length > 0
+					? Option.some(event.parents.route)
 					: Option.none()
 			),
 	})
@@ -120,4 +121,4 @@ export const seed = Effect.gen(function* () {
 	return store
 })
 
-export type Trip = LiveEventNodeSingle<typeof registry, "TripObserved">
+export type Trip = StoredEventSingle<typeof registry, "TripObserved">

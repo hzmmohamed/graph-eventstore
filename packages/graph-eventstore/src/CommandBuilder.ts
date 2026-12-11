@@ -48,7 +48,8 @@ import type {
 	OptimisticLockError,
 	PersistedStorageError,
 } from "./StoreErrors.js"
-import type { BasicLiveEventNode, EventIdBrand } from "./GraphNode.js"
+import type { EventIdBrand } from "./GraphNode.js"
+import type { StoredEvent } from "./Event.js"
 import type { FilterExpr, LineageEventFilter } from "./LineageEventFilter.js"
 import type { Position } from "./Position.js"
 
@@ -301,17 +302,14 @@ const makeFactReader = <EReg extends SealedEventRegistry>(
 ): FactReader<EReg> => {
 	return {
 		getById: (id, tag) => reader.getById<EReg, typeof tag>(id, tag),
-		follow: (ghost) => Effect.provideService(ghost.fetch, EventStoreReader, reader),
-		followOptional: (backlink) =>
-			backlink.pipe(
-				Effect.flatMap(
-					Option.match({
-						onNone: () => Effect.succeedNone,
-						onSome: (ghost) => Effect.asSome(ghost.fetch),
-					})
-				),
-				Effect.provideService(EventStoreReader, reader)
-			),
+		// TS limitation: `parents` is a mapped type over the registry's keys for
+		// the event's tag; read here by a runtime key, as the id it holds.
+		follow: (event, key) =>
+			reader.getById((event.parents as Readonly<Record<string, string>>)[key] as string) as never,
+		followOptional: (event, key) => {
+			const id = (event.parents as Readonly<Record<string, string | undefined>>)[key]
+			return (id === undefined ? Effect.succeedNone : Effect.asSome(reader.getById(id))) as never
+		},
 	}
 }
 
@@ -325,7 +323,7 @@ type ReadSlot =
 	| { readonly _tag: "ById"; readonly key: string; readonly id: string; readonly tag: string }
 	| { readonly _tag: "Requirement"; readonly requirement: number; readonly key: string }
 
-type ContextStream<EReg extends SealedEventRegistry> = Stream.Stream<BasicLiveEventNode<EReg>>
+type ContextStream<EReg extends SealedEventRegistry> = Stream.Stream<StoredEvent<EReg>>
 
 /** A `.queryById` id that names no event of its tag: invalid input, like `eventIdSchema`'s miss. */
 const queryByIdMiss = (key: string, id: string, tag: string) =>

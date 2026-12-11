@@ -51,7 +51,7 @@ export interface MatchableEvent {
 	/** Epoch millis. */
 	readonly occurredAt: number
 	readonly payload: unknown
-	/** Transitive ancestor ids (`flatIds` / `ancestorClosure`). */
+	/** Transitive ancestor ids (`flatIds` / `ancestors`). */
 	readonly ancestors: ReadonlyArray<string>
 	/**
 	 * The event's materialised `backlink_paths`, for role paths (`via`).

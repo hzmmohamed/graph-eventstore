@@ -6,6 +6,7 @@
  * whose handler is `sequential`, a summary kept by `restate`, deletes, and a
  * tag the projector does not subscribe to.
  */
+import { sequenceOf } from "../../Position.js"
 import { Sequenced } from "../../StoreCapabilities.js"
 import { describe, expect, it } from "@effect/vitest"
 import { SqlClient } from "effect/sql"
@@ -87,7 +88,7 @@ const declaration = [
 	),
 ]
 
-const backlink = (e: AnyEvent, key: string) => e.encodedBacklinks[key] ?? ""
+const backlink = (e: AnyEvent, key: string) => (e.parents as Readonly<Record<string, string>>)[key] ?? ""
 
 const payload =
 	<A, I>(schema: S.Codec<A, I>) =>
@@ -270,7 +271,7 @@ const unrelated = (x: number) =>
 
 const seqOf = (id: string) =>
 	Effect.flatMap(EventStoreReader, (store) =>
-		Effect.map(store.getById(id), (e) => e.sequenceNumber)
+		Effect.map(store.getById(id), (e) => sequenceOf(e))
 	)
 
 /** A mixed history over 20 things: renames, counts, retractions, audits, removals, noise. */

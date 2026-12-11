@@ -32,7 +32,7 @@ const OpenLoans = Query.make("OpenLoans", {
 		f.reduce<ReadonlyArray<LoanId>>([], (open, event) =>
 			event.tag === "BookLoaned"
 				? [...open, event.id]
-				: open.filter((loan) => loan !== event.immediateBacklinkIds.loan)
+				: open.filter((loan) => loan !== event.parents.loan)
 		),
 })
 
