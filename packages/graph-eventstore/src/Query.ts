@@ -60,11 +60,36 @@ export interface Query<
 	readonly fold: Fold<A, any>
 }
 
-/** A query's parameters. */
-export type ParamsOf<Q> = Q extends Query<string, infer P, unknown, SealedEventRegistry> ? P : never
+/**
+ * The query names of a query registry (`QueryRegistry`), read structurally so
+ * this module need not import it; `never` for anything else.
+ */
+type QueryNamesIn<R> = R extends { readonly _tag: "QueryRegistry"; readonly queries: infer Qs }
+	? keyof Qs & string
+	: never
 
-/** A query's answer value. */
-export type AnswerOf<Q> = Q extends Query<string, unknown, infer A, SealedEventRegistry> ? A : never
+/** Query `N` of registry `R`, or `R` itself when `N` is `never` (a query). */
+type QueryAt<R, N> = [N] extends [never]
+	? R
+	: R extends { readonly _tag: "QueryRegistry"; readonly queries: infer Qs }
+		? Qs[N & keyof Qs]
+		: never
+
+/**
+ * A query's parameters: `ParamsOf<typeof q>`, or `ParamsOf<typeof queries, "Name">`
+ * for query `Name` of a query registry (Q05).
+ */
+export type ParamsOf<Q, N extends QueryNamesIn<Q> = never> =
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the registry varies per query
+	QueryAt<Q, N> extends Query<string, infer P, unknown, any> ? P : never
+
+/**
+ * A query's answer value: `AnswerOf<typeof q>`, or `AnswerOf<typeof queries, "Name">`
+ * for query `Name` of a query registry (Q05).
+ */
+export type AnswerOf<Q, N extends QueryNamesIn<Q> = never> =
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- `sources` takes the parameters, so `unknown` would not match
+	QueryAt<Q, N> extends Query<string, any, infer A, any> ? A : never
 
 type Tags<Reg extends SealedEventRegistry> = keyof Reg["events"] & string
 
