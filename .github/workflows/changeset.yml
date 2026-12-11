@@ -1,0 +1,31 @@
+name: Changeset
+
+# A pull request that changes an API report (api/*.api.md) adds a changeset (REL01, RELEASING.md).
+# Pull requests only: a push to main has nothing to compare. Its own workflow so that adding or removing the
+# `no-changeset` label re-runs this check without re-running CI.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+concurrency:
+  group: changeset-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changeset:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The base branch's history, for the merge base of base...HEAD.
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: node scripts/changeset-check.ts origin/${{ github.base_ref }}
+        env:
+          CHANGESET_CHECK_SKIP: ${{ contains(github.event.pull_request.labels.*.name, 'no-changeset') && '1' || '0' }}
