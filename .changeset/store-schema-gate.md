@@ -1,0 +1,7 @@
+---
+"graph-eventstore": minor
+"graph-eventstore-postgres": minor
+"graph-eventstore-alchemy": minor
+---
+
+`Graph.StoreSchema` and `Graph.gate` (L07). `graph-eventstore-alchemy`'s root entry gains `StoreSchema(id, { model, url, devUrl?, store?, gate? })`, a Resource whose props are the manifest's store fields and the registry fingerprint (a deploy with nothing changed plans nothing): it applies the Postgres store's layout over the migration connection (`alchemy deploy` over `url`, `alchemy dev` over `devUrl ?? url`), refuses a newer layout at plan time and at apply time with `StoreLayoutTooNew` naming both versions, and keeps the tables when deleted. `gate(model, { lock?, domains? })` is a Resource that fails the plan on the rule lock (V09), the domain lint (R02) and a registry that cannot read what the deployed one wrote; `check` is the same check without Alchemy, `GateFailed` its error. `providers()` registers both. New peers: `graph-eventstore-postgres`, `graph-eventstore-testing`, `@effect/sql-pg` and `pg`. `graph-eventstore-postgres` gains `applyStoreSchema(options)` and `readStoreSchema(options)`, the store's migration without building a store (`PostgresStoreSchemaOptions`, `StoredStoreSchema`, `AppliedStoreSchema`). `graph-eventstore` gains `Registry.describe` (what the fingerprint hashes, as data) and `Registry.evolution(previous, next)` (a tag removed, a revision lowered, a backlink key or target removed), and the error catalogue gains `GateFailed`.

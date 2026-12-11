@@ -87,6 +87,10 @@ const legacy = { legacy: true } as const
 export const ErrorCatalogue = {
 	// definition
 	StoreLayoutTooNew: defect("definition", "The store's recorded layout is newer than this build knows: a newer build migrated it."),
+	GateFailed: defect(
+		"definition",
+		"The deploy gate (`graph-eventstore-alchemy`'s `Graph.gate`) refused a deploy: a locked rule deleted, weakened or downgraded, a domain-lint finding the baseline does not accept, or a registry that cannot read what the deployed one wrote.",
+	),
 	DifferentialMismatch: defect(
 		"definition",
 		"A store under the differential test (`graph-eventstore-testing`) refused a history the memory store took, held other events than the memory store, or read an event before its parent.",
