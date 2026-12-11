@@ -127,7 +127,7 @@ export const liveEventNodeSchema = <Reg extends SealedEventRegistry, Tag extends
 		}),
 		S.annotate({
 			message: `Failed to load ${tag} event node from Event Store`,
-			identifier: `LiveEventNode(${tag})`,
+			identifier: `StoredEvent(${tag})`,
 		})
 	)
 }

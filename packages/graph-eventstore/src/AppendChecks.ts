@@ -66,12 +66,12 @@ export const backlinkPathEntry = (
 		: { _id: parentId, ...parentPaths }
 
 /**
- * Present backlinks of a live node's `immediateBacklinkIds` (required keys are
- * ids, optional keys `Option`s).
+ * The backlinks a read event's `parents` sets, as a record of ids (an unset
+ * optional key is absent; an `Option` is read as set or not).
  */
-export const presentBacklinks = (immediateBacklinkIds: unknown): Record<string, string> =>
+export const presentBacklinks = (parents: unknown): Record<string, string> =>
 	Object.fromEntries(
-		Object.entries(Predicate.isObject(immediateBacklinkIds) ? immediateBacklinkIds : {}).flatMap(
+		Object.entries(Predicate.isObject(parents) ? parents : {}).flatMap(
 			([key, value]): ReadonlyArray<readonly [string, string]> =>
 				typeof value === "string"
 					? [[key, value]]

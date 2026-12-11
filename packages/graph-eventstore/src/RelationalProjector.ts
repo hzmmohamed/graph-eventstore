@@ -204,7 +204,7 @@ export type WithSchemaTransaction = <A, E, R>(
  * in `@effect/sql-pg` (confirmed still present in 4.2.1, 2026-12-10), not a
  * RouteLab type — so interpolating one
  * raises `PgTypesCodecError: Cannot infer a PostgreSQL type for
- * DateTime.Utc(...)`. `LiveEventNode.occurredAt` (`GraphNode.ts`) and decoded
+ * DateTime.Utc(...)`. `StoredEvent.occurredAt` (`Event.ts`) and decoded
  * `S.DateTimeUtc` payload fields are `DateTime.Utc`, and old-builder handlers
  * interpolate them straight into `sql`/`schemaSql` calls (e.g.
  * `ProjectMembershipsProjector`'s `UserAccountCreated` handler binding
@@ -1119,7 +1119,7 @@ export class RelationalProjectorBuilder<
 										}),
 									onSome: ([handler]) =>
 										Effect.gen(function* () {
-											// Payload parsing moved to toLiveEventNode (not effectful),
+											// Payload decoding happens in the store read (not effectful),
 											// so `event` already carries its decoded payload: the
 											// `Option.product` above just confirms a handler and a
 											// registered payload schema both exist for this tag.

@@ -102,7 +102,6 @@ interface EventNode {
 	readonly sequenceNumber: number
 	readonly occurredAt: DateTime.Utc
 	readonly persistedAt: DateTime.Utc
-	readonly syncedAt: DateTime.Utc
 	/** The payload revision (`docs/spec/event-id.md` §2), outside the id's preimage. */
 	readonly rev?: number | undefined
 	readonly isReplicated: boolean
@@ -221,7 +220,7 @@ const candidates = <Reg extends SealedEventRegistry>(
 }
 
 /**
- * A stored node as a `LiveEventNode` (payload decoded against its event's
+ * A stored node as a `StoredEvent` (payload decoded against its event's
  * schema by the shared {@link decodeStoredPayload}, ghost backlinks built by
  * the shared builder), or the {@link UndecodableEvent} that says why it cannot
  * be one.
@@ -739,7 +738,6 @@ export const make = <Reg extends SealedEventRegistry>(
 								sequenceNumber: state.nextSequence,
 								occurredAt: event.occurredAt,
 								persistedAt: event.persistedAt ?? now,
-								syncedAt: now,
 								rev: event.rev,
 								isReplicated: true,
 								isSynced: true,
@@ -959,7 +957,6 @@ export const make = <Reg extends SealedEventRegistry>(
 									sequenceNumber,
 									occurredAt: event.occurredAt,
 									persistedAt: now,
-									syncedAt: now,
 									rev: event.rev,
 									isReplicated: false,
 									isSynced: false,
