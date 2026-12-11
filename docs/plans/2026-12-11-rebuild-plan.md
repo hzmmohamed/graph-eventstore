@@ -632,6 +632,7 @@ flowchart LR
 - **Also (second-pass scope note):** Generate random payloads with `Arbitrary.schema` from each event's schema
 - **Also (Effect 4.2.1 note):** In the Postgres `append`, send the insert and the `MAX(sequence_number)` read as one `sql.batch` (PG:2876, 2915), and the advisory lock with the first read. The pending-row insert depends on `RETURNING`; after T07 it is off by default, and when on it becomes a CTE of the insert. The property test uses `Arbitrary.checkEffect`, which hung on non-blank string filters before 4.2.1
 - **Review round 2:** Lands as two PRs: one append plan shared by the three stores with no behaviour change (a property test); then missing parents refused everywhere and the Postgres `sql.batch` append. The 4.2.1 note belongs to the second. Its body's "four stores" are three (KV00).
+- **First half done in PR35:** `src/ChainResolution.ts` (`resolveChain(registry, chain, now)`) and `src/AppendPlan.ts` (`planAppend(registry, chain, { now, checkConflicts, parents, missingParents, backlinkPaths, derivePending, commutativity })`, returning `{ events, namedIds }`); the store's conflict check runs inside the plan, after the ids are known and before the parents read (Postgres takes its advisory lock there). `missingParents: "accept" | "refuse"` keeps today's split (SQLite refuses with `ChainExecutionError`); the second half removes the option and refuses with `MissingCausalParent`. `src/test/AppendPlan.test.ts` checks 500 random chains against the old path.
 
 #### T19. Replication and pending chains as shared functions
 
