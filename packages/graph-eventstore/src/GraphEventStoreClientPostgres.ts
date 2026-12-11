@@ -198,6 +198,16 @@ const decodeNotifyPayload = Schema.decodeUnknownEffect(NotifyPayload)
 /** Ids read by one statement of the batched cache lookup. */
 const BATCHED_LOOKUP_MAX_IDS = 1000
 
+/** Nodes a read migrates at once (`BacklinkMigrator.apply`), so their side-table reads batch. */
+const MIGRATION_CONCURRENCY = 16
+
+/** A row of the backlink-migration side table. */
+const MigratedRow = Schema.Struct({
+	event_id: Schema.String,
+	key: Schema.String,
+	target_id: Schema.NullOr(Schema.String),
+})
+
 /** How long the event cache keeps an event it read. A failed read is not kept. */
 const EVENT_CACHE_TIME_TO_LIVE = Duration.minutes(5)
 
@@ -494,6 +504,13 @@ export interface PostgresStoreOptions extends LocalOnlyOptions {
 	 * it. Reads derive missing rows lazily either way. Defaults to true.
 	 */
 	readonly backfillBacklinkMigrations?: boolean
+	/**
+	 * Events whose added backlinks the store keeps in memory once loaded or
+	 * derived; the least recently used are dropped past it and read from the
+	 * side table again. Defaults to 10 000
+	 * (`DEFAULT_MIGRATION_CACHE_CAPACITY`).
+	 */
+	readonly backlinkMigrationCacheCapacity?: number
 	/**
 	 * Run the store's background machinery at start (serverless leapfrog §2).
 	 * `true` (the default, the Kubernetes services): the LISTEN connection,
@@ -1402,7 +1419,9 @@ export const make = <Reg extends SealedEventRegistry>(
 						)
 					),
 					Stream.filterMap(Filter.fromPredicateOption(identity)),
-					Stream.mapEffect((node) => migrator.apply(node)),
+					// Concurrent, order kept: the side-table reads of the nodes in
+					// flight are batched (`loadMigrated`).
+					Stream.mapEffect((node) => migrator.apply(node), { concurrency: MIGRATION_CONCURRENCY }),
 					Stream.tap(() =>
 						Effect.sync(() => {
 							resultCount++
@@ -1518,6 +1537,33 @@ export const make = <Reg extends SealedEventRegistry>(
 					message: describeSqlError(e),
 					cause: e,
 				})
+			/**
+			 * The side table's reads, batched: the events whose derivations are
+			 * read together (a read's concurrent `apply`s) are one statement, not
+			 * one each. No rows for an event means "derive" (`NoSuchElementError`).
+			 */
+			const loadMigrated = SqlResolver.grouped({
+				Request: Schema.String,
+				RequestGroupKey: (eventId) => eventId,
+				Result: MigratedRow,
+				ResultGroupKey: (row) => row.event_id,
+				execute: (eventIds) =>
+					sql.unsafe<Record<string, unknown>>(
+						`SELECT event_id, key, target_id FROM ${quoteIdentifier(migrationsTable)}
+						 WHERE event_id = ANY($1::text[])`,
+						[eventIds]
+					).withoutTransform,
+			}).pipe(RequestResolver.batchN(BATCHED_LOOKUP_MAX_IDS))
+			/** The side table's writes, batched: one multi-row insert per batch. */
+			const saveMigrated = SqlResolver.void({
+				Request: MigratedRow.pipe(Schema.fieldsAssign({ tag: Schema.String })),
+				execute: (rows) =>
+					sql`
+						INSERT INTO ${sql(migrationsTable)}
+						${sql.insert(rows as unknown as Arr.NonEmptyReadonlyArray<Record<string, unknown>>)}
+						ON CONFLICT (event_id, key) DO NOTHING
+					`.withoutTransform,
+			}).pipe(RequestResolver.batchN(BATCHED_LOOKUP_MAX_IDS))
 			const migrator = yield* makeBacklinkMigrator(eventRegistry, {
 				// The cache holds stored (raw) nodes; the migrator migrates ancestors.
 				fetchRaw: (id) =>
@@ -1525,54 +1571,41 @@ export const make = <Reg extends SealedEventRegistry>(
 						Effect.map(([node]) => node),
 						Effect.mapError((e) => (e._tag === "EventNotFoundError" ? e : storageError(e)))
 					),
+				cacheCapacity: options?.backlinkMigrationCacheCapacity,
 				materialisation: {
 					// A failed read (e.g. the owner hasn't created the table yet) only
 					// costs a re-derivation, which is deterministic: debug, not a warning.
 					load: (eventId) =>
-						sql<{ key: string; target_id: string | null }>`
-							SELECT key, target_id FROM ${sql(migrationsTable)}
-							WHERE event_id = ${eventId}
-						`.withoutTransform.pipe(
+						SqlResolver.request(eventId, loadMigrated).pipe(
 							Effect.map((rows) =>
 								HashMap.fromIterable(
 									rows.map((row) => [row.key, Option.fromNullishOr(row.target_id)] as const)
 								)
 							),
 							Effect.catch((e) =>
-								Effect.logDebug(
-									`backlink migration: could not read ${migrationsTable}; deriving`,
-									e
-								).pipe(Effect.as(HashMap.empty<string, Option.Option<string>>()))
+								e._tag === "NoSuchElementError"
+									? // No rows: nothing materialised for this event, derive it.
+										Effect.succeed(HashMap.empty<string, Option.Option<string>>())
+									: Effect.logDebug(
+											`backlink migration: could not read ${migrationsTable}; deriving`,
+											e
+										).pipe(Effect.as(HashMap.empty<string, Option.Option<string>>()))
 							)
 						),
 					// Only the owner writes the side table; readers (projectors,
 					// gql-api) hold SELECT only and just derive what isn't there.
-					save: (eventId, tag, migrated) => {
-						// `sql.insert` requires a statically non-empty array (effect
-						// 4.1.0); `HashMap.entries` → `.map` only produces a plain
-						// `Array`, so narrow with `Arr.isReadonlyArrayNonEmpty` — an
-						// empty `migrated` means nothing to persist anyway.
-						const rows = Arr.map([...HashMap.entries(migrated)], ([key, target]) => ({
-							event_id: eventId,
-							key,
-							tag,
-							target_id: Option.getOrNull(target),
-						}))
-						return !(options?.migrate ?? true) || !Arr.isReadonlyArrayNonEmpty(rows)
+					save: (eventId, tag, migrated) =>
+						!(options?.migrate ?? true)
 							? Effect.void
-							: sql`
-							INSERT INTO ${sql(migrationsTable)}
-							${sql.insert(
-								// `@effect/sql`'s object-literal-gets-an-implicit-index-signature
-								// trick only fires for a literal written inline; routed through
-								// `Arr.map`'s generic return type, the element type loses it, so
-								// `sql.insert`'s `Record<string, unknown>` overload check fails
-								// structurally even though every value is JSON-serialisable.
-								rows as unknown as Arr.NonEmptyReadonlyArray<Record<string, unknown>>
-							)}
-							ON CONFLICT (event_id, key) DO NOTHING
-						`.withoutTransform.pipe(Effect.asVoid, Effect.mapError(storageError))
-					},
+							: Effect.forEach(
+									[...HashMap.entries(migrated)],
+									([key, target]) =>
+										SqlResolver.request(
+											{ event_id: eventId, key, tag, target_id: Option.getOrNull(target) },
+											saveMigrated
+										),
+									{ concurrency: "unbounded", discard: true }
+								).pipe(Effect.mapError(storageError)),
 				},
 			})
 
@@ -3115,7 +3148,9 @@ export const make = <Reg extends SealedEventRegistry>(
 											onSome: (node) => Effect.map(migrator.apply(node), Option.some),
 										})
 									)
-								)
+								),
+								// Order kept; the side-table reads of the rows in flight are batched.
+								{ concurrency: MIGRATION_CONCURRENCY }
 							).pipe(Effect.map(Arr.getSomes))
 
 						const streamEntries: Array<
