@@ -138,6 +138,11 @@ export const ErrorCatalogue = {
 		409,
 		"A read or a context's append named a position another store instance issued (or one no store issued); positions compare only within the instance that issued them, and a restore from backup is another instance.",
 	),
+	PositionAhead: expected(
+		"query",
+		409,
+		"A read-your-writes token (`Queries.run(…, { after })`) names a position past the store's head: not one this store issued, so it is refused at once rather than waited on.",
+	),
 	PredicateEvaluationError: defect("read", "A payload predicate threw while it was evaluated: a failure of the read, never \"no match\"."),
 	StoredPayloadUndecodable: defect("read", "A stored payload no longer decodes with its tag's schema (an in-place edit where a revision was needed)."),
 	BacklinkMigrationError: defect("read", "A backlink migration failed on a stored event (surfaces as the cause of a `PersistedStorageError`)."),

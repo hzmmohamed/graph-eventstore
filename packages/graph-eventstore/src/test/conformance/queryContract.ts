@@ -4,12 +4,20 @@
  * reference engine with the same value on every store. The engine folds in
  * `(occurredAt, id)` order whatever order the store reads in, and an answer
  * carries the store head (or the `upTo` it was asked for) as its frontier.
+ *
+ * Read-your-writes (Q03, §4): `run(q, p, { after: token })` with a command's
+ * result as the token answers including the write, without waiting; a token
+ * past the head (`PositionAhead`) or from another store instance
+ * (`PositionFromAnotherInstance`) fails at once.
  */
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Schema as S } from "effect"
 
+import { CommandRegistry } from "../../CommandRegistry.js"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventStore } from "../../GraphEventStoreClient.js"
+import * as Model from "../../Model.js"
+import { decodePosition, encodePosition } from "../../Position.js"
 import * as Queries from "../../Queries.js"
 import { queryKit } from "../../Query.js"
 import { BOOK, libraryRegistry, MARY } from "./libraryRegistry.js"
@@ -20,6 +28,17 @@ import type { ConformanceStore } from "./store.js"
 const { Query, Filter, Id } = queryKit(libraryRegistry)
 
 type LoanId = EventIdBrand<"BookLoaned">
+
+const LoanBook = Model.kit(libraryRegistry)
+	.Command.make("LoanBook", {})
+	.withInput(S.Struct({ book: Id("BookAdded"), member: Id("MemberRegistered") }))
+	.emits(["BookLoaned"])
+	.handler(({ payload }, chain) =>
+		chain.add("loan", { tag: "BookLoaned", payload: {}, backlinks: { book: payload.book, member: payload.member } })
+	)
+	.build()
+
+const commands = new CommandRegistry(libraryRegistry).add(LoanBook)
 
 /** A book's loans that have not been returned, in the order they were made. */
 export const OpenLoans = Query.make("OpenLoans", {
@@ -97,10 +116,10 @@ const seed = Effect.gen(function* () {
 		})
 	)
 	yield* loan(namedIds.book2, T0 + 4_000)
-	return { book1: namedIds.book1, book2: namedIds.book2, earlier, later, beforeReturn }
+	return { book1: namedIds.book1, book2: namedIds.book2, member: namedIds.member, earlier, later, beforeReturn }
 })
 
-export const describeQueryContract = (subject: ConformanceStore) =>
+export const describeQueryContract = (subject: ConformanceStore) => {
 	describe(`${subject.name}: queries (Q02)`, () => {
 		it.effect("OpenLoans answers the same on every store, with the store head as its frontier", () =>
 			Effect.gen(function* () {
@@ -145,3 +164,49 @@ export const describeQueryContract = (subject: ConformanceStore) =>
 			}).pipe(Effect.provide(subject.layer(libraryRegistry)))
 		)
 	})
+
+	describe(`${subject.name}: read-your-writes (Q03)`, () => {
+		it.effect("a command's result as the token: the answer includes the write", () =>
+			Effect.gen(function* () {
+				const s = yield* seed
+				const store = yield* EventStore
+				const result = yield* commands.commands.LoanBook.execute({ book: s.book1, member: s.member }).pipe(
+					Effect.provideService(EventStore, store)
+				)
+				if (result._tag !== "Success") return expect.fail(`LoanBook failed: ${result.failure._tag}`)
+				const written = result.success.namedIds.loan
+
+				const answer = yield* Queries.run(OpenLoans, { book: s.book1 }, { after: result.success })
+				// The command runs at the test clock, before the seed's loans: order by `occurredAt` aside, both are open.
+				expect([...answer.value].sort()).toEqual([s.later, written].sort())
+				// The answer's frontier is at or past the token: the token is in it.
+				yield* Queries.run(OpenLoans, { book: s.book1 }, { after: { position: answer.frontier } })
+			}).pipe(Effect.provide(subject.layer(libraryRegistry)))
+		)
+
+		it.effect("a forged token past the head fails with PositionAhead at once", () =>
+			Effect.gen(function* () {
+				const s = yield* seed
+				const head = (yield* Effect.flatMap(EventStore, (store) => store.captureContext({}))).at
+				const envelope = decodePosition(head)
+				if (envelope._tag === "None") return expect.fail("the head does not decode")
+				const forged = encodePosition({ ...envelope.value, seq: envelope.value.seq + 1_000 })
+
+				const error = yield* Effect.flip(Queries.run(OpenLoans, { book: s.book1 }, { after: { position: forged } }))
+				expect(error).toMatchObject({ _tag: "PositionAhead", position: forged, head })
+			}).pipe(Effect.provide(subject.layer(libraryRegistry)))
+		)
+
+		it.effect("a token from another store instance fails with PositionFromAnotherInstance at once", () =>
+			Effect.gen(function* () {
+				const s = yield* seed
+				const elsewhere = encodePosition({ v: 1, kind: "seq", instance: "another-instance", seq: 1 })
+				const error = yield* Effect.flip(
+					Queries.run(OpenLoans, { book: s.book1 }, { after: { position: elsewhere } })
+				)
+				expect(error).toMatchObject({ _tag: "PositionFromAnotherInstance", positionInstance: "another-instance" })
+			}).pipe(Effect.provide(subject.layer(libraryRegistry)))
+		)
+	})
+}
+

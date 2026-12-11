@@ -77,6 +77,7 @@ export * as Filter from "./Filter.js"
 export * from "./DisplayAlias.js"
 export {
 	Position,
+	PositionAhead,
 	PositionFromAnotherInstance,
 	type Delivered,
 	type QueryBounds,
