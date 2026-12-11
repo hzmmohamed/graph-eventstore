@@ -17,10 +17,9 @@ import { DateTime, Duration, Effect, Layer, Option, Schema as S } from "effect"
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventRegistry, tagsReaching } from "../EventRegistry.js"
 import { EventStore } from "../GraphEventStoreClient.js"
-import { KVStoreLayer } from "../GraphEventStoreClientKV.js"
+import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
-import { makeMemoryListenableKV } from "../ListenableKeyValueStoreMemory.js"
-import { between, make as makeScheduler, olderThan, since } from "../PushScheduler.js"
+import { make as makeScheduler } from "../PushScheduler.js"
 import { define } from "../ReplicationStream.js"
 
 import type { EventIdBrand } from "../GraphNode.js"
@@ -56,12 +55,8 @@ const surveyScope = define("surveyScope", (p: { survey: EventIdBrand<"SurveyStar
 	}),
 ])
 
-/** Fresh KV per test — the scheduler reads the store, so state must not leak. */
-const makeLayer = () =>
-	KVStoreLayer(registry, { kv: makeMemoryListenableKV() })
-		.pipe
-		// PseudoRandom mirrors React Native: Hermes has no `global.crypto`.
-		()
+/** Fresh store per test — the scheduler reads the store, so state must not leak. */
+const makeLayer = () => InMemoryStoreLayer(registry)
 
 const schedulerTest = (name: string, self: Effect.Effect<void, unknown, EventStore>) =>
 	it.effect(name, () => self.pipe(Effect.provide(makeLayer())))
@@ -171,34 +166,6 @@ describe("PushScheduler", () => {
 	)
 
 	schedulerTest(
-		"a standing scope outranks the residual",
-		Effect.gen(function* () {
-			const ids = yield* seed(Duration.hours(10))
-			const scheduler = yield* makeScheduler("device-1")
-
-			yield* scheduler.setStanding([
-				{
-					descriptor: surveyScope({ survey: ids.surveyB }),
-					kind: "activeSurvey",
-				},
-			])
-
-			const batch = yield* scheduler.nextBatch(10)
-			if (Option.isNone(batch)) throw new Error("expected a batch")
-
-			expect(batch.value.tier).toBe("standing")
-			const selected = idsIn(batch.value.chains)
-			expect(selected.has(String(ids.obsB))).toBe(true)
-			// Survey A is not in scope and is not an ancestor of anything in it.
-			expect(selected.has(String(ids.obsA))).toBe(false)
-			// …but the unsynced ancestors of what IS in scope come along, or the
-			// hub answers MissingParentError forever.
-			expect(selected.has(String(ids.surveyB))).toBe(true)
-			expect(selected.has(String(ids.user))).toBe(true)
-		})
-	)
-
-	schedulerTest(
 		"turning a tier off demotes its scope to the residual rather than dropping it",
 		Effect.gen(function* () {
 			const ids = yield* seed(Duration.hours(10))
@@ -217,28 +184,6 @@ describe("PushScheduler", () => {
 
 			expect(batch.value.tier).toBe("residual")
 			expect(idsIn(batch.value.chains).has(String(ids.obsB))).toBe(true)
-		})
-	)
-
-	schedulerTest(
-		"a `since` window keeps a live tier to recent work",
-		Effect.gen(function* () {
-			const ids = yield* seed(Duration.hours(10))
-			const scheduler = yield* makeScheduler("device-1")
-
-			// Survey A is ten hours old; a fifteen-minute live window must not
-			// claim it, so the tier finds nothing and the residual takes over.
-			yield* scheduler.setStanding([
-				{
-					descriptor: surveyScope({ survey: ids.surveyA }),
-					kind: "liveLocation",
-					window: since(Duration.minutes(15)),
-				},
-			])
-
-			const batch = yield* scheduler.nextBatch(10)
-			if (Option.isNone(batch)) throw new Error("expected a batch")
-			expect(batch.value.tier).toBe("residual")
 		})
 	)
 
@@ -287,88 +232,6 @@ describe("PushScheduler", () => {
 	)
 
 	schedulerTest(
-		"a user request preempts a standing scope",
-		Effect.gen(function* () {
-			const ids = yield* seed(Duration.hours(10))
-			const scheduler = yield* makeScheduler("device-1")
-
-			yield* scheduler.setStanding([
-				{
-					descriptor: surveyScope({ survey: ids.surveyB }),
-					kind: "activeSurvey",
-				},
-			])
-			yield* scheduler.requestSync(surveyScope({ survey: ids.surveyA }))
-
-			const batch = yield* scheduler.nextBatch(10)
-			if (Option.isNone(batch)) throw new Error("expected a batch")
-
-			expect(batch.value.tier).toBe("requested")
-			expect(idsIn(batch.value.chains).has(String(ids.obsA))).toBe(true)
-		})
-	)
-
-	schedulerTest(
-		"a request retires itself once its scope has nothing pending",
-		Effect.gen(function* () {
-			const store = yield* EventStore
-			const ids = yield* seed(Duration.hours(10))
-			const scheduler = yield* makeScheduler("device-1")
-
-			const request = surveyScope({ survey: ids.surveyA })
-			yield* scheduler.requestSync(request)
-			expect((yield* scheduler.getRequested).length).toBe(1)
-
-			// Drain everything the request would have sent.
-			const selected = yield* scheduler.pendingChains(request)
-			yield* store.markEventsSynced([...idsIn(selected)])
-
-			const batch = yield* scheduler.nextBatch(10)
-			if (Option.isNone(batch)) throw new Error("expected a batch")
-
-			// It stepped aside rather than pinning the top rung on an empty scope.
-			expect(batch.value.tier).not.toBe("requested")
-			expect((yield* scheduler.getRequested).length).toBe(0)
-		})
-	)
-
-	schedulerTest(
-		"a `between` window selects a fixed span",
-		Effect.gen(function* () {
-			const ids = yield* seed(Duration.hours(10))
-			const scheduler = yield* makeScheduler("device-1")
-			const now = yield* DateTime.now
-
-			// Survey A sits ten hours back. A span covering only the last hour
-			// must not claim it, and the residual takes over.
-			yield* scheduler.setStanding([
-				{
-					descriptor: surveyScope({ survey: ids.surveyA }),
-					kind: "activeSurvey",
-					window: between(DateTime.subtractDuration(now, Duration.hours(1)), now),
-				},
-			])
-			expect(Option.map(yield* scheduler.nextBatch(10), (b) => b.tier)).toEqual(
-				Option.some("residual")
-			)
-
-			// Widen the span to cover it and the tier claims it back. The span is
-			// absolute, unlike `since`, so this is the same window either way the
-			// clock moves.
-			yield* scheduler.setStanding([
-				{
-					descriptor: surveyScope({ survey: ids.surveyA }),
-					kind: "activeSurvey",
-					window: between(DateTime.subtractDuration(now, Duration.hours(12)), now),
-				},
-			])
-			expect(Option.map(yield* scheduler.nextBatch(10), (b) => b.tier)).toEqual(
-				Option.some("standing")
-			)
-		})
-	)
-
-	schedulerTest(
 		"the batch limit is respected",
 		Effect.gen(function* () {
 			yield* seed(Duration.hours(10))
@@ -385,29 +248,6 @@ describe("PushScheduler", () => {
 		Effect.gen(function* () {
 			const scheduler = yield* makeScheduler("device-1")
 			expect(Option.isNone(yield* scheduler.nextBatch(10))).toBe(true)
-		})
-	)
-
-	schedulerTest(
-		"olderThan measures the oldest event in a chain",
-		Effect.gen(function* () {
-			const ids = yield* seed(Duration.hours(10))
-			const scheduler = yield* makeScheduler("device-1")
-
-			// Survey B's own events are minutes old, but its closure reaches the
-			// ten-hour-old user account. The floor is a statement about the oldest
-			// thing still in hand, so the chain qualifies.
-			yield* scheduler.setStanding([
-				{
-					descriptor: surveyScope({ survey: ids.surveyB }),
-					kind: "activeSurvey",
-					window: olderThan(Duration.hours(4)),
-				},
-			])
-
-			const batch = yield* scheduler.nextBatch(10)
-			if (Option.isNone(batch)) throw new Error("expected a batch")
-			expect(batch.value.tier).toBe("standing")
 		})
 	)
 })

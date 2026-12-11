@@ -60,9 +60,21 @@ import {
 
 import { deriveSeedKey } from "./ReplicationStream.js"
 
-import type { ListenableKV } from "./ListenableKeyValueStore.js"
 import type { ReplicationStreamDescriptor, StreamKey } from "./ReplicationStream.js"
 import type { RemoteCounts, RunStats } from "./Replicator.js"
+
+/**
+ * The key-value surface {@link makeKVStreamStateStore} reads and writes: the
+ * part of the key-value store's `ListenableKV` it used, inlined here when that
+ * store left the build (KV00). 0.2 (T31) rebuilds the store.
+ */
+export interface StreamStateKV {
+	readonly getString: (key: string) => Option.Option<string>
+	readonly set: (key: string, value: string) => void
+	/** Deletes the key; returns whether it existed. */
+	readonly remove: (key: string) => boolean
+	readonly getAllKeys: () => ReadonlyArray<string>
+}
 
 /** How many transferring runs to keep per scope. */
 export const RUN_HISTORY_LIMIT = 20
@@ -430,7 +442,7 @@ const parseLegacyWatermark = parseAs(
  * better watermark and both were true when recorded. The record is rewritten
  * without the legacy fields, so this runs once per record.
  */
-const migrateScopeWatermarks = (kv: ListenableKV, backend: Backend): void =>
+const migrateScopeWatermarks = (kv: StreamStateKV, backend: Backend): void =>
 	Arr.forEach(
 		Arr.filter(kv.getAllKeys(), (k) => k.startsWith(STREAM_STATE_PREFIX)),
 		(k) =>
@@ -463,8 +475,7 @@ const migrateScopeWatermarks = (kv: ListenableKV, backend: Backend): void =>
 	)
 
 /**
- * A durable {@link StreamStateStore} over the same key-value store the event
- * store uses.
+ * A durable {@link StreamStateStore} over a key-value store.
  *
  * What persistence buys is narrower than it looks, and worth stating so nobody
  * later mistakes it for correctness. Losing this costs **one probe per scope** —
@@ -478,7 +489,7 @@ const migrateScopeWatermarks = (kv: ListenableKV, backend: Backend): void =>
  * Reads and writes are synchronous, so there is no coherence window to reason
  * about — unlike the event index, nothing here is derived from a scan.
  */
-export const makeKVStreamStateStore = (kv: ListenableKV) =>
+export const makeKVStreamStateStore = (kv: StreamStateKV) =>
 	Effect.sync((): StreamStateStoreService => {
 		const backend: Backend = {
 			readScope: (key) => Option.flatMap(kv.getString(scopeKey(key)), parseScope),
