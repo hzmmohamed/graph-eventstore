@@ -6,9 +6,36 @@ Alchemy resources and Layers for graph-eventstore. It is the only package of the
 `pnpm alchemy-imports` enforces both.
 
 Entries (0.1): `.` (deploy-time constructs, L07), `./Cloudflare` (the Worker's Postgres Layer, L05a, and `serve`,
-L13), `./Testing` (`GraphTest`, L14). Peers: `graph-eventstore`, `graph-eventstore-postgres`, `@effect/sql-pg`,
-`effect`, `alchemy` and, for `./Cloudflare`, `@alchemy.run/cloudflare`, in the range
-[`COMPATIBILITY.md`](COMPATIBILITY.md) lists as tested.
+L13), `./Testing` (`GraphTest`, L14). Peers: `graph-eventstore`, `graph-eventstore-postgres`,
+`graph-eventstore-testing`, `@effect/sql-pg`, `pg`, `effect`, `alchemy` and, for `./Cloudflare`,
+`@alchemy.run/cloudflare`, in the range [`COMPATIBILITY.md`](COMPATIBILITY.md) lists as tested.
+
+## The root entry: `Graph.StoreSchema` and `Graph.gate`
+
+```ts
+import * as Graph from "graph-eventstore-alchemy"
+
+export default Alchemy.Stack("Company", { providers: Layer.mergeAll(/* …, */ Graph.providers()), state },
+  Effect.gen(function* () {
+    const gate = yield* Graph.gate(Company, {
+      lock: "./Company.lock.json",                            // the rule lock (Verify.model's `lock`)
+      domains: { baseline: "./Company.domains.txt" },         // the domain lint's baseline
+    })
+    yield* Graph.StoreSchema("events", { model: Company, url: databaseUrl, gate })
+  }))
+```
+
+- **`Graph.gate(model, { lock?, domains? })`** fails the plan, before anything is applied, on a locked rule
+  deleted, weakened or downgraded; a domain-lint finding the baseline does not accept; or a registry that cannot read
+  what the last deploy's registry wrote (`Registry.evolution`: a tag removed, a revision lowered, a backlink key or
+  target removed). It is a Resource because it reads back the deployed registry. `Graph.check(model, options)` runs
+  the same checks without Alchemy.
+- **`Graph.StoreSchema(id, { model, url, devUrl?, store?, gate? })`** applies the Postgres store's layout
+  (`applyStoreSchema` from `graph-eventstore-postgres`) over the migration connection, from the deploying machine;
+  the services then run with `migrate: false`. Its props are the deployment manifest's store fields and the registry
+  fingerprint, so a deploy with nothing changed plans nothing. A deploy by an older library over a newer layout fails
+  with `StoreLayoutTooNew`, naming both versions. Deleting it keeps the tables. Under `alchemy dev` (the local
+  provider) it applies over `devUrl` when given, else `url`.
 
 ## `./Cloudflare`
 
