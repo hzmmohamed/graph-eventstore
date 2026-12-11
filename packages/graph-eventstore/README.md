@@ -55,7 +55,9 @@ it.
 ## 5-minute example
 
 A small library-loans domain. Full runnable version in
-[`examples/library-loans.ts`](./examples/library-loans.ts) — run it with:
+[`examples/library-loans.ts`](./examples/library-loans.ts), with its registry
+and commands split one file per domain under [`examples/library/`](./examples/library/)
+— run it with:
 
 ```sh
 pnpm install
@@ -218,6 +220,11 @@ flowchart LR
   d1["Lending"]
   d1 -->|2| d0
 ```
+
+To split a large registry and its command files one file per domain with
+today's API (the chain continued across files, seam events in the linking
+domain's file, one `CommandRegistry`, the map picking the order), see the guide
+[One file per domain](./docs/guides/registry-by-domain.md).
 
 ## The three stores
 
