@@ -31,7 +31,7 @@ const registry = new EventRegistry()
 type Reg = typeof registry
 
 const seed = Effect.gen(function* () {
-	const store = yield* EventStore
+	const store = yield* EventStore.for(registry)
 	const { namedIds } = yield* store.append(
 		DraftEventChain.create(registry)
 			.add("org", { tag: "Organization", payload: { name: "Acme" }, backlinks: {} })
@@ -43,8 +43,8 @@ const seed = Effect.gen(function* () {
 				backlinks: { parent: ctx.refs.post, quotes: ctx.refs.post },
 			}))
 	)
-	const first = yield* store.getById<Reg, "Comment">(namedIds.first, "Comment")
-	const reply = yield* store.getById<Reg, "Comment">(namedIds.reply, "Comment")
+	const first = yield* store.getById(namedIds.first, "Comment")
+	const reply = yield* store.getById(namedIds.reply, "Comment")
 	return { ids: namedIds, first, reply }
 })
 

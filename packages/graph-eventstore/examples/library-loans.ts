@@ -65,7 +65,8 @@ const map = DomainMap.domainMap(registry, { commands })
 // ---------------------------------------------------------------------------
 
 const program = Effect.gen(function* () {
-	const store = yield* EventStore
+	// The store typed by its registry: `append` and `getById` infer from it.
+	const store = yield* EventStore.for(registry)
 
 	// A DraftEventChain appends several related events atomically, wiring
 	// backlinks between them by name instead of juggling ids by hand.
@@ -92,14 +93,12 @@ const program = Effect.gen(function* () {
 	// chain's ids by name, and a commit token (`position`).
 	const marysLoan = yield* commands.commands.LoanBook
 		.execute({ book: namedIds.book, member: namedIds.mary })
-		.pipe(Effect.provideService(EventStore, store))
 
 	// Tom tries to borrow the same (still out) book — a genuinely different
 	// fact (a different member), so it is not deduplicated by content address;
 	// the "Book is available" requirement rejects it instead.
 	const secondAttempt = yield* commands.commands.LoanBook
 		.execute({ book: namedIds.book, member: namedIds.tom })
-		.pipe(Effect.provideService(EventStore, store))
 
 	console.log(
 		"Mary's loan:",

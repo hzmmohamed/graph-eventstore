@@ -83,7 +83,7 @@ export const describePositionContract = (subject: ConformanceStore) =>
 				const first = yield* entry(ledgerId, 1)
 				yield* entry(ledgerId, 2)
 				const filters = { entries: entries(ledgerId) }
-				const context = yield* store.captureContext<Reg, typeof filters>(filters)
+				const context = yield* store.captureContext(filters)
 				yield* entry(ledgerId, 3)
 
 				// `upTo` is inclusive: the snapshot; `from` is exclusive: what came after.
@@ -131,7 +131,7 @@ export const describePositionContract = (subject: ConformanceStore) =>
 				const store = yield* EventStore
 				const ledgerId = yield* ledger
 				const filters = { entries: entries(ledgerId) }
-				const context = yield* store.captureContext<Reg, typeof filters>(filters)
+				const context = yield* store.captureContext(filters)
 				yield* entry(ledgerId, 1)
 				// An entry the pinned read matches landed after `at`.
 				const stale = context
@@ -154,7 +154,7 @@ export const describePositionContract = (subject: ConformanceStore) =>
 				const store = yield* EventStore
 				const ledgerId = yield* ledger
 				const filters = { entries: entries(ledgerId) }
-				const context = yield* store.captureContext<Reg, typeof filters>(filters)
+				const context = yield* store.captureContext(filters)
 				const foreign: typeof context = { ...context, at: fromAnotherInstance(context.at) }
 				const result = yield* store
 					.append(

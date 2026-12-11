@@ -98,7 +98,7 @@ describePg("Postgres append: round trips (T18)", () => {
 		Effect.gen(function* () {
 			const events = yield* EventStore
 			const { namedIds } = yield* events.append(orgAndProject)
-			const context = yield* events.captureContext<typeof stressRegistry, { trips: ReturnType<typeof tripsFilter> }>({
+			const context = yield* events.captureContext({
 				trips: tripsFilter(),
 			})
 			const { spans } = yield* roundTrips(

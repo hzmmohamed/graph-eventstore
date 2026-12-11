@@ -117,7 +117,7 @@ export const describeIdsReadContract = (subject: ConformanceStore) =>
 				}
 
 				// Another item of the tag after the snapshot: not one of the ids.
-				const first = yield* store.captureContext<Reg, typeof filters>(filters)
+				const first = yield* store.captureContext(filters)
 				expect(Array.from(yield* Stream.runCollect(first.streams.items)).length).toBe(1)
 				yield* store.append(item(network, "d"))
 				expect(
@@ -126,7 +126,7 @@ export const describeIdsReadContract = (subject: ConformanceStore) =>
 				).toBe("Success")
 
 				// One of the ids, absent from the snapshot, appended after it.
-				const second = yield* store.captureContext<Reg, typeof filters>(filters)
+				const second = yield* store.captureContext(filters)
 				const appended = yield* store.append(item(network, "later"))
 				expect(appended.namedIds.item).toBe(future)
 				const result = yield* store

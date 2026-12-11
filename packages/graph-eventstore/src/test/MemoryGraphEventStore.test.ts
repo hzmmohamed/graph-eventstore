@@ -303,7 +303,7 @@ describe("In-Memory Graph Event Store", () => {
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const filters = { members: makeLineageEventFilter(libraryRegistry, "MemberRegistered") }
-				const context = yield* store.captureContext<typeof libraryRegistry, typeof filters>(
+				const context = yield* store.captureContext(
 					filters
 				)
 				const results = yield* Effect.forEach(
@@ -417,7 +417,7 @@ describe("In-Memory Graph Event Store: positions across instances", () => {
 			const filters = {
 				ledgers: makeLineageEventFilter(positionRegistry, "Ledger", { tracesTo: {} }),
 			}
-			const context = yield* first.captureContext<typeof positionRegistry, typeof filters>(filters)
+			const context = yield* first.captureContext(filters)
 			const refused = yield* second.append(ledger, { validatedAgainst: context }).pipe(Effect.flip)
 			expect(refused._tag).toBe("PositionFromAnotherInstance")
 			expect(yield* second.head.current).toBe(0)

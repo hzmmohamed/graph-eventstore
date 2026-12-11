@@ -83,7 +83,7 @@ describePg("Postgres store", () => {
 				const store = yield* EventStore
 				const appended = yield* append("before")
 				const filters = { things }
-				const context = yield* store.captureContext<typeof layoutRegistry, typeof filters>(filters)
+				const context = yield* store.captureContext(filters)
 				return { appended, context }
 			}).pipe(Effect.provide(store()))
 
@@ -108,7 +108,7 @@ describePg("Postgres store", () => {
 				expect(stale._tag).toBe("PositionFromAnotherInstance")
 				// A fresh position reads as before.
 				const filters = { things }
-				const now = yield* store.captureContext<typeof layoutRegistry, typeof filters>(filters)
+				const now = yield* store.captureContext(filters)
 				const names = Array.from(
 					yield* Stream.runCollect(yield* store.query(things, { upTo: now.at }))
 				).map((e) => e.payload.name)
