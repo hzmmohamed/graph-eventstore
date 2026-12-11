@@ -55,8 +55,11 @@ and Postgres stores in theirs.
 
 ## Status
 
-Private in 0.1, like the other packages, and not built: its entries point at its TypeScript source, which
-the store packages' tests load through vitest aliases and tsconfig `paths`. What it takes from the core's
-source rather than from the core's entries (the sync ports DR-15 keeps outside every published entry, a few
-core helpers, the core's test fixtures) is listed in `src/internal/coreSource.ts`; publishing the package
-(T47) settles each.
+Published with the other 0.1 packages (T47) and built like them (`dist/`, ESM and CommonJS). Its peers are
+`graph-eventstore`, `effect`, `vitest` and `@effect/vitest`: the suite runs on the application's own copy of the
+core. It reaches the core only through the core's entries (`graph-eventstore`, `graph-eventstore/memory`, and the
+store kit `graph-eventstore/internal`); the sync ports' service keys, which DR-15 keeps out of every published
+entry until 0.2, are declared here with the core's keys (`src/internal/syncPorts.ts`), and the library registry
+is a copy of the core's walkthrough's (`src/library/`). `src/internal/coreSource.ts` lists each. Within this
+repository the store packages' tests still load the package from its source, through vitest aliases and
+tsconfig `paths`.

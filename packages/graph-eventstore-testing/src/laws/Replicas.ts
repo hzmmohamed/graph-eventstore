@@ -41,10 +41,10 @@
  *
  * @module
  */
-import { EventStore, Sequenced } from "graph-eventstore"
+import { EventStore, Filter, Sequenced } from "graph-eventstore"
 import { sequenceOf } from "graph-eventstore/internal"
 import { InMemoryStoreLayer } from "graph-eventstore/memory"
-import { SyncInbox, tag as tagFilter } from "../internal/coreSource.js"
+import { SyncInbox } from "../internal/coreSource.js"
 import type { SealedEventRegistry } from "graph-eventstore"
 import type { AnyRule, FetchEventResponse, Kind, Merge } from "../internal/coreSource.js"
 import { Clock, Data, DateTime, Effect, Layer, Stream } from "effect"
@@ -53,6 +53,8 @@ import * as Explore from "./Explore.js"
 import * as Rules from "./Rules.js"
 
 import type { Scope } from "effect"
+
+const { tag: tagFilter } = Filter
 
 
 // ============================================================================

@@ -65,12 +65,12 @@ export type RunOptions = RunUpTo | RunAfter
  * `options.upTo`), in `(occurredAt, id)` order. With `options.after`, the
  * answer includes the writes the token names.
  */
-export function run<Q extends Query<string, never, unknown>>(
+export function run<Q extends Query<string, never, unknown, any>>(
 	query: Q,
 	params: ParamsOf<Q>,
 	options?: RunUpTo
 ): Effect.Effect<Answer<AnswerOf<Q>>, PersistedStorageError | PositionFromAnotherInstance, EventStoreReader>
-export function run<Q extends Query<string, never, unknown>>(
+export function run<Q extends Query<string, never, unknown, any>>(
 	query: Q,
 	params: ParamsOf<Q>,
 	options: RunAfter
@@ -79,7 +79,7 @@ export function run<Q extends Query<string, never, unknown>>(
 	PersistedStorageError | PositionFromAnotherInstance | PositionAhead,
 	EventStoreReader
 >
-export function run<Q extends Query<string, never, unknown>>(
+export function run<Q extends Query<string, never, unknown, any>>(
 	query: Q,
 	params: ParamsOf<Q>,
 	options?: RunOptions

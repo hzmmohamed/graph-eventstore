@@ -1,17 +1,8 @@
 {
 	"name": "graph-eventstore",
-	"private": true,
 	"version": "0.1.0",
 	"type": "module",
 	"description": "Entity-less event sourcing over a graph event store: content-addressed events, DAG backlinks, declarative commands with payload requirements, and an in-memory store; the Postgres and SQLite stores are graph-eventstore-postgres and graph-eventstore-sqlite. Built with Effect-TS.",
-	"license": "MIT",
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/hzmmohamed/graph-eventstore.git",
-		"directory": "packages/graph-eventstore"
-	},
-	"homepage": "https://github.com/hzmmohamed/graph-eventstore/tree/main/packages/graph-eventstore#readme",
-	"bugs": "https://github.com/hzmmohamed/graph-eventstore/issues",
 	"keywords": [
 		"effect",
 		"effect-ts",
@@ -21,68 +12,95 @@
 		"dag",
 		"ddd"
 	],
+	"license": "MIT",
+	"author": "Hazem Fahmi",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/hzmmohamed/graph-eventstore.git",
+		"directory": "packages/graph-eventstore"
+	},
+	"homepage": "https://github.com/hzmmohamed/graph-eventstore/tree/main/packages/graph-eventstore#readme",
+	"bugs": "https://github.com/hzmmohamed/graph-eventstore/issues",
+	"sideEffects": false,
+	"main": "./dist/index.cjs",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.cts",
+	"exports": {
+		".": {
+			"import": {
+				"types": "./dist/index.d.ts",
+				"default": "./dist/index.js"
+			},
+			"require": {
+				"types": "./dist/index.d.cts",
+				"default": "./dist/index.cjs"
+			}
+		},
+		"./memory": {
+			"import": {
+				"types": "./dist/memory.d.ts",
+				"default": "./dist/memory.js"
+			},
+			"require": {
+				"types": "./dist/memory.d.cts",
+				"default": "./dist/memory.cjs"
+			}
+		},
+		"./internal": {
+			"import": {
+				"types": "./dist/internal/index.d.ts",
+				"default": "./dist/internal/index.js"
+			},
+			"require": {
+				"types": "./dist/internal/index.d.cts",
+				"default": "./dist/internal/index.cjs"
+			}
+		},
+		"./package.json": "./package.json"
+	},
 	"files": [
 		"dist",
 		"README.md",
-		"CHANGELOG.md",
-		"LICENSE"
+		"LICENSE",
+		"CHANGELOG.md"
 	],
+	"scripts": {
+		"bench": "node bench/runtime/run.ts",
+		"build": "tsup",
+		"clean": "rm -rf .turbo && rm -rf node_modules && rm -rf dist",
+		"dev": "tsup --watch",
+		"example": "tsx examples/library-loans.ts",
+		"lint": "oxlint .",
+		"lint:fix": "oxlint --fix .",
+		"prepack": "pnpm run build",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"typecheck": "tsgo --noEmit --checkers 2 --declaration false --declarationMap false && tsgo -p bench/tsconfig.json && tsgo -p test-vectors/tsconfig.json && tsgo -p examples.tsconfig.json",
+		"vectors": "node test-vectors/generate.ts"
+	},
 	"peerDependencies": {
-		"effect": "^4.0.0"
+		"effect": "^4.2.1"
 	},
 	"dependencies": {
-		"@effect/sql-pg": "4.2.1",
 		"@noble/hashes": "^2.2.0",
-		"effect-wide-event": "^0.3.0",
-		"json-logic-effect": "workspace:*",
-		"pgsql-parser": "^18.2.8"
+		"json-logic-effect": "workspace:^"
 	},
 	"devDependencies": {
 		"@effect/language-service": "0.87.5",
+		"@effect/sql-pg": "4.2.1",
 		"@effect/sql-sqlite-node": "4.2.1",
 		"@effect/vitest": "4.2.1",
 		"@types/node": "^24.0.0",
 		"@types/pg": "^8.23.1",
 		"effect": "4.2.1",
+		"effect-wide-event": "^0.3.0",
 		"fast-check": "^4.3.0",
-		"json-logic-effect": "workspace:*",
 		"pg": "^8.16.3",
+		"pgsql-parser": "^18.2.8",
 		"tslib": "^2.8.1",
 		"tsup": "^8.5.0",
+		"tsx": "^4.21.0",
 		"typescript": "^5.9.3",
 		"vitest": "^5.0.5"
-	},
-	"scripts": {
-		"build": "tsup",
-		"clean": "rm -rf .turbo && rm -rf node_modules && rm -rf dist",
-		"dev": "tsup --watch",
-		"lint": "oxlint .",
-		"lint:fix": "oxlint --fix .",
-		"test": "vitest run",
-		"test:watch": "vitest",
-		"typecheck": "tsgo --noEmit --checkers 2 --declaration false --declarationMap false && tsgo -p bench/tsconfig.json && tsgo -p test-vectors/tsconfig.json",
-		"bench": "node bench/runtime/run.ts",
-		"vectors": "node test-vectors/generate.ts"
-	},
-	"sideEffects": false,
-	"main": "./dist/index.js",
-	"types": "./dist/index.d.ts",
-	"exports": {
-		".": {
-			"types": "./dist/index.d.ts",
-			"import": "./dist/index.js",
-			"require": "./dist/index.cjs"
-		},
-		"./memory": {
-			"types": "./dist/memory.d.ts",
-			"import": "./dist/memory.js",
-			"require": "./dist/memory.cjs"
-		},
-		"./internal": {
-			"types": "./dist/internal/index.d.ts",
-			"import": "./dist/internal/index.js",
-			"require": "./dist/internal/index.cjs"
-		},
-		"./package.json": "./package.json"
 	}
 }

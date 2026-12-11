@@ -9,7 +9,8 @@ import { Effect, Schema as S } from "effect"
 import * as fc from "fast-check"
 
 import { queryKit } from "graph-eventstore"
-import { foldKit } from "../internal/coreSource.js"
+// A test, never published: it may reach a core module no entry exports.
+import { foldKit } from "../../../graph-eventstore/src/Fold.js"
 import { OpenLoans } from "../conformance/queryContract.js"
 import { libraryRegistry } from "../libraryRegistry.js"
 import * as History from "./History.js"

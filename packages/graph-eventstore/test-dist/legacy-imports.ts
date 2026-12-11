@@ -4,8 +4,9 @@
  * relational or in-memory projectors, or the display aliases. Each forbidden import must fail to
  * compile (`@ts-expect-error`); the plain imports above them prove every entry resolves, so a missing
  * `dist` fails here rather than satisfying the expectations. Run by `scripts/dist-smoke.ts` after
- * `pnpm build`. The `./internal` entry (the store packages' kit, T44a) names the sync ports `SyncInbox`
- * and `SyncStatus` as types only; no sync value is exported from it. The `./postgres` and `./sqlite`
+ * `pnpm build`. The `./internal` entry (the store packages' and the testing package's kit, T44a, T47) names
+ * the sync ports (`SyncQueue`, `SyncInbox`, `SyncStatus`, `Fetcher`) as types only; no sync value is exported
+ * from it. The `./postgres` and `./sqlite`
  * entries are gone: the stores are the packages graph-eventstore-postgres and -sqlite.
  */
 import { EventRegistry, OptimisticLockError } from "graph-eventstore"
@@ -74,7 +75,7 @@ import { Projector as _Projector_memory } from "graph-eventstore/memory"
 import { displayAlias as _displayAlias_memory } from "graph-eventstore/memory"
 
 // @ts-expect-error -- not exported (DR-15)
-import { SyncQueue as _SyncQueue_internal } from "graph-eventstore/internal"
+import { SyncServer as _SyncServer_internal } from "graph-eventstore/internal"
 // @ts-expect-error -- not exported (DR-15)
 import { Replicator as _Replicator_internal } from "graph-eventstore/internal"
 // @ts-expect-error -- not exported (DR-15)

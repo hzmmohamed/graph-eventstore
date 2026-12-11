@@ -1,12 +1,14 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Schema as S, SchemaTransformation, Stream } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, makeLineageEventFilter } from "graph-eventstore"
+import { DraftEventChain, EventRegistry, EventStore, Filter, makeLineageEventFilter } from "graph-eventstore"
 import { sequenceOf } from "graph-eventstore/internal"
-import { or, sequenceRange } from "../internal/coreSource.js"
+import { sequenceRange } from "../internal/coreSource.js"
 import type { EventIdBrand, LineageEventFilter, QueryBounds } from "graph-eventstore"
 
 import type { ConformanceStore } from "./store.js"
+
+const { or } = Filter
 
 /**
  * `query` with `decode: false`, the same in every store: for the same filters and

@@ -1,28 +1,56 @@
 {
 	"name": "graph-eventstore-sqlite",
-	"private": true,
 	"version": "0.1.0",
 	"type": "module",
 	"description": "The SQLite store of graph-eventstore: the store layer over @effect/sql-sqlite-node.",
 	"license": "MIT",
+	"author": "Hazem Fahmi",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/hzmmohamed/graph-eventstore.git",
 		"directory": "packages/graph-eventstore-sqlite"
 	},
+	"homepage": "https://github.com/hzmmohamed/graph-eventstore/tree/main/packages/graph-eventstore-sqlite#readme",
 	"bugs": "https://github.com/hzmmohamed/graph-eventstore/issues",
+	"sideEffects": false,
+	"main": "./dist/index.cjs",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.cts",
+	"exports": {
+		".": {
+			"import": {
+				"types": "./dist/index.d.ts",
+				"default": "./dist/index.js"
+			},
+			"require": {
+				"types": "./dist/index.d.cts",
+				"default": "./dist/index.cjs"
+			}
+		},
+		"./package.json": "./package.json"
+	},
 	"files": [
 		"dist",
 		"README.md",
 		"LICENSE"
 	],
+	"scripts": {
+		"build": "tsup",
+		"clean": "rm -rf dist node_modules",
+		"lint": "oxlint .",
+		"lint:fix": "oxlint --fix .",
+		"prepack": "pnpm run build",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"typecheck": "tsgo --noEmit --checkers 2 --declaration false --declarationMap false"
+	},
 	"peerDependencies": {
-		"effect": "^4.0.0",
-		"@effect/sql-sqlite-node": "4.2.1"
+		"@effect/sql-sqlite-node": "^4.2.1",
+		"effect": "^4.2.1",
+		"graph-eventstore": "workspace:^"
 	},
 	"dependencies": {
-		"graph-eventstore": "workspace:*",
-		"json-logic-effect": "workspace:*"
+		"json-logic-effect": "workspace:^"
 	},
 	"devDependencies": {
 		"@effect/language-service": "0.87.5",
@@ -31,29 +59,10 @@
 		"@types/node": "^24.0.0",
 		"effect": "4.2.1",
 		"fast-check": "^4.3.0",
+		"graph-eventstore": "workspace:*",
 		"graph-eventstore-testing": "workspace:*",
 		"tsup": "^8.5.0",
 		"typescript": "^5.9.3",
 		"vitest": "^5.0.5"
-	},
-	"scripts": {
-		"build": "tsup",
-		"clean": "rm -rf dist node_modules",
-		"lint": "oxlint .",
-		"lint:fix": "oxlint --fix .",
-		"test": "vitest run",
-		"test:watch": "vitest",
-		"typecheck": "tsgo --noEmit --checkers 2 --declaration false --declarationMap false"
-	},
-	"sideEffects": false,
-	"main": "./dist/index.js",
-	"types": "./dist/index.d.ts",
-	"exports": {
-		".": {
-			"types": "./dist/index.d.ts",
-			"import": "./dist/index.js",
-			"require": "./dist/index.cjs"
-		},
-		"./package.json": "./package.json"
 	}
 }

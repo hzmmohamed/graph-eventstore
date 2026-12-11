@@ -207,7 +207,10 @@ for (const pkg of readdirSync(packagesDir).sort()) {
 	const pkgJson = JSON.parse(readFileSync(join(packagesDir, pkg, "package.json"), "utf8")) as { exports: Record<string, unknown> };
 	for (const [subpath, target] of Object.entries(pkgJson.exports)) {
 		if (subpath === "./package.json" || subpath === ".") continue;
-		const types = typeof target === "string" ? target : (target as { types?: string }).types;
+		// `exports` maps a subpath to a string, `{ types, import, … }`, or per format `{ import: { types }, require: … }`.
+		const t = target as { types?: string; import?: { types?: string } | string };
+		const types =
+			typeof target === "string" ? target : (t.types ?? (typeof t.import === "object" ? t.import.types : t.import));
 		if (!types) continue;
 		const entry = join(srcDir, types.replace(/^\.\/dist\//, "").replace(/\.d\.ts$/, ".ts"));
 		if (!existsSync(entry)) {

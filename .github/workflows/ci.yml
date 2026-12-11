@@ -105,6 +105,39 @@ jobs:
       # Reference pages generated from api/*.api.md, api/errors.md and docs/spec/, then the static site. No deploy.
       - run: pnpm docs:build
 
+  pack:
+    name: pack (publish dry run and scratch install)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # Every public package packed (prepack builds it) and dry-run published, its exports checked against the
+      # tarball; the core's tarball installed in a scratch project that type-checks (TypeScript 5.9, no cast)
+      # and runs the walkthrough (T47).
+      - run: pnpm pack-smoke
+
+  bench-types:
+    name: type benchmark (quick, non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      # One run per case at 100 and 300 events (PR10's smoke mode); the full run stays local (RESULTS.md).
+      - run: node packages/graph-eventstore/bench/types/run.mjs --quick
+
   plan-graph:
     runs-on: ubuntu-latest
     steps:

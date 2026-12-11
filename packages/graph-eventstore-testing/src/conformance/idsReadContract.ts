@@ -1,11 +1,12 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Schema as S, Stream } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, hashEvent, makeLineageEventFilter } from "graph-eventstore"
-import { or } from "../internal/coreSource.js"
+import { DraftEventChain, EventRegistry, EventStore, Filter, hashEvent, makeLineageEventFilter } from "graph-eventstore"
 import type { EventIdBrand, LineageEventFilter } from "graph-eventstore"
 
 import type { ConformanceStore } from "./store.js"
+
+const { or } = Filter
 
 /**
  * `ids` filters, the same in every store (chained lineage filters §3e3): a

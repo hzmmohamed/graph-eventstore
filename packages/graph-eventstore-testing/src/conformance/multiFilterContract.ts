@@ -8,12 +8,13 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema as S, Stream } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, makeLineageEventFilter } from "graph-eventstore"
-import { and, or } from "../internal/coreSource.js"
+import { DraftEventChain, EventRegistry, EventStore, Filter, makeLineageEventFilter } from "graph-eventstore"
 import type { EventIdBrand, FilterExpr } from "graph-eventstore"
 import { itEffectUnless, itLiveUnless } from "./store.js"
 
 import type { ConformanceStore } from "./store.js"
+
+const { and, or } = Filter
 
 const Named = S.Struct({ name: S.String })
 
