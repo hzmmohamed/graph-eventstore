@@ -16,6 +16,7 @@ import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import { stored } from "../registryEvolutionFixtures.js"
 import { BOOK, libraryRegistry, MARY } from "./libraryRegistry.js"
 import { itEffectUnless } from "./store.js"
+import { SyncInbox } from "../../SyncPorts.js"
 
 import type { UndecodableEvent } from "../../EventStore.js"
 import type { ConformanceStore } from "./store.js"
@@ -90,8 +91,9 @@ const describeStoredRows = (subject: ConformanceStore) =>
 			() =>
 				Effect.gen(function* () {
 					const store = yield* EventStore
+					const inbox = yield* SyncInbox
 					const old = stored("Thing", { name: "kept" }, {})
-					yield* store.insertReplicatedEvent(old)
+					yield* inbox.insertReplicatedEvent(old)
 					const events = yield* store
 						.query(makeLineageEventFilter(revisedRegistry, "Thing"))
 						.pipe(Effect.flatMap(Stream.runCollect))
@@ -109,10 +111,11 @@ const describeStoredRows = (subject: ConformanceStore) =>
 			() =>
 				Effect.gen(function* () {
 					const store = yield* EventStore
+					const inbox = yield* SyncInbox
 					const bad = stored("Thing", { name: 42 }, {})
 					const good = stored("Thing", { name: "fine", area: "here" }, {})
-					yield* store.insertReplicatedEvent(bad)
-					yield* store.insertReplicatedEvent(good)
+					yield* inbox.insertReplicatedEvent(bad)
+					yield* inbox.insertReplicatedEvent(good)
 					const reports: Array<UndecodableEvent> = []
 					const events = yield* store
 						.query(makeLineageEventFilter(revisedRegistry, "Thing"), {
@@ -131,10 +134,11 @@ const describeStoredRows = (subject: ConformanceStore) =>
 			() =>
 				Effect.gen(function* () {
 					const store = yield* EventStore
+					const inbox = yield* SyncInbox
 					const bad = stored("Thing", { name: 42 }, {})
 					const good = stored("Thing", { name: "fine", area: "here" }, {})
-					yield* store.insertReplicatedEvent(bad)
-					yield* store.insertReplicatedEvent(good)
+					yield* inbox.insertReplicatedEvent(bad)
+					yield* inbox.insertReplicatedEvent(good)
 					const reports: Array<UndecodableEvent> = []
 					const delivered = yield* store
 						.subscribe(makeLineageEventFilter(revisedRegistry, "Thing"), {
@@ -156,10 +160,11 @@ const describeStoredRows = (subject: ConformanceStore) =>
 			() =>
 				Effect.gen(function* () {
 					const store = yield* EventStore
+					const inbox = yield* SyncInbox
 					const newer = { ...stored("Thing", { name: "new", area: "x" }, {}), rev: 2 }
 					const good = stored("Thing", { name: "fine", area: "here" }, {})
-					yield* store.insertReplicatedEvent(newer)
-					yield* store.insertReplicatedEvent(good)
+					yield* inbox.insertReplicatedEvent(newer)
+					yield* inbox.insertReplicatedEvent(good)
 					const reports: Array<UndecodableEvent> = []
 					const events = yield* store
 						.query(makeLineageEventFilter(revisedRegistry, "Thing"), {
@@ -179,8 +184,9 @@ const describeStoredRows = (subject: ConformanceStore) =>
 			() =>
 				Effect.gen(function* () {
 					const store = yield* EventStore
+					const inbox = yield* SyncInbox
 					const bad = stored("Thing", { name: 42 }, {})
-					yield* store.insertReplicatedEvent(bad)
+					yield* inbox.insertReplicatedEvent(bad)
 					const read = yield* store
 						.query(makeLineageEventFilter(revisedRegistry, "Thing"))
 						.pipe(Effect.flatMap(Stream.runCollect), Effect.exit)

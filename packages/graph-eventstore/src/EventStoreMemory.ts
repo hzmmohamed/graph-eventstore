@@ -42,7 +42,7 @@ import {
 	getByIdWithTag,
 	queryOf,
 } from "./EventStore.js"
-import { sequencedPrunableLayer } from "./StoreCapabilities.js"
+import { allSyncPorts, storeLayer } from "./StoreCapabilities.js"
 import {
 	ContentAddressMismatch,
 	EventNotFoundError,
@@ -60,7 +60,7 @@ import type { CommutativityReader } from "./AppendChecks.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import { pinnedFilters } from "./ReadContext.js"
 import type { CaptureOptions, ReadContext } from "./ReadContext.js"
-import type { SequencedPrunableInstance } from "./StoreCapabilities.js"
+import type { StoreInstance, SyncedStoreServices } from "./StoreCapabilities.js"
 import type {
 	AppendResult,
 	EncodedEventNode,
@@ -355,7 +355,7 @@ type EventStoreService = Context.Service.Shape<typeof EventStore>
 export const make = <Reg extends SealedEventRegistry>(
 	eventRegistry: Reg,
 	options?: LocalOnlyOptions
-): Effect.Effect<SequencedPrunableInstance, never, never> =>
+): Effect.Effect<StoreInstance, never, never> =>
 	Effect.gen(function* () {
 		/** Kept here, never sent: see {@link LocalOnlyOptions}. */
 		const localOnly = yield* resolveLocalOnlyTags(eventRegistry, options)
@@ -659,25 +659,6 @@ export const make = <Reg extends SealedEventRegistry>(
 				}
 			}).pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
 		}
-
-		const getPendingLocalEvents = <R extends SealedEventRegistry>(): Effect.Effect<
-			ReadonlyArray<LiveEventNode<R>>,
-			PersistedStorageError
-		> =>
-			Effect.tx(TxRef.get(stateRef)).pipe(
-				Effect.flatMap((state) =>
-					Effect.forEach(
-						allNodes(state).filter((node) => isPending(node, localOnly)),
-						(node) =>
-							// TS limitation (TS2345): same "Reg -> R narrowing" shape as
-							// getByIdRaw's toLiveEventNode call above.
-							toLiveEventNode<R>(eventRegistry as never, node).pipe(
-								Effect.flatMap(migrator.apply)
-							)
-					)
-				),
-				Effect.mapError((e) => new PersistedStorageError({ cause: e }))
-			)
 
 		// Budget and window applied after the fact (`buildPendingChains`): this
 		// store builds every chain anyway, and does not run on a UI thread.
@@ -1094,13 +1075,12 @@ export const make = <Reg extends SealedEventRegistry>(
 			count: countMatching,
 			subscribe,
 			captureContext,
-			getPendingLocalEvents,
 			getPendingChains,
 			append,
 			insertReplicatedEvent,
-			markEventsSynced,
+			recordSyncOutcome: (eventIds) => markEventsSynced(eventIds),
 			// No parking in this store, so nothing is ever blocked.
-			localStats: () =>
+			syncProgress: () =>
 				Effect.tx(TxRef.get(stateRef)).pipe(
 					Effect.map((state) => {
 						const byTag = new Map<string, LocalTagStats>()
@@ -1136,8 +1116,8 @@ export const make = <Reg extends SealedEventRegistry>(
 
 /**
  * The in-memory store's layer, held with transactional (`Effect.tx`)
- * concurrency: `EventStore`, its reader and writer views, `Sequenced` and
- * `Prunable`, all from one instance.
+ * concurrency: `EventStore`, its reader and writer views, `Sequenced`,
+ * `Prunable` and the three sync ports, all from one instance.
  */
 export const InMemoryStoreLayer = (registry: SealedEventRegistry, options?: LocalOnlyOptions) =>
-	sequencedPrunableLayer(make(registry, options))
+	storeLayer<SyncedStoreServices, never, never>(make(registry, options), allSyncPorts)

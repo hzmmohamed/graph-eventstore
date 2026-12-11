@@ -50,7 +50,7 @@ import {
 	getByIdWithTag,
 	queryOf,
 } from "./EventStore.js"
-import { sequencedPrunableLayer } from "./StoreCapabilities.js"
+import { allSyncPorts, storeLayer } from "./StoreCapabilities.js"
 import {
 	ContentAddressMismatch,
 	EventNotFoundError,
@@ -84,7 +84,7 @@ import type { EventChain, PersistedEvent } from "./EventChain.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import { pinnedFilters } from "./ReadContext.js"
 import type { CaptureOptions, ReadContext } from "./ReadContext.js"
-import type { SequencedPrunableInstance } from "./StoreCapabilities.js"
+import type { StoreInstance, SyncedStoreServices } from "./StoreCapabilities.js"
 import type {
 	AppendResult,
 	QueryOptions,
@@ -337,7 +337,7 @@ export const make = <Reg extends SealedEventRegistry>(
 	eventRegistry: Reg,
 	options?: SqliteStoreOptions
 ): Effect.Effect<
-	SequencedPrunableInstance,
+	StoreInstance,
 	SqlError.SqlError | StoreLayoutTooNew,
 	SqlClient.SqlClient
 > =>
@@ -1105,34 +1105,6 @@ export const make = <Reg extends SealedEventRegistry>(
 				)
 
 			/**
-			 * Get all local events not yet synced to remotes.
-			 */
-			const getPendingLocalEvents = (): Effect.Effect<
-				ReadonlyArray<LiveEventNode<Reg>>,
-				PersistedStorageError
-			> =>
-				Effect.gen(function* () {
-					const rows = yield* sql
-						.unsafe(
-							`
-						SELECT id, tag, payload, backlinks, flat_ids, occurred_at, persisted_at, synced_at, rev, sequence_number, is_replicated, is_synced
-						FROM ${table}
-						WHERE is_replicated = 0 AND is_synced = 0 AND NOT ${isLocalOnly.sql}
-						ORDER BY sequence_number ASC
-					`,
-							isLocalOnly.params
-						)
-						.pipe(Effect.mapError((e) => new PersistedStorageError({ message: String(e) })))
-
-					return yield* Effect.forEach(rows, (row) => {
-						const parsedRow = parseJsonFields(row as Record<string, unknown>)
-						return migrator.apply(
-							toLiveEventNode<Reg>(eventRegistry, Schema.decodeUnknownSync(EntrySql)(parsedRow))
-						)
-					})
-				}).pipe(Effect.withSpan("graph_eventstore.sqlite.get_pending_local_events"))
-
-			/**
 			 * Mark events as synced to remotes.
 			 */
 			const markEventsSynced = (
@@ -1306,10 +1278,9 @@ export const make = <Reg extends SealedEventRegistry>(
 				layout: { version: knownLayout, idFormat: ID_FORMAT_VERSION },
 				replicateFromRemote,
 				insertReplicatedEvent,
-				getPendingLocalEvents,
-				markEventsSynced,
+				recordSyncOutcome: (eventIds) => markEventsSynced(eventIds),
 				// No parking in this store, so nothing is ever blocked.
-				localStats: () =>
+				syncProgress: () =>
 					sql
 						.unsafe(
 							`SELECT tag,
@@ -1964,12 +1935,13 @@ export const liveNodesCreatedTotal = Metric.counter(
 
 /**
  * The SQLite store's layer: `EventStore`, its reader and writer views,
- * `Sequenced` and `Prunable`, all from one instance. Needs a `SqlClient`.
+ * `Sequenced`, `Prunable` and the three sync ports, all from one instance.
+ * Needs a `SqlClient`.
  */
 export const SqliteStoreLayerWith = (
 	registry: SealedEventRegistry,
 	options?: SqliteStoreOptions
-) => sequencedPrunableLayer(make(registry, options))
+) => storeLayer<SyncedStoreServices, SqlError.SqlError | StoreLayoutTooNew, SqlClient.SqlClient>(make(registry, options), allSyncPorts)
 
 /**
  * A stored row as a `LiveEventNode`, its payload decoded with the registry's

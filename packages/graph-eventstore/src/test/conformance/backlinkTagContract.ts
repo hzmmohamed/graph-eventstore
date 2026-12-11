@@ -14,9 +14,11 @@ import { EventRegistry } from "../../EventRegistry.js"
 import { toWireEventId } from "../../EventHash.js"
 import { EventStore, EventStoreReader } from "../../EventStore.js"
 import { stored } from "../registryEvolutionFixtures.js"
+import { SyncInbox } from "../../SyncPorts.js"
 
 import type { EventIdBrand } from "../../GraphNode.js"
 import type { ConformanceStore } from "./store.js"
+import type { Capability } from "./capabilities.js"
 
 const Named = S.Struct({ name: S.optional(S.String) })
 
@@ -47,6 +49,7 @@ const network = DraftEventChain.create(registry)
 
 const setup = Effect.gen(function* () {
 	const store = yield* EventStore
+	const inbox = yield* SyncInbox
 	const { namedIds } = yield* store.append(network)
 	return { store, ids: namedIds }
 })
@@ -56,7 +59,7 @@ const asWrongTag = <Tag extends string>(id: string) => id as unknown as EventIdB
 
 export const describeBacklinkTagContract = (subject: ConformanceStore) =>
 	describe(`${subject.name}: backlink tag enforcement`, () => {
-		const run = <A, E>(self: Effect.Effect<A, E, EventStore | EventStoreReader>) =>
+		const run = <A, E>(self: Effect.Effect<A, E, EventStore | EventStoreReader | Capability>) =>
 			self.pipe(
 				Effect.provideServiceEffect(EventStoreReader, EventStore),
 				Effect.provide(subject.layer(registry))
@@ -182,7 +185,7 @@ export const describeBacklinkTagContract = (subject: ConformanceStore) =>
 							{ name: "bad" },
 							{ assignment: toWireEventId(ids.scheduled) }
 						)
-						const error = yield* store.insertReplicatedEvent(bad).pipe(Effect.flip)
+						const error = yield* (yield* SyncInbox).insertReplicatedEvent(bad).pipe(Effect.flip)
 						expect(error._tag).toBe("InvalidBacklinkTag")
 						if (error._tag === "InvalidBacklinkTag") {
 							expect(error.backlinkKey).toBe("assignment")
@@ -202,7 +205,7 @@ export const describeBacklinkTagContract = (subject: ConformanceStore) =>
 							{ name: "ok" },
 							{ assignment: toWireEventId(ids.assignment) }
 						)
-						yield* store.insertReplicatedEvent(ok)
+						yield* (yield* SyncInbox).insertReplicatedEvent(ok)
 						const node = yield* store.getById(ok.id)
 						expect(node.tag).toBe("Refused")
 					})
@@ -218,7 +221,7 @@ export const describeBacklinkTagContract = (subject: ConformanceStore) =>
 							{ name: "via-scheduled" },
 							{ assignment: toWireEventId(ids.scheduled) }
 						)
-						yield* store.insertReplicatedEvent(viaScheduled)
+						yield* (yield* SyncInbox).insertReplicatedEvent(viaScheduled)
 						const node = yield* store.getById(viaScheduled.id)
 						expect(node.tag).toBe("UnionRefused")
 					})
@@ -237,7 +240,7 @@ export const describeBacklinkTagContract = (subject: ConformanceStore) =>
 									"0000000000000000000000000000000000000000000000000000000000000000" as never,
 							}
 						)
-						const error = yield* store.insertReplicatedEvent(bad).pipe(Effect.flip)
+						const error = yield* (yield* SyncInbox).insertReplicatedEvent(bad).pipe(Effect.flip)
 						expect(error._tag).toBe("MissingCausalParent")
 					})
 				)

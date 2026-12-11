@@ -20,7 +20,7 @@ import { parseArgs } from "node:util"
 import { Effect, Stream } from "effect"
 import type { Layer } from "effect"
 
-import { EventStore, Filter, Sequenced, makeLineageEventFilter } from "graph-eventstore"
+import { EventStore, Filter, Sequenced, SyncInbox, makeLineageEventFilter } from "graph-eventstore"
 import pg from "pg"
 
 import { measureBundles } from "./bundle.ts"
@@ -58,7 +58,7 @@ const record = (key: string, value: number) => {
 type AnyLayer = Layer.Layer<EventStore | Sequenced, any, never>
 
 /** Runs `program` against a new store instance over `place`. */
-const onStore = <A>(place: Place, program: Effect.Effect<A, unknown, EventStore | Sequenced>): Promise<A> =>
+const onStore = <A>(place: Place, program: Effect.Effect<A, unknown, EventStore | Sequenced | SyncInbox>): Promise<A> =>
 	Effect.runPromise(program.pipe(Effect.provide(storeLayer(place) as AnyLayer)) as Effect.Effect<A>)
 
 const now = () => Effect.sync(() => performance.now())
@@ -226,9 +226,9 @@ const startupScenario = async (store: StoreName, n: number) => {
 				await onStore(
 					place,
 					Effect.gen(function* () {
-						const s = yield* EventStore
+						const inbox = yield* SyncInbox
 						// `any`: ids are branded on the wire schema
-						for (const e of events) yield* s.insertReplicatedEvent(e as any)
+						for (const e of events) yield* inbox.insertReplicatedEvent(e as any)
 						yield* firstRead(seeded)
 					})
 				)

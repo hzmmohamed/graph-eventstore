@@ -13,10 +13,12 @@ import { toWireEventId } from "../../EventHash.js"
 import { EventRegistry } from "../../EventRegistry.js"
 import { EventStore, EventStoreReader } from "../../EventStore.js"
 import { stored } from "../registryEvolutionFixtures.js"
+import { SyncInbox } from "../../SyncPorts.js"
 
 import type { CommutativityViolationError } from "../../StoreErrors.js"
 import type { DistributedEventIdBrand, EventIdBrand, LiveEventNodeSingle } from "../../GraphNode.js"
 import type { ConformanceStore } from "./store.js"
+import type { Capability } from "./capabilities.js"
 
 // ============================================================================
 // Registry
@@ -126,6 +128,7 @@ const network = DraftEventChain.create(registry)
 
 const setup = Effect.gen(function* () {
 	const store = yield* EventStore
+	const inbox = yield* SyncInbox
 	const { namedIds } = yield* store.append(network)
 	return { store, ids: namedIds }
 })
@@ -172,7 +175,7 @@ const evidence = (subject: Direction, elsewhere: EventIdBrand<"Elsewhere">) =>
 
 export const describeUnionCommutativityContract = (subject: ConformanceStore) =>
 	describe(`${subject.name}: commutativity over unions`, () => {
-		const run = <A, E>(self: Effect.Effect<A, E, EventStore | EventStoreReader>) =>
+		const run = <A, E>(self: Effect.Effect<A, E, EventStore | EventStoreReader | Capability>) =>
 			self.pipe(
 				Effect.provideServiceEffect(EventStoreReader, EventStore),
 				Effect.provide(subject.layer(registry))
@@ -271,7 +274,7 @@ export const describeUnionCommutativityContract = (subject: ConformanceStore) =>
 					Effect.gen(function* () {
 						const { store, ids } = yield* setup
 						const old = oldScheduled(ids.r1)
-						yield* store.insertReplicatedEvent(old)
+						yield* (yield* SyncInbox).insertReplicatedEvent(old)
 						const node = (yield* store.getById(old.id)) as unknown as Scheduled
 
 						expect(node.immediateBacklinkIds.direction).toBe(ids.r1)
@@ -299,7 +302,7 @@ export const describeUnionCommutativityContract = (subject: ConformanceStore) =>
 					Effect.gen(function* () {
 						const { store, ids } = yield* setup
 						const old = oldScheduled(ids.r1)
-						yield* store.insertReplicatedEvent(old)
+						yield* (yield* SyncInbox).insertReplicatedEvent(old)
 						const result = yield* store.append(
 							reassign(old.id as unknown as EventIdBrand<"Scheduled">, ids.r1)
 						)
@@ -313,7 +316,7 @@ export const describeUnionCommutativityContract = (subject: ConformanceStore) =>
 					Effect.gen(function* () {
 						const { store, ids } = yield* setup
 						const old = oldScheduled(ids.r1)
-						yield* store.insertReplicatedEvent(old)
+						yield* (yield* SyncInbox).insertReplicatedEvent(old)
 						const error = yield* store
 							.append(reassign(old.id as unknown as EventIdBrand<"Scheduled">, ids.d1))
 							.pipe(Effect.flip)

@@ -6,6 +6,8 @@ import { EventRegistry } from "../../EventRegistry.js"
 import { EventStore } from "../../EventStore.js"
 import { InMemoryProjector } from "../../InMemoryProjector.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
+import { SyncQueue, SyncStatus } from "../../SyncPorts.js"
+import { pendingIds } from "../pendingEvents.js"
 
 import type { EventIdBrand } from "../../GraphNode.js"
 import type { ConformanceStore } from "./store.js"
@@ -53,6 +55,7 @@ const draftProjector = InMemoryProjector.for(localOnlyRegistry)
 
 const seed = Effect.gen(function* () {
 	const store = yield* EventStore
+	const queue = yield* SyncQueue
 	const { namedIds } = yield* store.append(
 		DraftEventChain.create(localOnlyRegistry)
 			.add("network", { tag: "Network", payload: { name: "n" }, backlinks: {} })
@@ -78,16 +81,6 @@ const appendDraft = (item: EventIdBrand<"Item">, answer: string) =>
 		)
 	).pipe(Effect.map((r) => r.namedIds.draft))
 
-const pendingIds = Effect.flatMap(EventStore, (store) =>
-	Effect.map(store.getPendingLocalEvents(), (events) => events.map((e) => e.id))
-)
-
-const chainedIds = Effect.flatMap(EventStore, (store) =>
-	Effect.map(store.getPendingChains("device-1"), (chains) =>
-		chains.flatMap((chain) => chain.events.map((e) => String(e.id)))
-	)
-)
-
 const defectMessage = (exit: Exit.Exit<unknown, unknown>): string =>
 	Exit.isFailure(exit)
 		? Cause.prettyErrors(exit.cause)
@@ -97,9 +90,10 @@ const defectMessage = (exit: Exit.Exit<unknown, unknown>): string =>
 
 export const describeLocalOnlyContract = (subject: ConformanceStore) =>
 	describe(`${subject.name}: local-only tags`, () => {
-		it.effect.skipIf(!subject.capabilities.syncQueue)("a local-only event is read, queried and folded, and never pending", () =>
+		it.effect.skipIf(!subject.capabilities.syncQueue || !subject.capabilities.syncStatus)("a local-only event is read, queried and folded, and never pending", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
+				const status = yield* SyncStatus
 				const { network, item } = yield* seed
 				const draft = yield* appendDraft(item, "first")
 
@@ -114,10 +108,9 @@ export const describeLocalOnlyContract = (subject: ConformanceStore) =>
 				expect(yield* draftProjector.execute).toEqual(["first"])
 
 				// The normal parent and child beside it still pend and chain.
-				expect([...(yield* pendingIds)].sort()).toEqual([network, item].sort())
-				expect([...(yield* chainedIds)].sort()).toEqual([network, item].sort())
+				expect(yield* pendingIds).toEqual([network, item].sort())
 
-				const stats = yield* store.localStats()
+				const stats = yield* status.syncProgress()
 				expect(stats.find((s) => s.tag === "Draft")).toMatchObject({
 					pending: 0,
 					uploaded: 0,
@@ -129,15 +122,16 @@ export const describeLocalOnlyContract = (subject: ConformanceStore) =>
 			}).pipe(Effect.provide(subject.layer(localOnlyRegistry, LOCAL_ONLY)))
 		)
 
-		it.effect.skipIf(!subject.capabilities.syncQueue)("marking synced ignores a local-only event", () =>
+		it.effect.skipIf(!subject.capabilities.syncQueue || !subject.capabilities.syncStatus)("marking synced ignores a local-only event", () =>
 			Effect.gen(function* () {
-				const store = yield* EventStore
+				const queue = yield* SyncQueue
+				const status = yield* SyncStatus
 				const { network, item } = yield* seed
 				const draft = yield* appendDraft(item, "first")
 
-				yield* store.markEventsSynced([draft, network])
+				yield* queue.recordSyncOutcome([draft, network], { _tag: "Synced" })
 				expect(yield* pendingIds).toEqual([item])
-				const stats = yield* store.localStats()
+				const stats = yield* status.syncProgress()
 				expect(stats.find((s) => s.tag === "Draft")).toMatchObject({ uploaded: 0, localOnly: 1 })
 				// Still there to fold.
 				expect(yield* draftProjector.execute).toEqual(["first"])

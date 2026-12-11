@@ -36,9 +36,8 @@ import {
 } from "effect"
 
 import { EventIdSchema } from "./EventHash.js"
-import { EventStore } from "./EventStore.js"
 import { deriveSeedKey, isUnfiltered } from "./ReplicationStream.js"
-import { Fetcher } from "./SyncPorts.js"
+import { Fetcher, SyncInbox } from "./SyncPorts.js"
 import { StreamStateStore } from "./StreamState.js"
 import { SyncServer } from "./SyncServer.js"
 
@@ -351,7 +350,7 @@ export class Replicator extends Context.Service<Replicator, ReplicatorService>()
 ) {}
 
 export const makeReplicator = Effect.gen(function* () {
-	const store = yield* EventStore
+	const inbox = yield* SyncInbox
 	const source = yield* RemoteSource
 
 	/**
@@ -382,7 +381,7 @@ export const makeReplicator = Effect.gen(function* () {
 		) as Effect.Effect<A, E | ReplicationUnavailable | ReplicationDenied, Exclude<R, Fetcher>>
 
 	const replicateOne = (streamKey: StreamKey, eventId: string) =>
-		withFetcher(streamKey, store.replicateFromRemote(eventId)).pipe(
+		withFetcher(streamKey, inbox.replicateFromRemote(eventId)).pipe(
 			Effect.catchTags({
 				ContentAddressMismatch: (e) =>
 					Effect.fail(

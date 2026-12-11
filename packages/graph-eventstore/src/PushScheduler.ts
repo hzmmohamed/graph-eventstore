@@ -48,8 +48,8 @@
  */
 import { Context, DateTime, Duration, Effect, Layer, Match, Option, Ref, Stream } from "effect"
 
-import { EventStore } from "./EventStore.js"
 import * as ReplicationStream from "./ReplicationStream.js"
+import { SyncQueue } from "./SyncPorts.js"
 
 import type { EventChain } from "./EventChain.js"
 import type { ChainBounds, PendingChainsOptions } from "./PendingChains.js"
@@ -285,9 +285,9 @@ interface Candidate {
 export const make = (
 	deviceId: string,
 	config: PushSchedulerConfig = defaultPushSchedulerConfig
-): Effect.Effect<PushSchedulerService, never, EventStore> =>
+): Effect.Effect<PushSchedulerService, never, SyncQueue> =>
 	Effect.gen(function* () {
-		const store = yield* EventStore
+		const queue = yield* SyncQueue
 		const settingsRef = yield* Ref.make(defaultPushSettings)
 		const standingRef = yield* Ref.make<ReadonlyArray<StandingScope>>([])
 		const requestedRef = yield* Ref.make<ReadonlyArray<ReplicationStreamDescriptor>>([])
@@ -298,7 +298,7 @@ export const make = (
 			// store, rather than send the wrong events first (sync is redesigned
 			// in 0.2).
 			ReplicationStream.isUnfiltered(descriptor)
-				? store.getPendingChains(deviceId, options)
+				? queue.getPendingChains(deviceId, options)
 				: Effect.die(new Error("PushScheduler: no store selects pending chains by scope"))
 
 		/**
@@ -407,5 +407,5 @@ export const make = (
 export const PushSchedulerLive = (
 	deviceId: string,
 	config: PushSchedulerConfig = defaultPushSchedulerConfig
-): Layer.Layer<PushScheduler, never, EventStore> =>
+): Layer.Layer<PushScheduler, never, SyncQueue> =>
 	Layer.effect(PushScheduler, make(deviceId, config))

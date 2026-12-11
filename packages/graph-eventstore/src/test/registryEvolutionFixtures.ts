@@ -8,6 +8,7 @@ import { DateTime, Effect, Option, Schema as S } from "effect"
 import { hashEvent, toWireEventId } from "../EventHash.js"
 import { EventRegistry } from "../EventRegistry.js"
 import { EventStore } from "../EventStore.js"
+import { SyncInbox } from "../SyncPorts.js"
 
 import type { EventId } from "../EventHash.js"
 import type { EventIdBrand, LiveEventNodeSingle } from "../GraphNode.js"
@@ -110,9 +111,10 @@ export const oldThing = stored("OldThing", { name: "legacy" }, {})
 
 export const seed = Effect.gen(function* () {
 	const store = yield* EventStore
+	const inbox = yield* SyncInbox
 	yield* Effect.forEach(
 		[network, otherNetwork, route, oldTrip, oldThing],
-		(event) => store.insertReplicatedEvent(event),
+		(event) => inbox.insertReplicatedEvent(event),
 		{ discard: true }
 	)
 	return store

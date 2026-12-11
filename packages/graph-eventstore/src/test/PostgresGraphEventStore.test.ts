@@ -32,6 +32,7 @@ import { tagLineageCondition } from "../PostgresFilterSql.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { stressRegistry } from "./fixtures.js"
 import { describePg, MainTestLayer, pgLayer, TestSqlLayer, truncate } from "./postgresFixtures.js"
+import { SyncQueue } from "../SyncPorts.js"
 import {
 	describeUnionCommutativityContract,
 	postgresCapabilities,
@@ -354,6 +355,7 @@ describePg("subscribe matches the stored payload", () => {
 	it.live("an event selected by query is delivered by subscribe", () =>
 		Effect.gen(function* () {
 			const store = yield* EventStore
+			const queue = yield* SyncQueue
 			const append = (code: string) =>
 				store.append(
 					DraftEventChain.create(casedRegistry).add({ tag: "Code", payload: { code }, backlinks: {} })
@@ -773,7 +775,12 @@ describePg("Postgres smaller defects (T08)", () => {
 			const context = yield* Layer.build(
 				PostgresStoreLayer(stressRegistry, { tableName: table, ...options })
 			)
-			return { ...Context.get(context, EventStore), ...Context.get(context, Sequenced) }
+			return {
+				...Context.get(context, EventStore),
+				...Context.get(context, Sequenced),
+				/** Provided only with `trackPending`. */
+				queue: Context.getOption(context, SyncQueue),
+			}
 		})
 
 	it.layer(TestSqlLayer)((it) => {
@@ -785,7 +792,7 @@ describePg("Postgres smaller defects (T08)", () => {
 				yield* store.append(orgChain())
 
 				yield* sql.unsafe(`ALTER TABLE "${table}_sync_status" RENAME TO "${table}_sync_status_gone"`)
-				const pending = yield* Effect.flip(store.getPendingChains("device"))
+				const pending = yield* Effect.flip(Option.getOrThrow(store.queue).getPendingChains("device"))
 				yield* sql.unsafe(`ALTER TABLE "${table}_sync_status_gone" RENAME TO "${table}_sync_status"`)
 				expect(pending._tag).toBe("PersistedStorageError")
 				expect(pending.message).toContain(`${table}_sync_status`)

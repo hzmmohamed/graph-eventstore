@@ -8,6 +8,7 @@ import { type CommutativityViolationError } from "../StoreErrors.js"
 import { EventRegistry } from "../EventRegistry.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { stored } from "./registryEvolutionFixtures.js"
+import { SyncInbox } from "../SyncPorts.js"
 
 import type { EventIdBrand } from "../GraphNode.js"
 
@@ -69,7 +70,7 @@ const commutativityRegistry = new EventRegistry()
 // --- Test Layer ---
 // Runs each test against a FRESH in-memory store — isolation replaces the
 // per-test DELETE that a shared Postgres table required.
-const commTest = (name: string, self: Effect.Effect<void, unknown, EventStore>) =>
+const commTest = (name: string, self: Effect.Effect<void, unknown, EventStore | SyncInbox>) =>
 	it.effect(name, () => self.pipe(Effect.provide(InMemoryStoreLayer(commutativityRegistry))))
 
 // --- Helper: build the standard "same network" graph ---
@@ -401,6 +402,7 @@ describe("Commutativity Enforcement", () => {
 			"rules walk through replicated parents instead of skipping",
 			Effect.gen(function* () {
 				const store = yield* EventStore
+				const inbox = yield* SyncInbox
 
 				const setup = yield* store.append(
 					DraftEventChain.create(commutativityRegistry)
@@ -421,7 +423,7 @@ describe("Commutativity Enforcement", () => {
 				const t1 = replicated("T1", setup.namedIds.net1)
 				const t2 = replicated("T2", setup.namedIds.net2)
 				const agency = stored("Agency", {}, { network: setup.namedIds.net1 as never })
-				yield* Effect.forEach([t1, t2, agency], (event) => store.insertReplicatedEvent(event), {
+				yield* Effect.forEach([t1, t2, agency], (event) => inbox.insertReplicatedEvent(event), {
 					discard: true,
 				})
 

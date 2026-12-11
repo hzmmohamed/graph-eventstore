@@ -20,6 +20,7 @@ import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { SqliteStoreLayerWith } from "../EventStoreSqlite.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { rolePathJsonPaths } from "../SqliteFilterSql.js"
+import { SyncInbox } from "../SyncPorts.js"
 
 import type { FilterExpr } from "../LineageEventFilter.js"
 
@@ -163,8 +164,9 @@ describe("SQLite filter compiler (T23)", () => {
 			}).pipe(Effect.provide(sqliteLayer()))
 			const reads = yield* Effect.gen(function* () {
 				const store = yield* EventStore
+				const inbox = yield* SyncInbox
 				for (const event of source.events)
-					yield* store.insertReplicatedEvent({
+					yield* inbox.insertReplicatedEvent({
 						id: event.id,
 						tag: event.tag,
 						payload: event.payload,

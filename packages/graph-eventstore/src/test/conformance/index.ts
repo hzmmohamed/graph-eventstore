@@ -11,6 +11,7 @@ import { Context, Effect, Layer, Option, Schema as S } from "effect"
 import { EventRegistry } from "../../EventRegistry.js"
 import { EventStore } from "../../EventStore.js"
 import { Prunable, Sequenced } from "../../StoreCapabilities.js"
+import { SyncInbox, SyncQueue, SyncStatus } from "../../SyncPorts.js"
 import { describeAdvisoryReadContract } from "./advisoryReadContract.js"
 import { describeAppendContract } from "./appendContract.js"
 import { describeBacklinkTagContract } from "./backlinkTagContract.js"
@@ -64,23 +65,37 @@ const describeCapabilities = (subject: ConformanceStore) =>
 				expect({
 					sequenced: Option.isSome(Context.getOption(context, Sequenced)),
 					prunable: Option.isSome(Context.getOption(context, Prunable)),
+					syncQueue: Option.isSome(Context.getOption(context, SyncQueue)),
+					syncInbox: Option.isSome(Context.getOption(context, SyncInbox)),
+					syncStatus: Option.isSome(Context.getOption(context, SyncStatus)),
 				}).toEqual({
 					sequenced: subject.capabilities.sequenced,
 					prunable: subject.capabilities.prunable,
+					syncQueue: subject.capabilities.syncQueue,
+					syncInbox: subject.capabilities.syncInbox,
+					syncStatus: subject.capabilities.syncStatus,
 				})
 			}).pipe(Effect.scoped)
 		)
 
-		it.effect("the core carries no capability member and no member that dies", () =>
+		it.effect("the core carries no capability or sync member and no member that dies", () =>
 			Effect.gen(function* () {
 				const store: object = yield* EventStore
 				const absent = [
 					"head",
 					"deleteEvents",
+					"replicateFromRemote",
+					"insertReplicatedEvent",
+					"getPendingLocalEvents",
+					"getPendingChains",
+					"markEventsSynced",
+					"recordSyncOutcome",
 					"recordSyncFailure",
 					"getParkedEvents",
 					"unparkEvents",
+					"localStats",
 					"scopeProgress",
+					"syncProgress",
 				].filter((member) => member in store)
 				expect(absent).toEqual([])
 			}).pipe(Effect.provide(subject.layer(capabilityRegistry)))

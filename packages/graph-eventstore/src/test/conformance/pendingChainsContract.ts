@@ -13,12 +13,14 @@ import { DraftEventChain } from "../../DraftEventChain.js"
 import { hashEvent, toWireEventId } from "../../EventHash.js"
 import { EventRegistry } from "../../EventRegistry.js"
 import { EventStore } from "../../EventStore.js"
+import { SyncInbox, SyncQueue } from "../../SyncPorts.js"
 
 import type { EventId } from "../../EventHash.js"
 import type { EventChain } from "../../EventChain.js"
 import type { EventIdBrand } from "../../GraphNode.js"
 import type { FetchEventResponse } from "../../SyncPorts.js"
 import type { ConformanceStore } from "./store.js"
+import type { Capability } from "./capabilities.js"
 
 const Named = S.Struct({ name: S.String })
 
@@ -70,8 +72,8 @@ const appendGrand = (child: string, name: string) =>
 		)
 	).pipe(Effect.map((r) => String(r.namedIds.grand)))
 
-const chains = (options?: Parameters<EventStore["Service"]["getPendingChains"]>[1]) =>
-	Effect.flatMap(EventStore, (store) => store.getPendingChains("device-1", options))
+const chains = (options?: Parameters<SyncQueue["Service"]["getPendingChains"]>[1]) =>
+	Effect.flatMap(SyncQueue, (queue) => queue.getPendingChains("device-1", options))
 
 const idsOf = (found: ReadonlyArray<EventChain>) =>
 	found.map((chain) => chain.events.map((e) => String(e.id)))
@@ -80,7 +82,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export const describePendingChainsContract = (subject: ConformanceStore) =>
 	describe.skipIf(!subject.capabilities.syncQueue)(`${subject.name}: pending chains`, () => {
-		const run = <A, E>(self: Effect.Effect<A, E, EventStore>) =>
+		const run = <A, E>(self: Effect.Effect<A, E, EventStore | Capability>) =>
 			self.pipe(Effect.provide(subject.layer(registry)))
 
 		it.effect("an empty queue has no chains", () =>
@@ -93,6 +95,7 @@ export const describePendingChainsContract = (subject: ConformanceStore) =>
 			run(
 				Effect.gen(function* () {
 					const store = yield* EventStore
+					const queue = yield* SyncQueue
 					const root = yield* appendRoot("r")
 					const child = yield* appendChild(root, "c")
 					const found = yield* chains()
@@ -122,7 +125,7 @@ export const describePendingChainsContract = (subject: ConformanceStore) =>
 					expect(again[0].chainId).not.toBe(chain.chainId)
 					// Still pending until marked: the same events chain again.
 					expect(idsOf(again)).toEqual(idsOf(found))
-					yield* store.markEventsSynced([root, child])
+					yield* queue.recordSyncOutcome([root, child], { _tag: "Synced" })
 					expect(yield* chains()).toEqual([])
 				})
 			)
@@ -160,8 +163,9 @@ export const describePendingChainsContract = (subject: ConformanceStore) =>
 			run(
 				Effect.gen(function* () {
 					const store = yield* EventStore
+					const queue = yield* SyncQueue
 					const root = yield* appendRoot("r")
-					yield* store.markEventsSynced([root])
+					yield* queue.recordSyncOutcome([root], { _tag: "Synced" })
 					const c1 = yield* appendChild(root, "c1")
 					const c2 = yield* appendChild(root, "c2")
 					const g = yield* appendGrand(c2, "g")
@@ -176,6 +180,7 @@ export const describePendingChainsContract = (subject: ConformanceStore) =>
 				run(
 					Effect.gen(function* () {
 						const store = yield* EventStore
+						const inbox = yield* SyncInbox
 						const content = { tag: "Root", payload: { name: "remote" }, occurredAt: T0, backlinks: {} }
 						const id = toWireEventId(hashEvent(content))
 						const remote: FetchEventResponse = {
@@ -183,7 +188,7 @@ export const describePendingChainsContract = (subject: ConformanceStore) =>
 							id: id as EventId,
 							persistedAt: T0,
 						}
-						yield* store.insertReplicatedEvent(remote)
+						yield* inbox.insertReplicatedEvent(remote)
 						const child = yield* appendChild(id, "local")
 						expect(idsOf(yield* chains())).toEqual([[child]])
 					})

@@ -12,10 +12,12 @@ import { hashEvent, toWireEventId } from "../../EventHash.js"
 import { EventRegistry } from "../../EventRegistry.js"
 import { EventStore, EventStoreReader } from "../../EventStore.js"
 import { EventNotFoundInRemoteError, Fetcher } from "../../SyncPorts.js"
+import { SyncInbox } from "../../SyncPorts.js"
 
 import type { EventId } from "../../EventHash.js"
 import type { FetchEventResponse } from "../../SyncPorts.js"
 import type { ConformanceStore } from "./store.js"
+import type { Capability } from "./capabilities.js"
 
 const Named = S.Struct({ name: S.String })
 
@@ -61,7 +63,7 @@ const remote = (events: ReadonlyArray<FetchEventResponse>) =>
 
 export const describeReplicationContract = (subject: ConformanceStore) =>
 	describe.skipIf(!subject.capabilities.syncInbox)(`${subject.name}: replication`, () => {
-		const run = <A, E>(self: Effect.Effect<A, E, EventStore | EventStoreReader>) =>
+		const run = <A, E>(self: Effect.Effect<A, E, EventStore | EventStoreReader | Capability>) =>
 			self.pipe(
 				Effect.provideServiceEffect(EventStoreReader, EventStore),
 				Effect.provide(subject.layer(registry))
@@ -78,8 +80,9 @@ export const describeReplicationContract = (subject: ConformanceStore) =>
 				run(
 					Effect.gen(function* () {
 						const store = yield* EventStore
+						const inbox = yield* SyncInbox
 						const tampered = { ...root, payload: { name: "tampered" } }
-						const error = yield* store.insertReplicatedEvent(tampered).pipe(Effect.flip)
+						const error = yield* inbox.insertReplicatedEvent(tampered).pipe(Effect.flip)
 						expect(error._tag).toBe("ContentAddressMismatch")
 						if (error._tag === "ContentAddressMismatch") {
 							expect(error.requested).toBe(root.id)
@@ -94,13 +97,14 @@ export const describeReplicationContract = (subject: ConformanceStore) =>
 				run(
 					Effect.gen(function* () {
 						const store = yield* EventStore
-						yield* store.insertReplicatedEvent(root)
-						const error = yield* store
+						const inbox = yield* SyncInbox
+						yield* inbox.insertReplicatedEvent(root)
+						const error = yield* (yield* SyncInbox)
 							.insertReplicatedEvent({ ...root, payload: { name: "tampered" } })
 							.pipe(Effect.flip)
 						expect(error._tag).toBe("ContentAddressMismatch")
 						// A held event re-sent intact is still a no-op.
-						yield* store.insertReplicatedEvent(root)
+						yield* inbox.insertReplicatedEvent(root)
 					})
 				)
 			)
@@ -109,8 +113,9 @@ export const describeReplicationContract = (subject: ConformanceStore) =>
 				run(
 					Effect.gen(function* () {
 						const store = yield* EventStore
+						const inbox = yield* SyncInbox
 						const unknown = remoteEvent("Unknown", { name: "u" }, {})
-						const error = yield* store.insertReplicatedEvent(unknown).pipe(Effect.flip)
+						const error = yield* inbox.insertReplicatedEvent(unknown).pipe(Effect.flip)
 						expect(error._tag).toBe("UnregisteredEventTag")
 						if (error._tag === "UnregisteredEventTag") {
 							expect(error).toMatchObject({ id: unknown.id, tag: "Unknown" })
@@ -123,7 +128,8 @@ export const describeReplicationContract = (subject: ConformanceStore) =>
 				run(
 					Effect.gen(function* () {
 						const store = yield* EventStore
-						const error = yield* store.insertReplicatedEvent(child).pipe(Effect.flip)
+						const inbox = yield* SyncInbox
+						const error = yield* inbox.insertReplicatedEvent(child).pipe(Effect.flip)
 						expect(error).toMatchObject({ _tag: "MissingCausalParent", id: root.id })
 						expect(yield* isHeld(store, child.id)).toBe(false)
 					})
@@ -137,7 +143,7 @@ export const describeReplicationContract = (subject: ConformanceStore) =>
 					Effect.gen(function* () {
 						const store = yield* EventStore
 						const { fetcher, fetched } = yield* remote([root, child, grand])
-						const first = yield* store
+						const first = yield* (yield* SyncInbox)
 							.replicateFromRemote(grand.id)
 							.pipe(Effect.provideService(Fetcher, fetcher))
 						expect(first._tag).toBe("Fetched")
@@ -152,7 +158,7 @@ export const describeReplicationContract = (subject: ConformanceStore) =>
 						expect(yield* seq(root.id)).toBeLessThan(yield* seq(child.id))
 						expect(yield* seq(child.id)).toBeLessThan(yield* seq(grand.id))
 
-						const again = yield* store
+						const again = yield* (yield* SyncInbox)
 							.replicateFromRemote(grand.id)
 							.pipe(Effect.provideService(Fetcher, fetcher))
 						expect(again._tag).toBe("AlreadyExists")
@@ -172,9 +178,10 @@ export const describeReplicationContract = (subject: ConformanceStore) =>
 				run(
 					Effect.gen(function* () {
 						const store = yield* EventStore
-						yield* store.insertReplicatedEvent(root)
+						const inbox = yield* SyncInbox
+						yield* inbox.insertReplicatedEvent(root)
 						const { fetcher, fetched } = yield* remote([root, child])
-						const result = yield* store
+						const result = yield* (yield* SyncInbox)
 							.replicateFromRemote(child.id)
 							.pipe(Effect.provideService(Fetcher, fetcher))
 						expect(result._tag).toBe("Fetched")
@@ -189,7 +196,7 @@ export const describeReplicationContract = (subject: ConformanceStore) =>
 						const store = yield* EventStore
 						const forged = { ...child, payload: { name: "forged" } }
 						const { fetcher, fetched } = yield* remote([root, forged])
-						const error = yield* store
+						const error = yield* (yield* SyncInbox)
 							.replicateFromRemote(child.id)
 							.pipe(Effect.provideService(Fetcher, fetcher), Effect.flip)
 						expect(error._tag).toBe("ContentAddressMismatch")
@@ -205,7 +212,7 @@ export const describeReplicationContract = (subject: ConformanceStore) =>
 					Effect.gen(function* () {
 						const store = yield* EventStore
 						const { fetcher } = yield* remote([])
-						const error = yield* store
+						const error = yield* (yield* SyncInbox)
 							.replicateFromRemote(root.id)
 							.pipe(Effect.provideService(Fetcher, fetcher), Effect.flip)
 						expect(error._tag).toBe("PersistedStorageError")

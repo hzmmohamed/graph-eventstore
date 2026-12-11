@@ -16,8 +16,18 @@ import { EventIdSchema } from "./EventHash.js"
 
 import type { Effect } from "effect"
 
+import type { PayloadNotCanonical } from "./EventHash.js"
+import type { EventChain } from "./EventChain.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { LineageEventFilter } from "./LineageEventFilter.js"
+import type { PendingChainsOptions } from "./PendingChains.js"
+import type {
+	ContentAddressMismatch,
+	InvalidBacklinkTag,
+	MissingCausalParent,
+	PersistedStorageError,
+	UnregisteredEventTag,
+} from "./StoreErrors.js"
 
 // ============================================================================
 // Sync errors
@@ -360,3 +370,119 @@ export interface LocalTagStats {
 	/** Authored here and kept here: a local-only tag, never sent (`LocalOnlyOptions`). */
 	readonly localOnly: number
 }
+
+// ============================================================================
+// Sync ports: the sync members of a store (T28, part 3)
+// ============================================================================
+
+/**
+ * What became of events a device sent. In 0.1 the one outcome a store records
+ * is `Synced` (the hub acknowledged them); rejection and retry are recorded
+ * by nothing yet, and come with the sync redesign (0.2).
+ */
+export type SyncOutcome = { readonly _tag: "Synced" }
+
+/** Why a store refuses an event received from a remote. */
+export type ReplicatedEventRefused =
+	| PayloadNotCanonical
+	| ContentAddressMismatch
+	| UnregisteredEventTag
+	| MissingCausalParent
+	| InvalidBacklinkTag
+
+/**
+ * The outbound queue: the events authored here that are still to be sent, as
+ * chains, and the record of what became of those sent. A store's layer
+ * provides it when the store keeps such a queue (Postgres only with
+ * `trackPending: true`).
+ */
+export class SyncQueue extends Context.Service<
+	SyncQueue,
+	{
+		/**
+		 * The pending events (authored here, not received from a remote, not
+		 * local-only, and not yet recorded `Synced`) as chains ready to send:
+		 * each chain is causally closed over its pending ancestors and lists
+		 * its events in topological order. `options` bounds the selection by a
+		 * time window and a batch budget ({@link PendingChainsOptions}).
+		 */
+		readonly getPendingChains: (
+			deviceId: string,
+			options?: PendingChainsOptions
+		) => Effect.Effect<ReadonlyArray<EventChain>, PersistedStorageError>
+
+		/**
+		 * Records the outcome of sending these events. `Synced`: they leave the
+		 * pending events. An id the store does not hold, or of a local-only
+		 * event, is ignored.
+		 */
+		readonly recordSyncOutcome: (
+			eventIds: ReadonlyArray<string>,
+			outcome: SyncOutcome
+		) => Effect.Effect<void, PersistedStorageError>
+	}
+>()("SyncQueue") {}
+
+/** The inbound side: events received from a remote, checked before they are held. */
+export class SyncInbox extends Context.Service<
+	SyncInbox,
+	{
+		/**
+		 * Holds the event `eventId` locally: `AlreadyExists` when the store
+		 * holds it, else `Fetched` after the {@link Fetcher} fetched it, its
+		 * parents first, and `insertReplicatedEvent` stored it (with that
+		 * member's checks).
+		 */
+		readonly replicateFromRemote: (
+			eventId: string
+		) => Effect.Effect<ReplicationResult, PersistedStorageError | ReplicatedEventRefused, Fetcher>
+
+		/**
+		 * Stores an event received from a remote, which is untrusted. Fails,
+		 * storing nothing, with `PayloadNotCanonical` when the event breaks the
+		 * canonical-form rules (`docs/spec/event-id.md` §6),
+		 * `ContentAddressMismatch` when its content does not hash to its id,
+		 * `UnregisteredEventTag` when the registry does not declare its tag,
+		 * `MissingCausalParent` when a parent is not held, and
+		 * `InvalidBacklinkTag` when a parent's tag is not one the registry
+		 * declares for that backlink key; these checks run before the "already
+		 * held" shortcut. The event's ancestors are derived from its parents,
+		 * never taken from the sender.
+		 */
+		readonly insertReplicatedEvent: (
+			event: FetchEventResponse
+		) => Effect.Effect<void, PersistedStorageError | ReplicatedEventRefused>
+	}
+>()("SyncInbox") {}
+
+/** What the store holds by sync state. */
+export class SyncStatus extends Context.Service<
+	SyncStatus,
+	{
+		/**
+		 * What the store holds, per event tag, by sync state
+		 * ({@link LocalTagStats}), counted without reading any payload.
+		 */
+		readonly syncProgress: () => Effect.Effect<ReadonlyArray<LocalTagStats>, PersistedStorageError>
+	}
+>()("SyncStatus") {}
+
+/** Every sync port, as one object: what a store that implements all three builds. */
+export type SyncPortsInstance = SyncQueue["Service"] & SyncInbox["Service"] & SyncStatus["Service"]
+
+/** The {@link SyncQueue} service of a store instance: its members, the same functions. */
+export const syncQueueOf = (store: SyncQueue["Service"]): SyncQueue["Service"] => ({
+	getPendingChains: store.getPendingChains,
+	recordSyncOutcome: store.recordSyncOutcome,
+})
+
+/** The {@link SyncInbox} service of a store instance. */
+export const syncInboxOf = (store: SyncInbox["Service"]): SyncInbox["Service"] => ({
+	replicateFromRemote: store.replicateFromRemote,
+	insertReplicatedEvent: store.insertReplicatedEvent,
+})
+
+/** The {@link SyncStatus} service of a store instance. */
+export const syncStatusOf = (store: SyncStatus["Service"]): SyncStatus["Service"] => ({
+	syncProgress: store.syncProgress,
+})

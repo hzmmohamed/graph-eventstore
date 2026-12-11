@@ -13,6 +13,7 @@ import { EventStore, EventStoreReader, EventStoreWriter } from "../../EventStore
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import { stored } from "../registryEvolutionFixtures.js"
 import { itLiveUnless } from "./store.js"
+import { SyncInbox } from "../../SyncPorts.js"
 
 import type { ConformanceStore } from "./store.js"
 
@@ -48,10 +49,11 @@ export const describeDeliveryContract = (subject: ConformanceStore) =>
 			it.live("a replicated insert of an event already held is not delivered again", () =>
 				Effect.gen(function* () {
 					const store = yield* EventStore
+					const inbox = yield* SyncInbox
 					const stream = yield* store.subscribe(pings, { from: "now" })
 					const held = stored("Ping", { n: 1 }, {})
-					yield* store.insertReplicatedEvent(held)
-					yield* store.insertReplicatedEvent(held) // already held: ignored
+					yield* inbox.insertReplicatedEvent(held)
+					yield* inbox.insertReplicatedEvent(held) // already held: ignored
 					yield* store.append(ping(2)) // sentinel
 					expect(ns(yield* takeN(stream, 2))).toEqual([1, 2])
 				}).pipe(Effect.scoped, Effect.provide(subject.layer(pingRegistry)))
@@ -65,6 +67,7 @@ export const describeDeliveryContract = (subject: ConformanceStore) =>
 					() =>
 						Effect.gen(function* () {
 							const store = yield* EventStore
+							const inbox = yield* SyncInbox
 							const sequenced = yield* Sequenced
 							const numbers = sequenced.head.changes
 							const seen: Array<number> = []
@@ -77,8 +80,8 @@ export const describeDeliveryContract = (subject: ConformanceStore) =>
 								Effect.timeout("3 seconds")
 							)
 							const held = stored("Ping", { n: 1 }, {})
-							yield* store.insertReplicatedEvent(held)
-							yield* store.insertReplicatedEvent(held) // already held: ignored
+							yield* inbox.insertReplicatedEvent(held)
+							yield* inbox.insertReplicatedEvent(held) // already held: ignored
 							yield* store.append(ping(2)) // sentinel
 							// The numbers the two stored events hold.
 							const assigned = Array.from(

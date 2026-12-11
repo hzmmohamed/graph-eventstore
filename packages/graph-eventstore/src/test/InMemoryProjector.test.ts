@@ -6,6 +6,7 @@ import { EventRegistry } from "../EventRegistry.js"
 import { EventStore } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { InMemoryProjector } from "../InMemoryProjector.js"
+import { SyncQueue } from "../SyncPorts.js"
 
 const registry = new EventRegistry()
 	.add("UserAccountCreated", {
@@ -106,7 +107,7 @@ describe("InMemoryProjector over the memory store", () => {
 			const afterArrival = handlerCalls
 
 			// A rewrite of Bob's metadata: must NOT refold.
-			yield* Effect.flatMap(EventStore, (s) => s.markEventsSynced([bob.namedIds.user]))
+			yield* Effect.flatMap(SyncQueue, (q) => q.recordSyncOutcome([bob.namedIds.user], { _tag: "Synced" }))
 			yield* Effect.sleep("200 millis")
 			expect(handlerCalls).toBe(afterArrival)
 		}).pipe(Effect.provide(storeLayer()))

@@ -21,6 +21,7 @@ import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { make as makeScheduler } from "../PushScheduler.js"
 import { define } from "../ReplicationStream.js"
+import { SyncQueue } from "../SyncPorts.js"
 
 import type { EventIdBrand } from "../GraphNode.js"
 
@@ -54,7 +55,7 @@ const surveyScope = define("surveyScope", (p: { survey: EventIdBrand<"SurveyStar
 /** Fresh store per test — the scheduler reads the store, so state must not leak. */
 const makeLayer = () => InMemoryStoreLayer(registry)
 
-const schedulerTest = (name: string, self: Effect.Effect<void, unknown, EventStore>) =>
+const schedulerTest = (name: string, self: Effect.Effect<void, unknown, EventStore | SyncQueue>) =>
 	it.effect(name, () => self.pipe(Effect.provide(makeLayer())))
 
 // ============================================================================

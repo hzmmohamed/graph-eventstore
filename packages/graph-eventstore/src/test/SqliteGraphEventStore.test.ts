@@ -12,6 +12,8 @@ import { make, SqliteStoreLayerWith } from "../EventStoreSqlite.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { runConformance, sqliteCapabilities } from "./conformance/index.js"
 import { stored } from "./registryEvolutionFixtures.js"
+import { SyncInbox, SyncQueue } from "../SyncPorts.js"
+import { pendingEvents } from "./pendingEvents.js"
 
 import type { SealedEventRegistry } from "../EventRegistry.js"
 import type { LocalOnlyOptions } from "../LocalOnly.js"
@@ -53,6 +55,7 @@ describe("SQLite store", () => {
 	it.effect("a lookup that failed is retried, not cached (B11)", () =>
 		Effect.gen(function* () {
 			const store = yield* EventStore
+			const inbox = yield* SyncInbox
 			const later = stored("Thing", { name: "later" }, {})
 			expect(
 				yield* store.getById(later.id).pipe(
@@ -60,7 +63,7 @@ describe("SQLite store", () => {
 					Effect.map((e) => e._tag)
 				)
 			).toBe("EventNotFoundError")
-			yield* store.insertReplicatedEvent(later)
+			yield* inbox.insertReplicatedEvent(later)
 			expect(String((yield* store.getById(later.id)).id)).toBe(String(later.id))
 		}).pipe(Effect.provide(sqliteTestLayer(registry)))
 	)
@@ -68,6 +71,7 @@ describe("SQLite store", () => {
 	it.effect("ids are bound, never spliced into SQL (B22)", () =>
 		Effect.gen(function* () {
 			const store = yield* EventStore
+			const queue = yield* SyncQueue
 			const prunable = yield* Prunable
 			const { ids } = yield* store.append(
 				DraftEventChain.create(registry).add("t", {
@@ -77,9 +81,9 @@ describe("SQLite store", () => {
 				})
 			)
 			// Spliced, this id would read `id IN ('x') OR 1=1 --')` and mark every event.
-			yield* store.markEventsSynced(["x') OR 1=1 --"])
-			expect((yield* store.getPendingLocalEvents()).map((e) => String(e.id))).toEqual(
-				ids.map(String)
+			yield* queue.recordSyncOutcome(["x') OR 1=1 --"], { _tag: "Synced" })
+			expect((yield* pendingEvents).map((e) => String(e.id)).sort()).toEqual(
+				ids.map(String).sort()
 			)
 			expect(yield* prunable.deleteEvents(["x') OR 1=1 --"])).toBe(0)
 		}).pipe(Effect.provide(sqliteTestLayer(registry)))

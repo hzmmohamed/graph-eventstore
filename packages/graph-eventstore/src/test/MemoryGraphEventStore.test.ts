@@ -15,6 +15,8 @@ import { positionRegistry } from "./conformance/positionContract.js"
 import { libraryRegistry, seedLibrary } from "./conformance/libraryRegistry.js"
 
 import { stored } from "./registryEvolutionFixtures.js"
+import { SyncInbox, SyncQueue } from "../SyncPorts.js"
+import { pendingEvents } from "./pendingEvents.js"
 
 import type { Scope } from "effect"
 
@@ -35,7 +37,7 @@ const makeMemoryLayer = () => InMemoryStoreLayer(libraryRegistry)
  * to the same event IDs — a shared store would silently dedup the second seed.
  * Provisioning a fresh store per test keeps each one hermetic.
  */
-const storeTest = (name: string, self: Effect.Effect<void, unknown, EventStore | Sequenced>) =>
+const storeTest = (name: string, self: Effect.Effect<void, unknown, EventStore | Sequenced | SyncQueue | SyncInbox>) =>
 	it.effect(name, () => self.pipe(Effect.provide(makeMemoryLayer())))
 
 // ============================================================================
@@ -187,10 +189,10 @@ describe("In-Memory Graph Event Store", () => {
 			"should track pending local events",
 			Effect.gen(function* () {
 				const store = yield* EventStore
-				const pendingBefore = yield* store.getPendingLocalEvents()
+				const pendingBefore = yield* pendingEvents
 				yield* seedLibrary
 
-				const pendingAfter = yield* store.getPendingLocalEvents()
+				const pendingAfter = yield* pendingEvents
 				expect(pendingAfter.length - pendingBefore.length).toBe(3)
 			})
 		)
@@ -199,12 +201,13 @@ describe("In-Memory Graph Event Store", () => {
 			"should mark events as synced",
 			Effect.gen(function* () {
 				const store = yield* EventStore
-				const pendingBefore = yield* store.getPendingLocalEvents()
+				const queue = yield* SyncQueue
+				const pendingBefore = yield* pendingEvents
 				const ids = yield* seedLibrary
 
-				yield* store.markEventsSynced([ids.member, ids.book])
+				yield* queue.recordSyncOutcome([ids.member, ids.book], { _tag: "Synced" })
 
-				const pendingAfter = yield* store.getPendingLocalEvents()
+				const pendingAfter = yield* pendingEvents
 				// 3 new events minus 2 synced = net +1 pending
 				expect(pendingAfter.length - pendingBefore.length).toBe(1)
 			})
@@ -214,6 +217,7 @@ describe("In-Memory Graph Event Store", () => {
 			"should insert replicated events",
 			Effect.gen(function* () {
 				const store = yield* EventStore
+				const inbox = yield* SyncInbox
 
 				// First seed to get valid IDs for backlinks
 				const ids = yield* seedLibrary
@@ -246,7 +250,7 @@ describe("In-Memory Graph Event Store", () => {
 					backlinks: replicatedBacklinks as any,
 				}
 
-				yield* store.insertReplicatedEvent(replicatedEvent)
+				yield* inbox.insertReplicatedEvent(replicatedEvent)
 
 				// Should be queryable
 				const node = yield* store.getById(replicatedEvent.id)
@@ -345,11 +349,12 @@ describe("In-Memory Graph Event Store: undecodable stored rows", () => {
 	const things = makeLineageEventFilter(thingRegistry, "Thing")
 	const seedThings = Effect.gen(function* () {
 		const store = yield* EventStore
-		yield* store.insertReplicatedEvent(bad)
-		yield* store.insertReplicatedEvent(good)
+		const inbox = yield* SyncInbox
+		yield* inbox.insertReplicatedEvent(bad)
+		yield* inbox.insertReplicatedEvent(good)
 		return store
 	})
-	const withThings = <A, E>(self: Effect.Effect<A, E, EventStore | Scope.Scope>) =>
+	const withThings = <A, E>(self: Effect.Effect<A, E, EventStore | SyncInbox | Scope.Scope>) =>
 		self.pipe(Effect.scoped, Effect.provide(InMemoryStoreLayer(thingRegistry)))
 
 	it.effect("subscribe reports a row that does not decode to a caller that asks, and skips it", () =>
