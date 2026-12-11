@@ -130,8 +130,8 @@ describePg("reads run their statement once (T05)", () => {
 				const store = yield* EventStore
 				yield* store.append(
 					DraftEventChain.create(stressRegistry)
-						.addWithRef("org", { tag: "Organization", payload: {}, backlinks: {} })
-						.addWithRef("project", (ctx) => ({
+						.add("org", { tag: "Organization", payload: {}, backlinks: {} })
+						.add("project", (ctx) => ({
 							tag: "Project",
 							payload: {},
 							backlinks: { org: ctx.refs.org },
