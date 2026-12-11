@@ -10,6 +10,7 @@ Source: `src/index.ts` · 11 exports
 
 | Name | Kind | Source |
 |---|---|---|
+| `Ai` | namespace | `src/Ai.ts` |
 | `Api` | namespace | `src/Api.ts` |
 | `CommandFailure` | type | `src/Rpc.ts` |
 | `CommandResult` | type | `src/Rpc.ts` |
