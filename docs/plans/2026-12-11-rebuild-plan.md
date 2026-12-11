@@ -740,6 +740,7 @@ flowchart LR
 - **Also (Alchemy amendment):** Add `graph-eventstore-alchemy` to the workspace layout with no dependency from any other package on it
 - **Review round 2:** Lands as two PRs: split the Postgres and SQLite store files in place; then the two workspace packages and the layout picture.
 - **Done when (0.1):** `graph-eventstore-postgres` and `graph-eventstore-sqlite` build and test as packages; the core's published entries import no SQL driver (its `package.json` keeps `@effect/sql-pg` until T45 moves the projector code in 0.3).
+- **First half done in PR82:** the two store files are split in place, moves only: `src/store-postgres/` (`Store.ts` builds the instance from `Config.ts`, `Options.ts`, `Schema.ts`, `Migrate.ts`, `Decode.ts`, `Caches.ts`, `Backlinks.ts`, `Read.ts`, `SyncTables.ts`, `Subscribe.ts`, `Append.ts`, `CaptureContext.ts`; `Layers.ts`; `FilterSql.ts`, `LiveDelivery.ts`, `SqlErrors.ts` renamed from `PostgresFilterSql.ts`, `PostgresLiveDelivery.ts`, `PostgresUtils.ts`) and `src/store-sqlite/` (the same parts, `SyncColumns.ts` for the sync ports, `Schema.ts` holding the migration steps), no file over 610 lines; `failureFields`/`failureMessage` move to `src/Failure.ts` and `DdlHash.ts` to `src/internal/`. Each concern is a factory over the store's config, called in the original order; `postgres.ts` and `sqlite.ts` export the same names (API report: source-file column only). Still open for PR84: the two workspace packages and the layout picture.
 
 #### T46. The testing package
 
