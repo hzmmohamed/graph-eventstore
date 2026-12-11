@@ -14,16 +14,16 @@
 			"max": 0.617
 		},
 		"bundle.memory.gzip_kB": {
-			"max": 16.7
+			"max": 16.8
 		},
 		"bundle.memory.with_deps_gzip_kB": {
-			"max": 21.5
+			"max": 21.6
 		},
 		"bundle.postgres.gzip_kB": {
-			"max": 30.2
+			"max": 31.1
 		},
 		"bundle.postgres.with_deps_gzip_kB": {
-			"max": 104
+			"max": 105
 		},
 		"bundle.projector.gzip_kB": {
 			"max": 54.4
@@ -32,184 +32,184 @@
 			"max": 128
 		},
 		"bundle.projector/testing.gzip_kB": {
-			"max": 55.1
+			"max": 55.2
 		},
 		"bundle.projector/testing.with_deps_gzip_kB": {
 			"max": 166
 		},
 		"bundle.root.gzip_kB": {
-			"max": 50.3
+			"max": 50.4
 		},
 		"bundle.root.with_deps_gzip_kB": {
-			"max": 56.6
+			"max": 56.8
 		},
 		"bundle.sqlite.gzip_kB": {
-			"max": 21.2
+			"max": 21.8
 		},
 		"bundle.sqlite.with_deps_gzip_kB": {
-			"max": 28.1
+			"max": 28.9
 		},
 		"memory.append.chain10.events_per_s": {
-			"min": 20000
+			"min": 20700
 		},
 		"memory.append.chain100.events_per_s": {
-			"min": 25500
+			"min": 27100
 		},
 		"memory.append.single.p50_ms": {
-			"max": 0.562
+			"max": 0.563
 		},
 		"memory.append.single.p99_ms": {
-			"max": 0.671
+			"max": 0.706
 		},
 		"memory.query.lineage.cold.n10000_ms": {
-			"max": 1.11
+			"max": 1.13
 		},
 		"memory.query.lineage.cold.n1000_ms": {
-			"max": 0.622
+			"max": 0.637
 		},
 		"memory.query.lineage.warm.n10000_ms": {
-			"max": 0.949
+			"max": 0.974
 		},
 		"memory.query.lineage.warm.n1000_ms": {
-			"max": 0.576
+			"max": 0.583
 		},
 		"memory.query.payload.cold.n10000_ms": {
-			"max": 2.08
-		},
-		"memory.query.payload.cold.n1000_ms": {
-			"max": 0.613
-		},
-		"memory.query.payload.warm.n10000_ms": {
-			"max": 1.56
-		},
-		"memory.query.payload.warm.n1000_ms": {
-			"max": 0.608
-		},
-		"memory.query.tag.cold.n10000_ms": {
-			"max": 3
-		},
-		"memory.query.tag.cold.n1000_ms": {
-			"max": 2.72
-		},
-		"memory.query.tag.warm.n10000_ms": {
 			"max": 2.22
 		},
+		"memory.query.payload.cold.n1000_ms": {
+			"max": 0.621
+		},
+		"memory.query.payload.warm.n10000_ms": {
+			"max": 1.86
+		},
+		"memory.query.payload.warm.n1000_ms": {
+			"max": 0.618
+		},
+		"memory.query.tag.cold.n10000_ms": {
+			"max": 2.3
+		},
+		"memory.query.tag.cold.n1000_ms": {
+			"max": 0.829
+		},
+		"memory.query.tag.warm.n10000_ms": {
+			"max": 1.72
+		},
 		"memory.query.tag.warm.n1000_ms": {
-			"max": 0.62
+			"max": 0.626
 		},
 		"memory.startup.n100000_ms": {
 			"max": 2480000
 		},
 		"memory.startup.n10000_ms": {
-			"max": 18600
+			"max": 18100
 		},
 		"postgres.append.chain10.events_per_s": {
-			"min": 1090
+			"min": 1080
 		},
 		"postgres.append.chain100.events_per_s": {
-			"min": 3690
+			"min": 4190
 		},
 		"postgres.append.single.p50_ms": {
-			"max": 5.92
+			"max": 6.42
 		},
 		"postgres.append.single.p99_ms": {
-			"max": 10.5
+			"max": 10.7
 		},
 		"postgres.query.lineage.cold.n10000_ms": {
-			"max": 4.58
+			"max": 8.82
 		},
 		"postgres.query.lineage.cold.n1000_ms": {
-			"max": 7.04
+			"max": 5.76
 		},
 		"postgres.query.lineage.warm.n10000_ms": {
-			"max": 2.64
+			"max": 3.06
 		},
 		"postgres.query.lineage.warm.n1000_ms": {
-			"max": 2.54
+			"max": 1.59
 		},
 		"postgres.query.payload.cold.n10000_ms": {
-			"max": 7
+			"max": 6.42
 		},
 		"postgres.query.payload.cold.n1000_ms": {
-			"max": 4.58
+			"max": 5.22
 		},
 		"postgres.query.payload.warm.n10000_ms": {
-			"max": 3.02
+			"max": 2.4
 		},
 		"postgres.query.payload.warm.n1000_ms": {
-			"max": 1.8
+			"max": 1.21
 		},
 		"postgres.query.tag.cold.n10000_ms": {
-			"max": 32.4
+			"max": 32.6
 		},
 		"postgres.query.tag.cold.n1000_ms": {
-			"max": 15.8
+			"max": 11.5
 		},
 		"postgres.query.tag.warm.n10000_ms": {
-			"max": 24.4
+			"max": 22.6
 		},
 		"postgres.query.tag.warm.n1000_ms": {
-			"max": 6.74
+			"max": 4.38
 		},
 		"postgres.startup.n100000_ms": {
-			"max": 90.4
+			"max": 57.6
 		},
 		"postgres.startup.n10000_ms": {
-			"max": 73.4
+			"max": 77.4
 		},
 		"sqlite.append.chain10.events_per_s": {
-			"min": 875
+			"min": 805
 		},
 		"sqlite.append.chain100.events_per_s": {
-			"min": 5200
+			"min": 5100
 		},
 		"sqlite.append.single.p50_ms": {
-			"max": 5.54
+			"max": 5.38
 		},
 		"sqlite.append.single.p99_ms": {
-			"max": 18.7
+			"max": 21.4
 		},
 		"sqlite.query.lineage.cold.n10000_ms": {
-			"max": 7.76
+			"max": 7.02
 		},
 		"sqlite.query.lineage.cold.n1000_ms": {
-			"max": 1.36
+			"max": 1.16
 		},
 		"sqlite.query.lineage.warm.n10000_ms": {
-			"max": 7.22
+			"max": 5.66
 		},
 		"sqlite.query.lineage.warm.n1000_ms": {
-			"max": 0.892
+			"max": 0.848
 		},
 		"sqlite.query.payload.cold.n10000_ms": {
-			"max": 1.89
+			"max": 1.54
 		},
 		"sqlite.query.payload.cold.n1000_ms": {
-			"max": 0.768
+			"max": 0.745
 		},
 		"sqlite.query.payload.warm.n10000_ms": {
-			"max": 1.3
+			"max": 1.15
 		},
 		"sqlite.query.payload.warm.n1000_ms": {
-			"max": 0.629
+			"max": 0.606
 		},
 		"sqlite.query.tag.cold.n10000_ms": {
-			"max": 18.4
+			"max": 17.3
 		},
 		"sqlite.query.tag.cold.n1000_ms": {
-			"max": 2.46
+			"max": 2.36
 		},
 		"sqlite.query.tag.warm.n10000_ms": {
-			"max": 18.3
+			"max": 16.9
 		},
 		"sqlite.query.tag.warm.n1000_ms": {
-			"max": 2.3
+			"max": 2.06
 		},
 		"sqlite.startup.n100000_ms": {
-			"max": 70.6
+			"max": 70.2
 		},
 		"sqlite.startup.n10000_ms": {
-			"max": 8.98
+			"max": 8.36
 		}
 	}
 }

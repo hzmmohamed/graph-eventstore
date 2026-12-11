@@ -15,12 +15,12 @@ node bench/runtime/compare.ts run.json --baseline bench/runtime/results.json   #
 node bench/runtime/record.ts run.json [--set-budgets]        # make run.json the checked-in record
 ```
 
-`pnpm bench` at the root runs `run.ts`. Without `GES_PG_URL` the Postgres store is left out. The nightly CI job
+`pnpm bench:runtime` at the root runs `run.ts`. Without `GES_PG_URL` the Postgres store is left out. The nightly CI job
 (`.github/workflows/bench.yml`, non-blocking) runs it against the workflow's Postgres service and compares.
 
 ## Machine
 
-Recorded 2026-12-11 04:47 UTC at commit `7bbdba6`.
+Recorded 2026-12-11 04:49 UTC at commit `57604d5`.
 
 - cpu: 12th Gen Intel(R) Core(TM) i7-12700H (20 threads)
 - memory: 31 GiB
@@ -64,60 +64,60 @@ numbers are compared with the same budgets but are only reported.
 
 | §4 first budget | Limit | Measured |  |
 |---|---:|---:|---:|
-| Postgres append, one event, p50 | ≤ 2 | 2.96 | **not met** |
-| Postgres append, one event, p99 | ≤ 10 | 5.26 | met |
-| SQLite append, one event, p50 | ≤ 0.5 | 2.77 | **not met** |
-| SQLite append, one event, p99 | ≤ 3 | 9.33 | **not met** |
-| Postgres append throughput, chains of 100 (events/s) | ≥ 5000 | 7380 | met |
-| Postgres query cold at 1,000 (lineage, `OpenLoans`-shaped) | ≤ 50 | 3.52 | met |
-| Memory start-up at 10,000 | ≤ 1000 | 9280 | **not met** |
-| SQLite start-up at 10,000 | ≤ 1000 | 4.49 | met |
-| Core bundle, gzipped (kB) | ≤ 60 | 41.9 | met |
+| Postgres append, one event, p50 | ≤ 2 | 3.21 | **not met** |
+| Postgres append, one event, p99 | ≤ 10 | 5.35 | met |
+| SQLite append, one event, p50 | ≤ 0.5 | 2.69 | **not met** |
+| SQLite append, one event, p99 | ≤ 3 | 10.7 | **not met** |
+| Postgres append throughput, chains of 100 (events/s) | ≥ 5000 | 8370 | met |
+| Postgres query cold at 1,000 (lineage, `OpenLoans`-shaped) | ≤ 50 | 2.88 | met |
+| Memory start-up at 10,000 | ≤ 1000 | 9070 | **not met** |
+| SQLite start-up at 10,000 | ≤ 1000 | 4.18 | met |
+| Core bundle, gzipped (kB) | ≤ 60 | 42 | met |
 
 ## Append
 
 |  | memory | sqlite | postgres |
 |---|---:|---:|---:|
-| One event, p50 (ms) | 0.0618 <sub>(≤ 0.562)</sub> | 2.77 <sub>(≤ 5.54)</sub> | 2.96 <sub>(≤ 5.92)</sub> |
-| One event, p99 (ms) | 0.171 <sub>(≤ 0.671)</sub> | 9.33 <sub>(≤ 18.7)</sub> | 5.26 <sub>(≤ 10.5)</sub> |
-| Chains of 10 (events/s) | 40000 <sub>(≥ 20000)</sub> | 1750 <sub>(≥ 875)</sub> | 2180 <sub>(≥ 1090)</sub> |
-| Chains of 100 (events/s) | 50900 <sub>(≥ 25500)</sub> | 10400 <sub>(≥ 5200)</sub> | 7380 <sub>(≥ 3690)</sub> |
+| One event, p50 (ms) | 0.0626 <sub>(≤ 0.563)</sub> | 2.69 <sub>(≤ 5.38)</sub> | 3.21 <sub>(≤ 6.42)</sub> |
+| One event, p99 (ms) | 0.206 <sub>(≤ 0.706)</sub> | 10.7 <sub>(≤ 21.4)</sub> | 5.35 <sub>(≤ 10.7)</sub> |
+| Chains of 10 (events/s) | 41400 <sub>(≥ 20700)</sub> | 1610 <sub>(≥ 805)</sub> | 2150 <sub>(≥ 1080)</sub> |
+| Chains of 100 (events/s) | 54200 <sub>(≥ 27100)</sub> | 10200 <sub>(≥ 5100)</sub> | 8370 <sub>(≥ 4190)</sub> |
 
 ## Query (ms)
 
 |  | memory | sqlite | postgres |
 |---|---:|---:|---:|
-| tag, cold, 1,000 events | 1.36 <sub>(≤ 2.72)</sub> | 1.23 <sub>(≤ 2.46)</sub> | 7.91 <sub>(≤ 15.8)</sub> |
-| tag, warm, 1,000 events | 0.12 <sub>(≤ 0.62)</sub> | 1.15 <sub>(≤ 2.3)</sub> | 3.37 <sub>(≤ 6.74)</sub> |
-| lineage, cold, 1,000 events | 0.122 <sub>(≤ 0.622)</sub> | 0.681 <sub>(≤ 1.36)</sub> | 3.52 <sub>(≤ 7.04)</sub> |
-| lineage, warm, 1,000 events | 0.0761 <sub>(≤ 0.576)</sub> | 0.392 <sub>(≤ 0.892)</sub> | 1.27 <sub>(≤ 2.54)</sub> |
-| payload, cold, 1,000 events | 0.113 <sub>(≤ 0.613)</sub> | 0.268 <sub>(≤ 0.768)</sub> | 2.29 <sub>(≤ 4.58)</sub> |
-| payload, warm, 1,000 events | 0.108 <sub>(≤ 0.608)</sub> | 0.129 <sub>(≤ 0.629)</sub> | 0.901 <sub>(≤ 1.8)</sub> |
-| tag, cold, 10,000 events | 1.5 <sub>(≤ 3)</sub> | 9.2 <sub>(≤ 18.4)</sub> | 16.2 <sub>(≤ 32.4)</sub> |
-| tag, warm, 10,000 events | 1.11 <sub>(≤ 2.22)</sub> | 9.16 <sub>(≤ 18.3)</sub> | 12.2 <sub>(≤ 24.4)</sub> |
-| lineage, cold, 10,000 events | 0.554 <sub>(≤ 1.11)</sub> | 3.88 <sub>(≤ 7.76)</sub> | 2.29 <sub>(≤ 4.58)</sub> |
-| lineage, warm, 10,000 events | 0.449 <sub>(≤ 0.949)</sub> | 3.61 <sub>(≤ 7.22)</sub> | 1.32 <sub>(≤ 2.64)</sub> |
-| payload, cold, 10,000 events | 1.04 <sub>(≤ 2.08)</sub> | 0.944 <sub>(≤ 1.89)</sub> | 3.5 <sub>(≤ 7)</sub> |
-| payload, warm, 10,000 events | 0.78 <sub>(≤ 1.56)</sub> | 0.649 <sub>(≤ 1.3)</sub> | 1.51 <sub>(≤ 3.02)</sub> |
+| tag, cold, 1,000 events | 0.329 <sub>(≤ 0.829)</sub> | 1.18 <sub>(≤ 2.36)</sub> | 5.73 <sub>(≤ 11.5)</sub> |
+| tag, warm, 1,000 events | 0.126 <sub>(≤ 0.626)</sub> | 1.03 <sub>(≤ 2.06)</sub> | 2.19 <sub>(≤ 4.38)</sub> |
+| lineage, cold, 1,000 events | 0.137 <sub>(≤ 0.637)</sub> | 0.582 <sub>(≤ 1.16)</sub> | 2.88 <sub>(≤ 5.76)</sub> |
+| lineage, warm, 1,000 events | 0.0826 <sub>(≤ 0.583)</sub> | 0.348 <sub>(≤ 0.848)</sub> | 0.796 <sub>(≤ 1.59)</sub> |
+| payload, cold, 1,000 events | 0.121 <sub>(≤ 0.621)</sub> | 0.245 <sub>(≤ 0.745)</sub> | 2.61 <sub>(≤ 5.22)</sub> |
+| payload, warm, 1,000 events | 0.118 <sub>(≤ 0.618)</sub> | 0.106 <sub>(≤ 0.606)</sub> | 0.603 <sub>(≤ 1.21)</sub> |
+| tag, cold, 10,000 events | 1.15 <sub>(≤ 2.3)</sub> | 8.65 <sub>(≤ 17.3)</sub> | 16.3 <sub>(≤ 32.6)</sub> |
+| tag, warm, 10,000 events | 0.859 <sub>(≤ 1.72)</sub> | 8.43 <sub>(≤ 16.9)</sub> | 11.3 <sub>(≤ 22.6)</sub> |
+| lineage, cold, 10,000 events | 0.566 <sub>(≤ 1.13)</sub> | 3.51 <sub>(≤ 7.02)</sub> | 4.41 <sub>(≤ 8.82)</sub> |
+| lineage, warm, 10,000 events | 0.474 <sub>(≤ 0.974)</sub> | 2.83 <sub>(≤ 5.66)</sub> | 1.53 <sub>(≤ 3.06)</sub> |
+| payload, cold, 10,000 events | 1.11 <sub>(≤ 2.22)</sub> | 0.772 <sub>(≤ 1.54)</sub> | 3.21 <sub>(≤ 6.42)</sub> |
+| payload, warm, 10,000 events | 0.931 <sub>(≤ 1.86)</sub> | 0.575 <sub>(≤ 1.15)</sub> | 1.2 <sub>(≤ 2.4)</sub> |
 
 ## Start-up (ms)
 
 |  | memory | sqlite | postgres |
 |---|---:|---:|---:|
-| 10,000 events | 9280 <sub>(≤ 18600)</sub> | 4.49 <sub>(≤ 8.98)</sub> | 36.7 <sub>(≤ 73.4)</sub> |
-| 100,000 events | 1240000 ¹ <sub>(≤ 2480000)</sub> | 35.3 <sub>(≤ 70.6)</sub> | 45.2 <sub>(≤ 90.4)</sub> |
+| 10,000 events | 9070 <sub>(≤ 18100)</sub> | 4.18 <sub>(≤ 8.36)</sub> | 38.7 <sub>(≤ 77.4)</sub> |
+| 100,000 events | 1240000 ¹ <sub>(≤ 2480000)</sub> | 35.1 <sub>(≤ 70.2)</sub> | 28.8 <sub>(≤ 57.6)</sub> |
 
 ## Bundle size, gzipped (kB)
 
 | Entry | own | with deps |
 |---|---:|---:|
-| `graph-eventstore` | 41.9 <sub>(≤ 50.3)</sub> | 47.2 <sub>(≤ 56.6)</sub> |
-| `graph-eventstore/sqlite` | 17.7 <sub>(≤ 21.2)</sub> | 23.4 <sub>(≤ 28.1)</sub> |
-| `graph-eventstore/memory` | 13.9 <sub>(≤ 16.7)</sub> | 17.9 <sub>(≤ 21.5)</sub> |
-| `graph-eventstore/postgres` | 25.2 <sub>(≤ 30.2)</sub> | 86.6 <sub>(≤ 104)</sub> |
+| `graph-eventstore` | 42 <sub>(≤ 50.4)</sub> | 47.3 <sub>(≤ 56.8)</sub> |
+| `graph-eventstore/sqlite` | 18.2 <sub>(≤ 21.8)</sub> | 24.1 <sub>(≤ 28.9)</sub> |
+| `graph-eventstore/memory` | 14 <sub>(≤ 16.8)</sub> | 18 <sub>(≤ 21.6)</sub> |
+| `graph-eventstore/postgres` | 25.9 <sub>(≤ 31.1)</sub> | 87.2 <sub>(≤ 105)</sub> |
 | `graph-eventstore/display-alias` | 0.514 <sub>(≤ 0.617)</sub> | 0.514 <sub>(≤ 0.617)</sub> |
 | `graph-eventstore/projector` | 45.3 <sub>(≤ 54.4)</sub> | 107 <sub>(≤ 128)</sub> |
-| `graph-eventstore/projector/testing` | 45.9 <sub>(≤ 55.1)</sub> | 138 <sub>(≤ 166)</sub> |
+| `graph-eventstore/projector/testing` | 46 <sub>(≤ 55.2)</sub> | 138 <sub>(≤ 166)</sub> |
 
 ## Notes
 
