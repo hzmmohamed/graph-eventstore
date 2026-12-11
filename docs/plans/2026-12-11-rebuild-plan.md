@@ -573,6 +573,7 @@ flowchart LR
 #### ER01. The error catalogue, generated, with wire mappings
 
 - **Milestone** 0.1 · **size** S · **depends on** T49; DR-14 · **detail** [`architecture/operations.md`](../architecture/operations.md) §3
+- **Done in PR21:** `src/ErrorCatalogue.ts` declares `ErrorCatalogue`, one entry per error tag (layer, `kind` expected/defect, `retryable`, `public`, `legacy` for sync, replicator, lease and projector errors that leave the published entries in T43, `http`, `mcp` as `tool-error`/`internal-error`, `sync` verdict, meaning). `scripts/error-catalogue.ts` (`pnpm error-catalogue`, `pnpm error-catalogue:check`, run by CI's `check` job after `api-report:check`) writes `api/errors.md` and fails when an exported error class in the API reports' error-catalogue sections has no entry, or an entry names none. 44 tags today; the `query` and `surface` layers are empty until their errors exist (`ConflictRetryExhausted`, `QueryBoundExceeded`, `Forbidden`, `NotFound` come with the todos that add them).
 
 #### U01. `Api`: an exposed subset of commands and queries, an RPC group and a typed client
 
