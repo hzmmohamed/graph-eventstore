@@ -1,4 +1,4 @@
-import { SqlClient } from "effect/sql"
+import { SqlClient, Statement } from "effect/sql"
 import { expect, it } from "@effect/vitest"
 import { Context, DateTime, Effect, Exit, Result, Layer, Stream } from "effect"
 
@@ -99,6 +99,55 @@ describePg("PostgresGraphEventStore Integration Tests", () => {
 				const stream = yield* store.queryStream([filter])
 				const results = yield* stream.pipe(Stream.runCollect)
 				expect(results.length).toBe(1)
+			})
+		)
+	)
+})
+
+/**
+ * Counts the statements run under it: the transformer sees every execution
+ * (`execute`, `raw`, `stream`), so a statement run twice is counted twice.
+ */
+const countingStatements = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+	Effect.gen(function* () {
+		const executed: Array<string> = []
+		const result = yield* effect.pipe(
+			Effect.provideService(Statement.CurrentTransformer, (statement) =>
+				Effect.sync(() => {
+					executed.push(statement.compile()[0])
+					return statement
+				})
+			)
+		)
+		return { result, executed }
+	})
+
+describePg("reads run their statement once (T05)", () => {
+	it.layer(MainTestLayer)((it) =>
+		it.effect("queryStream and queryCount execute one statement each", () =>
+			Effect.gen(function* () {
+				yield* truncate
+				const store = yield* EventStore
+				yield* store.append(
+					DraftEventChain.create(stressRegistry)
+						.add("org", { tag: "Organization", payload: {}, backlinks: {} })
+						.add("project", (ctx) => ({
+							tag: "Project",
+							payload: {},
+							backlinks: { org: ctx.refs.org },
+						}))
+				)
+				const filter = makeLineageEventFilter(stressRegistry, "Project", { tracesTo: {} })
+
+				const streamed = yield* countingStatements(
+					Effect.flatMap(store.queryStream([filter]), Stream.runCollect)
+				)
+				expect(streamed.result.length).toBe(1)
+				expect(streamed.executed).toHaveLength(1)
+
+				const counted = yield* countingStatements(store.queryCount([filter]))
+				expect(counted.result).toBe(1)
+				expect(counted.executed).toHaveLength(1)
 			})
 		)
 	)

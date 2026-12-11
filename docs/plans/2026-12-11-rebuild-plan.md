@@ -389,6 +389,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** S · **depends on** RD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Also (Effect 4.2.1 note):** When measuring the read path, try `PgClient.queryTextValues` (4.1.6) for `queryEncodedStream` and the feed, which decode rows only to encode them again. Adopt only with a benchmark
+- **Done in PR12:** `queryCount` and `queryStream` log `query.compile()`'s text instead of evaluating `query.raw`, and `queryStream`'s predicate details are logged once per query, not in a per-row `Stream.tap`; a test counts executions through `Statement.CurrentTransformer` (one per call). `PgClient.queryTextValues` was not tried (no benchmark in this PR); the per-node `Effect.runSync` in `buildLiveEventNode` (metric and debug log) stays.
 
 #### T06. Postgres: every owned object named per table; payload indexes an option
 
