@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import * as DomainLint from "../DomainLint.js"
 import * as DomainMap from "../DomainMap.js"
 import { EventRegistry } from "../EventRegistry.js"
-import { libraryRegistry } from "./conformance/libraryRegistry.js"
+import { libraryRegistry } from "./libraryFixture.js"
 
 const library = DomainMap.domainMap(libraryRegistry)
 const libraryBaseline = DomainLint.baselineOf(library)

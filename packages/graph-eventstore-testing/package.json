@@ -1,0 +1,50 @@
+{
+	"name": "graph-eventstore-testing",
+	"private": true,
+	"version": "0.1.0",
+	"type": "module",
+	"description": "Test kit for graph-eventstore: the store conformance suite as a function of a store layer, the differential test against the memory store, the library fixture, and the laws (histories, orders, the command explorer, rules, replicas, store laws).",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/hzmmohamed/graph-eventstore.git",
+		"directory": "packages/graph-eventstore-testing"
+	},
+	"bugs": "https://github.com/hzmmohamed/graph-eventstore/issues",
+	"files": [
+		"src",
+		"README.md",
+		"LICENSE"
+	],
+	"peerDependencies": {
+		"@effect/vitest": "4.2.1",
+		"effect": "^4.0.0",
+		"vitest": "^5.0.5"
+	},
+	"dependencies": {
+		"fast-check": "^4.3.0",
+		"graph-eventstore": "workspace:*"
+	},
+	"devDependencies": {
+		"@effect/language-service": "0.87.5",
+		"@effect/vitest": "4.2.1",
+		"@types/node": "^24.0.0",
+		"effect": "4.2.1",
+		"typescript": "^5.9.3",
+		"vitest": "^5.0.5"
+	},
+	"scripts": {
+		"clean": "rm -rf node_modules",
+		"lint": "oxlint .",
+		"lint:fix": "oxlint --fix .",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"typecheck": "tsgo --noEmit --checkers 2 --declaration false --declarationMap false"
+	},
+	"sideEffects": false,
+	"exports": {
+		".": "./src/index.ts",
+		"./laws": "./src/laws/index.ts",
+		"./package.json": "./package.json"
+	}
+}

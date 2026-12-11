@@ -7,7 +7,7 @@ import { Effect, Match, Schema as S } from "effect"
 
 import * as Queries from "../Queries.js"
 import { queryKit } from "../Query.js"
-import { libraryRegistry } from "./conformance/libraryRegistry.js"
+import { libraryRegistry } from "./libraryFixture.js"
 
 import type { EventStoreReader } from "../EventStore.js"
 import type { PersistedStorageError } from "../StoreErrors.js"

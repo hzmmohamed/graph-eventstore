@@ -5,7 +5,7 @@ import { EventStoreReader } from "../EventStore.js"
 import { PersistedStorageError } from "../StoreErrors.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { eventIdSchema, liveEventNodeSchema } from "../StoreSchemas.js"
-import { libraryRegistry, seedLibrary } from "./conformance/libraryRegistry.js"
+import { libraryRegistry, seedLibrary } from "./libraryFixture.js"
 
 const memory = InMemoryStoreLayer(libraryRegistry)
 

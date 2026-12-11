@@ -8,7 +8,7 @@ import { Schema as S } from "effect"
 
 import { queryKit } from "../Query.js"
 import * as QueryRegistry from "../QueryRegistry.js"
-import { libraryRegistry } from "./conformance/libraryRegistry.js"
+import { libraryRegistry } from "./libraryFixture.js"
 import { stressRegistry } from "./fixtures.js"
 
 import type { EventIdBrand } from "../GraphNode.js"

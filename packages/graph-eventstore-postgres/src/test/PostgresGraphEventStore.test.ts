@@ -31,15 +31,16 @@ import { describePg, MainTestLayer, pgLayer, TestSqlLayer, truncate } from "./po
 import { SyncQueue } from "../../../graph-eventstore/src/SyncPorts.js"
 import {
 	describeUnionCommutativityContract,
-	postgresCapabilities,
+	everyCapability,
 	runConformance,
-} from "../../../graph-eventstore/src/test/conformance/index.js"
+	runDifferential,
+} from "graph-eventstore-testing"
 
 import type {
 	ConformanceLayerFactory,
 	ConformanceStore,
 	ConformanceViewsFactory,
-} from "../../../graph-eventstore/src/test/conformance/index.js"
+} from "graph-eventstore-testing"
 import { withAncestors } from "../../../graph-eventstore/src/Ancestors.js"
 
 
@@ -381,7 +382,7 @@ describePg("Postgres store contracts", () => {
 	runConformance(
 		"Postgres store",
 		postgresTestLayer("conformance_events"),
-		postgresCapabilities,
+		everyCapability,
 		// Postgres's divergences from the contract (`docs/architecture/module-analysis.md` §2): none.
 		[],
 		postgresViews("conformance_view_events")
@@ -393,10 +394,14 @@ describePg("Postgres store contracts", () => {
 	const oneConnection: ConformanceStore = {
 		name: "Postgres store, one pooled connection",
 		layer: postgresTestLayer("union_commutativity_events", pgLayer({ maxConnections: 1 })),
-		capabilities: postgresCapabilities,
+		capabilities: everyCapability,
 		knownBugs: [],
 	}
 	describeUnionCommutativityContract(oneConnection)
+
+	// Random histories here and on the memory store: the same events, parents first. Each history builds
+	// a store, so fewer than the default.
+	runDifferential("Postgres store", postgresTestLayer("differential_events"), { runs: 25 })
 })
 
 // Chained lineage filters §5 step 4: the lineage index is GIN on the (tag,

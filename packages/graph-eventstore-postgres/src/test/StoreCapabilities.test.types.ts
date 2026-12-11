@@ -14,7 +14,7 @@ import { Prunable, Sequenced } from "../../../graph-eventstore/src/StoreCapabili
 import { SyncInbox, SyncQueue, SyncStatus } from "../../../graph-eventstore/src/SyncPorts.js"
 
 import type { PgClient } from "@effect/sql-pg"
-import type { CapabilitiesOf, Capability } from "../../../graph-eventstore/src/test/conformance/capabilities.js"
+import type { CapabilitiesOf, Capability } from "graph-eventstore-testing"
 
 const registry = new EventRegistry().add("Thing", {
 	domain: "Test",

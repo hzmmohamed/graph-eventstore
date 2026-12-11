@@ -12,7 +12,7 @@ import { StoredPayloadUndecodable } from "../../../graph-eventstore/src/StoreErr
 import { make } from "../Store.js"
 import { SqliteStoreLayerWith } from "../Layers.js"
 import { makeLineageEventFilter } from "../../../graph-eventstore/src/LineageEventFilter.js"
-import { runConformance, sqliteCapabilities } from "../../../graph-eventstore/src/test/conformance/index.js"
+import { everyCapability, runConformance, runDifferential } from "graph-eventstore-testing"
 import { stored } from "../../../graph-eventstore/src/test/registryEvolutionFixtures.js"
 import { SyncInbox, SyncQueue } from "../../../graph-eventstore/src/SyncPorts.js"
 import { pendingEvents } from "../../../graph-eventstore/src/test/pendingEvents.js"
@@ -206,8 +206,12 @@ describe("SQLite store", () => {
 runConformance(
 	"SQLite store",
 	sqliteTestLayer,
-	sqliteCapabilities,
+	everyCapability,
 	// SQLite's divergences from the contract (`docs/architecture/module-analysis.md` §2): none.
 	[],
 	sqliteViews
 )
+
+describe("SQLite store: differential", () => {
+	runDifferential("SQLite store", (registry) => sqliteTestLayer(registry))
+})

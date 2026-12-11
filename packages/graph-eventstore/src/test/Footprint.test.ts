@@ -10,7 +10,7 @@ import * as Requirement from "../Requirement.js"
 import { EventStore } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
-import { libraryRegistry, seedLibrary } from "./conformance/libraryRegistry.js"
+import { libraryRegistry, seedLibrary } from "./libraryFixture.js"
 
 import type { EventIdBrand } from "../GraphNode.js"
 
