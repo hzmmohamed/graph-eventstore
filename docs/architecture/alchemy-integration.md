@@ -787,7 +787,7 @@ Same format as `docs/plans/2026-12-10-rebuild-todos.md`; its "For every todo" bl
   the three Layers per port (values, `Config`, resources); the lint that forbids Alchemy imports outside the
   Alchemy package.
 - **Out of scope:** any API.
-- **Depends on:** nothing; needs the owner.
+- **Depends on:** nothing; the owner's acceptance is DR-09.
 - **Done when:** the note is merged and T39, T44 and T47 link to it.
 - **Size:** S. **Risk:** low.
 

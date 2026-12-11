@@ -18,6 +18,10 @@ block below.
 
 ## For every todo
 
+> **Superseded** (review round 2, R2A-29, R2C-23): the plan's "For every todo" block is the one threads follow. Two
+> facts below are stale: the Postgres requirement ends with **T02**, not T01, and the suite is now 56 files and 661
+> tests; and "keep the four stores in step" is three stores in 0.1 (the key-value store leaves the build, KV00).
+
 - **Repository:** `/home/hfahmi/work/oss/graph-eventstore`, a pnpm workspace. The library is
   `packages/graph-eventstore` (source in `src/`, tests in `src/test/`); its sibling is
   `packages/json-logic-effect`. Effect 4 (`effect` and `@effect/sql-pg` 4.2.1 since 2026-12-10; what changed from
@@ -567,9 +571,12 @@ the same four store files: run one todo of each at a time and rebase. T17 is ind
 
 - **Goal:** no member that dies. A store's layer type says what it can do.
 - **Read first:** analysis 3.5 and the capability table in section 6.
-- **Files:** GESC splits into `EventStore.ts` (members `registry`, `append`, `getById`, `queryStream`,
-  `queryEncodedStream`, `queryCount`, `subscribe`, `captureContext`), `StoreErrors.ts`, `StoreCapabilities.ts`
-  (`Sequenced`, `Frontier`, `Prunable`); `SyncPorts.ts` gains `SyncQueue`, `SyncInbox`, `SyncStatus`; the four
+> Review round 2 (R2A-18): the plan's T28 entry wins. The members take the 16-member shape (`query`, `count`,
+> `head`), the capabilities are `Sequenced` (with `head`) and `Prunable`, and there is **no `Frontier`
+> capability**; sync members are moved, not redesigned, in 0.1 (DR-15); the key-value store is out of 0.1 (KV00).
+
+- **Files:** GESC splits into `EventStore.ts` (members `registry`, `append`, `getById`, `query`, `count`,
+  `subscribe`, `captureContext`), `StoreErrors.ts`, `StoreCapabilities.ts` (`Sequenced`, `Prunable`); `SyncPorts.ts` gains `SyncQueue`, `SyncInbox`, `SyncStatus`; the four
   stores (each layer provides the services it implements); every caller: `SyncServer.ts`, `SyncClient.ts`,
   `PushScheduler.ts`, `Replicator.ts`, `projector/Feed.ts`, `Runtime.ts`, `CatchUp.ts`, `Drain.ts`,
   `RelationalProjector.ts`, `InMemoryProjector.ts`; conformance suite (capabilities come from the layer type).
@@ -581,8 +588,8 @@ the same four store files: run one todo of each at a time and rebase. T17 is ind
   files `GraphEventStoreClient*.ts` → `EventStore{Postgres,Sqlite,KV,Memory}.ts`.
 - **Depends on:** T19, T20, T27.
 - **Done when:** `grep -n "Effect.die" src/EventStore*.ts` finds no "not supported" or "implemented only by";
-  a type test asserts that requiring `Frontier` from the memory layer does not compile; the conformance suite
-  derives its skips from the layer type.
+  a type test asserts that requiring a capability the memory layer does not provide (`Prunable`) does not
+  compile; the conformance suite derives its skips from the layer type.
 - **Size:** L. **Risk:** high (every consumer's imports change; keep the old `EventStore` name for the core
   service).
 
@@ -1134,23 +1141,33 @@ needs the owner's agreement (network).
 - **Done when:** the conformance suite passes on the shim with no skip beyond the capability types.
 - **Size:** L. **Risk:** medium.
 
-### C07. The unit router and outbox (reworded; later, under P11 and P16)
+### C07. The unit router and outbox (split into C07a and C07b in review round 2; later, under P11 and P16)
 
-> Reworded in review round 1 (A-01): routing comes from the placement map (P11), not from a home declaration in
-> the registry; copies follow contract rule 1′ (stubs), not "copy the closure in after `MissingCausalParent` and
-> retry". Split into router and outbox when started (C-19). The body below is the original, kept for its parts that
-> still apply (the outbox, the object-stub `Fetcher`).
+> Rewritten in review round 2 (R2A-22, R2A-30) to the plan's wording; the original body (a home declaration in
+> the registry, copy-on-`MissingCausalParent`) described the rejected design and is in git history.
 
-- **Goal:** commands reach the right object; ancestors from other scopes are copied in.
-- **Files:** `packages/graph-eventstore-do/src/Router.ts` (home scope from the registry declaration and a
-  command's input ids), `ScopeObject.ts` (runs `CommandBuilder.execute`; exposes reads), `Fetcher` over object
-  stubs that returns a whole closure in one call, `Outbox.ts` (rows written in the commit; delivered after it to
-  other scopes or a Queue; retried from an alarm).
-- **Depends on:** C06, P11, P16a (was C01, withdrawn).
-- **Done when:** a two-scope example (a library and a member registry) runs a command whose parent lives in the
-  other scope: the first attempt fails with `MissingCausalParent`, the router copies the closure in, the retry
-  succeeds, and the copied events re-hash to their ids.
-- **Size:** XL. **Risk:** high.
+**C07a. The unit router.**
+
+- **Goal:** a command reaches the unit that owns its conflict keys.
+- **Files:** `packages/graph-eventstore-do/src/Router.ts` (the owning unit from the placement map, P11, and a
+  command's footprint, P03), `UnitObject.ts` (runs the command pipeline; exposes reads).
+- **In scope:** copies follow contract rule 1′: a unit holds stubs and known ids past horizons and fails reads of
+  their bodies with `BeyondHorizon`, which the router answers by fetching from the owning unit.
+- **Depends on:** C06, P11, P16a.
+- **Done when:** a two-unit example runs a command whose keys live on the other unit, routed there on the first
+  attempt; a read past a horizon is answered by fetching, never "not found".
+- **Size:** L. **Risk:** high.
+
+**C07b. The unit outbox.**
+
+- **Goal:** events committed on one unit reach the units and read models that follow them.
+- **Files:** `Outbox.ts` (rows written in the commit; delivered after it through a `FeedTransport`).
+- **In scope:** the Queue binding is `Cloudflare.Queues.QueueSink`; retries are an `Alchemy.Callbacks` job, not a
+  hand-set alarm; an object-stub `Fetcher` that returns a closure in one call.
+- **Depends on:** C07a, P08.
+- **Done when:** a crash after commit and before delivery delivers exactly once after restart; every delivered
+  event re-hashes to its id.
+- **Size:** L. **Risk:** high.
 
 ### C08. WebSocket subscription bridge
 

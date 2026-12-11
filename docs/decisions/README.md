@@ -87,6 +87,7 @@ confirmation is missing, and **open** when nothing is assumed.
 | DR-31 | Keep or drop `effect-wide-event` | Drop it for spans if its licence is not MIT-compatible; check first | open | T45 |
 | DR-32 | The first object-host path (deployment decision DS-8) | SQLite in Durable Objects (C02–C06, L09); the host-neutral `ObjectHost` path (L10) waits for placement | recommended | C02 onward, L09 |
 | DR-33 | Reactions: what is offered (`queries.md` §8) | Reactions by content idempotence and time-bucket schedules; no sagas with compensation. Exactly-once holds only under the derived-nonce and derived-salt rules (`spec/event-id.md` §4.1, §5) and with time buckets declared by natural key | recommended | RX02 |
+| DR-34 | Installing Cloudflare's test tooling (`wrangler`, Miniflare, `@cloudflare/vitest-pool-workers`) as dev dependencies (R2C-14) | Accept, pinned, dev only | recommended | C12 |
 
 ### 0.4 (identity, access and personal data)
 
@@ -106,6 +107,7 @@ confirmation is missing, and **open** when nothing is assumed.
 | Id | Question | Recorded in | Blocks |
 |---|---|---|---|
 | DR-28 | Confirm the round-2 amendment of rule 1′: three levels (body, stub with closure and paths, known id), re-hashable stubs, body-after-stub checks, `BeyondHorizon` for queries selecting a stubbed tag | `2026-12-contract-rules.md` §1′ amendment | P18 |
+| DR-64 | `z3-solver` as a dev dependency for the prover spike (R2C-14) | Accept for the spike's branch only; dropped if V10 finds the prover cannot read a fold | todo V10 | V10 |
 | DR-60 | Placement: the decision and vocabulary (`dynamic-placement.md` §12.1, O1, O3, O5, O12, O15; O4 is answered by rule 1′) | todo P01 | P02 onward |
 | DR-61 | The storage-class contract (`storage-classes.md` §4.2 and SC02's list) | todo SC02 | SC03 onward |
 | DR-62 | Blob rules and BQ1–BQ6 (`blob-storage.md` §11.1) | todo BL01 | every BL todo |

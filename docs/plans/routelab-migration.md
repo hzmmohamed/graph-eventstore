@@ -1,69 +1,76 @@
-# Migrating the first consumer (RouteLab)
+# Migrating the first consumer (RouteLab): the final milestone
 
-**Status:** plan, 2026-12-11, written for review round 1 (findings C-03, C-20). The execution pull requests live
-in RouteLab's repository; this file is what the library owes them. Todos RL01–RL03, Q08, RW02.
+**Status:** plan, 2026-12-11, written for review round 1 (findings C-03, C-20) and rewritten after review round 2
+by the owner's decisions (`../decisions/2026-12-review-round-2.md` items 1 and 2). It is the plan of the
+**RouteLab migration** milestone, which starts only once the library has reached its mature form and APIs. The
+execution pull requests live in RouteLab's repository; this file is what the library owes them. Todos RL01–RL09
+in [`2026-12-11-rebuild-plan.md`](2026-12-11-rebuild-plan.md), milestone "RouteLab migration".
 
-## 1. How RouteLab consumes the library
+## 1. What changed in round 2
 
-Until 0.1 is on npm: a git dependency pinned to a tag of this repository, bumped by a RouteLab pull request per
-checkpoint (decision register DR-13). After 0.1: the npm packages, pinned to an exact version.
+- **No library milestone waits on RouteLab.** The production audit (RL02) and the checkpoints (RL03–RL09) gated
+  0.1–0.4; they now all sit in this milestone. Nothing in 0.1–0.4 matches RouteLab's existing ids or waits on its
+  production data.
+- **RouteLab keeps its own copy** of the package in its monorepo and runs on it unchanged until this milestone. It
+  takes no git dependency on this repository (DR-13 withdrawn).
+- **No compatibility with today's code.** The library replaces or removes today's sync, key-value, leases and
+  relational projector code as its new modules land (DR-15); nothing is kept in private packages for RouteLab.
+  The migration tool translates ids and shapes when this milestone comes.
+- **RouteLab's domain stays out of this repository** (DR-17). The library tests against the synthetic
+  shipping-company model (`../architecture/target-api.md`); the consumer canary runs in RouteLab's repository.
 
-## 2. The canary (RL01, milestone 0.1)
+## 2. The canary (RL01, in RouteLab's repository)
 
-`fixtures/consumer/` holds a sanitised export of RouteLab's event registry and command definitions: tag names and
-payload schemas kept (they are already the domain's vocabulary, not data), no events, no deployment facts. A CI
-job type-checks it and runs its command tests against the library's HEAD. A library pull request that breaks it
-either fixes the break or adds the exact replacement to the current checkpoint's list (section 4). The fixture is
-also the realistic registry the type-cost benchmark (T04, R05) measures.
+A CI job in RouteLab's repository type-checks RouteLab's event registry and command definitions against a chosen
+version of the library and runs its command tests. It starts when this milestone starts; until then RouteLab's
+copy does not move. This repository holds no export of RouteLab's registry.
 
-## 3. The production audit (RL02, milestone 0.1, read-only)
+## 3. The production audit (RL02, read-only, run by the owner)
 
-Run by the owner on a production snapshot before T06, T07, T18, T24 and T36 land, with queries in
-`scripts/audit/`:
+Run on a production snapshot at the start of this milestone, with queries kept in RouteLab's repository (they read
+RouteLab's production schema, and this repository is public). The steps that depend on its findings are RL03 onward,
+not any library todo.
 
 | Query | Why |
 |---|---|
-| Events whose backlink parents are absent | T18 refuses them on re-append and sync (rule 1) |
+| Events whose backlink parents are absent | rule 1 (T18) refuses them on re-append and sync |
 | Rows that do not decode under the current registry | T24 reports them on every store |
 | `occurredAt` with a fraction, or outside a plausible range | the id format truncates to whole ms |
-| Strings containing NFD sequences, U+0000 or lone surrogates | the id format (version 0 → 1 equivalence, `spec/event-id.md` §7) |
+| Strings containing NFD sequences, U+0000 or lone surrogates | the id format (version 0 → 1 equivalence, `../spec/event-id.md` §7) |
 | Events of deprecated tags written after their deprecation | evolution rule 4 |
 | Ids that do not re-hash from stored content | integrity |
-| Size of `_sync_status`; count of rows per tag | T07; storage classes later |
+| Size of `_sync_status`; count of rows per tag | T07; storage classes |
 | Observation tags carrying actor backlinks, with counts | identity decision 4 (DR-R2) |
 | Plain fields that hold personal data, per tag | DR-R3 |
+| Payloads whose shape no current revision decodes without excess properties | the recorded `rev` and strict decoding (`../spec/event-id.md` §2) |
 
-**Done when** each finding has a decided remedy: a repair event, a history rewrite (`evolution.md` §5), or
-accepted and documented. T06, T07, T18, T36 and T40 depend on it.
+**Done when** each finding has a decided remedy, written in RouteLab's repository: a repair event, a history
+rewrite (`../architecture/evolution.md` §5), a step in the migration tool, or accepted and documented.
 
-## 4. Checkpoints (RL03)
+## 4. Steps
 
-One RouteLab pull request per checkpoint, each with the list of what breaks and the exact replacement, and a
-rehearsal of every DDL migration on a production snapshot.
+One RouteLab pull request per step, each with the list of what breaks and the exact replacement, and a rehearsal of
+every DDL migration on a production snapshot. The steps follow the library's milestones, but they run only in this
+milestone, against the library as it then is.
 
-| Checkpoint | After | What changes for RouteLab |
+| Step | Library content it adopts | What changes for RouteLab |
 |---|---|---|
-| A | the 0.1 core (filters, chains, registry refusals, `group` → `domain`) | multi-filter reads become explicit `Filter.or` (the grep list from T22); `registry.eventId` is a free function; duplicate tags and bad backlinks fail at definition |
-| B | positions and capabilities (T27, T28) | `x-required-event-seq` becomes the commit token header; `lastSequenceNumber` → `position`; store files and service names; the plain event type (T29) |
-| C | commands (T32–T35) | `userData` → request context; "invariants" → requirements; `execute` returns ids; the typed command registry |
-| D | packages (T43, T44a) | imports from the published packages |
-| E | 0.2 sync | the phone app on `-kv` and `-sync`; authoring classes declared on every device-emitted tag; protocol version in the handshake; key-value layout migration under unsynced data (MG02) |
-| F | 0.3 materialisation | declared projectors as queries (Q08), tables byte-compatible; drain and wake replaced by the Alchemy Layers (L05b, L06), deleting the stack glue listed in `alchemy-integration.md` §4.3 (formerly L17) |
-| G | 0.4 identity | the actor from the `Authentication` port with the OIDC adapter for better-auth (I06); the policy compiled to row-level security (A10), with RouteLab's 13 classes from spike A12; personal fields for new tags; rewrites for chosen existing ones (DR-R3) |
+| RL03 (A) | the 0.1 core (filters, chains, registry refusals, `group` → `domain`) | multi-filter reads become explicit `Filter.or`; `registry.eventId` is a free function; duplicate tags and bad backlinks fail at definition |
+| RL04 (B) | positions, capabilities, plain events (T27, T28, T29) | `x-required-event-seq` becomes the commit token header; `lastSequenceNumber` → `position`; store files and service names; the plain event type |
+| RL05 (C) | commands and requirements (T32–T35, Q04) | `userData` → request context; "invariants" → requirements; `execute` returns ids; the typed command registry |
+| RL06 (D) | the published packages (T43, T44a, T47) | imports from the published packages |
+| RL07 (E) | 0.2 sync | the phone app on `-kv` and `-sync`; authoring classes and write relations declared on every device-emitted tag; protocol version in the handshake; the phone's existing key-value data translated by the migration tool into the 0.2 layout |
+| RL08 (F) | 0.3 materialisation | declared projectors as queries (Q08); drain and wake from the Alchemy Layers (L05b, L06), deleting the stack glue listed in `../architecture/alchemy-integration.md` §4.3; imperative projectors rewritten as queries, ordered by how often each is read |
+| RL09 (G) | 0.4 identity | the actor from the `Authentication` port with the bearer-token adapter for better-auth (I06); the policy compiled to row-level security (A10), with RouteLab's 13 classes from spike A12; personal fields for new tags; rewrites for chosen existing ones (DR-R3) |
 
-## 5. Projectors (Q08, milestone 0.3)
+## 5. The migration tool
 
-RouteLab runs 15 imperative projectors and about 19 declared ones, read through PostGraphile.
-
-- **Declared projectors** become queries with `Materialize.alwaysWarm()` and `Query.accelerate(Postgres.table(…))`
-  through the existing emitter. The generated DDL and the PostGraphile smart tags stay byte-identical (a snapshot
-  test against today's emitter output), so the GraphQL schema does not change. One RouteLab projector is migrated
-  first, through the canary fixture, as the proof.
-- **Imperative projectors** stay on the private `legacy-projectors` package (T45) until each is rewritten as a
-  query. RouteLab's migration plan keeps the per-projector list, ordered by how often each is read.
+Where the library's ids or layouts differ from RouteLab's stored data (id format version 0 against 1 for the
+cases the audit finds, actor backlinks dropped from observations, plain personal fields made commitments, the
+key-value layout), the tool writes a new history and an alias table (`../architecture/evolution.md` §5) rather
+than the library keeping old shapes alive. It is built in this milestone, on RW02.
 
 ## 6. Per-tag decisions RouteLab owes
 
-From the decision register: DR-R1 (`DataCollection`), DR-R2 (actor backlinks on observations, before more
-production data), DR-R3 (which personal fields to rewrite). DR-R2 changes ids of the tags it touches, so it is a
-history rewrite (RW02) if taken after data exists.
+From the decision register: DR-R1 (`DataCollection`), DR-R2 (actor backlinks on observations), DR-R3 (which
+personal fields to rewrite). DR-R2 changes ids of the tags it touches, so it is a history rewrite (RW02).

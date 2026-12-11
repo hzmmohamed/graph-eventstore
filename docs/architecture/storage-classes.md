@@ -786,7 +786,7 @@ with the surface todos). The table below is the original placement against the w
   of ids and never ids; (6) the names (`storage`, `StorageClass.series`, `Layout`, `clusterBy`, `retain`).
 - **Depends on:** T01. **Blocks:** SC03, SC04, SC05.
 - **Done when:** each decision is one paragraph with an example and "decided by the owner on <date>".
-- **Size:** S. **Risk:** low; needs the owner.
+- **Size:** S. **Risk:** low; the owner's decision is DR-61.
 
 ### SC03. Layout derivation and the columnar codec
 
