@@ -756,6 +756,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** S · **depends on** T44a · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (T48)
 - **Review round 1:** Split (C-19); the documentation half is DOC01–DOC03.
+- **Done in PR85:** comments and identifiers in `packages/*/src` carry no application names, paths, deployment facts or plan references: examples use the library-loans domain, tests the synthetic names `PersonHired` and `NetworkCreated`, links to moved design documents point at `packages/graph-eventstore/docs/history/`, and each dated incident comment states its rule while the date and story move to `packages/graph-eventstore/docs/history/incidents.md`. The T48 grep still matches, by design: `RPC_PROTOCOL_HEADER = "x-routelab-rpc"` and the `routelab.sync.*` span attributes (wire and telemetry behaviour, T44b makes them options with neutral defaults), the `@routelab/projectors-runner` line `Rows.render` writes and its test (generated output, T38), `json-logic-effect`'s injection test's local container and database names (it skips without them), and "lambda" in `Fold.ts` (the word). T48a is done.
 
 #### Q03. Read-your-writes by token on one store
 
