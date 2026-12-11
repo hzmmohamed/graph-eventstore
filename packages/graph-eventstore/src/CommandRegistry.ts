@@ -16,6 +16,7 @@ import type {
 	LiveEventNodeSingle,
 } from "./GraphNode.js"
 import type { FilterExpr, TagsOfFilter } from "./LineageEventFilter.js"
+import type { AnyQuery } from "./QueryRegistry.js"
 import type { Effect, Option, Schema as S, Stream } from "effect"
 
 // --- Types & Metadata ---
@@ -71,7 +72,9 @@ export interface FactReader<EReg extends SealedEventRegistry> {
 
 /**
  * LAYER 1: The Base Blueprint
- * Defined once, against the registry whose tags its filters name. A command
+ * Defined once, against the registry whose tags its filters name: from a
+ * query and a condition on its answer (`Requirement.make(…, { over, holds })`,
+ * Q04), or from filters and a validation (the builder). A command
  * of another registry may `.require` it (R04): at run time it is filters and
  * a function evaluated by the one store.
  */
@@ -84,6 +87,12 @@ export interface RequirementDescription<
 	readonly _tag: "Global"
 	readonly metadata: Metadata
 	readonly inputSchema: S.Top
+	/**
+	 * The query the requirement is a condition on (Q04, `queries.md` §5): its
+	 * input is the query's parameters and its one read is the query's sources.
+	 * Absent for a requirement built with `.filters()` or none (a payload check).
+	 */
+	readonly over?: AnyQuery
 	/**
 	 * A factory that produces the filters and the validation logic.
 	 * This is the "blueprint" of the business rule. It reads only when the
