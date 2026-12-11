@@ -16,6 +16,8 @@
 		"import-cycles": "node scripts/import-cycles.ts",
 		"api-report": "node scripts/api-report.ts",
 		"api-report:check": "node scripts/api-report.ts --check",
+		"error-catalogue": "node scripts/error-catalogue.ts",
+		"error-catalogue:check": "node scripts/error-catalogue.ts --check",
 		"bench:types": "node packages/graph-eventstore/bench/types/run.mjs",
 		"bench:runtime": "pnpm --filter graph-eventstore bench"
 	},
