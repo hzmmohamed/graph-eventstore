@@ -493,7 +493,7 @@ exists, `over` accepts an `InMemoryProjector` fold.
 
 ```ts
 // rules.ts — next to the definitions
-export const OneOpenLoanPerBook = Rule.invariant("OneOpenLoanPerBook", {
+export const OneOpenLoanPerBook = Rule.always("OneOpenLoanPerBook", {
   over: OpenLoans,                 // a query: its sources are the rule's footprint
   forEach: BookAdded,              // one check per book: the query's parameter
   holds: (loans) => loans.length <= 1,
@@ -789,7 +789,7 @@ V09`, `V06 → V10`.
   the unpinned-filter lint.
 - **Files:** new `Rule.ts` in the core package (declarations are pure data), `laws/Rules.ts`,
   `laws/Footprint.ts`.
-- **In scope:** `Rule.invariant`, `Rule.stable`, `Rule.sometimes` over a fold (`InMemoryProjector` now, a query
+- **In scope:** `Rule.always`, `Rule.stable`, `Rule.sometimes` over a fold (`InMemoryProjector` now, a query
   later) with `forEach: <tag>`; checking always at every reachable history, stable across `Orders.downSets` pairs, sometimes by
   first hit; `Footprint.of(rule)` and `Footprint.of(command)` (source tags, emitted tags, pinned-filter tags)
   from the registries; skip commands that cannot affect a rule; lint "command C can break rule R and pins no

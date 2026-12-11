@@ -497,9 +497,9 @@ year; they are read by package (a short list), by courier and day, and by depot 
     note: S.optional(S.String),               // free text: not on a grid
   }),
   backlinks: { package: "PackageRegistered", courier: "CourierOnboarded", device: "ScannerEnrolled" },
-  traits: { leaf: true },                     // contexts stay: "deliver" checks the last scan was OUT
+  // terminal (derived: nothing backlinks it); not free: the class keeps its conflict check, since "deliver" checks the last scan was OUT
   storage: StorageClass.series({
-    anchor: "package",
+    clusterBy: "package",
     time: "occurredAt",
     window: "week",
     payload: "document",                      // a free-text field: keep JSON
