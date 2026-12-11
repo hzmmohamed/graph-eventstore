@@ -3,12 +3,11 @@ import { sha256 } from "@noble/hashes/sha2.js"
 /**
  * Hex-encoded sha256 of a DDL script.
  *
- * Store init gates its (idempotent) migration statements on this hash rather
- * than a bare table-exists check: table-exists skips ALTER TABLE / CREATE OR
- * REPLACE statements forever once the table is created, freezing the schema at
- * whatever shape the first boot produced. Hashing the script keeps the cheap
- * fast path (one SELECT against a meta table) while re-running the migration
- * exactly when the DDL text changes.
+ * The event stores no longer gate their DDL on it: they run numbered steps
+ * over a layout record (`Migrations.ts`, MG01). Their baseline step (layout 1)
+ * uses it once, to recognise a table a hash-gated build left at the baseline
+ * DDL's hash, which then needs no statement. The projector setup tables still
+ * gate their idempotent DDL on it (`ProjectorSetup.ts`, `projector/Setup.ts`).
  */
 export const hashDdl = (statements: ReadonlyArray<string>): string =>
 	Array.from(sha256(new TextEncoder().encode(statements.join("\n"))))

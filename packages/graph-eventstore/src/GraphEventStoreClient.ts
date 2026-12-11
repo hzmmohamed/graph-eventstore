@@ -6,6 +6,7 @@ import type { EventChain } from "./EventChain.js"
 import type { PendingChainsOptions } from "./PendingChains.js"
 import type { SealedEventRegistry, WritePayloadEncoded } from "./EventRegistry.js"
 import type { FineGrainedContext } from "./FineGrainedContext.js"
+import type { StoreLayout } from "./Migrations.js"
 import type { EventIdBrand, LiveEventNode, LiveEventNodeSingle } from "./GraphNode.js"
 import type { LineageEventFilter, TagsFromFilters } from "./LineageEventFilter.js"
 import type {
@@ -194,15 +195,15 @@ export class OptimisticLockError extends Data.TaggedError("OptimisticLockError")
 }
 
 /**
- * A store opened with `migrate: false` found the event table's schema missing
- * or at an older DDL hash, and no owner service migrated it in time.
+ * A store opened with `migrate: false` found the event table's layout missing
+ * or older than its code's, and no owner service migrated it in time.
  */
 export class EventStoreSchemaPendingError extends Data.TaggedError("EventStoreSchemaPendingError")<{
 	readonly table: string
-	readonly expectedHash: string
+	readonly expectedLayout: number
 }> {
 	get message() {
-		return `Event store table "${this.table}" is not at schema ${this.expectedHash} — waiting for a service that owns it to migrate`
+		return `Event store table "${this.table}" is not at layout ${this.expectedLayout} — waiting for a service that owns it to migrate`
 	}
 }
 
@@ -480,6 +481,14 @@ export class EventStore extends Context.Service<
 	{
 		/** The event registry this store was created with. */
 		readonly registry: SealedEventRegistry
+
+		/**
+		 * The store's layout: the version of its stored structure, after its
+		 * numbered migration steps, and its id format version (MG01). The SQL
+		 * stores refuse to open a layout newer than this (`StoreLayoutTooNew`);
+		 * the memory store's is constant.
+		 */
+		readonly layout: StoreLayout
 
 		readonly getLatestSequenceNumber: Effect.Effect<number, PersistedStorageError>
 
