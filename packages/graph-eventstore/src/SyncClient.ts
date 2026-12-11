@@ -31,7 +31,7 @@ import {
 	SubscriptionRef,
 } from "effect"
 
-import { EventStore } from "./GraphEventStoreClient.js"
+import { EventStore } from "./EventStore.js"
 import { PushScheduler } from "./PushScheduler.js"
 import {
 	BatchTooLargeError,

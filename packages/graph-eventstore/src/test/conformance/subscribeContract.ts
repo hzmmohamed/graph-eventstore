@@ -5,7 +5,7 @@ import { DraftEventChain } from "../../DraftEventChain.js"
 import { hashEvent } from "../../EventHash.js"
 import { EventRegistry } from "../../EventRegistry.js"
 import { or } from "../../Filter.js"
-import { EventStore } from "../../GraphEventStoreClient.js"
+import { EventStore } from "../../EventStore.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 
 import type { Scope } from "effect"

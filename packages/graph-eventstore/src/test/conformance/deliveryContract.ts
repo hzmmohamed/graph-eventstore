@@ -8,7 +8,7 @@ import { DateTime, Effect, Fiber, Schedule, Schema as S, Stream } from "effect"
 
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
-import { EventStore, EventStoreReader, EventStoreWriter } from "../../GraphEventStoreClient.js"
+import { EventStore, EventStoreReader, EventStoreWriter } from "../../EventStore.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import { stored } from "../registryEvolutionFixtures.js"
 import { itLiveUnless } from "./store.js"

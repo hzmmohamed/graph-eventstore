@@ -12,7 +12,7 @@ import { DateTime, Effect, Schema as S } from "effect"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { hashEvent, toWireEventId } from "../../EventHash.js"
 import { EventRegistry } from "../../EventRegistry.js"
-import { EventStore } from "../../GraphEventStoreClient.js"
+import { EventStore } from "../../EventStore.js"
 
 import type { EventId } from "../../EventHash.js"
 import type { EventChain } from "../../EventChain.js"

@@ -87,7 +87,7 @@ export {
 export type { ReadContext } from "./ReadContext.js"
 
 export * from "./DraftEventChain.js"
-export * from "./GraphEventStoreClient.js"
+export * from "./EventStore.js"
 export { StoreLayoutTooNew, type StoreLayout } from "./Migrations.js"
 export { ErrorCatalogue, type ErrorCatalogueEntry, type ErrorLayer } from "./ErrorCatalogue.js"
 // `buildPendingChains` and `isPending` are the stores' own (T19), not exported.

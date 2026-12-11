@@ -5,7 +5,7 @@ import type { PendingChainsOptions, PendingMeta } from "./PendingChains.js"
 import type { LocalOnlyOptions } from "./LocalOnly.js"
 import { resolveLocalOnlyTags } from "./LocalOnly.js"
 import { refusalOf } from "./EventDeletion.js"
-import type { EventDeletionRefused } from "./GraphEventStoreClient.js"
+import type { EventDeletionRefused } from "./EventStore.js"
 import {
 	Filter,
 	Cache,
@@ -82,7 +82,7 @@ import {
 	projectLayer,
 	readerOf,
 	writerOf,
-} from "./GraphEventStoreClient.js"
+} from "./EventStore.js"
 import type {
 	OnUndecodable,
 	RangeItem,
@@ -90,7 +90,7 @@ import type {
 	RangeReadOptions,
 	ReadOptions,
 	UnregisteredTagCount,
-} from "./GraphEventStoreClient.js"
+} from "./EventStore.js"
 import { makeUuid7s } from "./Uuid7.js"
 import {
 	type FilterExpr,
@@ -110,7 +110,7 @@ import type {
 	AppendResult,
 	GraphStoreError,
 	SequenceNumber,
-} from "./GraphEventStoreClient.js"
+} from "./EventStore.js"
 import type { ReplicationResult } from "./SyncPorts.js"
 import type { LiveEventNode } from "./GraphNode.js"
 import type { FetchEventResponse } from "./SyncPorts.js"
@@ -3009,7 +3009,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				captureContext<const F extends Record<string, FilterExpr<Reg>>>(
 					filters: F
 				): Effect.Effect<ReadContext<Reg, F>, PersistedStorageError, never> {
-					// @ts-expect-error -- streams record type cannot be inferred precisely (same shape as GraphEventStoreClientSqlite.ts / GraphEventStoreClientMemory.ts's captureContext)
+					// @ts-expect-error -- streams record type cannot be inferred precisely (same shape as EventStoreSqlite.ts / EventStoreMemory.ts's captureContext)
 					return Effect.gen({ self: this }, function* () {
 						const startTime = yield* DateTime.now
 						const filterKeys = Object.keys(filters)

@@ -5,7 +5,7 @@ import { DateTime, Effect, Layer, Schema as S } from "effect"
 import { type EventChain, EventChainSchema } from "../EventChain.js"
 import { hashEvent, toWireEventId } from "../EventHash.js"
 import { EventRegistry } from "../EventRegistry.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { submitWithinBytes } from "../SyncClient.js"
 import {
 	BatchTooLargeError,

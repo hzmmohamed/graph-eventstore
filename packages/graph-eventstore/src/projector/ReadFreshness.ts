@@ -20,7 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient"
 import { Clock, Context, Data, Duration, Effect, HashMap, Layer, Option, pipe } from "effect"
 import * as Arr from "effect/Array"
 
-import { EventStoreReader } from "../GraphEventStoreClient.js"
+import { EventStoreReader } from "../EventStore.js"
 import * as CatchUp from "./CatchUp.js"
 import type { CatchUpUnit, StepOutcome } from "./CatchUp.js"
 

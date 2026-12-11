@@ -38,7 +38,7 @@ import * as Arr from "effect/Array"
 
 import type { Scope } from "effect"
 
-import type { PersistedStorageError } from "../GraphEventStoreClient.js"
+import type { PersistedStorageError } from "../EventStore.js"
 import { CONSUMER_MODES, EventFeed, isUndecodable, metrics, takeFromWindow } from "./Feed.js"
 import type { ConsumerMode, ConsumerSettings, FeedItem, FeedTake } from "./Feed.js"
 import { lower } from "./Freshness.js"

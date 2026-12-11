@@ -21,7 +21,7 @@ import {
 import { WideEvent, withWideEvent } from "effect-wide-event"
 
 import { or } from "./Filter.js"
-import { EventStoreReader, UndecodableEvent } from "./GraphEventStoreClient.js"
+import { EventStoreReader, UndecodableEvent } from "./EventStore.js"
 import { ownPositions, sequencePosition, sequenceRange } from "./Position.js"
 import { makeLineageEventFilter } from "./LineageEventFilter.js"
 import { ProjectorLeaseLostError, runWhileLeased } from "./ProjectorLease.js"
@@ -49,7 +49,7 @@ import { EventFeed, isUndecodable } from "./projector/Feed.js"
 import type { Summary as UndecodableSummary } from "./projector/Undecodable.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { EventNotFoundError, PersistedStorageError } from "./GraphEventStoreClient.js"
+import type { EventNotFoundError, PersistedStorageError } from "./EventStore.js"
 import type { LiveEventNode } from "./GraphNode.js"
 import type { LineageEventFilter } from "./LineageEventFilter.js"
 import type { Context, Schema as S } from "effect"

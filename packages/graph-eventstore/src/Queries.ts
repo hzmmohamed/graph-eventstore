@@ -12,8 +12,8 @@
 import { Effect, Stream } from "effect"
 
 import { runInOrder } from "./Fold.js"
-import { EventStoreReader } from "./GraphEventStoreClient.js"
-import type { PersistedStorageError } from "./GraphEventStoreClient.js"
+import { EventStoreReader } from "./EventStore.js"
+import type { PersistedStorageError } from "./EventStore.js"
 import { positionAtOrBefore } from "./Position.js"
 import type { Position, PositionAhead, PositionFromAnotherInstance } from "./Position.js"
 import type { AnswerOf, ParamsOf, Query } from "./Query.js"

@@ -50,7 +50,7 @@ import * as Arr from "effect/Array"
 
 import type { SealedEventRegistry } from "../EventRegistry.js"
 import { or } from "../Filter.js"
-import { EventStoreReader, UndecodableEvent } from "../GraphEventStoreClient.js"
+import { EventStoreReader, UndecodableEvent } from "../EventStore.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { ownPositions, sequenceRange } from "../Position.js"
 import { readSetupRecord } from "../ProjectorSetup.js"

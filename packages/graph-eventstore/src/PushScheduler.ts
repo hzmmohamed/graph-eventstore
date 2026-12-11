@@ -48,14 +48,14 @@
  */
 import { Context, DateTime, Duration, Effect, Layer, Match, Option, Ref, Stream } from "effect"
 
-import { EventStore } from "./GraphEventStoreClient.js"
+import { EventStore } from "./EventStore.js"
 import * as ReplicationStream from "./ReplicationStream.js"
 
 import type { EventChain } from "./EventChain.js"
 import type { ChainBounds, PendingChainsOptions } from "./PendingChains.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { LineageEventFilter } from "./LineageEventFilter.js"
-import type { PersistedStorageError } from "./GraphEventStoreClient.js"
+import type { PersistedStorageError } from "./EventStore.js"
 import type { ReplicationStreamDescriptor } from "./ReplicationStream.js"
 
 // ============================================================================

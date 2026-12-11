@@ -15,7 +15,7 @@ import { DateTime, Effect, Schema as S } from "effect"
 
 import { CommandRegistry } from "../../CommandRegistry.js"
 import { DraftEventChain } from "../../DraftEventChain.js"
-import { EventStore } from "../../GraphEventStoreClient.js"
+import { EventStore } from "../../EventStore.js"
 import * as Model from "../../Model.js"
 import { decodePosition, encodePosition } from "../../Position.js"
 import * as Queries from "../../Queries.js"

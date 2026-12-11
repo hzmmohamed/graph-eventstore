@@ -19,7 +19,7 @@ import {
 	InvalidBacklinkTag,
 	MissingCausalParent,
 	PersistedStorageError,
-} from "../GraphEventStoreClient.js"
+} from "../EventStore.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { MemoryTestLayer, stressRegistry } from "./fixtures.js"
 

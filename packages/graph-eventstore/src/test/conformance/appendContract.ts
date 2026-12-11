@@ -12,7 +12,7 @@ import { DateTime, Effect, Result, Scheduler, Schema as S, Stream } from "effect
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { hashEvent } from "../../EventHash.js"
 import { EventRegistry } from "../../EventRegistry.js"
-import { EventStore } from "../../GraphEventStoreClient.js"
+import { EventStore } from "../../EventStore.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import { BOOK, libraryRegistry, MARY, seedLibrary } from "./libraryRegistry.js"
 import { itEffectUnless } from "./store.js"

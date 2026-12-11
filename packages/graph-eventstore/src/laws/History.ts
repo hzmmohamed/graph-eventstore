@@ -36,12 +36,12 @@ import * as fc from "fast-check"
 import { DraftEventChain } from "../DraftEventChain.js"
 import { isCanonicalValue } from "../EventHash.js"
 import { backlinkTargets, deprecationOf, isOptionalBacklink } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { EventStore } from "../EventStore.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 
 import type { CommutativityRule, PathStep } from "../CommutativityPath.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
-import type { CommutativityViolationError } from "../GraphEventStoreClient.js"
+import type { CommutativityViolationError } from "../EventStore.js"
 
 // ============================================================================
 // Plan

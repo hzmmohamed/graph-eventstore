@@ -1,3 +1,3 @@
-export { InMemoryStoreLayer } from "./GraphEventStoreClientMemory.js"
+export { InMemoryStoreLayer } from "./EventStoreMemory.js"
 
 export { sequencePosition } from "./Position.js"

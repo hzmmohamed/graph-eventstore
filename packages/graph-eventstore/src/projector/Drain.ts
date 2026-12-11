@@ -31,7 +31,7 @@ import * as SqlClient from "effect/sql/SqlClient"
 import { Cause, Clock, Data, Duration, Effect, HashMap, Metric, Option, pipe } from "effect"
 import * as Arr from "effect/Array"
 
-import { EventStoreReader } from "../GraphEventStoreClient.js"
+import { EventStoreReader } from "../EventStore.js"
 import { failureFields, failureMessage } from "../PostgresUtils.js"
 import * as CatchUp from "./CatchUp.js"
 import type { CatchUpUnit, StepOutcome } from "./CatchUp.js"

@@ -28,7 +28,7 @@ import {
 	MissingCausalParent,
 	PersistedStorageError,
 	UnregisteredEventTag,
-} from "./GraphEventStoreClient.js"
+} from "./EventStore.js"
 import { Fetcher } from "./SyncPorts.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"

@@ -3,8 +3,8 @@ import { Effect, Layer, Schema as S, SubscriptionRef } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventRegistry } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { EventStore } from "../EventStore.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { InMemoryProjector } from "../InMemoryProjector.js"
 
 const registry = new EventRegistry()

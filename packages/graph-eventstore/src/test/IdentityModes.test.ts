@@ -15,8 +15,8 @@ import { resolveChain } from "../ChainResolution.js"
 import { DraftEventChain } from "../DraftEventChain.js"
 import { PersonalCommitmentSchema, deriveOccurrenceNonce, hashEvent } from "../EventHash.js"
 import { EventRegistry, personalFieldsOf } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { EventStore } from "../EventStore.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 
 const vectors = JSON.parse(readFileSync(new URL("../../test-vectors/event-id-v1.json", import.meta.url), "utf8")) as {
 	readonly fixtures: Record<string, string>

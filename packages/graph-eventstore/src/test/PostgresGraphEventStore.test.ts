@@ -18,15 +18,15 @@ import {
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventRegistry } from "../EventRegistry.js"
-import { EventStore, UndecodableEvent } from "../GraphEventStoreClient.js"
+import { EventStore, UndecodableEvent } from "../EventStore.js"
 import {
 	payloadFieldIndexOf,
 	PostgresReaderLayer,
 	PostgresStoreLayer,
 	PostgresWriterLayer,
 	tagLineageIndexOf,
-} from "../GraphEventStoreClientPostgres.js"
-import type { PostgresStoreOptions } from "../GraphEventStoreClientPostgres.js"
+} from "../EventStorePostgres.js"
+import type { PostgresStoreOptions } from "../EventStorePostgres.js"
 import { tagLineageCondition } from "../PostgresFilterSql.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { stressRegistry } from "./fixtures.js"

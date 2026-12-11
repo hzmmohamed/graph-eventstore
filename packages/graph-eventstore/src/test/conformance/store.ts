@@ -6,7 +6,7 @@ import type {
 	EventStore,
 	EventStoreReader,
 	EventStoreWriter,
-} from "../../GraphEventStoreClient.js"
+} from "../../EventStore.js"
 import type { LocalOnlyOptions } from "../../LocalOnly.js"
 import type { Capabilities, KnownGap } from "./capabilities.js"
 

@@ -7,7 +7,7 @@ import { PgClient } from "@effect/sql-pg"
 import { Effect, Layer, Redacted } from "effect"
 import { describe } from "@effect/vitest"
 
-import { PostgresStoreLayer } from "../GraphEventStoreClientPostgres.js"
+import { PostgresStoreLayer } from "../EventStorePostgres.js"
 import { stressRegistry } from "./fixtures.js"
 
 /** The Postgres the tests use, or `undefined` when `GES_PG_URL` is unset (the tests skip). */

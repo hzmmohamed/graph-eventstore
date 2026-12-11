@@ -10,7 +10,7 @@ import { DateTime, Effect, Ref, Schema as S } from "effect"
 
 import { hashEvent, toWireEventId } from "../../EventHash.js"
 import { EventRegistry } from "../../EventRegistry.js"
-import { EventStore, EventStoreReader } from "../../GraphEventStoreClient.js"
+import { EventStore, EventStoreReader } from "../../EventStore.js"
 import { EventNotFoundInRemoteError, Fetcher } from "../../SyncPorts.js"
 
 import type { EventId } from "../../EventHash.js"

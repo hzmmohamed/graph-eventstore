@@ -20,10 +20,10 @@ import { Array as Arr, Order } from "effect"
 
 import { backlinkMigrationsOf } from "./BacklinkMigration.js"
 import { backlinkTargets } from "./EventRegistry.js"
-import { EventDeletionRefused } from "./GraphEventStoreClient.js"
+import { EventDeletionRefused } from "./EventStore.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { DeletionRefusalReason } from "./GraphEventStoreClient.js"
+import type { DeletionRefusalReason } from "./EventStore.js"
 
 /**
  * For each tag, the tags whose events may backlink it directly: by the

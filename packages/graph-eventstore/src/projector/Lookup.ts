@@ -4,8 +4,8 @@ import type { Context } from "effect"
 import * as Arr from "effect/Array"
 import type * as SqlError from "effect/sql/SqlError"
 
-import { EventStoreReader } from "../GraphEventStoreClient.js"
-import type { EventNotFoundError, PersistedStorageError } from "../GraphEventStoreClient.js"
+import { EventStoreReader } from "../EventStore.js"
+import type { EventNotFoundError, PersistedStorageError } from "../EventStore.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
 import type { LiveEventNode } from "../GraphNode.js"
 import type { TableModel } from "./Declaration.js"
@@ -63,7 +63,7 @@ const GetEvent = Request.tagged<GetEvent>("GetEvent")
  * handler batch (up to `maxBatch`, 1,000 for ANALYTIC) decoded in memory
  * simultaneously — each row carries `flat_ids`, the full ancestor closure,
  * not just the payload. Bounded, the store's own batched read (one
- * `WHERE id = ANY` per up to 1,000 ids, `GraphEventStoreClientPostgres.ts`)
+ * `WHERE id = ANY` per up to 1,000 ids, `EventStorePostgres.ts`)
  * still coalesces a wave's misses into one query; only the wave size — and
  * so the rows alive at once — shrinks.
  */

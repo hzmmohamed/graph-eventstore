@@ -9,7 +9,7 @@ import * as Queries from "../Queries.js"
 import { queryKit } from "../Query.js"
 import { libraryRegistry } from "./conformance/libraryRegistry.js"
 
-import type { EventStoreReader, PersistedStorageError } from "../GraphEventStoreClient.js"
+import type { EventStoreReader, PersistedStorageError } from "../EventStore.js"
 import type { EventIdBrand } from "../GraphNode.js"
 import type { Position, PositionAhead, PositionFromAnotherInstance } from "../Position.js"
 import type { Answer } from "../Queries.js"

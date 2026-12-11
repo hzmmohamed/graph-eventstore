@@ -42,13 +42,13 @@ import * as Arr from "effect/Array"
 import type { Scope } from "effect"
 
 import { or } from "../Filter.js"
-import { EventStoreReader, PersistedStorageError } from "../GraphEventStoreClient.js"
+import { EventStoreReader, PersistedStorageError } from "../EventStore.js"
 import type {
 	RangeItem,
 	RangeRead,
 	RangeReadOptions,
 	UndecodableEvent,
-} from "../GraphEventStoreClient.js"
+} from "../EventStore.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { ownPositions, sequenceRange } from "../Position.js"
 import { toRecord } from "./Freshness.js"

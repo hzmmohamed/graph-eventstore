@@ -21,7 +21,7 @@ import { makeLineageEventFilter } from "./LineageEventFilter.js"
 import { DraftEventChain } from "./DraftEventChain.js"
 import { drawCommandSeed } from "./EventHash.js"
 import { identityOf } from "./EventRegistry.js"
-import { EventStore, EventStoreReader, makeGetByIdAndTag } from "./GraphEventStoreClient.js"
+import { EventStore, EventStoreReader, makeGetByIdAndTag } from "./EventStore.js"
 
 import type {
 	AnyBoundRequirement,
@@ -46,7 +46,7 @@ import type {
 	OptimisticLockError,
 	AppendResult,
 	PersistedStorageError,
-} from "./GraphEventStoreClient.js"
+} from "./EventStore.js"
 import type { BasicLiveEventNode, EventIdBrand } from "./GraphNode.js"
 import type { FilterExpr, LineageEventFilter } from "./LineageEventFilter.js"
 import type { Position } from "./Position.js"

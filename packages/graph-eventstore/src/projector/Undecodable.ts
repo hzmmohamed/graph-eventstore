@@ -4,7 +4,7 @@ import * as Arr from "effect/Array"
 import type * as SqlError from "effect/sql/SqlError"
 import type { Context } from "effect"
 
-import type { EventStoreReader, UndecodableEvent } from "../GraphEventStoreClient.js"
+import type { EventStoreReader, UndecodableEvent } from "../EventStore.js"
 
 /** The log table, in the projector's schema beside `projection_checkpoints`. */
 export const TABLE = "projection_undecodable_events"

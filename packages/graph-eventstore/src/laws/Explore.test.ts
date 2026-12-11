@@ -11,7 +11,7 @@ import { Effect, Schema as S, Stream } from "effect"
 
 import { CommandRegistry } from "../CommandRegistry.js"
 import { DraftEventChain } from "../DraftEventChain.js"
-import { EventStore } from "../GraphEventStoreClient.js"
+import { EventStore } from "../EventStore.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import * as Requirement from "../Requirement.js"
 import { eventIdSchema } from "../StoreSchemas.js"

@@ -11,7 +11,7 @@ import { Effect, Schema as S, Stream } from "effect"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
 import { and, or } from "../../Filter.js"
-import { EventStore } from "../../GraphEventStoreClient.js"
+import { EventStore } from "../../EventStore.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import { itEffectUnless, itLiveUnless } from "./store.js"
 

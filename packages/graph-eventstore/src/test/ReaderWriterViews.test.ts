@@ -12,8 +12,8 @@ import {
 	EventStoreWriter,
 	readerOf,
 	writerOf,
-} from "../GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+} from "../EventStore.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 
 type Store = EventStore["Service"]
 

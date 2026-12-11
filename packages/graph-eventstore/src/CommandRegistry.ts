@@ -8,7 +8,7 @@ import type {
 	EventStoreReader,
 	EventTagMismatchError,
 	PersistedStorageError,
-} from "./GraphEventStoreClient.js"
+} from "./EventStore.js"
 import type {
 	BasicLiveEventNode,
 	GhostNode,

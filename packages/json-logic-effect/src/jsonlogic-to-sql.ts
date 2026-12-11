@@ -864,7 +864,7 @@ export function jsonLogicToSqliteWhere(
 // Neither compiler below needs a live database connection — both are pure
 // renderers from `Stmt.Fragment` segments to `(sql, params)`, used by
 // callers that build their SQL as plain strings rather than through a live
-// `SqlClient`'s own `sql` template (GraphEventStoreClientSqlite.ts), and by
+// `SqlClient`'s own `sql` template (EventStoreSqlite.ts), and by
 // this package's own tests. A caller that already holds a live `SqlClient`
 // should prefer interpolating the fragment directly into its `sql` template
 // instead: that lets the client's own compiler assign placeholder numbers

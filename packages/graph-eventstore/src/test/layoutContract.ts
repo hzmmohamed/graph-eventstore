@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventRegistry } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
+import { EventStore } from "../EventStore.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { runMigrations, StoreLayoutTooNew } from "../Migrations.js"
 

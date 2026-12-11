@@ -36,7 +36,7 @@ import {
 } from "effect"
 
 import { EventIdSchema } from "./EventHash.js"
-import { EventStore } from "./GraphEventStoreClient.js"
+import { EventStore } from "./EventStore.js"
 import { deriveSeedKey, isUnfiltered } from "./ReplicationStream.js"
 import { Fetcher } from "./SyncPorts.js"
 import { StreamStateStore } from "./StreamState.js"

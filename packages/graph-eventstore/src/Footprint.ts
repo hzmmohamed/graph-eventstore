@@ -34,8 +34,8 @@
 import { Arbitrary, Effect, Exit, Layer, Option, Result, Schema, Stream } from "effect"
 
 import { isCanonicalValue } from "./EventHash.js"
-import { EventStore } from "./GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "./GraphEventStoreClientMemory.js"
+import { EventStore } from "./EventStore.js"
+import { InMemoryStoreLayer } from "./EventStoreMemory.js"
 import { leavesOf, pinnedPart } from "./FilterLeaves.js"
 import { makeLineageEventFilter } from "./LineageEventFilter.js"
 import { sourceTags } from "./QueryProbe.js"

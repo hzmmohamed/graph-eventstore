@@ -4,7 +4,7 @@
  * replication stream.
  *
  * Moved here from `SyncClient.ts`, `SyncProtocol.ts` and
- * `GraphEventStoreClient.ts` (T16) so the store contract no longer imports the
+ * `EventStore.ts` (T16) so the store contract no longer imports the
  * sync modules, which import the store: no store entry point reaches the sync
  * client. Pure moves; every signature is as it was.
  *

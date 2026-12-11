@@ -11,7 +11,7 @@ import { DateTime, Effect, Result, Schema as S, Stream } from "effect"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { hashEvent, toWireEventId } from "../../EventHash.js"
 import { EventRegistry } from "../../EventRegistry.js"
-import { EventStore, EventStoreReader } from "../../GraphEventStoreClient.js"
+import { EventStore, EventStoreReader } from "../../EventStore.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import { Fetcher } from "../../SyncPorts.js"
 

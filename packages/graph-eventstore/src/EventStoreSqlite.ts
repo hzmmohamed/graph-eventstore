@@ -5,7 +5,7 @@ import type { PendingChainsOptions } from "./PendingChains.js"
 import type { LocalOnlyOptions } from "./LocalOnly.js"
 import { resolveLocalOnlyTags } from "./LocalOnly.js"
 import { refusalOf } from "./EventDeletion.js"
-import type { EventDeletionRefused } from "./GraphEventStoreClient.js"
+import type { EventDeletionRefused } from "./EventStore.js"
 import {
 	Cache,
 	Chunk,
@@ -58,7 +58,7 @@ import {
 	projectLayer,
 	readerOf,
 	writerOf,
-} from "./GraphEventStoreClient.js"
+} from "./EventStore.js"
 import { makeUuid7s } from "./Uuid7.js"
 import {
 	buildEncodedEventNode,
@@ -90,7 +90,7 @@ import type {
 	ReadOptions,
 	SequenceNumber,
 	UndecodableEvent,
-} from "./GraphEventStoreClient.js"
+} from "./EventStore.js"
 import type { ReplicationResult } from "./SyncPorts.js"
 import type { EventIdBrand, LiveEventNode } from "./GraphNode.js"
 import type { FetchEventResponse } from "./SyncPorts.js"

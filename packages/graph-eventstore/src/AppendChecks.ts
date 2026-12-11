@@ -14,7 +14,7 @@
 import { Effect, HashMap, Option, Predicate } from "effect"
 
 import { backlinkTagMismatch, backlinkTargets, deprecationOf, isUnionBacklink } from "./EventRegistry.js"
-import { CommutativityViolationError, DeprecatedEventEmitted, InvalidBacklinkTag } from "./GraphEventStoreClient.js"
+import { CommutativityViolationError, DeprecatedEventEmitted, InvalidBacklinkTag } from "./EventStore.js"
 
 import type { CommutativityRule, PathStep } from "./CommutativityPath.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"

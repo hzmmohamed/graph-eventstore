@@ -19,7 +19,7 @@ import {
 	toWireEventIds,
 } from "./EventHash.js"
 import { or } from "./Filter.js"
-import { EventStore, InvalidBacklinkTag, PersistedStorageError } from "./GraphEventStoreClient.js"
+import { EventStore, InvalidBacklinkTag, PersistedStorageError } from "./EventStore.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { EventIdBrand, LiveEventNodeSingle } from "./GraphNode.js"
 import type { LineageEventFilter } from "./LineageEventFilter.js"

@@ -6,7 +6,7 @@ import { Schema as S } from "effect"
 import { CommandRegistry } from "../CommandRegistry.js"
 import * as Deployment from "../Deployment.js"
 import { EventRegistry } from "../EventRegistry.js"
-import { postgresStoreSchema } from "../GraphEventStoreClientPostgres.js"
+import { postgresStoreSchema } from "../EventStorePostgres.js"
 import * as Model from "../Model.js"
 import { assets, assetsKit, company, shipping, shippingKit } from "./modelFixtures.js"
 

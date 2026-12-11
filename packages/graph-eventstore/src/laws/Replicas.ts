@@ -44,8 +44,8 @@
 import { Clock, Data, DateTime, Effect, Layer, Stream } from "effect"
 
 import { tag as tagFilter } from "../Filter.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { EventStore } from "../EventStore.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import * as Explore from "./Explore.js"
 import * as Rules from "./Rules.js"
 

@@ -11,10 +11,10 @@ import { Effect, Option, Schema as S } from "effect"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { toWireEventId } from "../../EventHash.js"
 import { EventRegistry } from "../../EventRegistry.js"
-import { EventStore, EventStoreReader } from "../../GraphEventStoreClient.js"
+import { EventStore, EventStoreReader } from "../../EventStore.js"
 import { stored } from "../registryEvolutionFixtures.js"
 
-import type { CommutativityViolationError } from "../../GraphEventStoreClient.js"
+import type { CommutativityViolationError } from "../../EventStore.js"
 import type { DistributedEventIdBrand, EventIdBrand, LiveEventNodeSingle } from "../../GraphNode.js"
 import type { ConformanceStore } from "./store.js"
 

@@ -50,7 +50,7 @@ import {
 	projectLayer,
 	readerOf,
 	writerOf,
-} from "./GraphEventStoreClient.js"
+} from "./EventStore.js"
 import { makeUuid7s } from "./Uuid7.js"
 import { ID_FORMAT_VERSION } from "./Migrations.js"
 
@@ -68,7 +68,7 @@ import type {
 	ReadOptions,
 	SequenceNumber,
 	UndecodableEvent,
-} from "./GraphEventStoreClient.js"
+} from "./EventStore.js"
 import type { ReplicationResult } from "./SyncPorts.js"
 import type { EventIdBrand, LiveEventNode } from "./GraphNode.js"
 import {

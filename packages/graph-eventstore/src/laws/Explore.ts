@@ -46,8 +46,8 @@ import { Arbitrary, Clock, DateTime, Effect, Layer, Option, Result, Schema, Stre
 
 import { isCanonicalValue } from "../EventHash.js"
 import { filterMatcher } from "../FilterMatch.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { EventStore } from "../EventStore.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { ownPositions, sequencePosition, sequenceRange } from "../Position.js"
 import { eventIdFields } from "../StoreSchemas.js"

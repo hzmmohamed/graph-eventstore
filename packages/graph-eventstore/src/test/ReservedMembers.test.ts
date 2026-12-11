@@ -9,8 +9,8 @@ import { DateTime, Effect, Exit, Schema as S } from "effect"
 
 import { PersonalCommitmentSchema, OccurrenceNonceSchema, hashEvent, toWireEventId } from "../EventHash.js"
 import { EventRegistry } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { EventStore } from "../EventStore.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 
 describe("reserved payload members", () => {
 	it("a tag's own payload schema may not declare $nonce or $personal", () => {

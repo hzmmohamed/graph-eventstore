@@ -3,9 +3,9 @@ import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema as S } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
-import { type CommutativityViolationError, EventStore } from "../GraphEventStoreClient.js"
+import { type CommutativityViolationError, EventStore } from "../EventStore.js"
 import { EventRegistry } from "../EventRegistry.js"
-import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
+import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { stored } from "./registryEvolutionFixtures.js"
 
 import type { EventIdBrand } from "../GraphNode.js"

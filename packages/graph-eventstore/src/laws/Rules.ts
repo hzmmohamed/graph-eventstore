@@ -51,7 +51,7 @@
 import { Data, DateTime, Effect, Schema, Stream } from "effect"
 
 import * as Footprint from "../Footprint.js"
-import { EventStore } from "../GraphEventStoreClient.js"
+import { EventStore } from "../EventStore.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { paramsFor } from "../RuleParams.js"
 import { eventIdFields } from "../StoreSchemas.js"

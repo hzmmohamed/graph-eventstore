@@ -3,7 +3,7 @@
 import { DraftEventChain } from "../DraftEventChain.js"
 
 import type { EventRegistry, SchemaNoContext } from "../EventRegistry.js"
-import type { EventStore } from "../GraphEventStoreClient.js"
+import type { EventStore } from "../EventStore.js"
 import type { EventIdBrand } from "../GraphNode.js"
 import type { Schema } from "effect"
 

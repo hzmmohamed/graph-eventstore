@@ -3,11 +3,11 @@ import { Effect, Option, Schema as S, Stream } from "effect"
 
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
-import { EventStore } from "../../GraphEventStoreClient.js"
+import { EventStore } from "../../EventStore.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import { decodePosition, encodePosition } from "../../Position.js"
 
-import type { PersistedStorageError } from "../../GraphEventStoreClient.js"
+import type { PersistedStorageError } from "../../EventStore.js"
 import type { EventIdBrand } from "../../GraphNode.js"
 import type { Position } from "../../Position.js"
 import type { ConformanceStore } from "./store.js"

@@ -10,13 +10,13 @@ import { Cause, DateTime, Effect, Exit, Schema as S, Stream } from "effect"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
 import { or } from "../../Filter.js"
-import { EventStore, StoredPayloadUndecodable } from "../../GraphEventStoreClient.js"
+import { EventStore, StoredPayloadUndecodable } from "../../EventStore.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import { stored } from "../registryEvolutionFixtures.js"
 import { BOOK, libraryRegistry, MARY } from "./libraryRegistry.js"
 import { itEffectUnless } from "./store.js"
 
-import type { UndecodableEvent } from "../../GraphEventStoreClient.js"
+import type { UndecodableEvent } from "../../EventStore.js"
 import type { ConformanceStore } from "./store.js"
 
 const T0 = 1_700_000_000_000

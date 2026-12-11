@@ -12,7 +12,7 @@ import { Effect, Result, Schema as S } from "effect"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
 import { toWireEventId } from "../../EventHash.js"
-import { EventStore, EventStoreReader } from "../../GraphEventStoreClient.js"
+import { EventStore, EventStoreReader } from "../../EventStore.js"
 import { stored } from "../registryEvolutionFixtures.js"
 
 import type { EventIdBrand } from "../../GraphNode.js"
