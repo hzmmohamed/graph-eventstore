@@ -56,8 +56,11 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
       - run: corepack enable
+      # At the root: graph-eventstore builds against json-logic-effect's dist.
       - run: pnpm install --frozen-lockfile
+        working-directory: .
       - run: pnpm build
+        working-directory: .
       # Every scenario on the three stores; start-up at 10,000 here.
       - run: node bench/runtime/run.ts --startup-sizes 10000 --out run-main.json
       # Start-up at 100,000 on SQLite and Postgres. Memory's is left out: loading a snapshot
