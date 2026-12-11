@@ -433,6 +433,7 @@ flowchart LR
 #### T16. Sync ports leave the files the stores import (break the type cycle)
 
 - **Milestone** 0.1 · **size** S · **depends on** RD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
+- **Done in PR06:** `src/SyncPorts.ts` holds `Fetcher`, `RemoteEventFetcher`, `FetchEventResponse(Schema)`, the seven store-side sync views from GESC, and also the nine `SyncError` classes with `SyncError`/`SyncErrorSchema` (the fetcher's error type names them, and `SyncProtocol.ts` would pull the knot back in). It imports `effect`, `EventHash`, `LineageEventFilter` and, for `ScopeSelector`, `type SealedEventRegistry` from `EventRegistry`. `scripts/import-cycles.ts` (`pnpm import-cycles`, CI's `check` job): the core knot is 12 modules without `SyncClient`, `SyncProtocol`, `PushScheduler`, `ReplicationStream`; `SyncPorts` sits inside it by design and is exempt from the `Sync*` rule. Export names unchanged.
 
 #### T17. The registry stops importing a service
 

@@ -103,6 +103,7 @@ export {
 } from "./StreamState.js"
 
 // Sync protocol and server
+export * from "./SyncPorts.js"
 export * from "./SyncProtocol.js"
 export { SyncGatekeeper, SyncServer, SyncServerLive } from "./SyncServer.js"
 export type { GateReadableNode, SyncCallerGate, SyncServerService } from "./SyncServer.js"
@@ -124,7 +125,6 @@ export { ChainId, EventChainSchema, type EventChain } from "./EventChain.js"
 export {
 	defaultWorkerConfig,
 	drainPending,
-	Fetcher,
 	initialSyncHealth,
 	pushOnce,
 	Sender,
@@ -139,7 +139,6 @@ export type {
 	DrainStop,
 	PushBudget,
 	PushCycle,
-	RemoteEventFetcher,
 	RemoteEventSender,
 	SyncHealth,
 	SyncTransport,

@@ -1,5 +1,5 @@
 import { PgClient } from "@effect/sql-pg"
-import type { LocalTagStats } from "./GraphEventStoreClient.js"
+import type { LocalTagStats } from "./SyncPorts.js"
 import { selectPendingChains } from "./PendingChains.js"
 import type { PendingChainsOptions } from "./PendingChains.js"
 import type { LocalOnlyOptions } from "./LocalOnly.js"
@@ -94,15 +94,15 @@ import type { FineGrainedContext } from "./FineGrainedContext.js"
 import type {
 	AppendResult,
 	GraphStoreError,
-	ReplicationResult,
 	SequenceNumber,
 } from "./GraphEventStoreClient.js"
+import type { ReplicationResult } from "./SyncPorts.js"
 import type { LiveEventNode } from "./GraphNode.js"
-import type { FetchEventResponse } from "./SyncProtocol.js"
+import type { FetchEventResponse } from "./SyncPorts.js"
 import * as SqlClient from "effect/sql/SqlClient"
 import type * as SqlError from "effect/sql/SqlError"
 import type { Context } from "effect"
-import { type Fetcher } from "./SyncClient.js"
+import { type Fetcher } from "./SyncPorts.js"
 
 const formatIssue = SchemaIssue.makeFormatterDefault()
 

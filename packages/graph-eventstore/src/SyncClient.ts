@@ -10,9 +10,10 @@
  * stream silent. Deleted rather than left as a second, wrong answer to "what is
  * pending".
  *
- * What remains is what is actually used: {@link Sender} and {@link Fetcher} as
- * the transport seam, and {@link SyncWorker}, which asks the
- * {@link PushScheduler} what to send and marks what came back.
+ * What remains is what is actually used: {@link Sender} and `Fetcher` (in
+ * `SyncPorts.ts`, so the stores need not load this module) as the transport
+ * seam, and {@link SyncWorker}, which asks the {@link PushScheduler} what to
+ * send and marks what came back.
  *
  * @module
  */
@@ -34,20 +35,14 @@ import { EventStore } from "./GraphEventStoreClient.js"
 import { PushScheduler } from "./PushScheduler.js"
 import {
 	BatchTooLargeError,
-	ChainTooLargeError,
 	encodedChainBytes,
 	type SizedChain,
 	splitByBytes,
-	SyncPersistenceError,
 	SyncProtocol,
 } from "./SyncProtocol.js"
-import type {
-	ChainAck,
-	EventNotFoundInRemoteError,
-	FetchEventResponse,
-	SubmitChainRequest,
-	SyncError,
-} from "./SyncProtocol.js"
+import { ChainTooLargeError, SyncPersistenceError } from "./SyncPorts.js"
+import type { ChainAck, SubmitChainRequest } from "./SyncProtocol.js"
+import type { SyncError } from "./SyncPorts.js"
 
 import type { EventChain } from "./EventChain.js"
 import type { PushBatch } from "./PushScheduler.js"
@@ -103,30 +98,10 @@ export interface RemoteEventSender {
 }
 
 /**
- * Fetcher: pulls events from the remote store.
- * Used by EventStore.insertReplicatedEvent to replicate server-owned events locally.
- */
-export interface RemoteEventFetcher {
-	/**
-	 * Fetch a single event by ID from the remote store.
-	 */
-	readonly fetchEvent: (
-		eventId: string
-	) => Effect.Effect<FetchEventResponse, EventNotFoundInRemoteError | SyncError>
-}
-
-/**
  * Context tag for the remote event sender (outbound).
  */
 export class Sender extends Context.Service<Sender, RemoteEventSender>()(
 	"@graph-eventstore/RemoteEventSender"
-) {}
-
-/**
- * Context tag for the remote event fetcher (inbound).
- */
-export class Fetcher extends Context.Service<Fetcher, RemoteEventFetcher>()(
-	"@graph-eventstore/RemoteEventFetcher"
 ) {}
 
 /**

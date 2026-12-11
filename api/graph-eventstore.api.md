@@ -18,12 +18,12 @@ Source: `src/index.ts` · 356 exports
 | `AnyPathTerminal` | type | `src/EventRegistry.ts` |
 | `AnyTypedCommutativityRule` | type | `src/EventRegistry.ts` |
 | `AppendResult` | type | `src/GraphEventStoreClient.ts` |
-| `AuthorizationError` | class | `src/SyncProtocol.ts` |
+| `AuthorizationError` | class | `src/SyncPorts.ts` |
 | `AuthzMetadata` | type | `src/SyncProtocol.ts` |
 | `AuthzMetadataSchema` | const | `src/SyncProtocol.ts` |
 | `BacklinkMigrationError` | class | `src/GraphEventStoreClient.ts` |
 | `BacklinkMigrationSpec` | interface | `src/BacklinkMigration.ts` |
-| `BacklinkTagMismatchError` | class | `src/SyncProtocol.ts` |
+| `BacklinkTagMismatchError` | class | `src/SyncPorts.ts` |
 | `BacklinkTargetTags` | type | `src/EventRegistry.ts` |
 | `BacklinkValue` | type | `src/DraftEventChain.ts` |
 | `BatchTooLargeError` | class | `src/SyncProtocol.ts` |
@@ -41,9 +41,9 @@ Source: `src/index.ts` · 356 exports
 | `ChainId` | const + type | `src/EventChain.ts` |
 | `ChainResult` | type | `src/SyncProtocol.ts` |
 | `ChainResultSchema` | const | `src/SyncProtocol.ts` |
-| `ChainTooLargeError` | class | `src/SyncProtocol.ts` |
+| `ChainTooLargeError` | class | `src/SyncPorts.ts` |
 | `ChainTypeError` | type | `src/DraftEventChain.ts` |
-| `ChainValidationError` | class | `src/SyncProtocol.ts` |
+| `ChainValidationError` | class | `src/SyncPorts.ts` |
 | `ClosureBacklinks` | type | `src/BacklinkMigration.ts` |
 | `ClosureNode` | type | `src/BacklinkMigration.ts` |
 | `ClosureNodeSingle` | interface | `src/BacklinkMigration.ts` |
@@ -72,7 +72,7 @@ Source: `src/index.ts` · 356 exports
 | `DraftRegistryEventUnionWithNow` | type | `src/GraphEventStoreClient.ts` |
 | `DrainResult` | interface | `src/SyncClient.ts` |
 | `DrainStop` | type | `src/SyncClient.ts` |
-| `DuplicateChainError` | class | `src/SyncProtocol.ts` |
+| `DuplicateChainError` | class | `src/SyncPorts.ts` |
 | `EmittableTag` | type | `src/EventRegistry.ts` |
 | `EncodedEventNode` | interface | `src/GraphEventStoreClient.ts` |
 | `EventChain` | namespace + type | `src/EventChain.ts` |
@@ -83,7 +83,7 @@ Source: `src/index.ts` · 356 exports
 | `EventIdSchema` | const | `src/EventHash.ts` |
 | `EventIdString` | const | `src/EventHash.ts` |
 | `EventNotFoundError` | class | `src/GraphEventStoreClient.ts` |
-| `EventNotFoundInRemoteError` | class | `src/SyncProtocol.ts` |
+| `EventNotFoundInRemoteError` | class | `src/SyncPorts.ts` |
 | `EventRegistry` | class | `src/EventRegistry.ts` |
 | `EventStore` | class | `src/GraphEventStoreClient.ts` |
 | `EventStoreReader` | class | `src/GraphEventStoreClient.ts` |
@@ -98,9 +98,9 @@ Source: `src/index.ts` · 356 exports
 | `FetchByFilterResult` | interface | `src/Replicator.ts` |
 | `FetchEventRequest` | type | `src/SyncProtocol.ts` |
 | `FetchEventRequestSchema` | const | `src/SyncProtocol.ts` |
-| `FetchEventResponse` | type | `src/SyncProtocol.ts` |
-| `FetchEventResponseSchema` | const | `src/SyncProtocol.ts` |
-| `Fetcher` | class | `src/SyncClient.ts` |
+| `FetchEventResponse` | type | `src/SyncPorts.ts` |
+| `FetchEventResponseSchema` | const | `src/SyncPorts.ts` |
+| `Fetcher` | class | `src/SyncPorts.ts` |
 | `FilterMatcher` | type | `src/FilterMatch.ts` |
 | `FreeHandlerContext` | interface | `src/RelationalProjector.ts` |
 | `FreeRelationalProjector` | const | `src/RelationalProjector.ts` |
@@ -131,23 +131,23 @@ Source: `src/index.ts` · 356 exports
 | `LiveEventNodeSingle` | interface | `src/GraphNode.ts` |
 | `LiveStrategy` | type | `src/InMemoryProjector.ts` |
 | `LocalOnlyOptions` | interface | `src/LocalOnly.ts` |
-| `LocalTagStats` | interface | `src/GraphEventStoreClient.ts` |
+| `LocalTagStats` | interface | `src/SyncPorts.ts` |
 | `MatchableEvent` | interface | `src/FilterMatch.ts` |
 | `MaterializedContext` | type | `src/CmdRegistry.ts` |
 | `MissingCausalParent` | class | `src/GraphEventStoreClient.ts` |
-| `MissingParentError` | class | `src/SyncProtocol.ts` |
+| `MissingParentError` | class | `src/SyncPorts.ts` |
 | `NodeRef` | type | `src/DraftEventChain.ts` |
 | `OccurredAtWindow` | interface | `src/LineageEventFilter.ts` |
 | `OnUndecodable` | type | `src/GraphEventStoreClient.ts` |
 | `OptimisticLockError` | class | `src/GraphEventStoreClient.ts` |
 | `OptionalBacklink` | type | `src/EventRegistry.ts` |
 | `OptionalBacklinkKeys` | type | `src/EventRegistry.ts` |
-| `ParkedEvent` | interface | `src/GraphEventStoreClient.ts` |
+| `ParkedEvent` | interface | `src/SyncPorts.ts` |
 | `PathBuilder` | type | `src/EventRegistry.ts` |
 | `PathStep` | type | `src/EventRegistry.ts` |
 | `PathTerminal` | type | `src/EventRegistry.ts` |
 | `PendingChainsOptions` | interface | `src/PendingChains.ts` |
-| `PendingDependencyError` | class | `src/SyncProtocol.ts` |
+| `PendingDependencyError` | class | `src/SyncPorts.ts` |
 | `PersistedStorageError` | class | `src/GraphEventStoreClient.ts` |
 | `PreconditionDescription` | interface | `src/CmdRegistry.ts` |
 | `PreconditionErrorInfo` | interface | `src/CommandBuilder.ts` |
@@ -182,7 +182,7 @@ Source: `src/index.ts` · 356 exports
 | `RelationalProjector` | const | `src/RelationalProjector.ts` |
 | `RelationalProjectorBuilder` | class | `src/RelationalProjector.ts` |
 | `RemoteCounts` | type | `src/Replicator.ts` |
-| `RemoteEventFetcher` | interface | `src/SyncClient.ts` |
+| `RemoteEventFetcher` | interface | `src/SyncPorts.ts` |
 | `RemoteEventSender` | interface | `src/SyncClient.ts` |
 | `RemoteSource` | class | `src/Replicator.ts` |
 | `RemoteSourceService` | interface | `src/Replicator.ts` |
@@ -190,7 +190,7 @@ Source: `src/index.ts` · 356 exports
 | `ReplicationError` | type | `src/Replicator.ts` |
 | `ReplicationIntegrityError` | class | `src/Replicator.ts` |
 | `ReplicationPlan` | interface | `src/Replicator.ts` |
-| `ReplicationResult` | type | `src/GraphEventStoreClient.ts` |
+| `ReplicationResult` | type | `src/SyncPorts.ts` |
 | `ReplicationStorageError` | class | `src/Replicator.ts` |
 | `ReplicationStreamDescriptor` | class | `src/ReplicationStream.ts` |
 | `ReplicationUnavailable` | class | `src/Replicator.ts` |
@@ -207,10 +207,10 @@ Source: `src/index.ts` · 356 exports
 | `SYNC_MAX_BATCH_BYTES` | const | `src/SyncProtocol.ts` |
 | `SchemaNoContext` | type | `src/EventRegistry.ts` |
 | `SchemaSqlClient` | type | `src/RelationalProjector.ts` |
-| `ScopeProgress` | interface | `src/GraphEventStoreClient.ts` |
-| `ScopeProgressRequest` | interface | `src/GraphEventStoreClient.ts` |
-| `ScopeProgressResult` | interface | `src/GraphEventStoreClient.ts` |
-| `ScopeSelector` | interface | `src/GraphEventStoreClient.ts` |
+| `ScopeProgress` | interface | `src/SyncPorts.ts` |
+| `ScopeProgressRequest` | interface | `src/SyncPorts.ts` |
+| `ScopeProgressResult` | interface | `src/SyncPorts.ts` |
+| `ScopeSelector` | interface | `src/SyncPorts.ts` |
 | `ScopeState` | interface | `src/StreamState.ts` |
 | `SealedEventRegistry` | type | `src/EventRegistry.ts` |
 | `SeedWatermark` | type | `src/StreamState.ts` |
@@ -242,12 +242,12 @@ Source: `src/index.ts` · 356 exports
 | `SyncAuthDenied` | class | `src/SyncRpcMiddleware.ts` |
 | `SyncAuthMiddleware` | class | `src/SyncRpcMiddleware.ts` |
 | `SyncCallerGate` | interface | `src/SyncServer.ts` |
-| `SyncError` | type | `src/SyncProtocol.ts` |
-| `SyncErrorSchema` | const | `src/SyncProtocol.ts` |
+| `SyncError` | type | `src/SyncPorts.ts` |
+| `SyncErrorSchema` | const | `src/SyncPorts.ts` |
 | `SyncGatekeeper` | class | `src/SyncServer.ts` |
 | `SyncHealth` | interface | `src/SyncClient.ts` |
 | `SyncMaxBatchBytes` | const | `src/SyncRpcServer.ts` |
-| `SyncPersistenceError` | class | `src/SyncProtocol.ts` |
+| `SyncPersistenceError` | class | `src/SyncPorts.ts` |
 | `SyncProtocol` | namespace | `src/SyncProtocol.ts` |
 | `SyncServer` | class + namespace | `src/SyncServer.ts` |
 | `SyncServerLive` | const | `src/SyncServer.ts` |
@@ -571,13 +571,13 @@ Exported classes whose name ends in `Error` or that extend a `TaggedError` const
 | Name | Extends | Source | Entry points |
 |---|---|---|---|
 | `ApplyFailed` | `Data.TaggedError` | `src/projector/CatchUp.ts` | `./projector` |
-| `AuthorizationError` | `S.TaggedError` | `src/SyncProtocol.ts` | `.` |
+| `AuthorizationError` | `S.TaggedError` | `src/SyncPorts.ts` | `.` |
 | `BacklinkMigrationError` | `Schema.TaggedError` | `src/GraphEventStoreClient.ts` | `.` |
-| `BacklinkTagMismatchError` | `S.TaggedError` | `src/SyncProtocol.ts` | `.` |
+| `BacklinkTagMismatchError` | `S.TaggedError` | `src/SyncPorts.ts` | `.` |
 | `BatchTooLargeError` | `S.TaggedError` | `src/SyncProtocol.ts` | `.` |
 | `ChainExecutionError` | `Schema.TaggedError` | `src/DraftEventChain.ts` | `.` |
-| `ChainTooLargeError` | `S.TaggedError` | `src/SyncProtocol.ts` | `.` |
-| `ChainValidationError` | `S.TaggedError` | `src/SyncProtocol.ts` | `.` |
+| `ChainTooLargeError` | `S.TaggedError` | `src/SyncPorts.ts` | `.` |
+| `ChainValidationError` | `S.TaggedError` | `src/SyncPorts.ts` | `.` |
 | `CommutativityViolationError` | `Data.TaggedError` | `src/GraphEventStoreClient.ts` | `.` |
 | `ContentAddressMismatch` | `Schema.TaggedError` | `src/GraphEventStoreClient.ts` | `.` |
 | `CycleDetected` | `Schema.TaggedError` | `src/GraphEventStoreClient.ts` | `.` |
@@ -585,18 +585,18 @@ Exported classes whose name ends in `Error` or that extend a `TaggedError` const
 | `DeclarationDriftError` | `Data.TaggedError` | `src/projector/Diff.ts` | `./projector` |
 | `DeclarationError` | `Data.TaggedError` | `src/projector/Runtime.ts` | `./projector` |
 | `DeprecatedEventEmitted` | `Schema.TaggedError` | `src/GraphEventStoreClient.ts` | `.` |
-| `DuplicateChainError` | `S.TaggedError` | `src/SyncProtocol.ts` | `.` |
+| `DuplicateChainError` | `S.TaggedError` | `src/SyncPorts.ts` | `.` |
 | `EmitError` | `Data.TaggedError` | `src/projector/Emit.ts` | `./projector` |
 | `EventDeletionRefused` | `Schema.TaggedError` | `src/GraphEventStoreClient.ts` | `.` |
 | `EventNotFoundError` | `Data.TaggedError` | `src/GraphEventStoreClient.ts` | `.` |
-| `EventNotFoundInRemoteError` | `S.TaggedError` | `src/SyncProtocol.ts` | `.` |
+| `EventNotFoundInRemoteError` | `S.TaggedError` | `src/SyncPorts.ts` | `.` |
 | `EventStoreSchemaPendingError` | `Data.TaggedError` | `src/GraphEventStoreClient.ts` | `.` |
 | `EventTagMismatchError` | `Data.TaggedError` | `src/GraphEventStoreClient.ts` | `.` |
 | `InvalidBacklinkTag` | `Schema.TaggedError` | `src/GraphEventStoreClient.ts` | `.` |
 | `MissingCausalParent` | `Schema.TaggedError` | `src/GraphEventStoreClient.ts` | `.` |
-| `MissingParentError` | `S.TaggedError` | `src/SyncProtocol.ts` | `.` |
+| `MissingParentError` | `S.TaggedError` | `src/SyncPorts.ts` | `.` |
 | `OptimisticLockError` | `Data.TaggedError` | `src/GraphEventStoreClient.ts` | `.` |
-| `PendingDependencyError` | `S.TaggedError` | `src/SyncProtocol.ts` | `.` |
+| `PendingDependencyError` | `S.TaggedError` | `src/SyncPorts.ts` | `.` |
 | `PersistedStorageError` | `Schema.TaggedError` | `src/GraphEventStoreClient.ts` | `.` |
 | `PreconditionViolationError` | `S.TaggedError` | `src/CommandBuilder.ts` | `.` |
 | `ProjectorLeaseLostError` | `Data.TaggedError` | `src/ProjectorLease.ts` | `.` |
@@ -610,4 +610,4 @@ Exported classes whose name ends in `Error` or that extend a `TaggedError` const
 | `StoredPayloadUndecodable` | `Schema.TaggedError` | `src/GraphEventStoreClient.ts` | `.` |
 | `SubmitTransportError` | `Data.TaggedError` | `src/SyncClient.ts` | `.` |
 | `SyncAuthDenied` | `Schema.TaggedError` | `src/SyncRpcMiddleware.ts` | `.` |
-| `SyncPersistenceError` | `S.TaggedError` | `src/SyncProtocol.ts` | `.` |
+| `SyncPersistenceError` | `S.TaggedError` | `src/SyncPorts.ts` | `.` |

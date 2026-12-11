@@ -10,130 +10,13 @@ import { Schema as S } from "effect"
 
 import { EventChainSchema } from "./EventChain.js"
 import { EventIdSchema } from "./EventHash.js"
+import { ChainValidationError, MissingParentError, SyncErrorSchema, SyncPersistenceError } from "./SyncPorts.js"
+
+import type { SyncError } from "./SyncPorts.js"
 
 // ============================================================================
 // Error Types
 // ============================================================================
-
-/**
- * Chain failed internal validation (malformed structure).
- *
- * This error indicates the chain itself is structurally invalid,
- * such as having backlinks that reference events appearing later in the chain.
- */
-export class ChainValidationError extends S.TaggedError<ChainValidationError>()(
-	"ChainValidationError",
-	{
-		chainId: S.String.check(S.isUUID()),
-		message: S.String,
-		eventIndex: S.optional(S.Number),
-		eventId: S.optional(EventIdSchema),
-		backlinkKey: S.optional(S.String),
-	}
-) {}
-
-/**
- * External backlink references a non-existent event in the target store.
- *
- * This error indicates that one of the chain's root events has a backlink
- * pointing to an event that doesn't exist in the server's event store.
- * The client should ensure the dependency is synced first.
- */
-export class MissingParentError extends S.TaggedError<MissingParentError>()("MissingParentError", {
-	chainId: S.String.check(S.isUUID()),
-	eventId: EventIdSchema,
-	backlinkKey: S.String,
-	missingParentId: EventIdSchema,
-}) {}
-
-/**
- * A backlink names an event that exists, but of the wrong tag.
- *
- * Distinct from {@link MissingParentError}: that is "no such event here
- * yet"; this is "the event is here, and it is not the kind of event this
- * backlink key may point at." 2026-11-08: a `RespondentRefused` carried a
- * `scheduledSurveyAssignment` backlink (declared target
- * `ScheduledSurveyAssignedToFR`) whose id actually named a
- * `QuestionnaireSurveyScheduled` — nothing on the way in checked, and the
- * `questionnaire_responses` projector died on it every run. Final, like
- * `ChainValidationError`: the event is malformed, not merely early.
- */
-export class BacklinkTagMismatchError extends S.TaggedError<BacklinkTagMismatchError>()(
-	"BacklinkTagMismatchError",
-	{
-		chainId: S.String.check(S.isUUID()),
-		eventId: EventIdSchema,
-		backlinkKey: S.String,
-		targetId: EventIdSchema,
-		actualTag: S.String,
-		expectedTags: S.Array(S.String),
-	}
-) {}
-
-/**
- * Chain depends on another chain in the same batch that hasn't been persisted yet.
- *
- * This error occurs during batch processing when chains have cross-chain
- * dependencies. The client should retry after the dependency is acknowledged.
- */
-export class PendingDependencyError extends S.TaggedError<PendingDependencyError>()(
-	"PendingDependencyError",
-	{
-		chainId: S.String.check(S.isUUID()),
-		dependsOnChainId: S.String.check(S.isUUID()),
-		retryAfterMs: S.Number,
-	}
-) {}
-
-/**
- * Chain was already processed (idempotent handling).
- *
- * This is not strictly an error - it indicates the chain was already
- * successfully processed. The client should treat this as success.
- */
-export class DuplicateChainError extends S.TaggedError<DuplicateChainError>()(
-	"DuplicateChainError",
-	{
-		chainId: S.String.check(S.isUUID()),
-		originalAckTime: S.DateTimeUtcFromString,
-	}
-) {}
-
-/**
- * Server-side persistence failure.
- *
- * This error indicates a transient or permanent failure during persistence.
- * Check the `retryable` flag to determine if the client should retry.
- */
-export class SyncPersistenceError extends S.TaggedError<SyncPersistenceError>()(
-	"SyncPersistenceError",
-	{
-		chainId: S.String.check(S.isUUID()),
-		message: S.String,
-		retryable: S.Boolean,
-	}
-) {}
-
-/**
- * Authorization error when gatekeeper rejects a request.
- */
-export class AuthorizationError extends S.TaggedError<AuthorizationError>()("AuthorizationError", {
-	reason: S.String,
-	// JSON values, not Unknown: v4's JSON serializer refuses to encode Unknown
-	// ("Expected JSON value", even for a string), which turned this typed error
-	// into a Defect on the wire. Same encoded shape as on v3.
-	metadata: S.optional(S.Record(S.String, S.Json)),
-}) {}
-
-/**
- * Error when requested event doesn't exist in remote store.
- */
-export class EventNotFoundInRemoteError extends S.TaggedError<EventNotFoundInRemoteError>()(
-	"EventNotFoundInRemoteError",
-	{
-		eventId: EventIdSchema,
-	}
-) {}
 
 /**
  * The whole SubmitBatch was refused for its size: its chains' encoding is
@@ -146,46 +29,6 @@ export class BatchTooLargeError extends S.TaggedError<BatchTooLargeError>()("Bat
 	maxBytes: S.Number,
 	chains: S.Number,
 }) {}
-
-/**
- * One chain is larger than a batch may be, so no batch can carry it: a chain
- * is never split. The client's verdict (never sent by the server), and final:
- * the chain is parked like a refused one instead of being retried forever.
- */
-export class ChainTooLargeError extends S.TaggedError<ChainTooLargeError>()("ChainTooLargeError", {
-	chainId: S.String.check(S.isUUID()),
-	bytes: S.Number,
-	maxBytes: S.Number,
-}) {}
-
-/**
- * Union of all sync error types.
- */
-export type SyncError =
-	| ChainValidationError
-	| MissingParentError
-	| BacklinkTagMismatchError
-	| PendingDependencyError
-	| DuplicateChainError
-	| SyncPersistenceError
-	| AuthorizationError
-	| EventNotFoundInRemoteError
-	| ChainTooLargeError
-
-/**
- * Schema for decoding any SyncError from wire format.
- */
-export const SyncErrorSchema = S.Union([
-	ChainValidationError,
-	MissingParentError,
-	BacklinkTagMismatchError,
-	PendingDependencyError,
-	DuplicateChainError,
-	SyncPersistenceError,
-	AuthorizationError,
-	EventNotFoundInRemoteError,
-	ChainTooLargeError,
-])
 
 // ============================================================================
 // Batch size
@@ -373,39 +216,6 @@ export const FetchEventRequestSchema = S.Struct({
 })
 
 export type FetchEventRequest = typeof FetchEventRequestSchema.Type
-
-/**
- * Response containing a single event's full data.
- */
-/**
- * One event as received from a remote.
- *
- * **No ancestor closure.** It used to carry one, and the receiver stored it
- * verbatim — which made every local lineage query a restatement of a remote's
- * claim about reachability, and reachability is what scopes are built on. The
- * receiver derives its own closure from parents it already holds, so what
- * crosses the wire is only what the event *is*: its content, and the immediate
- * backlinks that content hashes over.
- *
- * Where a caller needs the closure of a *result set* — to know what it is
- * missing before fetching — `FetchByFilter` answers that once for the whole
- * page rather than repeating it per event.
- */
-export const FetchEventResponseSchema = S.Struct({
-	id: EventIdSchema,
-	tag: S.Trimmed.check(S.isNonEmpty()),
-	payload: S.Unknown,
-	occurredAt: S.DateTimeUtcFromString,
-	persistedAt: S.DateTimeUtcFromString,
-	backlinks: S.Record(S.String, EventIdSchema),
-}).annotate({
-	identifier: "FetchEventResponse",
-	title: "Fetch Event Response",
-	description: "Full event data from remote store",
-})
-
-export type FetchEventResponse = typeof FetchEventResponseSchema.Type
-
 // ============================================================================
 // Protocol Utilities
 // ============================================================================

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Schema as S } from "effect"
-import { AuthorizationError } from "../SyncProtocol.js"
+import { AuthorizationError } from "../SyncPorts.js"
 
 // The sync RPC serializes typed errors as JSON. With `S.Unknown` values,
 // v4's JSON codec refused `metadata` and the server sent a Defect instead of

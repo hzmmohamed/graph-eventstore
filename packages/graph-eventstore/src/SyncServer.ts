@@ -20,22 +20,24 @@ import { EventStore, InvalidBacklinkTag, PersistedStorageError } from "./GraphEv
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { EventIdBrand, LiveEventNodeSingle } from "./GraphNode.js"
 import type { LineageEventFilter } from "./LineageEventFilter.js"
+import type {
+	ChainAck,
+	FetchEventRequest,
+	SubmitBatchRequest,
+	SubmitChainRequest,
+} from "./SyncProtocol.js"
 import {
 	type AuthorizationError,
 	BacklinkTagMismatchError,
-	type ChainAck,
 	ChainValidationError,
 	DuplicateChainError,
 	EventNotFoundInRemoteError,
-	type FetchEventRequest,
 	type FetchEventResponse,
 	MissingParentError,
 	PendingDependencyError,
-	type SubmitBatchRequest,
-	type SubmitChainRequest,
 	type SyncError,
 	SyncPersistenceError,
-} from "./SyncProtocol.js"
+} from "./SyncPorts.js"
 
 // ============================================================================
 // Authorization Hooks

@@ -11,7 +11,7 @@ import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { SyncServer, SyncServerLive } from "../SyncServer.js"
 import { SyncProtocol } from "../SyncProtocol.js"
 
-import type { FetchEventResponse } from "../SyncProtocol.js"
+import type { FetchEventResponse } from "../SyncPorts.js"
 
 // ============================================================================
 // Test Registry — subset of RouteLab domain

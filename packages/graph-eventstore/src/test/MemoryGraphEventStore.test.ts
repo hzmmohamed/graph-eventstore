@@ -15,7 +15,7 @@ import { describeDeleteContract } from "./deleteContract.js"
 import { describeQueryWindowContract } from "./queryWindowContract.js"
 import { describeSubscribeContract } from "./subscribeContract.js"
 
-import type { FetchEventResponse } from "../SyncProtocol.js"
+import type { FetchEventResponse } from "../SyncPorts.js"
 
 // ============================================================================
 // Test Registry — same as DistributedSync.test.ts
