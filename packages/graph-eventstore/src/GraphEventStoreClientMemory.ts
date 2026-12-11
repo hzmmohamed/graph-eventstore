@@ -5,15 +5,16 @@ import type { LocalOnlyOptions } from "./LocalOnly.js"
 import { resolveLocalOnlyTags } from "./LocalOnly.js"
 import { refusalOf } from "./EventDeletion.js"
 import {
+	Chunk,
 	Filter,
 	DateTime,
 	Effect,
 	Result,
-	Graph,
 	HashMap,
 	Layer,
 	Option,
 	Schema,
+	SchemaIssue,
 	Stream,
 	TxPubSub,
 	TxQueue,
@@ -48,6 +49,7 @@ import {
 	PersistedStorageError,
 	projectLayer,
 	readerOf,
+	UndecodableEvent,
 	writerOf,
 } from "./GraphEventStoreClient.js"
 import { makeUuid7s } from "./Uuid7.js"
@@ -63,7 +65,10 @@ import type {
 	EncodedEventNode,
 	EventDeletionRefused,
 	GraphStoreError,
+	OnUndecodable,
+	ReadOptions,
 	SequenceNumber,
+	UndecodableReason,
 } from "./GraphEventStoreClient.js"
 import type { ReplicationResult } from "./SyncPorts.js"
 import type { EventIdBrand, LiveEventNode } from "./GraphNode.js"
@@ -97,9 +102,16 @@ interface EventNode {
 	readonly isSynced: boolean
 }
 
+/**
+ * Everything the store holds: each event by id, the ids in sequence order and,
+ * per tag, that tag's ids in sequence order. A read walks the lists of the
+ * tags its filter can select; nothing else is kept (lineage is each event's
+ * `flatIds`).
+ */
 interface StoreState {
-	readonly graph: Graph.DirectedGraph<EventNode, string>
-	readonly idToIndex: HashMap.HashMap<string, Graph.NodeIndex>
+	readonly byId: HashMap.HashMap<string, EventNode>
+	readonly inSequence: Chunk.Chunk<string>
+	readonly byTag: HashMap.HashMap<string, Chunk.Chunk<string>>
 	readonly nextSequence: number
 }
 
@@ -112,16 +124,149 @@ interface NotifyPayload {
 // Helpers
 // ============================================================================
 
+const emptyState: StoreState = {
+	byId: HashMap.empty(),
+	inSequence: Chunk.empty(),
+	byTag: HashMap.empty(),
+	nextSequence: 1,
+}
+
+const nodeOf = (state: StoreState, id: string): Option.Option<EventNode> =>
+	HashMap.get(state.byId, id)
+
+const nodesOf = (state: StoreState, ids: Iterable<string>): Array<EventNode> => {
+	const nodes: Array<EventNode> = []
+	for (const id of ids) {
+		const node = HashMap.get(state.byId, id)
+		if (Option.isSome(node)) nodes.push(node.value)
+	}
+	return nodes
+}
+
+/** Every stored event, in sequence order. */
+const allNodes = (state: StoreState): Array<EventNode> => nodesOf(state, state.inSequence)
+
+/** `node` stored at the end of the sequence, under the next sequence number. */
+const withNode = (state: StoreState, node: EventNode): StoreState => ({
+	byId: HashMap.set(state.byId, node.id, node),
+	inSequence: Chunk.append(state.inSequence, node.id),
+	byTag: HashMap.set(
+		state.byTag,
+		node.tag,
+		Chunk.append(
+			Option.getOrElse(HashMap.get(state.byTag, node.tag), () => Chunk.empty<string>()),
+			node.id
+		)
+	),
+	nextSequence: node.sequenceNumber + 1,
+})
+
+/** The events of `ids` removed; sequence numbers are never reused. */
+const withoutNodes = (state: StoreState, ids: ReadonlySet<string>): StoreState => {
+	const kept = (id: string) => !ids.has(id)
+	return {
+		byId: [...ids].reduce((map, id) => HashMap.remove(map, id), state.byId),
+		inSequence: Chunk.filter(state.inSequence, kept),
+		byTag: HashMap.map(state.byTag, (tagIds) => Chunk.filter(tagIds, kept)),
+		nextSequence: state.nextSequence,
+	}
+}
+
 /**
- * Convert an EventNode to a LiveEventNode with ghost backlinks.
+ * The tags an expression can select, or `undefined` when it can select any
+ * (an `and` of nothing matches every event, so `eventTags` is not a bound).
  */
+const tagBound = <Reg extends SealedEventRegistry>(
+	filter: FilterExpr<Reg>
+): ReadonlySet<string> | undefined => {
+	if (filter._tag === "LineageEventFilter") return new Set([filter.eventTag])
+	const parts = filter.filters.map(tagBound)
+	if (filter._tag === "FilterOr") {
+		const union = new Set<string>()
+		for (const part of parts) {
+			if (part === undefined) return undefined
+			for (const tag of part) union.add(tag)
+		}
+		return union
+	}
+	// An event matching an `and` matches each part: within every bounded part's tags.
+	const bounded = parts.filter((part): part is ReadonlySet<string> => part !== undefined)
+	if (bounded.length === 0) return undefined
+	return new Set([...bounded[0]].filter((tag) => bounded.every((part) => part.has(tag))))
+}
+
 /**
- * Maps the in-memory node to the store-agnostic {@link RawEventRecord}
- * shape, decodes its payload against the event's own schema (this store
- * decodes, like Postgres and KV — see `LiveEventNodeSingle.encodedPayload`'s
- * doc comment in `GraphNode.ts`), and hands off to the shared
- * {@link buildLiveEventNodeShared} for the ghost-backlink construction every
- * store shares.
+ * The events a filter can select, in sequence order: the lists of its tags,
+ * merged; every event when its tags are not bounded.
+ */
+const candidates = <Reg extends SealedEventRegistry>(
+	state: StoreState,
+	filter: FilterExpr<Reg>
+): Array<EventNode> => {
+	const bound = tagBound(filter)
+	if (bound === undefined) return allNodes(state)
+	const tags = [...bound]
+	const nodes = tags.flatMap((tag) =>
+		nodesOf(state, Option.getOrElse(HashMap.get(state.byTag, tag), () => Chunk.empty<string>()))
+	)
+	if (tags.length > 1) nodes.sort((a, b) => a.sequenceNumber - b.sequenceNumber)
+	return nodes
+}
+
+const formatIssue = SchemaIssue.makeFormatterDefault()
+
+/**
+ * A stored node as a `LiveEventNode` (payload decoded against its event's
+ * schema, ghost backlinks built by the shared builder), or the
+ * {@link UndecodableEvent} that says why it cannot be one.
+ */
+const decodeNode = <
+	Reg extends SealedEventRegistry,
+	Tag extends keyof Reg["events"] & string = keyof Reg["events"] & string,
+>(
+	registry: Reg,
+	node: EventNode
+): Result.Result<LiveEventNode<Reg, Tag>, UndecodableEvent> => {
+	const undecodable = (reason: UndecodableReason, detail: string) =>
+		Result.fail(
+			new UndecodableEvent({
+				sequenceNumber: node.sequenceNumber,
+				eventId: node.id,
+				tag: node.tag,
+				reason,
+				detail,
+			})
+		)
+	const definition = (registry.events as Partial<Record<string, Reg["events"][Tag]>>)[node.tag]
+	if (definition === undefined) {
+		return undecodable("UNKNOWN_TAG", `tag ${node.tag} is not in this build's registry`)
+	}
+	return Result.match(Schema.decodeUnknownResult(definition.payload)(node.payload), {
+		onFailure: (error) => undecodable("PAYLOAD", formatIssue(error.issue)),
+		onSuccess: (payload) =>
+			Result.succeed(
+				buildLiveEventNodeShared<Reg, Tag>(
+					registry,
+					{
+						id: node.id,
+						tag: node.tag,
+						backlinks: node.backlinks,
+						sequenceNumber: node.sequenceNumber,
+						occurredAt: node.occurredAt,
+						persistedAt: node.persistedAt,
+						syncedAt: node.syncedAt,
+						ancestorClosure: node.flatIds,
+					},
+					payload,
+					node.payload
+				)
+			),
+	})
+}
+
+/**
+ * {@link decodeNode} for reads that cannot report per event: a node that does
+ * not decode dies with the named defect `StoredPayloadUndecodable`.
  */
 const toLiveEventNode = <
 	Reg extends SealedEventRegistry,
@@ -129,27 +274,34 @@ const toLiveEventNode = <
 >(
 	registry: Reg,
 	node: EventNode
-): LiveEventNode<Reg, Tag> => {
-	const definition = registry.events[node.tag as keyof Reg["events"] & string]
-	const payload = Schema.decodeUnknownSync(definition.payload)(node.payload)
+): Effect.Effect<LiveEventNode<Reg, Tag>> =>
+	Result.match(decodeNode<Reg, Tag>(registry, node), {
+		onSuccess: Effect.succeed,
+		onFailure: (undecodable) => Effect.die(undecodable.toDefect()),
+	})
 
-	return buildLiveEventNodeShared<Reg, Tag>(
-		registry,
-		{
-			id: node.id,
-			tag: node.tag,
-			backlinks: node.backlinks,
-			sequenceNumber: node.sequenceNumber,
-			occurredAt: node.occurredAt,
-			persistedAt: node.persistedAt,
-			syncedAt: node.syncedAt,
-			ancestorClosure: node.flatIds ?? [],
-		},
-		payload,
-		node.payload
-	)
-}
-/* eslint-enable @typescript-eslint/no-explicit-any */
+/**
+ * {@link decodeNode} for the reads that can report per event: with a
+ * reporter, a node that does not decode is handed to it and left out
+ * (`None`); without one, the read dies with `StoredPayloadUndecodable`.
+ */
+const decodeOrReport = <
+	Reg extends SealedEventRegistry,
+	Tag extends keyof Reg["events"] & string = keyof Reg["events"] & string,
+>(
+	registry: Reg,
+	node: EventNode,
+	onUndecodable: OnUndecodable | undefined
+): Effect.Effect<Option.Option<LiveEventNode<Reg, Tag>>> =>
+	Result.match(decodeNode<Reg, Tag>(registry, node), {
+		onSuccess: (live) => Effect.succeed(Option.some(live)),
+		onFailure: (undecodable) =>
+			onUndecodable === undefined
+				? Effect.die(undecodable.toDefect())
+				: Effect.logDebug(
+						`Stored ${undecodable.tag} ${undecodable.eventId} (seq ${undecodable.sequenceNumber}) does not decode (${undecodable.reason}); reported and left out of the read`
+					).pipe(Effect.andThen(onUndecodable(undecodable)), Effect.as(Option.none())),
+	})
 
 /**
  * What the matcher needs of a stored node. A node with backlinks but no
@@ -167,14 +319,6 @@ const matchable = (node: EventNode) => ({
 		: { backlinkPaths: node.backlinkPaths }),
 })
 
-/** Every leaf of `expr` without its window (see `checkConflicts`, B39). */
-const withoutWindows = <Reg extends SealedEventRegistry>(expr: FilterExpr<Reg>): FilterExpr<Reg> => {
-	if (expr._tag !== "LineageEventFilter")
-		return { ...expr, filters: expr.filters.map(withoutWindows) }
-	const { occurredAt: _window, ...leaf } = expr
-	return leaf
-}
-
 /**
  * Filter events from state by a filter expression (`filterMatcher`).
  */
@@ -185,23 +329,13 @@ const filterEvents = <Reg extends SealedEventRegistry>(
 	fromSequenceNumber?: number
 ): ReadonlyArray<EventNode> => {
 	const matcher = filterMatcher(filter)
-
-	const nodes: EventNode[] = []
-
-	for (const [, nodeData] of state.graph) {
-		// Sequence bounds
-		if (fromSequenceNumber !== undefined && nodeData.sequenceNumber < fromSequenceNumber) continue
-		if (maxSequenceNumber !== undefined && nodeData.sequenceNumber > maxSequenceNumber) continue
-
-		// Tag, lineage, window and payload
-		if (!matcher(matchable(nodeData))) continue
-
-		nodes.push(nodeData)
-	}
-
-	// Sort by sequence number ascending
-	nodes.sort((a, b) => a.sequenceNumber - b.sequenceNumber)
-	return nodes
+	return candidates(state, filter).filter(
+		(node) =>
+			(fromSequenceNumber === undefined || node.sequenceNumber >= fromSequenceNumber) &&
+			(maxSequenceNumber === undefined || node.sequenceNumber <= maxSequenceNumber) &&
+			// Tag, lineage, window and payload
+			matcher(matchable(node))
+	)
 }
 
 /** {@link filterEvents} as an effect: a predicate that throws fails the read. */
@@ -239,11 +373,7 @@ export const make = <Reg extends SealedEventRegistry>(
 		const localOnly = yield* resolveLocalOnlyTags(eventRegistry, options)
 
 		// Initialize transactional state
-		const stateRef = yield* TxRef.make<StoreState>({
-			graph: Graph.directed<EventNode, string>(),
-			idToIndex: HashMap.empty<string, Graph.NodeIndex>(),
-			nextSequence: 1,
-		})
+		const stateRef = yield* TxRef.make<StoreState>(emptyState)
 
 		// TxPubSub for notifications
 		const pubsub = yield* TxPubSub.unbounded<NotifyPayload>()
@@ -268,28 +398,15 @@ export const make = <Reg extends SealedEventRegistry>(
 			id: string
 		): Effect.Effect<LiveEventNode<R, T>, EventNotFoundError | PersistedStorageError, never> =>
 			Effect.tx(TxRef.get(stateRef)).pipe(
-				Effect.flatMap((state) => {
-					const indexOpt = HashMap.get(state.idToIndex, id)
-					if (Option.isNone(indexOpt)) {
-						return Effect.fail(new EventNotFoundError({ id }))
-					}
-					const nodeOpt = Graph.getNode(state.graph, indexOpt.value)
-					if (Option.isNone(nodeOpt)) {
-						return Effect.fail(new EventNotFoundError({ id }))
-					}
-					return Effect.succeed(
-						// TS limitation, re-confirmed after take 4's EventRegistry/
-						// ChainBacklinks tightening (TS2345): "'Reg' is assignable to the
-						// constraint of type 'R', but 'R' could be instantiated with a
-						// different subtype" -- `R extends Reg` is this call's own narrower
-						// generic, and the module's one `eventRegistry: Reg` can't be
-						// narrowed to an arbitrary caller's `R` without a cast. (Unlike KV's
-						// identically-shaped `toLiveEventNode<R,T>(eventRegistry, ...)`,
-						// which does typecheck unaided -- tried the same unaided call here
-						// first, per the brief, and it genuinely doesn't for this file.)
-						toLiveEventNode<R, T>(eventRegistry as never, nodeOpt.value)
-					)
-				}),
+				Effect.flatMap((state) =>
+					Option.match(nodeOf(state, id), {
+						onNone: () => Effect.fail(new EventNotFoundError({ id })),
+						// TS limitation (TS2345): `R extends Reg` is this call's own
+						// narrower generic, and the module's one `eventRegistry: Reg`
+						// can't be narrowed to an arbitrary caller's `R` without a cast.
+						onSome: (node) => toLiveEventNode<R, T>(eventRegistry as never, node),
+					})
+				),
 				Effect.mapError((e) =>
 					e._tag === "EventNotFoundError" ? e : new PersistedStorageError({ cause: e })
 				)
@@ -314,8 +431,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						id,
 						tag: node.tag,
 						backlinks: presentBacklinks(node.immediateBacklinkIds),
-						backlinkPaths: HashMap.get(state.idToIndex, id).pipe(
-							Option.flatMap((index) => Graph.getNode(state.graph, index)),
+						backlinkPaths: nodeOf(state, id).pipe(
 							Option.match({
 								onNone: () => ({}),
 								onSome: (stored) => stored.backlinkPaths,
@@ -328,10 +444,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				Effect.tx(TxRef.get(stateRef)).pipe(
 					Effect.map((state) =>
 						ids.filter((id) =>
-							HashMap.get(state.idToIndex, id).pipe(
-								Option.flatMap((index) => Graph.getNode(state.graph, index)),
-								Option.exists((stored) => stored.tag === tag)
-							)
+							nodeOf(state, id).pipe(Option.exists((stored) => stored.tag === tag))
 						)
 					)
 				),
@@ -344,21 +457,30 @@ export const make = <Reg extends SealedEventRegistry>(
 		>(
 			filter: F,
 			maxSequenceNumber?: number,
-			fromSequenceNumber?: number
+			fromSequenceNumber?: number,
+			readOptions?: ReadOptions
 		): Effect.Effect<
 			Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
 			PersistedStorageError
 		> =>
 			Effect.tx(TxRef.get(stateRef)).pipe(
 				Effect.flatMap((state) => matching(state, filter, maxSequenceNumber, fromSequenceNumber)),
-				Effect.map((filtered) => {
-					return Stream.fromIterable(filtered).pipe(
-						Stream.map((node) =>
-							toLiveEventNode<Reg, TagsOfFilter<F>>(eventRegistry, node)
+				Effect.map((filtered) =>
+					Stream.fromIterable(filtered).pipe(
+						// A node that does not decode is reported and skipped when the
+						// caller asks (`readOptions.onUndecodable`); otherwise the read
+						// dies with `StoredPayloadUndecodable`.
+						Stream.mapEffect((node) =>
+							decodeOrReport<Reg, TagsOfFilter<F>>(
+								eventRegistry,
+								node,
+								readOptions?.onUndecodable
+							)
 						),
+						Stream.filterMap(Filter.fromPredicateOption((node) => node)),
 						Stream.mapEffect(migrator.apply)
 					)
-				}),
+				),
 				Effect.mapError((e) => new PersistedStorageError({ cause: e }))
 			)
 
@@ -457,11 +579,15 @@ export const make = <Reg extends SealedEventRegistry>(
 				const cursorOf = seqCursorFor(String(instanceId))
 				const until = options?.until
 				const state = yield* Effect.tx(TxRef.get(stateRef))
-				const untilHeld = until !== undefined && HashMap.has(state.idToIndex, until)
+				const untilHeld = until !== undefined && HashMap.has(state.byId, until)
 				const matcher = filterMatcher(filter)
 
 				const backlog =
-					start >= cutoff ? Stream.empty : Stream.unwrap(queryStream(filter, cutoff, start + 1))
+					start >= cutoff
+						? Stream.empty
+						: Stream.unwrap(
+								queryStream(filter, cutoff, start + 1, { onUndecodable: options?.onUndecodable })
+							)
 
 				const notified = Stream.fromEffectRepeat(TxQueue.take(dequeue)).pipe(
 					Stream.filter((n) => n.sequence_number > cutoff)
@@ -472,17 +598,18 @@ export const make = <Reg extends SealedEventRegistry>(
 					? Stream.empty
 					: bounded.pipe(
 							Stream.mapEffect((n) =>
-								Effect.tx(TxRef.get(stateRef)).pipe(
-									Effect.map((s) =>
-										Option.flatMap(HashMap.get(s.idToIndex, n.id), (i) => Graph.getNode(s.graph, i))
-									)
-								)
+								Effect.tx(TxRef.get(stateRef)).pipe(Effect.map((s) => nodeOf(s, n.id)))
 							),
 							Stream.filterMap(Filter.fromPredicateOption((node) => node)),
 							Stream.filterEffect((node) => matchesNode(matcher, node)),
-							Stream.map((node) =>
-								toLiveEventNode<Reg, TagsOfFilter<Filters>>(eventRegistry, node)
+							Stream.mapEffect((node) =>
+								decodeOrReport<Reg, TagsOfFilter<Filters>>(
+									eventRegistry,
+									node,
+									options?.onUndecodable
+								)
 							),
+							Stream.filterMap(Filter.fromPredicateOption((node) => node)),
 							Stream.mapEffect(migrator.apply)
 						)
 
@@ -520,21 +647,17 @@ export const make = <Reg extends SealedEventRegistry>(
 			PersistedStorageError
 		> =>
 			Effect.tx(TxRef.get(stateRef)).pipe(
-				Effect.flatMap((state) => {
-					const pending: EventNode[] = []
-					for (const [, nodeData] of state.graph) {
-						if (isPending(nodeData, localOnly)) {
-							pending.push(nodeData)
-						}
-					}
-					pending.sort((a, b) => a.sequenceNumber - b.sequenceNumber)
-					return Effect.forEach(pending, (node) =>
-						// TS limitation, re-confirmed after take 4's EventRegistry/
-						// ChainBacklinks tightening (TS2345): same "Reg -> R narrowing"
-						// shape as getByIdRaw's toLiveEventNode call above.
-						migrator.apply(toLiveEventNode<R>(eventRegistry as never, node))
+				Effect.flatMap((state) =>
+					Effect.forEach(
+						allNodes(state).filter((node) => isPending(node, localOnly)),
+						(node) =>
+							// TS limitation (TS2345): same "Reg -> R narrowing" shape as
+							// getByIdRaw's toLiveEventNode call above.
+							toLiveEventNode<R>(eventRegistry as never, node).pipe(
+								Effect.flatMap(migrator.apply)
+							)
 					)
-				}),
+				),
 				Effect.mapError((e) => new PersistedStorageError({ cause: e }))
 			)
 
@@ -553,11 +676,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				? Effect.die(new Error("getPendingChains(scope) is implemented only by the KV store"))
 				: Effect.gen(function* () {
 						const state = yield* Effect.tx(TxRef.get(stateRef))
-						const pending: EventNode[] = []
-						for (const [, nodeData] of state.graph) {
-							if (isPending(nodeData, localOnly)) pending.push(nodeData)
-						}
-						pending.sort((a, b) => a.sequenceNumber - b.sequenceNumber)
+						const pending = allNodes(state).filter((node) => isPending(node, localOnly))
 						return yield* buildPendingChains(
 							pending.map(
 								(event): PersistedEvent => ({
@@ -597,9 +716,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						Effect.map((state) => {
 							const parents = new Map<string, ReplicatedParent>()
 							for (const parentId of Object.values(event.backlinks as Record<string, string>)) {
-								const index = HashMap.get(state.idToIndex, parentId)
-								if (Option.isNone(index)) continue
-								const parent = Graph.getNode(state.graph, index.value)
+								const parent = nodeOf(state, parentId)
 								if (Option.isSome(parent)) {
 									parents.set(parentId, { tag: parent.value.tag, flatIds: parent.value.flatIds })
 								}
@@ -615,12 +732,11 @@ export const make = <Reg extends SealedEventRegistry>(
 					TxRef.get(stateRef).pipe(
 						Effect.flatMap((state) => {
 							// Skip if already exists
-							if (Option.isSome(HashMap.get(state.idToIndex, event.id))) {
+							if (HashMap.has(state.byId, event.id)) {
 								return Effect.void
 							}
 
-							const mutable = Graph.beginMutation(state.graph)
-							const nodeIndex = Graph.addNode(mutable, {
+							const next = withNode(state, {
 								id: event.id,
 								tag: event.tag,
 								payload: event.payload,
@@ -634,13 +750,8 @@ export const make = <Reg extends SealedEventRegistry>(
 								isReplicated: true,
 								isSynced: true,
 							})
-							const newGraph = Graph.endMutation(mutable)
 
-							return TxRef.set(stateRef, {
-								graph: newGraph,
-								idToIndex: HashMap.set(state.idToIndex, event.id, nodeIndex),
-								nextSequence: state.nextSequence + 1,
-							}).pipe(
+							return TxRef.set(stateRef, next).pipe(
 								Effect.tap(() =>
 									TxPubSub.publish(pubsub, {
 										id: event.id,
@@ -665,25 +776,18 @@ export const make = <Reg extends SealedEventRegistry>(
 
 			return Effect.tx(
 				TxRef.get(stateRef).pipe(
-					Effect.flatMap((state) => {
-						const mutable = Graph.beginMutation(state.graph)
-
-						for (const [nodeIndex, nodeData] of state.graph) {
-							// A local-only event was never sent, so it cannot have been synced.
-							if (idsSet.has(nodeData.id) && !localOnly.has(nodeData.tag)) {
-								Graph.updateNode(mutable, nodeIndex, () => ({
-									...nodeData,
-									isSynced: true,
-								}))
-							}
-						}
-
-						const newGraph = Graph.endMutation(mutable)
-						return TxRef.set(stateRef, {
+					Effect.flatMap((state) =>
+						TxRef.set(stateRef, {
 							...state,
-							graph: newGraph,
+							byId: nodesOf(state, idsSet)
+								// A local-only event was never sent, so it cannot have been synced.
+								.filter((node) => !localOnly.has(node.tag))
+								.reduce(
+									(byId, node) => HashMap.set(byId, node.id, { ...node, isSynced: true }),
+									state.byId
+								),
 						})
-					})
+					)
 				)
 			).pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
 		}
@@ -694,9 +798,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					has: (id) =>
 						Effect.tx(TxRef.get(stateRef)).pipe(
 							Effect.map((state) =>
-								Option.flatMap(HashMap.get(state.idToIndex, id), (index) =>
-									Graph.getNode(state.graph, index)
-								).pipe(
+								nodeOf(state, id).pipe(
 									Option.map(
 										(node): FetchEventResponse =>
 											({
@@ -720,6 +822,11 @@ export const make = <Reg extends SealedEventRegistry>(
 		// Append
 		// ================================================================
 
+		/**
+		 * Fails when an event one of the context's pinned filters would have
+		 * read (window included) landed after its snapshot. Advisory filters
+		 * never conflict, and a context that pins nothing conflicts with nothing.
+		 */
 		const checkConflicts = <F extends Record<string, FilterExpr<Reg>>>(
 			context: FineGrainedContext<Reg, F>,
 			state: StoreState,
@@ -732,36 +839,31 @@ export const make = <Reg extends SealedEventRegistry>(
 			 */
 			chainIds: ReadonlySet<string>
 		): Effect.Effect<void, OptimisticLockError> => {
-			// Only the pinned filters: an advisory read never conflicts. With no
-			// filters the scan below finds nothing, so `none` and an empty list agree.
 			const pinned: ReadonlyArray<FilterExpr<Reg>> = Option.getOrElse(
 				pinnedFilters<Reg>(context.filters),
 				() => []
 			)
-			// Each pinned expression on its own (the reference matcher), windows
-			// left out as before: the window half of the conflict rule is B39 (T21).
-			const matchers = pinned.map((f) => filterMatcher(withoutWindows(f)))
+			// Each pinned expression as a read evaluates it (the reference matcher).
+			const latest = pinned
+				.flatMap((filter) => {
+					const matches = filterMatcher(filter)
+					return candidates(state, filter).filter(
+						(node) =>
+							node.sequenceNumber > context.atSequence &&
+							!chainIds.has(node.id) &&
+							matches(matchable(node))
+					)
+				})
+				.reduce((max, node) => Math.max(max, node.sequenceNumber), 0)
 
-			// Find if any events matching our filters exist AFTER our snapshot
-			const matchingNodes: EventNode[] = []
-			for (const [, nodeData] of state.graph) {
-				if (nodeData.sequenceNumber <= context.atSequence) continue
-				if (chainIds.has(nodeData.id)) continue
-				const event = matchable(nodeData)
-				if (matchers.some((matches) => matches(event))) matchingNodes.push(nodeData)
-			}
-
-			if (matchingNodes.length > 0) {
-				const maxSeq = Math.max(...matchingNodes.map((n) => n.sequenceNumber))
-				return Effect.fail(
-					new OptimisticLockError({
-						expectedSequence: context.atSequence,
-						actualSequence: maxSeq,
-					})
-				)
-			}
-
-			return Effect.void
+			return latest > 0
+				? Effect.fail(
+						new OptimisticLockError({
+							expectedSequence: context.atSequence,
+							actualSequence: latest,
+						})
+					)
+				: Effect.void
 		}
 
 		const append = <
@@ -781,43 +883,37 @@ export const make = <Reg extends SealedEventRegistry>(
 			: never =>
 			Effect.gen(function* () {
 				const now = yield* DateTime.now
+				const context = options?.validatedAgainst as FineGrainedContext<Reg> | undefined
+				const conflicts = (state: StoreState, ids: ReadonlyArray<string>) =>
+					context === undefined ? Effect.void : checkConflicts(context, state, new Set(ids))
 				const { events, namedIds } = yield* planAppend(eventRegistry, chain, {
 					now,
-					// The chain's own ids are exempt — see checkConflicts.
+					// Checked early so a stale context is reported before the chain's
+					// other faults, as on every store; the check that decides runs again
+					// inside the write's transaction below (B3).
 					checkConflicts: (ids) =>
-						options?.validatedAgainst
-							? Effect.tx(TxRef.get(stateRef)).pipe(
-									Effect.flatMap((state) =>
-										checkConflicts(
-											options.validatedAgainst as FineGrainedContext<Reg>,
-											state,
-											new Set(ids)
-										)
-									)
-								)
-							: Effect.void,
+						Effect.tx(TxRef.get(stateRef)).pipe(
+							Effect.flatMap((state) => conflicts(state, ids))
+						),
 					parents: (parentIds) =>
 						Effect.tx(TxRef.get(stateRef)).pipe(
 							Effect.map(
 								(state) =>
 									new Map(
 										parentIds.flatMap((id) =>
-											HashMap.get(state.idToIndex, id).pipe(
-												Option.flatMap((index) => Graph.getNode(state.graph, index)),
-												Option.match({
-													onNone: () => [],
-													onSome: (stored) => [
-														[
-															id,
-															{
-																tag: stored.tag,
-																flatIds: stored.flatIds,
-																backlinkPaths: stored.backlinkPaths,
-															},
-														] as const,
-													],
-												})
-											)
+											Option.match(nodeOf(state, id), {
+												onNone: () => [],
+												onSome: (stored) => [
+													[
+														id,
+														{
+															tag: stored.tag,
+															flatIds: stored.flatIds,
+															backlinkPaths: stored.backlinkPaths,
+														},
+													] as const,
+												],
+											})
 										)
 									)
 							)
@@ -827,93 +923,55 @@ export const make = <Reg extends SealedEventRegistry>(
 					commutativity: commutativityReader,
 				})
 				const ids = events.map((event) => event.id)
-				const inChainIds = new Set(ids)
 
-				// Atomic state update + notify in one transaction (Effect.tx). The
-				// stored occurredAt is the one folded into each content address.
+				// One transaction: the conflict check, the write and the notifications.
+				// The check reads the state the write writes, so no append validated
+				// against the same context can land in between (B3). The stored
+				// occurredAt is the one folded into each content address.
 				//
 				// Idempotence: an id that already exists is the same event by
 				// construction, so it is skipped entirely — no node, no sequence
-				// number consumed, no notification. The existence check and the
-				// write share one transaction, so no concurrent append can
-				// interleave between them and double-insert.
+				// number consumed, no notification.
 				const { insertedIds, lastSeq } = yield* Effect.tx(
 					TxRef.get(stateRef).pipe(
+						Effect.tap((state) => conflicts(state, ids)),
 						Effect.flatMap((state) => {
-							const mutable = Graph.beginMutation(state.graph)
-							let updatedIdToIndex = state.idToIndex
-							let seqNum = state.nextSequence
-							// id -> node index, for wiring in-chain backlink edges. Covers
-							// both nodes inserted here and ones that already existed.
-							const indexById = new Map<string, Graph.NodeIndex>()
+							let next = state
 							const inserted: Array<{ id: string; sequenceNumber: number }> = []
-							// Sequence numbers of chain events that were already present,
-							// so lastSequenceNumber spans the whole chain.
-							const existingSequences: number[] = []
+							// Sequence numbers of the whole chain, inserted and pre-existing alike.
+							const chainSequences: Array<number> = []
 
-							for (let i = 0; i < events.length; i++) {
-								const existingIndex = HashMap.get(updatedIdToIndex, ids[i])
-								if (Option.isSome(existingIndex)) {
-									indexById.set(ids[i], existingIndex.value)
-									const existingNode = Graph.getNode(state.graph, existingIndex.value)
-									if (Option.isSome(existingNode)) {
-										existingSequences.push(existingNode.value.sequenceNumber)
-									}
+							for (const event of events) {
+								const existing = nodeOf(next, event.id)
+								if (Option.isSome(existing)) {
+									chainSequences.push(existing.value.sequenceNumber)
 									continue
 								}
-
-								const eventNode: EventNode = {
-									id: ids[i],
-									tag: events[i].tag,
-									payload: events[i].encodedPayload,
-									backlinks: events[i].backlinks,
-									flatIds: events[i].ancestorClosure,
-									backlinkPaths: events[i].backlinkPaths,
-									sequenceNumber: seqNum,
-									occurredAt: events[i].occurredAt,
+								const sequenceNumber = next.nextSequence
+								next = withNode(next, {
+									id: event.id,
+									tag: event.tag,
+									payload: event.encodedPayload,
+									backlinks: event.backlinks,
+									flatIds: event.ancestorClosure,
+									backlinkPaths: event.backlinkPaths,
+									sequenceNumber,
+									occurredAt: event.occurredAt,
 									persistedAt: now,
 									syncedAt: now,
 									isReplicated: false,
 									isSynced: false,
-								}
-
-								const nodeIndex = Graph.addNode(mutable, eventNode)
-								indexById.set(ids[i], nodeIndex)
-								updatedIdToIndex = HashMap.set(updatedIdToIndex, ids[i], nodeIndex)
-								inserted.push({ id: ids[i], sequenceNumber: seqNum })
-
-								// Add edges for backlinks
-								for (const [backlinkKey, parentId] of Object.entries(events[i].backlinks)) {
-									const parentIndexOpt = inChainIds.has(parentId)
-										? Option.fromNullishOr(indexById.get(parentId))
-										: HashMap.get(state.idToIndex, parentId)
-
-									if (Option.isSome(parentIndexOpt)) {
-										Graph.addEdge(mutable, parentIndexOpt.value, nodeIndex, backlinkKey)
-									}
-								}
-
-								seqNum++
+								})
+								inserted.push({ id: event.id, sequenceNumber })
+								chainSequences.push(sequenceNumber)
 							}
 
-							const newGraph = Graph.endMutation(mutable)
-
-							// Max over the whole chain — inserted and pre-existing alike.
-							const chainSequences = [
-								...existingSequences,
-								...inserted.map((e) => e.sequenceNumber),
-							]
 							const chainMax =
 								chainSequences.length > 0
 									? Math.max(...chainSequences)
 									: Math.max(0, state.nextSequence - 1)
 
-							// Set new state
-							return TxRef.set(stateRef, {
-								graph: newGraph,
-								idToIndex: updatedIdToIndex,
-								nextSequence: seqNum,
-							}).pipe(
+							return TxRef.set(stateRef, next).pipe(
 								// Publish notifications only for events actually written
 								Effect.tap(() =>
 									Effect.all(
@@ -966,9 +1024,8 @@ export const make = <Reg extends SealedEventRegistry>(
 
 		/**
 		 * One transaction: checked and removed together. The descendant check
-		 * reads every node's ancestor set (`flatIds`), not the graph's edges —
-		 * replicated inserts add no edges. Bound: the store's size; this store
-		 * holds tests and the training world only.
+		 * reads every node's ancestor set (`flatIds`). Bound: the store's size;
+		 * this store holds tests and the training world only.
 		 */
 		const deleteEvents = (
 			eventIds: ReadonlyArray<string>
@@ -977,21 +1034,14 @@ export const make = <Reg extends SealedEventRegistry>(
 				TxRef.get(stateRef).pipe(
 					Effect.flatMap((state) => {
 						const deleting = new Set(eventIds)
-						const found = [...deleting].flatMap((id) =>
-							Option.match(
-								Option.flatMap(HashMap.get(state.idToIndex, id), (index) =>
-									Option.map(Graph.getNode(state.graph, index), (node) => ({ index, node }))
-								),
-								{ onNone: () => [], onSome: (hit) => [hit] }
-							)
-						)
+						const found = nodesOf(state, deleting)
 						const withDescendants = new Set(
-							Array.from(state.graph)
-								.filter(([, node]) => !deleting.has(node.id))
-								.flatMap(([, node]) => node.flatIds.filter((id) => deleting.has(id)))
+							allNodes(state)
+								.filter((node) => !deleting.has(node.id))
+								.flatMap((node) => node.flatIds.filter((id) => deleting.has(id)))
 						)
 						const refusal = refusalOf(
-							found.map(({ node }) => ({
+							found.map((node) => ({
 								id: node.id,
 								tag: node.tag,
 								pending: isPending(node, localOnly),
@@ -1001,19 +1051,10 @@ export const make = <Reg extends SealedEventRegistry>(
 						if (refusal !== null) return Effect.fail(refusal)
 						if (found.length === 0) return Effect.succeed(0)
 
-						const mutable = Graph.beginMutation(state.graph)
-						Graph.removeNodes(
-							mutable,
-							found.map(({ index }) => index)
-						)
-						return TxRef.set(stateRef, {
-							...state,
-							graph: Graph.endMutation(mutable),
-							idToIndex: found.reduce(
-								(map, { node }) => HashMap.remove(map, node.id),
-								state.idToIndex
-							),
-						}).pipe(Effect.as(found.length))
+						return TxRef.set(
+							stateRef,
+							withoutNodes(state, new Set(found.map((node) => node.id)))
+						).pipe(Effect.as(found.length))
 					})
 				)
 			)
@@ -1055,7 +1096,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				Effect.tx(TxRef.get(stateRef)).pipe(
 					Effect.map((state) => {
 						const byTag = new Map<string, LocalTagStats>()
-						for (const [, node] of state.graph) {
+						for (const node of HashMap.values(state.byId)) {
 							const prev = byTag.get(node.tag) ?? {
 								tag: node.tag,
 								uploaded: 0,
@@ -1087,7 +1128,7 @@ export const make = <Reg extends SealedEventRegistry>(
 
 /**
  * Creates a Layer providing EventStore, EventStoreReader, and EventStoreWriter
- * backed by an in-memory graph with transactional (Effect.tx) concurrency.
+ * held in memory with transactional (Effect.tx) concurrency.
  * The reader and writer are views of the one instance (`readerOf`, `writerOf`).
  */
 export const InMemoryStoreLayer = (registry: SealedEventRegistry, options?: LocalOnlyOptions) => {
