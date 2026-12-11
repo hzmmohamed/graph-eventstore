@@ -1,7 +1,7 @@
 import { Effect, Option, SchemaGetter, SchemaIssue, Predicate, Schema as S } from "effect"
 import * as Schema from "effect/Schema"
 
-import { RESERVED_PAYLOAD_MEMBERS } from "./EventHash.js"
+import { OccurrenceNonceSchema, RESERVED_PAYLOAD_MEMBERS } from "./EventHash.js"
 import { resolveCommutes } from "./CommutativityPath.js"
 
 import type { BacklinkMigrationSpec, ClosureNodeSingle } from "./BacklinkMigration.js"
@@ -153,6 +153,134 @@ const refuseReservedMembers = (method: string, tag: string, payload: unknown): v
 	}
 }
 
+// ============================================================================
+// Identity modes (`docs/spec/event-id.md` §5, DR-05)
+// ============================================================================
+
+/**
+ * How a tag's id is formed (`docs/spec/event-id.md` §5, DR-05):
+ *
+ * - `"content"` (the default): the id is the content's; equal content is one event.
+ * - `"content-per-run"`: as `"content"`; a personal field's salts come from the
+ *   command run's seed, so equal content from two runs is two events.
+ * - `"occurrence"`: the payload gains `$nonce`, derived from the run's seed and
+ *   the event's place in its chain (§4.1), so each recording is its own event
+ *   while a retry of the same run keeps its ids.
+ * - `{ key: [...] }`: as `"content"`; the named non-personal payload fields
+ *   (and the backlinks) are what make two recordings one fact.
+ */
+export type IdentityMode = "content" | "content-per-run" | "occurrence" | { readonly key: ReadonlyArray<string> }
+
+/** JSON Pointer (RFC 6901) segment escaping. */
+const pointerSegment = (key: string): string => key.replaceAll("~", "~0").replaceAll("/", "~1")
+
+/**
+ * The personal fields a payload schema declares, as JSON Pointers: the members
+ * whose schema is a `$personal` commitment (`PersonalCommitment`, which
+ * `Personal.field` (PD02) puts in place of the field's schema). An array
+ * element is `*`.
+ */
+export const personalFieldsOf = (schema: unknown, path = ""): ReadonlyArray<string> => {
+	// A schema may be a function (a class schema) as well as an object.
+	if ((typeof schema !== "object" && typeof schema !== "function") || schema === null) return []
+	const node = schema as {
+		readonly ast?: { readonly _tag?: string; readonly annotations?: { readonly identifier?: unknown } }
+		readonly fields?: unknown
+		readonly schema?: unknown
+		readonly value?: unknown
+	}
+	if (node.ast?.annotations?.identifier === "PersonalCommitment") return [path]
+	if (typeof node.fields === "object" && node.fields !== null) {
+		return Object.entries(node.fields).flatMap(([key, field]) => personalFieldsOf(field, `${path}/${pointerSegment(key)}`))
+	}
+	if (node.ast?._tag === "Arrays") return personalFieldsOf(node.value, `${path}/*`)
+	// An optional member's wrapper.
+	if (node.schema !== undefined) return personalFieldsOf(node.schema, path)
+	return []
+}
+
+/** A copy of the mode the caller gave (`"content"` when absent), its key list included. */
+const normalizeIdentity = (identity: IdentityMode | undefined): IdentityMode =>
+	identity === undefined ? "content" : typeof identity === "object" ? { key: [...identity.key] } : identity
+
+/** A key names the tag's payload fields or backlinks, never a personal field. */
+const checkIdentityKey = (
+	tag: string,
+	identity: IdentityMode,
+	payload: { readonly fields: Readonly<Record<string, unknown>> },
+	backlinks: object
+): void => {
+	if (typeof identity !== "object") return
+	const personal = new Set(personalFieldsOf(payload).map((pointer) => pointer.split("/")[1]))
+	for (const name of identity.key) {
+		if (!Object.hasOwn(payload.fields, name) && !Object.hasOwn(backlinks, name)) {
+			throw new Error(`EventRegistry: "${tag}"'s identity key names "${name}", which is neither a payload field nor a backlink`)
+		}
+		if (personal.has(name)) {
+			throw new Error(`EventRegistry: "${tag}"'s identity key names "${name}", a personal field; a key names non-personal fields`)
+		}
+	}
+}
+
+/**
+ * An occurrence tag's payload schema declares the reserved `$nonce` member
+ * (`docs/spec/event-id.md` §2, §5): optional, because the writer never gives
+ * it; the append fills it in before hashing, and every stored payload has it.
+ */
+const withOccurrenceNonce = <Payload extends Schema.Struct<Schema.Struct.Fields>>(
+	identity: IdentityMode,
+	payload: Payload
+): Payload =>
+	identity === "occurrence"
+		? // The runtime schema gains `$nonce`; the declared type stays the writer's
+			// payload, which never names it.
+			(payload.mapFields((fields) => ({ ...fields, $nonce: S.optionalKey(OccurrenceNonceSchema) })) as unknown as Payload)
+		: payload
+
+/** The identity mode of `tag` (`"content"` when it declares none). */
+export const identityOf = (registry: SealedEventRegistry, tag: string): IdentityMode =>
+	registry.events[tag]?.identity ?? "content"
+
+/**
+ * The `seal()` lint (`docs/spec/event-id.md` §4.1, §5; DR-05), one message per
+ * broken rule, each naming the tag and the fix:
+ *
+ * 1. a tag with no actor backlink declares `"occurrence"` or a key, since
+ *    equal content recorded twice would otherwise be one event;
+ * 2. a tag with a personal field declares a key or `"content-per-run"` (or
+ *    `"occurrence"`), since its salts make content identity hold per run only.
+ *
+ * Deprecated tags are skipped: nothing appends them any more.
+ */
+const identityLint = (definition: {
+	readonly tag: string
+	readonly payload: unknown
+	readonly currentPayload?: unknown
+	readonly identity?: IdentityMode
+	readonly actorBacklinks?: ReadonlyArray<string>
+	readonly deprecation?: DeprecationInfo
+}): ReadonlyArray<string> => {
+	if (definition.deprecation !== undefined) return []
+	const identity = definition.identity ?? "content"
+	const tag = definition.tag
+	const refusals: Array<string> = []
+	if ((definition.actorBacklinks ?? []).length === 0 && (identity === "content" || identity === "content-per-run")) {
+		refusals.push(
+			`"${tag}" has no actor backlink, so two recordings of equal content would be one event: ` +
+				`declare identity: "occurrence" (each recording is its own event) or identity: { key: [...] } ` +
+				`(the fields that make it one fact), or name its actor backlink in actorBacklinks`
+		)
+	}
+	const personal = personalFieldsOf(definition.currentPayload ?? definition.payload)
+	if (personal.length > 0 && identity === "content") {
+		refusals.push(
+			`"${tag}" has a personal field (${personal.join(", ")}), whose salts differ per command run: ` +
+				`declare identity: { key: [...] } over non-personal fields, or acknowledge identity: "content-per-run"`
+		)
+	}
+	return refusals
+}
+
 /**
  * Adds (or overwrites) one entry on a record, keyed by `key`, and returns the
  * exact type `R` the caller's method declares as its return type.
@@ -199,6 +327,10 @@ export class EventRegistry<
 			deprecation?: DeprecationInfo
 			/** The index of the current payload revision: 0 from `.add`, one more per `.revisePayload`. */
 			revision?: number
+			/** How the tag's id is formed (`docs/spec/event-id.md` §5); absent means `"content"`. */
+			identity?: IdentityMode
+			/** The backlinks that name the act's actor; read by the `seal()` identity lint. */
+			actorBacklinks?: ReadonlyArray<string>
 		}
 		// `{}`, so `new EventRegistry()` starts with no tags (and `.add` narrows
 		// from there); `SealedEventRegistry`'s default is the wide record.
@@ -222,6 +354,19 @@ export class EventRegistry<
 			domain?: string
 			description?: string
 			payload: Payload
+			/**
+			 * How the tag's id is formed (`docs/spec/event-id.md` §5, DR-05); `"content"` when absent.
+			 * `"occurrence"` adds a `$nonce` derived from the command run's seed, so two recordings
+			 * of equal content are two events; `{ key: [...] }` names the payload fields (and
+			 * backlinks) that make two recordings one fact. `seal()` lints the choice.
+			 */
+			identity?: IdentityMode
+			/**
+			 * The backlinks that name the act's actor (identity decision 4): a tag with one may keep
+			 * `"content"` identity. Until actor-marked backlinks land (I02), this is how the
+			 * `seal()` lint knows a backlink is an actor's.
+			 */
+			actorBacklinks?: ReadonlyArray<keyof Links & string>
 			// The plain form forbids optional markers (they come from `opt`): its
 			// values are strings or arrays, and `Links`' constraint already makes
 			// them registered tags. Intersecting with the tag union itself instead
@@ -252,6 +397,8 @@ export class EventRegistry<
 				description: string
 				domain?: string
 				revision: number
+				identity: IdentityMode
+				actorBacklinks: ReadonlyArray<string>
 			}
 		}
 	> {
@@ -263,6 +410,15 @@ export class EventRegistry<
 		const resolvedBacklinks: Links =
 			typeof options.backlinks === "function" ? options.backlinks(mkOptional) : options.backlinks
 		const resolvedCommutes = resolveCommutes(options.commutes)
+		const identity = normalizeIdentity(options.identity)
+		const actorBacklinks = [...(options.actorBacklinks ?? [])]
+		for (const key of actorBacklinks) {
+			if (!Object.hasOwn(resolvedBacklinks, key)) {
+				throw new Error(`EventRegistry.add: "${tag}" names "${key}" as an actor backlink, but declares no backlink "${key}"`)
+			}
+		}
+		checkIdentityKey(tag, identity, options.payload, resolvedBacklinks)
+		const payload = withOccurrenceNonce(identity, options.payload)
 
 		return new EventRegistry(
 			withEntry<
@@ -276,17 +432,21 @@ export class EventRegistry<
 						description: string
 						domain?: string
 						revision: number
+						identity: IdentityMode
+						actorBacklinks: ReadonlyArray<string>
 					}
 				}
 			>(this.events, tag, {
 				tag,
 				domain: options.domain,
 				description: options.description,
-				payload: options.payload,
-				currentPayload: options.payload,
+				payload,
+				currentPayload: payload,
 				backlinks: resolvedBacklinks,
 				commutes: resolvedCommutes,
 				revision: 0,
+				identity,
+				actorBacklinks,
 			})
 		)
 	}
@@ -366,15 +526,18 @@ export class EventRegistry<
 		}
 	> {
 		refuseReservedMembers("revisePayload", tag, options.payload)
+		const identity = this.events[tag].identity ?? "content"
+		checkIdentityKey(tag, identity, options.payload, this.events[tag].backlinks)
+		const revised = withOccurrenceNonce(identity, options.payload)
 		const previous: SchemaNoContext = this.events[tag].payload
 		const priorFields: Readonly<Record<string, unknown>> =
 			this.events[tag].currentPayload?.fields ?? {}
-		const addedKeys = Object.keys(options.payload.fields).filter(
+		const addedKeys = Object.keys(revised.fields).filter(
 			(key) => !Predicate.hasProperty(priorFields, key)
 		)
 		const hasAddedKey = (input: unknown): boolean =>
 			addedKeys.some((key) => Predicate.hasProperty(input, key))
-		const currentShape = S.toType(options.payload)
+		const currentShape = S.toType(revised)
 		const decodePrevious = S.decodeUnknownEffect(previous)
 		const upcastMember = S.Unknown.pipe(
 			S.decodeTo(currentShape, {
@@ -405,7 +568,7 @@ export class EventRegistry<
 				),
 			})
 		)
-		const readSchema = S.Union([options.payload, upcastMember])
+		const readSchema = S.Union([revised, upcastMember])
 		return new EventRegistry(
 			withEntry<
 				RegisteredEvents,
@@ -418,7 +581,7 @@ export class EventRegistry<
 			>(this.events, tag, {
 				...this.events[tag],
 				payload: readSchema,
-				currentPayload: options.payload,
+				currentPayload: revised,
 				revision: (this.events[tag].revision ?? 0) + 1,
 			})
 		)
@@ -651,6 +814,11 @@ export class EventRegistry<
 	 * `backlinkMigrations` and `deprecation` are frozen. The registry `seal` is
 	 * called on is left usable (it never mutates what it holds).
 	 *
+	 * It refuses (throws, listing every refusal) a registry whose identity modes
+	 * break the lint of `docs/spec/event-id.md` §5: a tag with no actor backlink
+	 * (`actorBacklinks`) needs `identity: "occurrence"` or `{ key: [...] }`; a tag
+	 * with a personal field needs a key or `"content-per-run"`.
+	 *
 	 * @example
 	 * ```typescript
 	 * const sealed = registry
@@ -663,8 +831,14 @@ export class EventRegistry<
 	 * ```
 	 */
 	seal(): SealedEventRegistry<RegisteredEvents> {
+		const refusals = Object.values(this.events).flatMap(identityLint)
+		if (refusals.length > 0) {
+			throw new Error(`EventRegistry.seal: identity lint (docs/spec/event-id.md §5):\n${refusals.map((r) => `  - ${r}`).join("\n")}`)
+		}
 		for (const definition of Object.values(this.events)) {
 			Object.freeze(definition.backlinks)
+			if (definition.actorBacklinks !== undefined) Object.freeze(definition.actorBacklinks)
+			if (typeof definition.identity === "object") Object.freeze(definition.identity.key)
 			if (definition.commutes !== undefined) Object.freeze(definition.commutes)
 			if (definition.backlinkMigrations !== undefined) Object.freeze(definition.backlinkMigrations)
 			if (definition.deprecation !== undefined) {
@@ -708,6 +882,8 @@ export type SealedEventRegistry<
 			backlinkMigrations?: ReadonlyArray<BacklinkMigrationSpec>
 			deprecation?: DeprecationInfo
 			revision?: number
+			identity?: IdentityMode
+			actorBacklinks?: ReadonlyArray<string>
 		}
 	> = Record<
 		string,
@@ -722,6 +898,8 @@ export type SealedEventRegistry<
 			backlinkMigrations?: ReadonlyArray<BacklinkMigrationSpec>
 			deprecation?: DeprecationInfo
 			revision?: number
+			identity?: IdentityMode
+			actorBacklinks?: ReadonlyArray<string>
 		}
 	>,
 > = Pick<EventRegistry<RegisteredEvents>, "events">

@@ -1,5 +1,6 @@
 import { hmac } from "@noble/hashes/hmac.js"
 import { sha256 } from "@noble/hashes/sha2.js"
+import { randomBytes } from "@noble/hashes/utils.js"
 import { DateTime, Schema } from "effect"
 
 import type { EventIdBrand } from "./GraphNode.js"
@@ -384,6 +385,25 @@ export const derivePersonalSalt = (seed: Uint8Array, tag: string, fieldPath: str
 		seed,
 		concatBytes(utf8("ges/salt/v1"), utf8(tag), new Uint8Array([0]), utf8(fieldPath), new Uint8Array([0]), utf8(String(indexInChain)))
 	).slice(0, 16)
+
+/**
+ * An occurrence tag's nonce (§4.1, §5), as the `$nonce` member's value:
+ * `"b" ‖ base32lower_nopad(HMAC-SHA256(seed, "ges/nonce/v1" ‖ tag ‖ 0x00 ‖ indexInChain)[0..16])`,
+ * where `indexInChain` is the event's position in its drafted chain. A retry
+ * with the same seed derives the same nonce, so the same id.
+ */
+export const deriveOccurrenceNonce = (seed: Uint8Array, tag: string, indexInChain: number): string =>
+	MULTIBASE_BASE32_PREFIX +
+	base32LowerNoPad(
+		hmac(sha256, seed, concatBytes(utf8("ges/nonce/v1"), utf8(tag), new Uint8Array([0]), utf8(String(indexInChain)))).slice(0, 16)
+	)
+
+/**
+ * A command run's seed (§4.1): 32 random bytes, drawn once when the run starts
+ * and kept across its conflict retries. Secret: never stored with the event and
+ * never logged.
+ */
+export const drawCommandSeed = (): Uint8Array => randomBytes(32)
 
 /**
  * The commitment that replaces a personal field's encoded value (§4):

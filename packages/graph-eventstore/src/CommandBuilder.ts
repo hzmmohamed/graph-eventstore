@@ -20,6 +20,8 @@ import { pinnedPart } from "./FilterLeaves.js"
 import { makeLineageEventFilter } from "./LineageEventFilter.js"
 import { DraftEventChain } from "./DraftEventChain.js"
 import { Sequenced } from "./Sequenced.js"
+import { drawCommandSeed } from "./EventHash.js"
+import { identityOf } from "./EventRegistry.js"
 import { EventStore, EventStoreReader, makeGetByIdAndTag } from "./GraphEventStoreClient.js"
 
 import type {
@@ -1038,6 +1040,363 @@ export class CommandBuilder<
 			]
 		)
 
+		const execute = Effect.fn(`command.${name}.execute`)(
+			function* (_payload: unknown, runSeed: () => Uint8Array) {
+				const startTime = yield* DateTime.now
+
+				yield* Effect.annotateCurrentSpan({
+					"command.name": name,
+					...(metadata.version === undefined ? {} : { "command.version": metadata.version }),
+					"command.emits": emitTags.join(","),
+				})
+
+				yield* Effect.logTrace("Command execution started", {
+					command: name,
+					version: metadata.version,
+				})
+
+				const store = yield* EventStore
+
+				// 0. Parse the command payload
+				yield* Effect.logTrace("Parsing command payload")
+				// The schemas may need the reader (`eventId(tag)` looks the id up);
+				// their service channel is generic here, so it is fixed to the reader
+				// and provided in full. The fields decode concurrently, so the lookups
+				// overlap and a field that reads through a batching resolver (the
+				// accounts of auth ids, commands.ts) shares one read with its siblings.
+				const payload = yield* Schema.decodeUnknownEffect(
+					inputSchema as S.Codec<S.Schema.Type<Input>, unknown, EventStoreReader>,
+					{ concurrency: "unbounded" }
+				)(_payload).pipe(Effect.provideService(EventStoreReader, store))
+
+				yield* Effect.annotateCurrentSpan({ "command.payload_parsed": true })
+
+				// 1. Resolve the requirements' inputs and filters (without the
+				// Actor). A `resolve` step reads only immutable facts (B-14).
+				const runtimeRequirements = yield* resolveRequirements(
+					requirements,
+					payload,
+					makeFactReader(eventRegistry, store),
+					requirementConcurrency
+				).pipe(withoutActor)
+
+				const requirementNames = runtimeRequirements.map((i) => i.key)
+				yield* Effect.annotateCurrentSpan({
+					"command.requirement_count": runtimeRequirements.length,
+					"command.requirements": requirementNames.join(","),
+				})
+
+				yield* Effect.logTrace("Resolved runtime requirements", {
+					requirementCount: runtimeRequirements.length,
+					requirements: requirementNames,
+				})
+
+				// Every read of the context, by where its stream goes: the
+				// `.query()` filters, the `.queryById` events (a filter on the
+				// id and tag) and each requirement's own filters.
+				const queries = queryFilters(payload)
+				const byId = queryByIdFn(payload)
+				const clash = Object.keys(byId).filter((key) => Object.hasOwn(queries, key))
+				if (clash.length > 0) {
+					return yield* Effect.die(
+						new Error(
+							`Command "${name}": .queryById key(s) ${clash.join(", ")} also declared by .query()`
+						)
+					)
+				}
+				const reads: ReadonlyArray<{
+					readonly slot: ReadSlot
+					readonly filter: FilterExpr<EReg>
+				}> = [
+					...Object.entries(queries).map(([key, filter]) => ({
+						slot: { _tag: "Query" as const, key },
+						filter,
+					})),
+					...Object.entries(byId).map(([key, { id, tag }]) => ({
+						slot: { _tag: "ById" as const, key, id, tag },
+						filter: makeLineageEventFilter(eventRegistry, tag, {
+							ids: [id as EventIdBrand<typeof tag>],
+						}),
+					})),
+					...runtimeRequirements.flatMap(({ rule }, requirement) =>
+						Object.entries(rule.filters).map(([key, filter]) => ({
+							slot: { _tag: "Requirement" as const, requirement, key },
+							filter,
+						}))
+					),
+				]
+				// A command that pins nothing is checked against nothing: no
+				// `validatedAgainst`, and with no reads at all no capture (B4).
+				const pinsSomething = reads.some(({ filter }) => Option.isSome(pinnedPart(filter)))
+
+				yield* Effect.annotateCurrentSpan({
+					"command.filter_count": reads.length,
+				})
+
+				// 2. Capture Context. Equal filters are read once and each read runs
+				// at most once (ContextReads.ts): a fold per direction replays the
+				// first run's rows instead of querying again.
+				yield* Effect.logTrace("Capturing causal context", { filterCount: reads.length })
+				const captured =
+					reads.length === 0
+						? Option.none()
+						: Option.some(
+								yield* readContext(
+									(filters) => store.captureContext(filters),
+									Object.fromEntries(reads.map(({ filter }, index) => [String(index), filter])),
+									execution.contextRowBudget === undefined
+										? undefined
+										: { rowBudget: execution.contextRowBudget }
+								)
+							)
+
+				if (Option.isSome(captured)) {
+					yield* Effect.annotateCurrentSpan({
+						"command.context_sequence": captured.value.context.atSequence,
+						"command.distinct_reads": captured.value.distinctReads,
+					})
+				}
+
+				// Each read's stream, to the slot that declared it.
+				const queryStreams: Record<string, ContextStream<EReg>> = {}
+				const requirementStreams: Array<Record<string, ContextStream<EReg>>> =
+					runtimeRequirements.map(() => ({}))
+				for (const [index, { slot }] of reads.entries()) {
+					// The context's rows are the nodes its filters matched.
+					const stream = Option.match(captured, {
+						onNone: () => Stream.empty,
+						onSome: ({ streams }) => streams[String(index)] ?? Stream.empty,
+					}) as ContextStream<EReg>
+					switch (slot._tag) {
+						case "Query":
+							queryStreams[slot.key] = stream
+							break
+						case "ById": {
+							// 2b. A `.queryById` event must be there: a miss is invalid input.
+							const node = yield* Stream.runHead(stream)
+							if (Option.isNone(node))
+								return yield* Effect.fail(queryByIdMiss(slot.key, slot.id, slot.tag))
+							queryStreams[slot.key] = Stream.succeed(node.value)
+							break
+						}
+						case "Requirement":
+							requirementStreams[slot.requirement]![slot.key] = stream
+					}
+				}
+
+				// 3. Validate every requirement (without the Actor), with bounded
+				// concurrency; the violations keep declaration order.
+				yield* Effect.logTrace("Validating requirements", {
+					requirementCount: runtimeRequirements.length,
+				})
+
+				const outcomes = yield* Effect.forEach(
+					runtimeRequirements,
+					({ key, input, rule, metadata }, index) =>
+						Effect.gen(function* () {
+							const outcome = yield* rule.validate(input, requirementStreams[index]!)
+							if (outcome === true) {
+								yield* Effect.logTrace("Requirement validated", { requirement: key })
+								return Option.none<RequirementViolation>()
+							}
+							yield* Effect.logTrace("Requirement validation failed", {
+								requirement: key,
+							})
+							const named = outcome === false ? undefined : outcome
+							// The refusal names one of the errors the requirement declares.
+							const refusal = yield* Option.match(Option.fromNullishOr(named?.errorTypeName), {
+								onNone: () => Effect.succeed(metadata),
+								onSome: (errorTypeName) =>
+									Option.match(
+										Arr.findFirst(
+											[metadata, ...(metadata.alsoRefusesWith ?? [])],
+											(error) => error.errorTypeName === errorTypeName
+										),
+										{
+											onNone: () =>
+												Effect.die(
+													new Error(
+														`Requirement "${key}" refused with ${errorTypeName}, which it does not declare.`
+													)
+												),
+											onSome: Effect.succeed,
+										}
+									),
+							})
+							return Option.some<RequirementViolation>({
+								requirementName: key,
+								errorTypeName: refusal.errorTypeName,
+								message: named?.message ?? refusal.defaultMessage,
+								...(named?.subjectId === undefined ? {} : { subjectId: named.subjectId }),
+							})
+						}),
+					{ concurrency: requirementConcurrency }
+				).pipe(withoutActor)
+
+				const violations = Arr.getSomes(outcomes)
+				if (Arr.isReadonlyArrayNonEmpty(violations)) {
+					return yield* Effect.fail(
+						new RequirementFailed({ ...violations[0], violations })
+					)
+				}
+
+				yield* Effect.annotateCurrentSpan({
+					"command.requirements_validated": true,
+				})
+
+				// 4. Construct Final Handler Context
+				const handlerContext: Parameters<typeof chainHandlerFn>[0]["filterResults"] = {
+					queries: queryStreams,
+					requirements: Object.fromEntries(
+						runtimeRequirements.map(({ key }, index) => [key, requirementStreams[index]!])
+					),
+				}
+
+				// 5. Build EventChain from handler
+				yield* Effect.logTrace("Building event chain from handler")
+				const chainBuilder = DraftEventChain.create(eventRegistry)
+
+				const { chain: eventChain, reply } = yield* chainHandlerFn(
+					{
+						payload,
+						filterResults: handlerContext,
+					},
+					chainBuilder
+				)
+
+				// A tag outside `.emits([...])` is a handler defect (the handler's
+				// type rejects it; this is the runtime backstop).
+				const declared: ReadonlyArray<string> = emitTags
+				const undeclared = Arr.dedupe(
+					eventChain.nodes.map((node) => node.tag).filter((tag) => !declared.includes(tag))
+				)
+				if (undeclared.length > 0) {
+					return yield* Effect.die(
+						new UndeclaredEventEmitted({ command: name, tags: undeclared, emits: [...declared] })
+					)
+				}
+
+				yield* Effect.annotateCurrentSpan({
+					"command.chain_nodes": eventChain.nodes.length,
+				})
+
+				yield* Effect.logTrace("Event chain built", {
+					nodeCount: eventChain.nodes.length,
+					nodeNames: eventChain.nodes.map((n) => n.name),
+				})
+
+				// An occurrence tag's nonce comes from the run's seed (spec §4.1).
+				const seeded = eventChain.nodes.some((node) => identityOf(eventChain.registry, node.tag) === "occurrence")
+					? { seed: runSeed() }
+					: {}
+
+				// 6. Execute the EventChain
+				yield* Effect.logTrace("Executing event chain")
+				const appended = yield* Option.match(
+					Option.filter(captured, () => pinsSomething),
+					{
+						onNone: () => store.append(eventChain, seeded),
+						onSome: ({ context }) => store.append(eventChain, { validatedAgainst: context, ...seeded }),
+					}
+				)
+				const resolvedIds = appended.ids
+
+				const durationMs = Duration.toMillis(DateTime.distance(startTime, yield* DateTime.now))
+
+				yield* Effect.annotateCurrentSpan({
+					"command.duration_ms": durationMs,
+					"command.success": true,
+					"command.events_appended": Object.keys(resolvedIds).length,
+				})
+
+				yield* Effect.logTrace("Command execution completed", {
+					command: name,
+					eventsAppended: Object.keys(resolvedIds).length,
+					durationMs,
+				})
+
+				// The chain's names are the handler's (`Named`); the store's result
+				// types them by the erased chain the builder stores.
+				const success: CommandSuccess<EReg, Named, Reply> = {
+					ids: appended.ids,
+					namedIds: appended.namedIds as AppendResult<EReg, Named>["namedIds"],
+					insertedIds: appended.insertedIds,
+					position: Sequenced.of(appended.lastSequenceNumber),
+					reply: reply as Reply,
+				}
+				return Result.succeed(success)
+			},
+			(effect) =>
+				effect.pipe(
+					// 0. A conflict re-runs the whole pipeline, when the command asks.
+					(self) =>
+						execution.retryOnConflict === 0
+							? self
+							: Effect.retry(self, {
+									times: execution.retryOnConflict,
+									while: (e) => Predicate.isTagged(e, "OptimisticLockError"),
+								}),
+					// 1. Domain errors → Either.left (span stays UNSET)
+					Effect.catchTag("RequirementFailed", (e) =>
+						Effect.gen(function* () {
+							yield* Effect.annotateCurrentSpan({
+								"command.success": false,
+								"command.outcome": "requirement_failed",
+								"command.requirement_error": e.errorTypeName,
+								"command.requirement_message": e.message ?? "",
+							})
+							return Result.fail(e as CommandDomainError)
+						})
+					),
+					Effect.catchTag("OptimisticLockError", (e) =>
+						Effect.gen(function* () {
+							yield* Effect.annotateCurrentSpan({
+								"command.success": false,
+								"command.outcome": "optimistic_lock",
+							})
+							return Result.fail(e as CommandDomainError)
+						})
+					),
+					Effect.catchTag("SchemaError", (e) =>
+						Effect.gen(function* () {
+							yield* Effect.annotateCurrentSpan({
+								"command.success": false,
+								"command.outcome": "parse_error",
+								"command.parse_error": String(e),
+							})
+							return Result.fail(e as CommandDomainError)
+						})
+					),
+					// 2. Developer bugs → defects (span ERROR — correct, it's a bug)
+					Effect.catchTags({
+						CycleDetected: (e) => Effect.die(e),
+						MissingCausalParent: (e) => Effect.die(e),
+						InvalidBacklinkTag: (e) => Effect.die(e),
+						CommutativityViolationError: (e) => Effect.die(e),
+						EventNotFoundError: (e) => Effect.die(e),
+						DeprecatedEventEmitted: (e) => Effect.die(e),
+					}),
+					// 3. Infrastructure errors remain in the error channel → span ERROR
+					Effect.tapError((e) =>
+						Effect.gen(function* () {
+							const errorType = "_tag" in e ? (e._tag as string) : "Unknown"
+
+							yield* Effect.annotateCurrentSpan({
+								"command.success": false,
+								"command.error": String(e),
+								"command.error_type": errorType,
+							})
+
+							yield* Effect.logError("Command execution failed", {
+								command: name,
+								error: String(e),
+								errorType,
+							})
+						})
+					)
+				)
+		)
+
 		return {
 			name,
 			metadata,
@@ -1047,357 +1406,13 @@ export class CommandBuilder<
 			requirementErrors: requirementErrors as ReadonlyArray<
 				RequirementErrorInfo<RequirementErrors<Requirements>>
 			>,
-			execute: Effect.fn(`command.${name}.execute`)(
-				function* (_payload: unknown) {
-					const startTime = yield* DateTime.now
-
-					yield* Effect.annotateCurrentSpan({
-						"command.name": name,
-						...(metadata.version === undefined ? {} : { "command.version": metadata.version }),
-						"command.emits": emitTags.join(","),
-					})
-
-					yield* Effect.logTrace("Command execution started", {
-						command: name,
-						version: metadata.version,
-					})
-
-					const store = yield* EventStore
-
-					// 0. Parse the command payload
-					yield* Effect.logTrace("Parsing command payload")
-					// The schemas may need the reader (`eventId(tag)` looks the id up);
-					// their service channel is generic here, so it is fixed to the reader
-					// and provided in full. The fields decode concurrently, so the lookups
-					// overlap and a field that reads through a batching resolver (the
-					// accounts of auth ids, commands.ts) shares one read with its siblings.
-					const payload = yield* Schema.decodeUnknownEffect(
-						inputSchema as S.Codec<S.Schema.Type<Input>, unknown, EventStoreReader>,
-						{ concurrency: "unbounded" }
-					)(_payload).pipe(Effect.provideService(EventStoreReader, store))
-
-					yield* Effect.annotateCurrentSpan({ "command.payload_parsed": true })
-
-					// 1. Resolve the requirements' inputs and filters (without the
-					// Actor). A `resolve` step reads only immutable facts (B-14).
-					const runtimeRequirements = yield* resolveRequirements(
-						requirements,
-						payload,
-						makeFactReader(eventRegistry, store),
-						requirementConcurrency
-					).pipe(withoutActor)
-
-					const requirementNames = runtimeRequirements.map((i) => i.key)
-					yield* Effect.annotateCurrentSpan({
-						"command.requirement_count": runtimeRequirements.length,
-						"command.requirements": requirementNames.join(","),
-					})
-
-					yield* Effect.logTrace("Resolved runtime requirements", {
-						requirementCount: runtimeRequirements.length,
-						requirements: requirementNames,
-					})
-
-					// Every read of the context, by where its stream goes: the
-					// `.query()` filters, the `.queryById` events (a filter on the
-					// id and tag) and each requirement's own filters.
-					const queries = queryFilters(payload)
-					const byId = queryByIdFn(payload)
-					const clash = Object.keys(byId).filter((key) => Object.hasOwn(queries, key))
-					if (clash.length > 0) {
-						return yield* Effect.die(
-							new Error(
-								`Command "${name}": .queryById key(s) ${clash.join(", ")} also declared by .query()`
-							)
-						)
-					}
-					const reads: ReadonlyArray<{
-						readonly slot: ReadSlot
-						readonly filter: FilterExpr<EReg>
-					}> = [
-						...Object.entries(queries).map(([key, filter]) => ({
-							slot: { _tag: "Query" as const, key },
-							filter,
-						})),
-						...Object.entries(byId).map(([key, { id, tag }]) => ({
-							slot: { _tag: "ById" as const, key, id, tag },
-							filter: makeLineageEventFilter(eventRegistry, tag, {
-								ids: [id as EventIdBrand<typeof tag>],
-							}),
-						})),
-						...runtimeRequirements.flatMap(({ rule }, requirement) =>
-							Object.entries(rule.filters).map(([key, filter]) => ({
-								slot: { _tag: "Requirement" as const, requirement, key },
-								filter,
-							}))
-						),
-					]
-					// A command that pins nothing is checked against nothing: no
-					// `validatedAgainst`, and with no reads at all no capture (B4).
-					const pinsSomething = reads.some(({ filter }) => Option.isSome(pinnedPart(filter)))
-
-					yield* Effect.annotateCurrentSpan({
-						"command.filter_count": reads.length,
-					})
-
-					// 2. Capture Context. Equal filters are read once and each read runs
-					// at most once (ContextReads.ts): a fold per direction replays the
-					// first run's rows instead of querying again.
-					yield* Effect.logTrace("Capturing causal context", { filterCount: reads.length })
-					const captured =
-						reads.length === 0
-							? Option.none()
-							: Option.some(
-									yield* readContext(
-										(filters) => store.captureContext(filters),
-										Object.fromEntries(reads.map(({ filter }, index) => [String(index), filter])),
-										execution.contextRowBudget === undefined
-											? undefined
-											: { rowBudget: execution.contextRowBudget }
-									)
-								)
-
-					if (Option.isSome(captured)) {
-						yield* Effect.annotateCurrentSpan({
-							"command.context_sequence": captured.value.context.atSequence,
-							"command.distinct_reads": captured.value.distinctReads,
-						})
-					}
-
-					// Each read's stream, to the slot that declared it.
-					const queryStreams: Record<string, ContextStream<EReg>> = {}
-					const requirementStreams: Array<Record<string, ContextStream<EReg>>> =
-						runtimeRequirements.map(() => ({}))
-					for (const [index, { slot }] of reads.entries()) {
-						// The context's rows are the nodes its filters matched.
-						const stream = Option.match(captured, {
-							onNone: () => Stream.empty,
-							onSome: ({ streams }) => streams[String(index)] ?? Stream.empty,
-						}) as ContextStream<EReg>
-						switch (slot._tag) {
-							case "Query":
-								queryStreams[slot.key] = stream
-								break
-							case "ById": {
-								// 2b. A `.queryById` event must be there: a miss is invalid input.
-								const node = yield* Stream.runHead(stream)
-								if (Option.isNone(node))
-									return yield* Effect.fail(queryByIdMiss(slot.key, slot.id, slot.tag))
-								queryStreams[slot.key] = Stream.succeed(node.value)
-								break
-							}
-							case "Requirement":
-								requirementStreams[slot.requirement]![slot.key] = stream
-						}
-					}
-
-					// 3. Validate every requirement (without the Actor), with bounded
-					// concurrency; the violations keep declaration order.
-					yield* Effect.logTrace("Validating requirements", {
-						requirementCount: runtimeRequirements.length,
-					})
-
-					const outcomes = yield* Effect.forEach(
-						runtimeRequirements,
-						({ key, input, rule, metadata }, index) =>
-							Effect.gen(function* () {
-								const outcome = yield* rule.validate(input, requirementStreams[index]!)
-								if (outcome === true) {
-									yield* Effect.logTrace("Requirement validated", { requirement: key })
-									return Option.none<RequirementViolation>()
-								}
-								yield* Effect.logTrace("Requirement validation failed", {
-									requirement: key,
-								})
-								const named = outcome === false ? undefined : outcome
-								// The refusal names one of the errors the requirement declares.
-								const refusal = yield* Option.match(Option.fromNullishOr(named?.errorTypeName), {
-									onNone: () => Effect.succeed(metadata),
-									onSome: (errorTypeName) =>
-										Option.match(
-											Arr.findFirst(
-												[metadata, ...(metadata.alsoRefusesWith ?? [])],
-												(error) => error.errorTypeName === errorTypeName
-											),
-											{
-												onNone: () =>
-													Effect.die(
-														new Error(
-															`Requirement "${key}" refused with ${errorTypeName}, which it does not declare.`
-														)
-													),
-												onSome: Effect.succeed,
-											}
-										),
-								})
-								return Option.some<RequirementViolation>({
-									requirementName: key,
-									errorTypeName: refusal.errorTypeName,
-									message: named?.message ?? refusal.defaultMessage,
-									...(named?.subjectId === undefined ? {} : { subjectId: named.subjectId }),
-								})
-							}),
-						{ concurrency: requirementConcurrency }
-					).pipe(withoutActor)
-
-					const violations = Arr.getSomes(outcomes)
-					if (Arr.isReadonlyArrayNonEmpty(violations)) {
-						return yield* Effect.fail(
-							new RequirementFailed({ ...violations[0], violations })
-						)
-					}
-
-					yield* Effect.annotateCurrentSpan({
-						"command.requirements_validated": true,
-					})
-
-					// 4. Construct Final Handler Context
-					const handlerContext: Parameters<typeof chainHandlerFn>[0]["filterResults"] = {
-						queries: queryStreams,
-						requirements: Object.fromEntries(
-							runtimeRequirements.map(({ key }, index) => [key, requirementStreams[index]!])
-						),
-					}
-
-					// 5. Build EventChain from handler
-					yield* Effect.logTrace("Building event chain from handler")
-					const chainBuilder = DraftEventChain.create(eventRegistry)
-
-					const { chain: eventChain, reply } = yield* chainHandlerFn(
-						{
-							payload,
-							filterResults: handlerContext,
-						},
-						chainBuilder
-					)
-
-					// A tag outside `.emits([...])` is a handler defect (the handler's
-					// type rejects it; this is the runtime backstop).
-					const declared: ReadonlyArray<string> = emitTags
-					const undeclared = Arr.dedupe(
-						eventChain.nodes.map((node) => node.tag).filter((tag) => !declared.includes(tag))
-					)
-					if (undeclared.length > 0) {
-						return yield* Effect.die(
-							new UndeclaredEventEmitted({ command: name, tags: undeclared, emits: [...declared] })
-						)
-					}
-
-					yield* Effect.annotateCurrentSpan({
-						"command.chain_nodes": eventChain.nodes.length,
-					})
-
-					yield* Effect.logTrace("Event chain built", {
-						nodeCount: eventChain.nodes.length,
-						nodeNames: eventChain.nodes.map((n) => n.name),
-					})
-
-					// 6. Execute the EventChain
-					yield* Effect.logTrace("Executing event chain")
-					const appended = yield* Option.match(
-						Option.filter(captured, () => pinsSomething),
-						{
-							onNone: () => store.append(eventChain),
-							onSome: ({ context }) => store.append(eventChain, { validatedAgainst: context }),
-						}
-					)
-					const resolvedIds = appended.ids
-
-					const durationMs = Duration.toMillis(DateTime.distance(startTime, yield* DateTime.now))
-
-					yield* Effect.annotateCurrentSpan({
-						"command.duration_ms": durationMs,
-						"command.success": true,
-						"command.events_appended": Object.keys(resolvedIds).length,
-					})
-
-					yield* Effect.logTrace("Command execution completed", {
-						command: name,
-						eventsAppended: Object.keys(resolvedIds).length,
-						durationMs,
-					})
-
-					// The chain's names are the handler's (`Named`); the store's result
-					// types them by the erased chain the builder stores.
-					const success: CommandSuccess<EReg, Named, Reply> = {
-						ids: appended.ids,
-						namedIds: appended.namedIds as AppendResult<EReg, Named>["namedIds"],
-						insertedIds: appended.insertedIds,
-						position: Sequenced.of(appended.lastSequenceNumber),
-						reply: reply as Reply,
-					}
-					return Result.succeed(success)
-				},
-				(effect) =>
-					effect.pipe(
-						// 0. A conflict re-runs the whole pipeline, when the command asks.
-						(self) =>
-							execution.retryOnConflict === 0
-								? self
-								: Effect.retry(self, {
-										times: execution.retryOnConflict,
-										while: (e) => Predicate.isTagged(e, "OptimisticLockError"),
-									}),
-						// 1. Domain errors → Either.left (span stays UNSET)
-						Effect.catchTag("RequirementFailed", (e) =>
-							Effect.gen(function* () {
-								yield* Effect.annotateCurrentSpan({
-									"command.success": false,
-									"command.outcome": "requirement_failed",
-									"command.requirement_error": e.errorTypeName,
-									"command.requirement_message": e.message ?? "",
-								})
-								return Result.fail(e as CommandDomainError)
-							})
-						),
-						Effect.catchTag("OptimisticLockError", (e) =>
-							Effect.gen(function* () {
-								yield* Effect.annotateCurrentSpan({
-									"command.success": false,
-									"command.outcome": "optimistic_lock",
-								})
-								return Result.fail(e as CommandDomainError)
-							})
-						),
-						Effect.catchTag("SchemaError", (e) =>
-							Effect.gen(function* () {
-								yield* Effect.annotateCurrentSpan({
-									"command.success": false,
-									"command.outcome": "parse_error",
-									"command.parse_error": String(e),
-								})
-								return Result.fail(e as CommandDomainError)
-							})
-						),
-						// 2. Developer bugs → defects (span ERROR — correct, it's a bug)
-						Effect.catchTags({
-							CycleDetected: (e) => Effect.die(e),
-							MissingCausalParent: (e) => Effect.die(e),
-							InvalidBacklinkTag: (e) => Effect.die(e),
-							CommutativityViolationError: (e) => Effect.die(e),
-							EventNotFoundError: (e) => Effect.die(e),
-							DeprecatedEventEmitted: (e) => Effect.die(e),
-						}),
-						// 3. Infrastructure errors remain in the error channel → span ERROR
-						Effect.tapError((e) =>
-							Effect.gen(function* () {
-								const errorType = "_tag" in e ? (e._tag as string) : "Unknown"
-
-								yield* Effect.annotateCurrentSpan({
-									"command.success": false,
-									"command.error": String(e),
-									"command.error_type": errorType,
-								})
-
-								yield* Effect.logError("Command execution failed", {
-									command: name,
-									error: String(e),
-									errorType,
-								})
-							})
-						)
-					)
-			),
+			execute: (payload: unknown) => {
+				// The run's seed (`docs/spec/event-id.md` §4.1): drawn once per run,
+				// when its chain first needs one, and kept across conflict retries, so a
+				// retry derives the same occurrence nonces.
+				let seed: Uint8Array | undefined
+				return execute(payload, () => (seed ??= drawCommandSeed()))
+			},
 		}
 	}
 }

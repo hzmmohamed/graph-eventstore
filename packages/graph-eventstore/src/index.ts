@@ -33,6 +33,7 @@ export {
 	isOptionalBacklink,
 	isUnionBacklink,
 	type EmittableTag,
+	type IdentityMode,
 	type OptionalBacklink,
 	type OptionalBacklinkKeys,
 	type RequiredBacklinkKeys,

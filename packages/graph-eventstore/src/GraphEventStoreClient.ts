@@ -585,7 +585,15 @@ export class EventStore extends Context.Service<
 			Required extends Record<string, string>,
 		>(
 			chain: DraftEventChain<Reg, Defined, Required>,
-			options?: { readonly validatedAgainst?: FineGrainedContext<Reg> }
+			options?: {
+				readonly validatedAgainst?: FineGrainedContext<Reg>
+				/**
+				 * The command run's 32-byte seed (`docs/spec/event-id.md` §4.1): an
+				 * occurrence tag's `$nonce` is derived from it, so a retry with the same
+				 * seed appends the same ids. Drawn for this append when absent.
+				 */
+				readonly seed?: Uint8Array
+			}
 		) => keyof Required extends never
 			? Effect.Effect<
 					AppendResult<Reg, Defined>,

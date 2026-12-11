@@ -15,7 +15,8 @@ import { Effect, Schema } from "effect"
 
 import { decodeFailureOf } from "./ChainDecodeFailure.js"
 import { ChainExecutionError, isInputSlot, isNodeRef } from "./DraftEventChain.js"
-import { PayloadNotCanonical, hashEvent, normalizePayload } from "./EventHash.js"
+import { PayloadNotCanonical, deriveOccurrenceNonce, drawCommandSeed, hashEvent, normalizePayload } from "./EventHash.js"
+import { identityOf } from "./EventRegistry.js"
 
 import type { DateTime } from "effect"
 import type { SealedEventRegistry } from "./EventRegistry.js"
@@ -98,7 +99,10 @@ const encodePayload = (
 }
 
 /**
- * Encodes, resolves and hashes every node of `chain`, in chain order. Fails
+ * Encodes, resolves and hashes every node of `chain`, in chain order. An
+ * `occurrence` tag's payload gains `$nonce`, derived from `seed` and the node's
+ * index in the chain (`docs/spec/event-id.md` §4.1, §5); with no `seed`, one is
+ * drawn for this call when the chain holds such a tag. Fails
  * with `ChainExecutionError` on a payload that does not encode or has no
  * canonical form (its message names the `PayloadNotCanonical` refusal), a reference to
  * a name not defined earlier, an unsatisfied input slot or a null backlink.
@@ -106,10 +110,19 @@ const encodePayload = (
 export const resolveChain = (
 	registry: SealedEventRegistry,
 	chain: DraftChain,
-	now: DateTime.Utc
+	now: DateTime.Utc,
+	seed?: Uint8Array
 ): Effect.Effect<ResolvedChain, ChainExecutionError> =>
 	Effect.gen(function* () {
-		const encodedPayloads = yield* Effect.all(chain.nodes.map((node) => encodePayload(registry, node)))
+		const encoded = yield* Effect.all(chain.nodes.map((node) => encodePayload(registry, node)))
+		// The command run's seed, drawn only when an occurrence tag needs one.
+		let runSeed = seed
+		const encodedPayloads = encoded.map((payload, i) => {
+			const tag = chain.nodes[i].tag
+			if (identityOf(registry, tag) !== "occurrence") return payload
+			runSeed ??= drawCommandSeed()
+			return { ...(payload as object), $nonce: deriveOccurrenceNonce(runSeed, tag, i) }
+		})
 
 		const events: Array<ResolvedEvent> = []
 		const namedIds: Record<string, string> = {}

@@ -880,6 +880,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			chain: DraftEventChain<R, Defined, Required>,
 			options?: {
 				readonly validatedAgainst?: FineGrainedContext<R>
+				readonly seed?: Uint8Array
 			}
 		): keyof Required extends never
 			? Effect.Effect<
@@ -894,6 +895,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					context === undefined ? Effect.void : checkConflicts(context, state, new Set(ids))
 				const { events, namedIds } = yield* planAppend(eventRegistry, chain, {
 					now,
+					seed: options?.seed,
 					// Checked early so a stale context is reported before the chain's
 					// other faults, as on every store; the check that decides runs again
 					// inside the write's transaction below (B3).
