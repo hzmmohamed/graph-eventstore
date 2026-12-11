@@ -482,6 +482,7 @@ flowchart LR
 - **Also (second-pass scope note):** `.read` and `.require` only (`.queryById` as sugar with the same semantics), plus `.uses(Tag)` for services (T33); three failure names; `version` optional
 - **Also (Alchemy amendment):** The request context is built by host middleware: name the two adapters (Lambda function URL, Worker `fetch`) as the Alchemy package's
 - **Review round 2:** `Actor` in 0.1 is a `Context.Service` whose value type the application declares (DR-29); the pipeline only provides it and removes it for requirements. I02 (0.2) gives the library's own value.
+- **Done in PR20:** `src/Actor.ts`: `Actor.Service<A>()` returns `Context.Service<Actor.Identifier, A>` on the one key `"graph-eventstore/Actor"`; `Actor.Any` is that slot. `.uses(Tag)` adds the tag's identifier to the builder's `Services` and to `execute`'s environment (`CommandDefinition`'s fifth parameter `R`); the handler reads it in `.handlerEffect`. The pipeline resolves and validates requirements under `Context.omit(Actor.Any)`, so even `Effect.serviceOption` sees none. `execute(input)`; `withUserData` and the user-scoped precondition builder and types are gone. The registry's `commandSpecs` stores definitions with `R = unknown`. The Lambda function URL and Worker `fetch` adapters that build the request context are named in `Actor.ts` as the Alchemy package's.
 
 #### T34. Command execution: all violations, reads in the context, optional retry
 

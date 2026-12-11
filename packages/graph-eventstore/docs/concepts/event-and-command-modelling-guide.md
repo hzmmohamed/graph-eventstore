@@ -434,22 +434,19 @@ cmdRegistry.registerCommand(
       nameEn,
       networkModelId,
     }))
-    .withUserData(
-      S.Struct({
-        id: eventIdSchema(cmdRegistry.eventRegistry, "UserAccountCreated"),
-      })
-    )
-    .handler(({ payload, userData }) =>
-      Effect.succeed([
-        {
+    .uses(AppActor)
+    .handlerEffect(({ payload }, chain) =>
+      Effect.gen(function* () {
+        const actor = yield* AppActor
+        return chain.add("terminal", {
           tag: "TerminalDocumented",
           payload: { nameEn: payload.nameEn, ... },
           backlinks: {
             networkModel: payload.networkModelId,
-            actorAccountCreation: userData.id,
+            actorAccountCreation: actor.accountId,
           },
-        },
-      ])
+        })
+      })
     )
 )
 ```
@@ -481,16 +478,23 @@ Always declare which events the command can emit:
 .emits(["NetworkModelCreated", "NetworkSurveyProjectCreated"])
 ```
 
-#### 3. User Context for Actor Backlinks
+#### 3. The Actor for Actor Backlinks
 
-Provide user data for the `actorAccountCreation` backlink:
+The acting user comes from the `Actor` service, whose value type the
+application declares; the host provides it per request. A command declares it
+with `.uses(…)` and the handler reads it with `yield*`; requirements never see
+it.
 
 ```typescript
-.withUserData(
-  S.Struct({
-    id: eventIdSchema(cmdRegistry.eventRegistry, "UserAccountCreated"),
-  })
-)
+import { Actor } from "graph-eventstore"
+
+const AppActor = Actor.Service<{ readonly accountId: EventIdBrand<"UserAccountCreated"> }>()
+
+// …
+.uses(AppActor)
+
+// The host, per request:
+command.execute(input).pipe(Effect.provideService(AppActor, { accountId }))
 ```
 
 #### 4. Using DraftEventChain for Multi-Event Commands
@@ -498,18 +502,21 @@ Provide user data for the `actorAccountCreation` backlink:
 When a command emits multiple related events, use the chain builder:
 
 ```typescript
-.handler(({ payload, userData }, chain) =>
-  chain
-    .addWithRef("networkModel", {
-      tag: "NetworkModelCreated",
-      payload: { city: payload.city },
-      backlinks: { organizationCreation: payload.organizationId, actorAccountCreation: userData.id },
-    })
-    .addWithRef("project", (ctx) => ({
-      tag: "NetworkSurveyProjectCreated",
-      payload: { name: payload.name },
-      backlinks: { networkModelCreation: ctx.refs.networkModel, actorAccountCreation: userData.id },
-    }))
+.handlerEffect(({ payload }, chain) =>
+  Effect.gen(function* () {
+    const actor = yield* AppActor
+    return chain
+      .add("networkModel", {
+        tag: "NetworkModelCreated",
+        payload: { city: payload.city },
+        backlinks: { organizationCreation: payload.organizationId, actorAccountCreation: actor.accountId },
+      })
+      .add("project", (ctx) => ({
+        tag: "NetworkSurveyProjectCreated",
+        payload: { name: payload.name },
+        backlinks: { networkModelCreation: ctx.refs.networkModel, actorAccountCreation: actor.accountId },
+      }))
+  })
 )
 ```
 

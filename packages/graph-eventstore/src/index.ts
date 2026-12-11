@@ -1,3 +1,4 @@
+export * as Actor from "./Actor.js"
 export * from "./CmdRegistry.js"
 export { PreconditionViolated, type PreconditionOutcome } from "./DomainPrecondition.js"
 export {
