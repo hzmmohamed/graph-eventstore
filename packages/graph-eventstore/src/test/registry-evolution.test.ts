@@ -13,6 +13,7 @@ import { Effect, Layer, Option, Schema as S, Stream } from "effect"
 
 import { CommandRegistry } from "../CmdRegistry.js"
 import { DraftEventChain } from "../DraftEventChain.js"
+import { EventRegistry } from "../EventRegistry.js"
 import { hashEvent } from "../EventHash.js"
 import { EventStoreReader } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
@@ -342,4 +343,84 @@ describe("deprecate", () => {
 			}).pipe(Effect.provide(layer(registry)))
 		)
 	)
+})
+
+// ============================================================================
+// Refusals and seal (T11)
+// ============================================================================
+
+const twoTags = () =>
+	new EventRegistry()
+		.add("A", { payload: S.Struct({}), backlinks: {} })
+		.add("B", { payload: S.Struct({}), backlinks: { a: "A" } })
+
+const noMigrate = () => Effect.succeed(Option.none())
+
+describe("registry refusals", () => {
+	it("add refuses a tag already registered", () => {
+		expect(() => twoTags().add("A", { payload: S.Struct({}), backlinks: {} })).toThrow(
+			/"A" is already registered/
+		)
+	})
+
+	it("addBacklink refuses a backlink from a tag to itself", () => {
+		expect(() => twoTags().addBacklink("B", { key: "self", target: "B", migrate: noMigrate })).toThrow(
+			/"B" cannot backlink to itself/
+		)
+	})
+
+	it("addBacklink refuses a backlink to a tag registered later", () => {
+		expect(() => twoTags().addBacklink("A", { key: "later", target: "B", migrate: noMigrate })).toThrow(
+			/"A" cannot backlink to "B": "B" is registered after it/
+		)
+	})
+
+	it("addBacklink refuses a union with a later member", () => {
+		const reg = twoTags().add("C", { payload: S.Struct({}), backlinks: {} })
+		expect(() =>
+			reg.addBacklink("B", { key: "either", target: ["A", "C"], migrate: noMigrate })
+		).toThrow(/"B" cannot backlink to "C"/)
+	})
+
+	it("addBacklink still accepts an earlier target", () => {
+		const reg = twoTags()
+			.add("C", { payload: S.Struct({}), backlinks: {} })
+			.addBacklink("C", { key: "b", target: "B", migrate: noMigrate })
+		expect(Object.keys(reg.events.C.backlinks)).toEqual(["b"])
+	})
+})
+
+describe("seal", () => {
+	const sealed = twoTags().seal()
+
+	it("has no mutation methods at run time", () => {
+		for (const method of ["add", "revisePayload", "addBacklink", "addRules", "deprecate", "defineGroups", "seal"]) {
+			expect(method in sealed, method).toBe(false)
+		}
+	})
+
+	it("keeps the read surface", () => {
+		expect(Object.keys(sealed.events)).toEqual(["A", "B"])
+		expect(sealed.groups).toEqual({})
+		expect(S.isSchema(sealed.eventId("A"))).toBe(true)
+		expect(S.isSchema(sealed.liveEventNode("B"))).toBe(true)
+	})
+
+	it("freezes the object, its maps and its definitions", () => {
+		expect(Object.isFrozen(sealed)).toBe(true)
+		expect(Object.isFrozen(sealed.events)).toBe(true)
+		expect(Object.isFrozen(sealed.groups)).toBe(true)
+		expect(Object.isFrozen(sealed.events.B)).toBe(true)
+		expect(Object.isFrozen(sealed.events.B.backlinks)).toBe(true)
+		expect(() => {
+			;(sealed.events as Record<string, unknown>).C = sealed.events.A
+		}).toThrow(TypeError)
+	})
+
+	it("leaves the unsealed registry usable", () => {
+		const unsealed = twoTags()
+		unsealed.seal()
+		const wider = unsealed.add("C", { payload: S.Struct({}), backlinks: { b: "B" } })
+		expect(Object.keys(wider.events)).toEqual(["A", "B", "C"])
+	})
 })

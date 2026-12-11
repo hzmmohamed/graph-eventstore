@@ -430,6 +430,7 @@ flowchart LR
 - **Milestone** 0.1 · **size** M · **depends on** RD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Review round 1:** Renames `group` to `domain` (vocabulary decision 1); the per-tag options slot of `target-api.md` §1 is the target shape.
 - **Review round 2:** `group` is renamed `domain` (an optional label); delete `defineGroups`' typing and `grade`; un-export the helper types listed in redundancy section 3. Defines `Registry.fingerprint` (order-independent over tags; R06 extends it over modules), which L02 and EV02 consume (R2A-25). Lands as two PRs: refusals, real `seal` and deletions; then the rename and un-exports.
+- **First half done in PR08:** `add` refuses a registered tag; `addBacklink` refuses the tag itself, a later tag and an unregistered one; `seal()` returns a frozen `{ groups, events, eventId, liveEventNode }` with frozen records and definitions. Deleted: `HistoryGrade`, `GroupMetadata.grade`, the six helper types (`addBacklink` keeps a private `TargetTags`), the commented-out blocks, `schemaGraph` (and the constructor's third argument), `findNodeIndexByTag`; `tagsReaching` builds an adjacency map. The span is `EventRegistry.eventId`; `domain.entity` is dropped rather than set to the tag (`event.tag` carries it). Left for PR15: `group` → `domain`, `defineGroups`' typing, `Registry.fingerprint`, un-exports.
 
 #### T16. Sync ports leave the files the stores import (break the type cycle)
 

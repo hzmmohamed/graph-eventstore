@@ -1,4 +1,4 @@
-import { Effect, Graph, Option, SchemaGetter, SchemaIssue, Predicate, Schema as S } from "effect"
+import { Effect, Option, SchemaGetter, SchemaIssue, Predicate, Schema as S } from "effect"
 import * as Schema from "effect/Schema"
 
 import { EventIdString } from "./EventHash.js"
@@ -7,30 +7,7 @@ import { DeprecatedEventEmitted, EventStoreReader } from "./GraphEventStoreClien
 
 import type { BacklinkMigrationSpec, ClosureNodeSingle } from "./BacklinkMigration.js"
 import type { DistributedEventIdBrand, EventIdBrand, LiveEventNodeSingle } from "./GraphNode.js"
-// /**
-//  * 2. TRANSITIVE CLOSURE UTILITY
-//  * We use a specialized type to extract all reachable tags.
-//  */
-// export type GetTransitive<
-// 	Tag extends string,
-// 	All extends Record<string, { backlinks: Record<string, string> }>,
-// > = Tag extends keyof All
-// 	?
-// 			| All[Tag]["backlinks"][keyof All[Tag]["backlinks"]]
-// 			| {
-// 					[K in keyof All[Tag]["backlinks"]]: GetTransitive<
-// 						All[Tag]["backlinks"][K],
-// 						All
-// 					>
-// 			  }[keyof All[Tag]["backlinks"]]
-// 	: never
 
-/**
- * 2. TRANSITIVE CLOSURE UTILITY (Revised)
- * Instead of returning the Tags, we return an object where:
- * Keys = The names of the backlinks (e.g., 'project', 'organization')
- * Values = string (The ID of that event)
- */
 /**
  * A schema with no service requirements (v3's `SchemaNoContext`).
  * Payload schemas are decoded by the stores with nothing in context.
@@ -41,11 +18,6 @@ import type { DistributedEventIdBrand, EventIdBrand, LiveEventNodeSingle } from 
 // `any` here is the type-erasure boundary itself, not a shortcut around it.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see comment above
 export type SchemaNoContext = Schema.Codec<any, any, never, never>
-
-/**
- * Flattens an intersection into a single readable object.
- */
-type Pretty<T> = { [K in keyof T]: T[K] } & {}
 
 export const EventTagSchema = Schema.Trimmed.check(Schema.isNonEmpty())
 
@@ -75,10 +47,8 @@ function mkOptional<T extends string>(target: T | ReadonlyArray<T>): OptionalBac
  */
 export type UnwrapBacklinkTarget<T> = T extends OptionalBacklink<infer Tag> ? Tag : T
 
-/** The tag(s) of an `addBacklink` target: the tag itself, or an array's members. */
-export type BacklinkTargetTags<Target> = Target extends readonly (infer Tag extends string)[]
-	? Tag
-	: Target & string
+/** The tag(s) an `addBacklink` target names: the tag itself, or an array's members. */
+type TargetTags<Target> = Target extends readonly (infer Tag extends string)[] ? Tag : Target & string
 
 /**
  * The schema a writer's payload is checked against: the event's current shape
@@ -158,144 +128,9 @@ export const backlinkTagMismatch = (
 	return declared.length > 0 && !declared.includes(actualTag) ? declared : undefined
 }
 
-// ============================================================================
-
-export type GetFlattenedTransitive<
-	Events extends Record<
-		string,
-		{
-			backlinks: Record<string, string | readonly string[] | OptionalBacklink<string>>
-		}
-	>,
-	Tag extends string,
-> = Tag extends keyof Events
-	? Pretty<
-			// 1. Map current level REQUIRED backlinks to Branded IDs
-			{
-				[K in RequiredBacklinkKeys<Events[Tag]["backlinks"]> &
-					string]: Events[Tag]["backlinks"][K] extends readonly string[]
-					? EventIdBrand<Events[Tag]["backlinks"][K][number]>
-					: EventIdBrand<Events[Tag]["backlinks"][K] & string>
-			} & UnionToIntersection<
-				// 2. Recursively merge parent backlinks (required only)
-				{
-					[K in RequiredBacklinkKeys<Events[Tag]["backlinks"]> &
-						string]: Events[Tag]["backlinks"][K] extends readonly string[]
-						? GetFlattenedTransitive<Events, Events[Tag]["backlinks"][K][number]>
-						: GetFlattenedTransitive<Events, Events[Tag]["backlinks"][K] & string>
-				}[RequiredBacklinkKeys<Events[Tag]["backlinks"]> & string]
-			>
-		>
-	: {}
-
-/**
- * Converts a flattened transitive object type to a tuple of ancestor IDs in order.
- * The order follows the topological sort of the backlink chain.
- */
-export type GetFlattenedTransitiveAsTuple<
-	Events extends Record<
-		string,
-		{
-			backlinks: Record<string, string | readonly string[] | OptionalBacklink<string>>
-		}
-	>,
-	Tag extends string,
-	Flattened = GetFlattenedTransitive<Events, Tag>,
-> = Tag extends keyof Events ? ObjectValuesToTuple<Flattened> : []
-
-/**
- * Helper type to convert an object's values to a tuple.
- * Preserves the key order as defined in the object type.
- */
-type ObjectValuesToTuple<T> =
-	T extends Record<string, unknown>
-		? {
-				[K in keyof T]: T[K]
-			}[keyof T][]
-		: []
-/**
- * Standard utility to convert Union types (A | B) to Intersections (A & B).
- * Necessary because an event might have multiple backlinks (e.g. Origin and Destination),
- * and we need to merge the transitive keys of BOTH branches.
- */
-type UnionToIntersection<U> = (U extends unknown ? (k: U) => void : never) extends (
-	k: infer I
-) => void
-	? I
-	: never
-/** * 1. TYPE UTILITIES
- */
-
-// /**
-//  * RECURSIVE NESTED TRANSITIVE CLOSURE
-//  * Transforms flat backlinks into a nested tree of Branded IDs.
-//  */
-// export type GetNestedTransitive<
-//   Events extends Record<string, { backlinks: Record<string, string | readonly string[] | OptionalBacklink<string>> }>,
-//   Tag extends string
-// > = Tag extends keyof Events
-//   ? Pretty<{
-//       [K in keyof Events[Tag]["backlinks"]]: Events[Tag]["backlinks"][K] extends readonly string[]
-//         ? // Polymorphic case: Union of nested results
-//           GetNestedTransitive<Events, Events[Tag]["backlinks"][K][number]> | EventIdBrand<Events[Tag]["backlinks"][K][number]>
-//         : // Standard case: The nested parent + the ID itself
-//           GetNestedTransitive<Events, Events[Tag]["backlinks"][K] & string> & EventIdBrand<Events[Tag]["backlinks"][K] & string>
-//     }>
-//   : {};
-/**
- * A Node in the Causal Graph.
- * Holds the specific Event ID and a nested map of its parents.
- */
-export type CausalNode<IdType extends string, ParentTree> = {
-	readonly id: EventIdBrand<IdType>
-	readonly backlinks: ParentTree
-}
-
-/**
- * RECURSIVE NESTED TRANSITIVE CLOSURE
- * Transforms flat backlink definitions into a deep tree of CausalNodes.
- */
-export type GetNestedTransitive<
-	Events extends Record<
-		string,
-		{
-			backlinks: Record<string, string | readonly string[] | OptionalBacklink<string>>
-		}
-	>,
-	Tag extends string,
-> = Tag extends keyof Events
-	? Pretty<{
-			[K in keyof Events[Tag]["backlinks"]]: Events[Tag]["backlinks"][K] extends readonly string[]
-				? // Polymorphic: Union of nodes for each possible event type
-					{
-						[K2 in Events[Tag]["backlinks"][K][number]]: CausalNode<
-							K2,
-							GetNestedTransitive<Events, K2>
-						>
-					}[Events[Tag]["backlinks"][K][number]]
-				: // Standard: Single node type
-					CausalNode<
-						Events[Tag]["backlinks"][K] & string,
-						GetNestedTransitive<Events, Events[Tag]["backlinks"][K] & string>
-					>
-		}>
-	: {}
-/**
- * A group's history grade: how much meaning its history carries, so how fine
- * its event vocabulary must be.
- * - `CHRONICLE`: the history is the domain (the world, the field). One named
- *   act per meaning; never a generic edit.
- * - `VERSIONED`: the subject is published as versions others pin; a draft may
- *   be edited until it is published.
- * - `CHANGELOG`: configuration, latest wins; the history is an audit trail, so
- *   a coarse `*Updated` is acceptable.
- */
-export type HistoryGrade = "CHRONICLE" | "VERSIONED" | "CHANGELOG"
-
 export type GroupMetadata = {
 	readonly label: string
 	readonly description: string
-	readonly grade?: HistoryGrade
 }
 
 /**
@@ -629,9 +464,7 @@ export class EventRegistry<
 > {
 	constructor(
 		readonly groups: Groups = {} as Groups,
-		readonly events: RegisteredEvents = {} as RegisteredEvents,
-		// NEW: The schema graph where nodes are tags and edges are backlink keys
-		readonly schemaGraph: Graph.Graph<string, string> = Graph.directed<string, string>()
+		readonly events: RegisteredEvents = {} as RegisteredEvents
 	) {}
 
 	defineGroups<const G extends Record<string, GroupMetadata>>(groups: G): EventRegistry<G, {}> {
@@ -688,25 +521,12 @@ export class EventRegistry<
 			}
 		}
 	> {
+		if (Object.hasOwn(this.events, tag)) {
+			throw new Error(`EventRegistry.add: "${tag}" is already registered`)
+		}
 		// Resolve backlinks — plain record or callback
 		const resolvedBacklinks: Links =
 			typeof options.backlinks === "function" ? options.backlinks(mkOptional) : options.backlinks
-
-		// 1. Begin mutation to update the schema graph
-		const transaction = Graph.beginMutation(this.schemaGraph)
-
-		// 2. Add the current event as a node (Value is the tag string)
-		const nodeIndex = Graph.addNode(transaction, tag)
-
-		// 3. Add edges for each backlink
-		for (const [linkKey, targetTags] of Object.entries(resolvedBacklinks)) {
-			for (const targetTag of backlinkTargets(targetTags)) {
-				const targetIndex = this.findNodeIndexByTag(targetTag)
-				if (targetIndex !== undefined) {
-					Graph.addEdge(transaction, nodeIndex, targetIndex, linkKey)
-				}
-			}
-		}
 		const resolvedCommutes = resolveCommutes(options.commutes)
 
 		return new EventRegistry(
@@ -731,8 +551,7 @@ export class EventRegistry<
 				currentPayload: options.payload,
 				backlinks: resolvedBacklinks,
 				commutes: resolvedCommutes,
-			}),
-			Graph.endMutation(transaction)
+			})
 		)
 	}
 
@@ -865,8 +684,7 @@ export class EventRegistry<
 				...this.events[tag],
 				payload: readSchema,
 				currentPayload: options.payload,
-			}),
-			this.schemaGraph
+			})
 		)
 	}
 
@@ -934,8 +752,8 @@ export class EventRegistry<
 			required?: Req
 			migrate: (event: ClosureNodeSingle<RegisteredEvents, Tag>) => Effect.Effect<
 				Req extends true
-					? DistributedEventIdBrand<BacklinkTargetTags<Target>>
-					: Option.Option<DistributedEventIdBrand<BacklinkTargetTags<Target>>>,
+					? DistributedEventIdBrand<TargetTags<Target>>
+					: Option.Option<DistributedEventIdBrand<TargetTags<Target>>>,
 				unknown,
 				// Closure-only: no services. Following `event.backlinks` needs none.
 				never
@@ -949,28 +767,37 @@ export class EventRegistry<
 		RegisteredEvents & {
 			[K in Tag]: {
 				backlinks: {
-					[K2 in Key]: Req extends true ? Target : OptionalBacklink<BacklinkTargetTags<Target>>
+					[K2 in Key]: Req extends true ? Target : OptionalBacklink<TargetTags<Target>>
 				}
 			}
 		}
 	> {
 		const targets = backlinkTargets(options.target)
+		// A backlink points at an earlier tag: never the tag itself (an event
+		// cannot be its own parent) nor a later one (the definition order is a
+		// topological order of the backlink graph, so it stays acyclic).
+		const order = Object.keys(this.events)
+		const position = order.indexOf(tag)
+		for (const target of targets) {
+			if (target === tag) {
+				throw new Error(`EventRegistry.addBacklink: "${tag}" cannot backlink to itself`)
+			}
+			const targetPosition = order.indexOf(target)
+			if (targetPosition === -1) {
+				throw new Error(
+					`EventRegistry.addBacklink: "${tag}" cannot backlink to "${target}": "${target}" is not registered`
+				)
+			}
+			if (targetPosition > position) {
+				throw new Error(
+					`EventRegistry.addBacklink: "${tag}" cannot backlink to "${target}": "${target}" is registered after it`
+				)
+			}
+		}
 		const updatedBacklinks = {
 			...this.events[tag].backlinks,
 			[options.key]:
 				options.required === true ? options.target : mkOptional<string>(options.target),
-		}
-
-		// Update the schema graph
-		const transaction = Graph.beginMutation(this.schemaGraph)
-		const nodeIndex = this.findNodeIndexByTag(tag)
-		if (nodeIndex !== undefined) {
-			targets.forEach((target) => {
-				const targetIndex = this.findNodeIndexByTag(target)
-				if (targetIndex !== undefined) {
-					Graph.addEdge(transaction, nodeIndex, targetIndex, options.key)
-				}
-			})
 		}
 
 		const spec: BacklinkMigrationSpec = {
@@ -989,7 +816,7 @@ export class EventRegistry<
 				RegisteredEvents & {
 					[K in Tag]: {
 						backlinks: {
-							[K2 in Key]: Req extends true ? Target : OptionalBacklink<BacklinkTargetTags<Target>>
+							[K2 in Key]: Req extends true ? Target : OptionalBacklink<TargetTags<Target>>
 						}
 					}
 				}
@@ -997,8 +824,7 @@ export class EventRegistry<
 				...this.events[tag],
 				backlinks: updatedBacklinks,
 				backlinkMigrations: [...previousMigrations, spec],
-			}),
-			Graph.endMutation(transaction)
+			})
 		)
 	}
 
@@ -1030,8 +856,7 @@ export class EventRegistry<
 			withEntry<RegisteredEvents, RegisteredEvents>(this.events, tag, {
 				...this.events[tag],
 				commutes: [...previous, ...resolveCommutes(commutes)],
-			}),
-			this.schemaGraph
+			})
 		)
 	}
 
@@ -1082,22 +907,20 @@ export class EventRegistry<
 			withEntry<
 				RegisteredEvents,
 				RegisteredEvents & { [K in Tag]: { readonly deprecation: DeprecationInfo<SupersededBy> } }
-			>(this.events, tag, { ...this.events[tag], deprecation }),
-			this.schemaGraph
+			>(this.events, tag, { ...this.events[tag], deprecation })
 		)
 	}
 
 	/**
-	 * Seals the registry, preventing further structural modifications.
+	 * Seals the registry: returns its read-only surface.
 	 *
-	 * Returns the same registry instance with a narrowed type that removes
-	 * mutation methods (`.add()`, `.revisePayload()`, `.addBacklink()`, `.deprecate()`,
-	 * `.defineGroups()`). The sealed registry can still be queried — `.eventId()`,
-	 * `.liveEventNode()`, `.schemaGraph`, `.events` all remain available.
-	 *
-	 * Downstream consumers (`CommandRegistry`, `DraftEventChain`, store clients)
-	 * accept `EventRegistry` which `SealedEventRegistry` extends, so sealed
-	 * registries work everywhere unsealeded ones do.
+	 * The result is a new, frozen object holding `groups`, `events`, `eventId`
+	 * and `liveEventNode` — and nothing else: `.add()`, `.revisePayload()`,
+	 * `.addBacklink()`, `.addRules()`, `.deprecate()`, `.defineGroups()` and
+	 * `.seal()` are absent at run time as well as in the type. The `groups` and
+	 * `events` records, each definition and its `backlinks`, `commutes`,
+	 * `backlinkMigrations` and `deprecation` are frozen. The registry `seal` is
+	 * called on is left usable (it never mutates what it holds).
 	 *
 	 * @example
 	 * ```typescript
@@ -1106,19 +929,29 @@ export class EventRegistry<
 	 *   .add("TaskAdded", { ... })
 	 *   .seal()
 	 *
-	 * sealed.add(...)           // Type error: Property 'add' does not exist
+	 * sealed.add(...)           // Type error, and `add` is undefined at run time
 	 * sealed.eventId("TaskAdded")  // OK
 	 * ```
 	 */
 	seal(): SealedEventRegistry<Groups, RegisteredEvents> {
-		return this
-	}
-
-	/**
-	 * Internal helper to find a node index in the current graph by its tag value
-	 */
-	private findNodeIndexByTag(tag: string): Graph.NodeIndex | undefined {
-		return Option.getOrUndefined(Graph.findNode(this.schemaGraph, (value) => value === tag))
+		for (const definition of Object.values(this.events)) {
+			Object.freeze(definition.backlinks)
+			if (definition.commutes !== undefined) Object.freeze(definition.commutes)
+			if (definition.backlinkMigrations !== undefined) Object.freeze(definition.backlinkMigrations)
+			if (definition.deprecation !== undefined) {
+				Object.freeze(definition.deprecation.supersededBy)
+				Object.freeze(definition.deprecation)
+			}
+			Object.freeze(definition)
+		}
+		for (const group of Object.values(this.groups)) Object.freeze(group)
+		const sealed: SealedEventRegistry<Groups, RegisteredEvents> = {
+			groups: Object.freeze(this.groups),
+			events: Object.freeze(this.events),
+			eventId: this.eventId.bind(this),
+			liveEventNode: this.liveEventNode.bind(this),
+		}
+		return Object.freeze(sealed)
 	}
 
 	// TODO: Add a lightweight `eventIdBrand(tag)` variant that returns
@@ -1164,11 +997,10 @@ export class EventRegistry<
 						return isValid
 					}).pipe(
 						// INSTRUMENTATION: Wrap the entire check in a span
-						Effect.withSpan("CommandRegistry.validateEventId", {
+						Effect.withSpan("EventRegistry.eventId", {
 							attributes: {
 								"event.tag": tag,
 								"event.id": id,
-								"domain.entity": tag.replace(/Created_v\d+/, ""),
 							},
 						}),
 						// Resilience: If the store fails, log the error and fail validation
@@ -1233,7 +1065,6 @@ export class EventRegistry<
 							attributes: {
 								"event.tag": tag,
 								"event.id": id,
-								"domain.entity": tag.replace(/Created_v\d+/, ""),
 							},
 						}),
 						// Resilience: If the store fails, log the error and fail with a SchemaError
@@ -1264,9 +1095,10 @@ export class EventRegistry<
 /**
  * A sealed EventRegistry — the read-only surface after `.seal()`.
  *
- * Retains all query methods and properties (eventId, liveEventNode, schemaGraph,
- * events, groups) but removes mutation methods (add, revisePayload, addBacklink, deprecate,
- * defineGroups, seal).
+ * Retains the query methods and properties (eventId, liveEventNode, events,
+ * groups) and nothing else: no add, revisePayload, addBacklink, addRules,
+ * deprecate, defineGroups or seal, in the type or (for a `.seal()` result) at
+ * run time.
  *
  * All downstream consumers (CommandRegistry, DraftEventChain, store clients,
  * GraphNode) use `EReg extends SealedEventRegistry` as their constraint.
@@ -1303,7 +1135,7 @@ export type SealedEventRegistry<
 	>,
 > = Pick<
 	EventRegistry<Groups, RegisteredEvents>,
-	"groups" | "events" | "schemaGraph" | "eventId" | "liveEventNode"
+	"groups" | "events" | "eventId" | "liveEventNode"
 >
 
 // ============================================================================
@@ -1360,22 +1192,6 @@ export const ensureEmittable = (
 		{ discard: true }
 	)
 
-export type RegistryEventUnion<
-	Reg extends SealedEventRegistry,
-	Tag extends keyof Reg["events"] & string = keyof Reg["events"] & string,
-> = {
-	[K in keyof Reg["events"] & string]: {
-		readonly tag: K
-		readonly payload: Schema.Schema.Type<Reg["events"][K]["payload"]>
-		readonly backlinks: {
-			readonly [K in keyof Reg["events"][Tag]["backlinks"] &
-				string]: Reg["events"][Tag]["backlinks"][K] extends readonly string[]
-				? EventIdBrand<Reg["events"][Tag]["backlinks"][K][number] & string>
-				: EventIdBrand<Reg["events"][Tag]["backlinks"][K] & string>
-		}
-	}
-}[keyof Reg["events"] & string]
-
 // ============================================================================
 // Reachability
 // ============================================================================
@@ -1403,11 +1219,13 @@ export const tagsReaching = (
 	registry: SealedEventRegistry,
 	anchor: string
 ): ReadonlyArray<string> => {
-	const parentsOf = (tag: string): ReadonlyArray<string> => {
-		const event = registry.events[tag]
-		if (event === undefined) return []
-		return Object.values(event.backlinks).flatMap(backlinkTargets)
-	}
+	// The backlink graph as an adjacency map: each tag to the tags it backlinks to.
+	const parents = new Map<string, ReadonlyArray<string>>(
+		Object.entries(registry.events).map(([tag, event]) => [
+			tag,
+			Object.values(event.backlinks).flatMap(backlinkTargets),
+		])
+	)
 
 	// Memoized DFS rather than a fixpoint sweep: the backlink graph is a DAG,
 	// so each tag is decided once and cycles cannot arise.
@@ -1417,7 +1235,7 @@ export const tagsReaching = (
 		if (known !== undefined) return known
 		if (seen.has(tag)) return false
 		const next = new Set(seen).add(tag)
-		const result = parentsOf(tag).some((parent) => parent === anchor || reaches(parent, next))
+		const result = (parents.get(tag) ?? []).some((parent) => parent === anchor || reaches(parent, next))
 		decided.set(tag, result)
 		return result
 	}

@@ -181,7 +181,7 @@ Status is one of `not started`, `in progress`, `PR open`, `merged`. Each thread 
 | PR05 | merged | [#16](https://github.com/hzmmohamed/graph-eventstore/pull/16) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR06 | merged | [#19](https://github.com/hzmmohamed/graph-eventstore/pull/19) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR07 | merged | [#20](https://github.com/hzmmohamed/graph-eventstore/pull/20) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
-| PR08 | not started | | |
+| PR08 | merged | [#21](https://github.com/hzmmohamed/graph-eventstore/pull/21) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR09 | not started | | |
 | PR10 | not started | | |
 | PR11 | not started | | |

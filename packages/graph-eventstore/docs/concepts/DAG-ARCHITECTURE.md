@@ -16,7 +16,7 @@
 > | Storage vs domain registry + `Upcaster` | In-place revisions on one registry: `.revisePayload(tag, { payload, upcast })`, `.addBacklink(tag, { key, target, required?, migrate })` (closure-only `migrate`, `BacklinkMigration.ts`), `.deprecate(tag, { reason, supersededBy })` (readable, not emittable). Old `.add()` calls are never deleted. |
 > | CCC pipeline (§ Core Concepts) | `CommandRegistry` (`CmdRegistry.ts` + `CommandBuilder.ts`): `defineCommand(name, meta).withInput(S).emits([...]).require(key, precondition, map).withUserData(S).handler(…)`/`.handlerEffect(…)`, emitting a `DraftEventChain`; preconditions via `definePrecondition(meta).input(S).filters(fn).validate(fn)`. Re-check at append: `captureContext(filters)` then `append(chain, { validatedAgainst })`, failing with `OptimisticLockError`. |
 > | Scope queries | `makeLineageEventFilter(registry, "Tag", { payload: <JsonLogic>, tracesTo: { AncestorTag: [id] }, occurredAt? })`. Each stored event carries its ancestor closure (`flat_ids`); Postgres answers `tracesTo` with a GIN `flat_ids @> …` containment. |
-> | `graph/builder.ts` event graph | `registry.schemaGraph` (an Effect `Graph` of tags and backlink edges); `tagsReaching` walks the registry's backlinks. |
+> | `graph/builder.ts` event graph | `registry.events[tag].backlinks` (no separate graph); `tagsReaching` builds an adjacency map from them. |
 > | Single Postgres store | Four stores behind one `EventStore` interface: `GraphEventStoreClientPostgres.ts`, `…Sqlite.ts`, `…KV.ts`, `…Memory.ts`. |
 
 This document provides a comprehensive overview of the DAG-based event store implementation in `@routelab/eventstore-effect` (retired; see the status note above).

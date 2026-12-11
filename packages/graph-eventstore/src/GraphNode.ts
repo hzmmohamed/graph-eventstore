@@ -60,7 +60,7 @@ interface BaseGhostNode<Reg extends SealedEventRegistry, Tag extends keyof Reg["
 
 	/**
 	 * Recursive access to parents as Ghosts.
-	 * Matches the exact nesting logic of GetNestedTransitive.
+	 * Nests one level per backlink, ancestor to ancestor.
 	 */
 	readonly backlinks: GetGhostTransitive<Reg, Tag>
 

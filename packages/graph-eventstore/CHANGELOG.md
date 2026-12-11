@@ -40,6 +40,23 @@ has used in production since 2026. Not yet published to npm — see README
   `makeMemoryListenableKV`, the KV store metrics) is removed until 0.2, which
   rebuilds it on the 0.1 store contract (KV00). `makeKVStreamStateStore` stays;
   it now takes a `StreamStateKV`, the four methods it used of `ListenableKV`.
+- `HistoryGrade` and `GroupMetadata.grade` are removed (T11): nothing read them.
+  A registry whose `defineGroups` call sets `grade` (RouteLab does) must drop
+  it. Also removed, unused: the types `GetFlattenedTransitive`,
+  `GetFlattenedTransitiveAsTuple`, `GetNestedTransitive`, `CausalNode`,
+  `RegistryEventUnion`, `BacklinkTargetTags`, and `EventRegistry.schemaGraph`
+  (with the constructor's third argument).
+
+### Changed
+
+- `EventRegistry.add` throws on a tag already registered; `addBacklink` throws
+  when the target is the tag itself, a tag registered after it, or no
+  registered tag (T11).
+- `seal()` returns a frozen object with only `groups`, `events`, `eventId` and
+  `liveEventNode`; its `groups`, `events` and definitions are frozen (T11).
+- `eventId`'s span is named `EventRegistry.eventId` (was
+  `CommandRegistry.validateEventId`); it and `liveEventNode`'s span drop the
+  `domain.entity` attribute (`event.tag` carries the tag).
 
 ### Known gaps before a real release
 
