@@ -1,0 +1,7 @@
+---
+"graph-eventstore": minor
+---
+
+The store service is a core plus capabilities (T28, part 1). `EventStore` keeps `registry`, `layout`, `append`, `subscribe`, `getById`, `captureContext`, `queryStream`, `queryEncodedStream`, `queryCount` (and the sync members for now); sequence numbers move to the `Sequenced` service (`getLatestSequenceNumber`, `subscribeToLatestSequence`, and on Postgres `safeFrontier`, `safeFrontierChanges`, `readRange`, `unregisteredTagsBetween`) and deletion to `Prunable` (`deleteEvents`). Every store layer provides both; `PostgresReaderLayer` provides `EventStoreReader` and `Sequenced`. A program that needs a capability its layer lacks no longer compiles. `getById(id, tag)` replaces `makeGetByIdAndTag`. Removed: `recordSyncFailure`, `getParkedEvents`, `unparkEvents`, `scopeProgress` and `getPendingChains`'s scope argument (no store implemented them), `CycleDetected`, `AnyEmittableEvent`, `DraftRegistryEventUnionWithNow`, `SequenceNumberSchema`. The source files are renamed `EventStore*.ts` and the errors live in `StoreErrors.ts`.
+
+**Migrating:** `store.getLatestSequenceNumber` becomes `(yield* Sequenced).getLatestSequenceNumber` (likewise the other sequence members); `store.deleteEvents(ids)` becomes `(yield* Prunable).deleteEvents(ids)`; `makeGetByIdAndTag(registry)(id, tag)` becomes `store.getById(id, tag)`; `getPendingChains(deviceId, undefined, options)` becomes `getPendingChains(deviceId, options)`.
