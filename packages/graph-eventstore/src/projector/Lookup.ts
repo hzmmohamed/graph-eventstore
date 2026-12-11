@@ -172,7 +172,7 @@ const eventResolver = (store: Context.Service.Shape<typeof EventStoreReader>) =>
 		// decoded and held in memory at once.
 		Effect.forEach(
 			entries,
-			(e) => Request.completeEffect(e, store.getById<SealedEventRegistry, string>(e.request.id)),
+			(e) => Request.completeEffect(e, store.getById(e.request.id)),
 			{ concurrency: FETCH_CONCURRENCY, discard: true }
 		)
 	)

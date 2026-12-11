@@ -36,9 +36,7 @@ import type { ChainExecutionError } from "./DraftEventChain.js"
 import type * as Requirement from "./Requirement.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { AdvisoryRead } from "./ReadContext.js"
-import type {
-	AppendResult,
-} from "./EventStore.js"
+import type { AppendResult, EventStoreReaderShape } from "./EventStore.js"
 import type {
 	CommutativityViolationError,
 	DeprecatedEventEmitted,
@@ -297,11 +295,10 @@ const resolveRequirements = <EReg extends SealedEventRegistry>(
 
 /** The reader a requirement's `resolve` gets: events by id and their backlinks (B-14). */
 const makeFactReader = <EReg extends SealedEventRegistry>(
-	registry: EReg,
-	reader: EventStoreReader["Service"]
+	reader: EventStoreReaderShape<EReg>
 ): FactReader<EReg> => {
 	return {
-		getById: (id, tag) => reader.getById<EReg, typeof tag>(id, tag),
+		getById: (id, tag) => reader.getById(id, tag),
 		// TS limitation: `parents` is a mapped type over the registry's keys for
 		// the event's tag; read here by a runtime key, as the id it holds.
 		follow: (event, key) =>
@@ -1097,7 +1094,7 @@ export class CommandBuilder<
 					version: metadata.version,
 				})
 
-				const store = yield* EventStore
+				const store = yield* EventStore.for(eventRegistry)
 
 				// 0. Parse the command payload
 				yield* Effect.logTrace("Parsing command payload")
@@ -1118,7 +1115,7 @@ export class CommandBuilder<
 				const runtimeRequirements = yield* resolveRequirements(
 					requirements,
 					payload,
-					makeFactReader(eventRegistry, store),
+					makeFactReader(store),
 					requirementConcurrency
 				).pipe(withoutActor)
 

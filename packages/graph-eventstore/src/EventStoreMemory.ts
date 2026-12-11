@@ -25,7 +25,6 @@ import { filterMatcher } from "./FilterMatch.js"
 
 import type { Position, PositionFromAnotherInstance, QueryBounds, SubscribeOptions } from "./Position.js"
 
-import { ChainExecutionError } from "./DraftEventChain.js"
 import { makeBacklinkMigrator } from "./BacklinkMigration.js"
 import { planAppend } from "./AppendPlan.js"
 import { presentBacklinks } from "./AppendChecks.js"
@@ -54,7 +53,6 @@ import {
 import { makeUuid7s } from "./Uuid7.js"
 import { ID_FORMAT_VERSION } from "./Migrations.js"
 
-import type { DraftEventChain } from "./DraftEventChain.js"
 import type { EventChain, PersistedEvent } from "./EventChain.js"
 import type { CommutativityReader } from "./AppendChecks.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
@@ -62,6 +60,9 @@ import { pinnedFilters } from "./ReadContext.js"
 import type { CaptureOptions, ReadContext } from "./ReadContext.js"
 import type { StoreInstance, SyncedStoreServices } from "./StoreCapabilities.js"
 import type {
+	AppendableChain,
+	AppendError,
+	AppendOptions,
 	AppendResult,
 	EncodedEventNode,
 	OnUndecodable,
@@ -70,7 +71,6 @@ import type {
 } from "./EventStore.js"
 import type {
 	EventDeletionRefused,
-	GraphStoreError,
 } from "./StoreErrors.js"
 import type {
 	SequenceNumber,
@@ -640,15 +640,16 @@ export const make = <Reg extends SealedEventRegistry>(
 			filters: F,
 			options?: CaptureOptions<F>
 		): Effect.Effect<ReadContext<Reg, F>, PersistedStorageError, never> {
-			// @ts-expect-error — streams record type cannot be inferred precisely
 			return Effect.gen(function* () {
 				const maxSeq = yield* latestSequenceNumber
 
-				const streams = yield* Effect.all(
+				// TS limitation: `Object.entries`/`Object.fromEntries` drop the
+				// record's keys, so the per-key stream types are restated.
+				const streams = (yield* Effect.all(
 					Object.fromEntries(
 						Object.entries(filters).map(([key, filter]) => [key, querySeq(filter, maxSeq, 0)])
 					)
-				)
+				)) as ReadContext<Reg, F>["streams"]
 
 				return {
 					streams,
@@ -860,25 +861,12 @@ export const make = <Reg extends SealedEventRegistry>(
 				: Effect.void
 		}
 
-		const append = <
-			R extends SealedEventRegistry,
-			Defined extends Record<string, string>,
-			Required extends Record<string, string>,
-		>(
-			chain: DraftEventChain<R, Defined, Required>,
-			options?: {
-				readonly validatedAgainst?: ReadContext<R>
-				readonly seed?: Uint8Array
-			}
-		): keyof Required extends never
-			? Effect.Effect<
-					AppendResult<R, Defined>,
-					| OptimisticLockError
-					| PositionFromAnotherInstance
-					| GraphStoreError
-					| ChainExecutionError
-				>
-			: never =>
+		// Typed by any registry, not `Reg`: the store's service is untyped
+		// (`EventStore`), and `EventStore.for(registry)` types it once.
+		const append = <Defined extends Record<string, string>, Required extends Record<string, string>>(
+			chain: AppendableChain<SealedEventRegistry, Defined, Required>,
+			options?: AppendOptions
+		): Effect.Effect<AppendResult<SealedEventRegistry, Defined>, AppendError> =>
 			Effect.gen(function* () {
 				const now = yield* DateTime.now
 				const context = options?.validatedAgainst as ReadContext<Reg> | undefined
@@ -999,23 +987,14 @@ export const make = <Reg extends SealedEventRegistry>(
 				// either, since its `Unbranded<X>` doesn't resolve back to plain
 				// `string` when X's Tag parameter is a union.
 				return {
-					ids: ids as unknown as ReadonlyArray<EventIdBrand<keyof R["events"] & string>>,
+					ids: ids as unknown as ReadonlyArray<EventIdBrand<string>>,
 					namedIds: namedIds as {
 						readonly [K in keyof Defined & string]: EventIdBrand<Defined[K]>
 					},
-					insertedIds: insertedIds as unknown as ReadonlyArray<
-						EventIdBrand<keyof R["events"] & string>
-					>,
+					insertedIds: insertedIds as unknown as ReadonlyArray<EventIdBrand<string>>,
 					position: positionOf(lastSeq),
 				}
-				// TS limitation, re-confirmed after take 4's EventRegistry/
-				// ChainBacklinks tightening (TS2322): append's return type is
-				// `keyof Required extends never ? Effect<AppendResult<R, Defined>,
-				// ...> : never` — conditional on the caller's own Defined/Required,
-				// which this one shared implementation cannot narrow to. Same family
-				// as Postgres/Sqlite/KV's append (takes 2/3/4/5).
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see above
-			}) as any
+			})
 
 		// ================================================================
 		// Deletion (see Prunable.deleteEvents and EventDeletion.ts)

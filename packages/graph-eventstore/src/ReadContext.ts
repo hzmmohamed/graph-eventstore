@@ -37,8 +37,8 @@ export interface ReadContext<
 	 */
 	readonly filters: F
 
-	/** The reads left out of the conflict check, by key, with why ({@link CaptureOptions}). */
-	readonly advisory?: Readonly<Record<string, AdvisoryRead>>
+	/** The reads left out of the conflict check, by key, with why ({@link CaptureOptions}); a key without a reason is pinned. */
+	readonly advisory?: Readonly<Record<string, AdvisoryRead | undefined>>
 }
 
 /** Why a read is advisory: said by the command that declares it, never interpreted. */
@@ -69,7 +69,7 @@ export interface CaptureOptions<F> {
  */
 export const pinnedFilters = <Reg extends SealedEventRegistry>(context: {
 	readonly filters: Readonly<Record<string, FilterExpr<Reg>>>
-	readonly advisory?: Readonly<Record<string, AdvisoryRead>> | undefined
+	readonly advisory?: Readonly<Record<string, AdvisoryRead | undefined>> | undefined
 }): ReadonlyArray<FilterExpr<Reg>> =>
 	Object.entries(context.filters).flatMap(([key, filter]) =>
 		context.advisory?.[key] === undefined ? [filter] : []
