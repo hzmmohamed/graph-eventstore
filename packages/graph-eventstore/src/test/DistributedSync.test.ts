@@ -10,7 +10,7 @@ import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { SyncServer, SyncServerLive } from "../SyncServer.js"
 import { SyncProtocol } from "../SyncProtocol.js"
-import { BOOK, libraryRegistry, MARY, seedLibrary } from "./conformance/libraryRegistry.js"
+import { BOOK, libraryRegistry, MARY, seedLibrary } from "./libraryFixture.js"
 import { SyncInbox, SyncQueue } from "../SyncPorts.js"
 import { pendingEvents } from "./pendingEvents.js"
 

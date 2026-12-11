@@ -7,7 +7,7 @@ import { Schema as S } from "effect"
 import { CommandRegistry } from "../CommandRegistry.js"
 import * as Model from "../Model.js"
 import * as Requirement from "../Requirement.js"
-import { libraryRegistry } from "./conformance/libraryRegistry.js"
+import { libraryRegistry } from "./libraryFixture.js"
 
 import type { EventIdBrand } from "../GraphNode.js"
 

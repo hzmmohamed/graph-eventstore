@@ -8,7 +8,7 @@
  * only per command instance; the *shape* of each pinned leaf is fixed by the
  * code. {@link of} finds the shapes by probing: it runs the command's own
  * pipeline on generated inputs (drawn from `Arbitrary.schema` of its input
- * schema by fixed seeds, as `laws/History.ts` draws payloads) against a store
+ * schema by fixed seeds, as graph-eventstore-testing's `laws/History.ts` draws payloads) against a store
  * whose `captureContext` records the filters and stops the run there. Nothing
  * is appended and no handler runs.
  *

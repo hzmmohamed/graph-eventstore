@@ -10,6 +10,7 @@ Extracted from the RouteLab monorepo on 2026-12-10 to be developed in the open.
 - `packages/graph-eventstore-postgres` — the Postgres store (`@effect/sql-pg` and `pg` as peers)
 - `packages/graph-eventstore-sqlite` — the SQLite store (`@effect/sql-sqlite-node` as a peer)
 - `packages/graph-eventstore-api` — a model's exposed commands and queries as RPC and HTTP
+- `packages/graph-eventstore-testing` — the conformance suite, the differential test, the library fixture and the laws
 - `packages/json-logic-effect` — JSONLogic with Effect Schema (a dependency)
 
 ## Development

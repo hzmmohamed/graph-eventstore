@@ -6,7 +6,7 @@ import { Schema as S } from "effect"
 
 import { queryKit } from "../Query.js"
 import * as QueryRegistry from "../QueryRegistry.js"
-import { libraryRegistry } from "./conformance/libraryRegistry.js"
+import { libraryRegistry } from "./libraryFixture.js"
 
 const { Query, Filter } = queryKit(libraryRegistry)
 

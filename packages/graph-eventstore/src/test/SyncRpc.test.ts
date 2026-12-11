@@ -14,7 +14,7 @@ import { AuthorizationError } from "../SyncPorts.js"
 import { CurrentUser, CurrentUserTag, SyncAuthMiddleware } from "../SyncRpcMiddleware.js"
 import { EventSyncHandlers } from "../SyncRpcServer.js"
 import { type SyncCallerGate, SyncGatekeeper, SyncServer, SyncServerLive } from "../SyncServer.js"
-import { libraryRegistry, MARY, seedLibrary } from "./conformance/libraryRegistry.js"
+import { libraryRegistry, MARY, seedLibrary } from "./libraryFixture.js"
 
 // ============================================================================
 // Layer Factories

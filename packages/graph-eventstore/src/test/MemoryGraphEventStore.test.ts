@@ -10,9 +10,7 @@ import { EventStore } from "../EventStore.js"
 import { StoredPayloadUndecodable } from "../StoreErrors.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
-import { memoryCapabilities, runConformance } from "./conformance/index.js"
-import { positionRegistry } from "./conformance/positionContract.js"
-import { libraryRegistry, seedLibrary } from "./conformance/libraryRegistry.js"
+import { libraryRegistry, seedLibrary } from "./libraryFixture.js"
 
 import { stored } from "./registryEvolutionFixtures.js"
 import { SyncInbox, SyncQueue } from "../SyncPorts.js"
@@ -20,7 +18,6 @@ import { pendingEvents } from "./pendingEvents.js"
 
 import type { Scope } from "effect"
 
-import type { SealedEventRegistry } from "../EventRegistry.js"
 import type { UndecodableEvent } from "../EventStore.js"
 import type { FetchEventResponse } from "../SyncPorts.js"
 
@@ -400,6 +397,11 @@ describe("In-Memory Graph Event Store: undecodable stored rows", () => {
 // Two instances, as a store restored from a backup is another instance: a
 // context or position one issued is refused by the other (T27a).
 describe("In-Memory Graph Event Store: positions across instances", () => {
+	const positionRegistry = new EventRegistry().add("Ledger", {
+		domain: "Test",
+		payload: S.Struct({ name: S.String }),
+		backlinks: {},
+	})
 	const ledger = DraftEventChain.create(positionRegistry).add("ledger", {
 		tag: "Ledger",
 		payload: { name: "main" },
@@ -441,14 +443,3 @@ describe("In-Memory Graph Event Store: positions across instances", () => {
 		})
 	)
 })
-
-/** The reader and writer views of the store layer: one instance. */
-const memoryViews = (registry: SealedEventRegistry) => InMemoryStoreLayer(registry)
-
-runConformance(
-	"in-memory store",
-	InMemoryStoreLayer,
-	memoryCapabilities,
-	[],
-	memoryViews
-)

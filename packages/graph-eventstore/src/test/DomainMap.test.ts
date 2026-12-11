@@ -10,7 +10,7 @@ import { CommandRegistry } from "../CommandRegistry.js"
 import * as DomainMap from "../DomainMap.js"
 import { EventRegistry } from "../EventRegistry.js"
 import * as Model from "../Model.js"
-import { libraryRegistry } from "./conformance/libraryRegistry.js"
+import { libraryRegistry } from "./libraryFixture.js"
 
 const Kit = Model.kit(libraryRegistry)
 const LoanBook = Kit.Command.make("LoanBook", {})

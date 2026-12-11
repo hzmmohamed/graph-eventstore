@@ -22,14 +22,13 @@ import * as fc from "fast-check"
 import { InMemoryStoreLayer } from "../../../graph-eventstore/src/EventStoreMemory.js"
 import { PostgresStoreLayer } from "../Layers.js"
 import { SqliteStoreLayerWith } from "graph-eventstore-sqlite"
-import * as History from "../../../graph-eventstore/src/laws/History.js"
-import * as StoreLaws from "../../../graph-eventstore/src/laws/StoreLaws.js"
-import { libraryRegistry } from "../../../graph-eventstore/src/test/conformance/libraryRegistry.js"
+import { libraryRegistry } from "graph-eventstore-testing"
+import { History, StoreLaws } from "graph-eventstore-testing/laws"
 import { describePg, TestSqlLayer } from "./postgresFixtures.js"
 import * as Evolution from "../../../graph-eventstore/src/test/registryEvolutionFixtures.js"
 
-import type * as Orders from "../../../graph-eventstore/src/laws/Orders.js"
-import type { KnownGap } from "../../../graph-eventstore/src/test/conformance/index.js"
+import type { Orders } from "graph-eventstore-testing/laws"
+import type { KnownGap } from "graph-eventstore-testing"
 
 /** Histories per law per store (the V03 "Done when"). */
 const HISTORIES = 200

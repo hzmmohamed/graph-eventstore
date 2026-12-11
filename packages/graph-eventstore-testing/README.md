@@ -1,0 +1,52 @@
+# graph-eventstore-testing
+
+What a store needs to prove itself, and what an application's tests can reuse:
+
+- **The conformance suite**, `runConformance`: every contract case of the store contract, run on one store
+  from its layer. A case that needs a capability the store lacks is skipped, visibly; which ones is fixed
+  by the layer's type.
+- **The differential test**, `runDifferential` (or `differential`, a promise, or `compare`, one history):
+  random histories of a registry, payloads drawn from `Arbitrary.schema` of each event's schema, appended
+  to the memory store and to the store under test; the two must hold the same events, each read listing
+  every event after its parents.
+- **The library fixture**: `libraryRegistry` (books, members, loans, returns), `seedLibrary`, `MARY`, `BOOK`.
+- **The laws**, from `graph-eventstore-testing/laws`: `History` (generated histories), `Orders`,
+  `OrderIndependence`, `Explore` (the command explorer), `Rules`, `Replicas` (rules under merge) and
+  `StoreLaws`.
+
+The suite runs under vitest with `@effect/vitest` (peer dependencies) and imports nothing Node-only.
+
+## Running the suite against a new store
+
+```ts
+import { describe } from "@effect/vitest"
+import { everyCapability, runConformance, runDifferential } from "graph-eventstore-testing"
+import { MyStoreLayer } from "my-graph-eventstore-store"
+import type { SealedEventRegistry } from "graph-eventstore"
+
+// An empty store of `registry` every time the layer is built.
+const layer = (registry: SealedEventRegistry) => MyStoreLayer(registry)
+
+runConformance("my store", layer, everyCapability)
+describe("my store: differential", () => runDifferential("my store", layer))
+```
+
+`everyCapability` claims every capability and sync port (`Sequenced`, `Prunable`, `SyncQueue`,
+`SyncInbox`, `SyncStatus`); `noCapability` claims none. The flags are typed `CapabilitiesOf<Caps>`, where
+`Caps` is what the layer provides, so a flag that disagrees with the layer does not compile, and the cases
+of a capability the store lacks are skipped.
+
+`runConformance` takes two more arguments: the store's known divergences (`KnownGap`: a bug id from
+`docs/architecture/module-analysis.md` §2, or a todo the store waits on), whose cases run as `it.fails`; and
+a factory of the store's separately built reader and writer views, without which that case is skipped.
+
+The memory store runs both in this package's own tests (`src/test/MemoryConformance.test.ts`); the SQLite
+and Postgres stores in theirs.
+
+## Status
+
+Private in 0.1, like the other packages, and not built: its entries point at its TypeScript source, which
+the store packages' tests load through vitest aliases and tsconfig `paths`. What it takes from the core's
+source rather than from the core's entries (the sync ports DR-15 keeps outside every published entry, a few
+core helpers, the core's test fixtures) is listed in `src/internal/coreSource.ts`; publishing the package
+(T47) settles each.

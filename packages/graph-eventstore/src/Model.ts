@@ -30,7 +30,7 @@
  * Each rule (V06) is checked statically too: its query's sources (probed as a
  * query's are) and its `forEach` tag are in the registry, the parameter its
  * `forEach` id fills is bound, and no rule name is listed twice. Checking a
- * rule over histories is `laws/Rules.ts`.
+ * rule over histories is `laws/Rules.ts` in graph-eventstore-testing.
  *
  * Imported as a namespace: `Model.kit(registry)`, `Model.make(name, …)`.
  *
@@ -240,7 +240,7 @@ export interface Model<
 	readonly commands: Commands
 	/** The queries, as listed. Every one is exposed in 0.1. */
 	readonly queries: Queries
-	/** The rules, checked statically by {@link make}; over histories by `laws/Rules.ts`. */
+	/** The rules, checked statically by {@link make}; over histories by graph-eventstore-testing's `laws/Rules.ts`. */
 	readonly rules: Rules
 	/** The tags a copy of this model holds only as stubs (rule 1′). */
 	readonly horizonOnly: ReadonlyArray<string>

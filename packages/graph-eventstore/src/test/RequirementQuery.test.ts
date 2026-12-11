@@ -15,7 +15,7 @@ import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import * as Model from "../Model.js"
 import * as Queries from "../Queries.js"
 import * as Requirement from "../Requirement.js"
-import { BOOK, libraryRegistry, MARY } from "./conformance/libraryRegistry.js"
+import { BOOK, libraryRegistry, MARY } from "./libraryFixture.js"
 
 import type { EventIdBrand } from "../GraphNode.js"
 

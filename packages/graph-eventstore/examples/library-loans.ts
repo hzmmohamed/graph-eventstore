@@ -34,7 +34,7 @@ import { libraryRegistry } from "./library/registry.js"
 // BookAdded { title, isbn } and MemberRegistered { name } (roots);
 // `lending.ts` continues it with BookLoaned (backlinks a book and a member)
 // and BookReturned (backlinks its loan); `registry.ts` names the end of the
-// chain. The conformance fixture (`src/test/conformance/libraryRegistry.ts`)
+// chain. The conformance fixture (`src/test/libraryFixture.ts`, which graph-eventstore-testing exports)
 // re-exports it, so the conformance suite runs on the domain shown here.
 const registry = libraryRegistry
 

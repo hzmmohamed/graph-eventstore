@@ -1,18 +1,23 @@
 import { SqlClient } from "effect/sql"
 import { expect, it } from "@effect/vitest"
-import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect"
+import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Queue, Schema as S, Stream } from "effect"
 
 import { DraftEventChain } from "../../../graph-eventstore/src/DraftEventChain.js"
 import { hashEvent } from "../../../graph-eventstore/src/EventHash.js"
+import { EventRegistry } from "../../../graph-eventstore/src/EventRegistry.js"
 import { EventStore } from "../../../graph-eventstore/src/EventStore.js"
 import { PostgresStoreLayer } from "../Layers.js"
 import { makeLineageEventFilter } from "../../../graph-eventstore/src/LineageEventFilter.js"
 import { describePg, TestSqlLayer } from "./postgresFixtures.js"
-import { subscribeRegistry } from "../../../graph-eventstore/src/test/conformance/subscribeContract.js"
 
 import type { Duration, Scope } from "effect"
 
 const table = "live_delivery_events"
+
+/** A login and the location fixes under it (the conformance suite's subscription registry). */
+const subscribeRegistry = new EventRegistry()
+	.add("Login", { domain: "Test", payload: S.Struct({ device: S.String }), backlinks: {} })
+	.add("Fix", { domain: "Test", payload: S.Struct({ n: S.Number }), backlinks: { login: "Login" } })
 const T0 = 1_700_000_000_000
 const logins = makeLineageEventFilter(subscribeRegistry, "Login", {
 	tracesTo: {},

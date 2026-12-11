@@ -87,6 +87,10 @@ const legacy = { legacy: true } as const
 export const ErrorCatalogue = {
 	// definition
 	StoreLayoutTooNew: defect("definition", "The store's recorded layout is newer than this build knows: a newer build migrated it."),
+	DifferentialMismatch: defect(
+		"definition",
+		"A store under the differential test (`graph-eventstore-testing`) refused a history the memory store took, held other events than the memory store, or read an event before its parent.",
+	),
 	JsonLogicError: expected(
 		"definition",
 		400,

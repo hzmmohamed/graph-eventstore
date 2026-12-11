@@ -1,6 +1,6 @@
 /**
  * How a rule's `forEach` id becomes its query's parameters (V06): shared by
- * `Model.make`'s static check and `laws/Rules.ts`. Not part of the public
+ * `Model.make`'s static check and graph-eventstore-testing's `laws/Rules.ts`. Not part of the public
  * surface.
  */
 import type { AnyRule } from "./Rule.js"
