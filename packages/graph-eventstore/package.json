@@ -35,7 +35,6 @@
 		"@noble/hashes": "^2.2.0",
 		"effect-wide-event": "^0.3.0",
 		"json-logic-effect": "workspace:*",
-		"json-logic-js": "^2.0.5",
 		"pg": "^8.16.3",
 		"pgsql-parser": "^18.2.8"
 	},
@@ -43,7 +42,7 @@
 		"@effect/language-service": "0.87.5",
 		"@effect/sql-sqlite-node": "4.2.1",
 		"@effect/vitest": "4.2.1",
-		"@types/json-logic-js": "^2.0.8",
+		"@types/node": "^24.0.0",
 		"@types/pg": "^8.23.1",
 		"effect": "4.2.1",
 		"fast-check": "^4.3.0",
@@ -51,8 +50,7 @@
 		"tslib": "^2.8.1",
 		"tsup": "^8.5.0",
 		"typescript": "^5.9.3",
-		"vitest": "^5.0.5",
-		"@types/node": "^24.0.0"
+		"vitest": "^5.0.5"
 	},
 	"scripts": {
 		"build": "tsup",
