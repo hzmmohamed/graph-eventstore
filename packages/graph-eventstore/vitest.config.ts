@@ -17,7 +17,7 @@ export default defineConfig({
 	test: {
 		globals: true,
 		environment: "node",
-		include: ["./src/test/*.test.ts", "./src/test/projector/*.test.ts", "./src/laws/*.test.ts"],
+		include: ["./src/test/*.test.ts", "./src/test/projector/*.test.ts", "./src/laws/*.test.ts", "./test-vectors/*.test.ts"],
 		exclude: ["./src/test/*.test.types.ts", "./src/test/projector/*.test.types.ts"],
 		fileParallelism: false,
 		reporters: ["default", skippedFiles],
