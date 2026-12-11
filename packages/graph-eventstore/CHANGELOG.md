@@ -111,6 +111,18 @@ has used in production since 2026. Not yet published to npm — see README
     "indexed" retires "scope", A-25). `namedIdsPerChain` is unchanged.
   - `concat` refuses chains built on different registry types at compile time,
     as `concatAll` did.
+- A command's `execute` returns what it created (T32): it succeeds with
+  `CommandSuccess` (new) — `{ ids, namedIds, insertedIds, position, reply }` —
+  instead of the last sequence number. `namedIds` is typed by the handler's
+  chain; `position` is a `Sequenced` value (new; wraps the append's
+  `lastSequenceNumber` until opaque positions replace it, T27a).
+- `.reply(schema)` (new) declares a typed reply: the handler then returns
+  `{ chain, reply }` and `execute` returns the reply. `CommandDefinition`
+  carries `replySchema`.
+- A handler whose chain appends a tag outside `.emits([...])` no longer
+  compiles; at run time such a chain dies with `UndeclaredEventEmitted` (new)
+  before anything is appended (T32).
+- `CommandMetadata.version` is optional.
 
 ### Fixed
 

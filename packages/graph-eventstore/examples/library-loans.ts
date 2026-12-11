@@ -108,8 +108,9 @@ const program = Effect.gen(function* () {
 
 	const { namedIds } = yield* store.append(seed)
 
-	// Mary borrows the book.
-	yield* loanBookCmd
+	// Mary borrows the book. `execute` returns what the command created: the
+	// chain's ids by name, and a commit token (`position`).
+	const marysLoan = yield* loanBookCmd
 		.execute({ book: namedIds.book, member: namedIds.mary }, undefined)
 		.pipe(Effect.provideService(EventStore, store))
 
@@ -120,7 +121,12 @@ const program = Effect.gen(function* () {
 		.execute({ book: namedIds.book, member: namedIds.tom }, undefined)
 		.pipe(Effect.provideService(EventStore, store))
 
-	console.log("Mary's loan: succeeded")
+	console.log(
+		"Mary's loan:",
+		marysLoan._tag === "Success"
+			? `succeeded, loan ${marysLoan.success.namedIds.loan}`
+			: "unexpectedly rejected"
+	)
 	console.log(
 		"Tom's loan on the same book:",
 		secondAttempt._tag === "Failure"
