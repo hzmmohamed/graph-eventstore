@@ -568,6 +568,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** M · **depends on** T02 · **detail** [`architecture/operations.md`](../architecture/operations.md) §4
 - **Review round 2:** The sync and key-value rows of `operations.md` §4 move to PF02 (0.2) (R2C-19).
+- **Done in PR18:** `packages/graph-eventstore/bench/runtime/` measures append (one event; chains of 10 and 100), query (by tag, by lineage, with a payload predicate; cold and warm at 1,000 and 10,000), start-up (10,000 and 100,000) and bundle size (every `exports` path) on memory, SQLite and Postgres; `RESULTS.md` holds the numbers, `budgets.json` the budgets (measured value plus the margin stated there), `compare.ts` fails a run over budget, and the non-blocking `Bench` workflow runs it nightly. Found: the memory store's `insertReplicatedEvent` copies the whole graph per event, so loading N events is quadratic (start-up 9 s at 10,000), and SQLite's one-event append is over §4's first budget; both are T18's or later work to judge, not PF01's.
 
 #### REL01. Release policy: versions, changesets, provenance, runtimes, peers
 
