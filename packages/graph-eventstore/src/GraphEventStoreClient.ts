@@ -524,76 +524,6 @@ export const projectLayer = <A, E, R, I extends A, S, I2, S2>(
 ): Layer.Layer<I2, E, R> =>
 	Layer.flatMap(self, (context) => Layer.succeed(to, f(Context.get(context, from))))
 
-/**
- * `EventStore.queryStream`: the position form (`bounds` a {@link QueryBounds})
- * and, until T27c (PR72), the old positional sequence numbers. Only the
- * position form can be refused with `PositionFromAnotherInstance`.
- */
-interface QueryStream {
-	/**
-	 * @deprecated The positional sequence numbers stay until T27c (PR72);
-	 * pass {@link QueryBounds} instead.
-	 */
-	<F extends FilterExpr<SealedEventRegistry, string>, Reg extends SealedEventRegistry = RegistryOfFilter<F>>(
-		filter: F,
-		maxSequenceNumber?: number,
-		fromSequenceNumber?: number,
-		readOptions?: ReadOptions
-	): Effect.Effect<
-		Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
-		PersistedStorageError
-	>
-	<F extends FilterExpr<SealedEventRegistry, string>, Reg extends SealedEventRegistry = RegistryOfFilter<F>>(
-		filter: F,
-		bounds: QueryBounds,
-		fromSequenceNumber?: undefined,
-		readOptions?: ReadOptions
-	): Effect.Effect<
-		Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
-		PersistedStorageError | PositionFromAnotherInstance
-	>
-}
-
-/** `EventStore.queryEncodedStream`: the two forms of {@link QueryStream}. */
-interface QueryEncodedStream {
-	/**
-	 * @deprecated The positional sequence numbers stay until T27c (PR72);
-	 * pass {@link QueryBounds} instead.
-	 */
-	<F extends FilterExpr<SealedEventRegistry, string>>(
-		filter: F,
-		maxSequenceNumber?: number,
-		fromSequenceNumber?: number
-	): Effect.Effect<
-		Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
-		PersistedStorageError
-	>
-	<F extends FilterExpr<SealedEventRegistry, string>>(
-		filter: F,
-		bounds: QueryBounds
-	): Effect.Effect<
-		Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
-		PersistedStorageError | PositionFromAnotherInstance
-	>
-}
-
-/** `EventStore.queryCount`: the two forms of {@link QueryStream}. */
-interface QueryCount {
-	/**
-	 * @deprecated The positional sequence numbers stay until T27c (PR72);
-	 * pass {@link QueryBounds} instead.
-	 */
-	<Reg extends SealedEventRegistry, T extends keyof Reg["events"] & string, F extends FilterExpr<Reg, T>>(
-		filter: F,
-		maxSequenceNumber?: number,
-		fromSequenceNumber?: number
-	): Effect.Effect<number, PersistedStorageError>
-	<Reg extends SealedEventRegistry, T extends keyof Reg["events"] & string, F extends FilterExpr<Reg, T>>(
-		filter: F,
-		bounds: QueryBounds
-	): Effect.Effect<number, PersistedStorageError | PositionFromAnotherInstance>
-}
-
 // Declaring a tag for the Config service
 export class EventStore extends Context.Service<
 	EventStore,
@@ -820,7 +750,30 @@ export class EventStore extends Context.Service<
 		 * - Payload predicates use JSONB operators for efficient filtering
 		 * - Stream processing allows handling large result sets without loading all into memory
 		 */
-		readonly queryStream: QueryStream
+		readonly queryStream: {
+			/**
+			 * @deprecated The positional sequence numbers stay until T27c (PR72);
+			 * pass {@link QueryBounds} instead.
+			 */
+			<F extends FilterExpr<SealedEventRegistry, string>, Reg extends SealedEventRegistry = RegistryOfFilter<F>>(
+				filter: F,
+				maxSequenceNumber?: number,
+				fromSequenceNumber?: number,
+				readOptions?: ReadOptions
+			): Effect.Effect<
+				Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
+				PersistedStorageError
+			>
+			<F extends FilterExpr<SealedEventRegistry, string>, Reg extends SealedEventRegistry = RegistryOfFilter<F>>(
+				filter: F,
+				bounds: QueryBounds,
+				fromSequenceNumber?: undefined,
+				readOptions?: ReadOptions
+			): Effect.Effect<
+				Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
+				PersistedStorageError | PositionFromAnotherInstance
+			>
+		}
 
 		/**
 		 * `queryStream` without the payload decode: the same filters (tag,
@@ -830,7 +783,27 @@ export class EventStore extends Context.Service<
 		 * payload whose decode is expensive — a published questionnaire version
 		 * decodes by compiling its XLSForm — so the caller decodes only those.
 		 */
-		readonly queryEncodedStream: QueryEncodedStream
+		readonly queryEncodedStream: {
+			/**
+			 * @deprecated The positional sequence numbers stay until T27c (PR72);
+			 * pass {@link QueryBounds} instead.
+			 */
+			<F extends FilterExpr<SealedEventRegistry, string>>(
+				filter: F,
+				maxSequenceNumber?: number,
+				fromSequenceNumber?: number
+			): Effect.Effect<
+				Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
+				PersistedStorageError
+			>
+			<F extends FilterExpr<SealedEventRegistry, string>>(
+				filter: F,
+				bounds: QueryBounds
+			): Effect.Effect<
+				Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
+				PersistedStorageError | PositionFromAnotherInstance
+			>
+		}
 
 		/**
 		 * Efficiently counts events matching the provided filters without materializing a stream.
@@ -888,7 +861,21 @@ export class EventStore extends Context.Service<
 		 * - No payload deserialization overhead
 		 * - Minimal network transfer (single integer)
 		 */
-		readonly queryCount: QueryCount
+		readonly queryCount: {
+			/**
+			 * @deprecated The positional sequence numbers stay until T27c (PR72);
+			 * pass {@link QueryBounds} instead.
+			 */
+			<Reg extends SealedEventRegistry, T extends keyof Reg["events"] & string, F extends FilterExpr<Reg, T>>(
+				filter: F,
+				maxSequenceNumber?: number,
+				fromSequenceNumber?: number
+			): Effect.Effect<number, PersistedStorageError>
+			<Reg extends SealedEventRegistry, T extends keyof Reg["events"] & string, F extends FilterExpr<Reg, T>>(
+				filter: F,
+				bounds: QueryBounds
+			): Effect.Effect<number, PersistedStorageError | PositionFromAnotherInstance>
+		}
 
 		/**
 		 * Returns a stream of the latest sequence numbers as events are appended, starting with the current latest sequence number as the first item in the stream.
