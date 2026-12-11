@@ -17,6 +17,7 @@ export {
 export { Sequenced } from "./Sequenced.js"
 export { type Fold, type FoldKit } from "./Fold.js"
 export { queryKit, type AnswerOf, type Query, type QueryKit } from "./Query.js"
+export * as QueryRegistry from "./QueryRegistry.js"
 export * as Queries from "./Queries.js"
 // The registry. Helper types and functions only the registry itself reads
 // (the path-builder internals, `WritePayloadSchema`, `DeprecationInfo`,
