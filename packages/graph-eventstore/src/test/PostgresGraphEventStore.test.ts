@@ -488,13 +488,22 @@ describePg("lineage index (tag, ancestor)", () => {
 // lookup on one payload field, scoped to one tag (UserAccountCreated by
 // authSystemId or email), gets its own partial expression index so it never
 // scans the tag. The key must be inlined as literal SQL (json-logic-effect's
-// `pgFieldAccess`) for the planner to match it under a generic plan.
+// `pgFieldAccess`) for the planner to match it under a generic plan. The
+// application lists them (`payloadIndexes`, T06); the default is none.
 describePg("payload field index (decode-time lookups)", () => {
 	const table = "payload_field_index_events"
 	const authIdIndex = payloadFieldIndexOf(table, "UserAccountCreated", "authSystemId")
 	const emailIndex = payloadFieldIndexOf(table, "UserAccountCreated", "email")
 	const initStore = Effect.scoped(
-		Layer.build(PostgresStoreLayer(stressRegistry, { tableName: table }))
+		Layer.build(
+			PostgresStoreLayer(stressRegistry, {
+				tableName: table,
+				payloadIndexes: [
+					{ tag: "UserAccountCreated", field: "authSystemId" },
+					{ tag: "UserAccountCreated", field: "email" },
+				],
+			})
+		)
 	)
 	const indexesOnTable = Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
@@ -506,6 +515,32 @@ describePg("payload field index (decode-time lookups)", () => {
 	})
 
 	it.layer(TestSqlLayer)((it) => {
+		it.effect(
+			"by default a store creates no payload field index",
+			() =>
+				Effect.gen(function* () {
+					const sql = yield* SqlClient.SqlClient
+					const bare = "payload_field_default_events"
+					yield* sql.unsafe(
+						`DROP TABLE IF EXISTS "${bare}", "${bare}_sync_status", "${bare}_backlink_migrations", "${bare}_schema_meta" CASCADE`
+					)
+					yield* Effect.scoped(Layer.build(PostgresStoreLayer(stressRegistry, { tableName: bare })))
+					const names = yield* sql<{ name: string }>`
+						SELECT c.relname AS name FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+						WHERE i.indrelid = to_regclass(quote_ident(${bare}))
+					`
+					expect(names.map((r) => r.name).sort()).toEqual(
+						[
+							`${bare}_pkey`,
+							`${bare}_sequence_number_idx`,
+							`${bare}_tag_lineage_idx`,
+							`${bare}_tag_sequence_idx`,
+						].sort()
+					)
+				}),
+			120_000
+		)
+
 		it.effect(
 			"a fresh store ends with valid authSystemId and email indexes, scoped to UserAccountCreated",
 			() =>

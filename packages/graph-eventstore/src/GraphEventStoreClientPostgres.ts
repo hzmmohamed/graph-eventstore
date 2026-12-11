@@ -351,6 +351,9 @@ interface ParentMeta {
 /** Parent metadata entries kept per store client (a few hundred bytes each). */
 const PARENT_META_CACHE_CAPACITY = 50_000
 
+/** The sequence_number index of an events table (live delivery reads by sequence range). */
+const sequenceIndexOf = (table: string) => `${table}_sequence_number_idx`
+
 /** The (tag, sequence_number) index of an events table (the projectors' per-tag range reads). */
 const tagSequenceIndexOf = (table: string) => `${table}_tag_sequence_idx`
 
@@ -366,6 +369,96 @@ export const tagLineageIndexOf = (table: string) => `${table}_tag_lineage_idx`
  */
 export const payloadFieldIndexOf = (table: string, tag: string, field: string) =>
 	`${table}_${tag}_${field}_idx`.toLowerCase()
+
+/**
+ * The NOTIFY channel an events table's inserts wake (layout 2). One per table,
+ * so two stores in one database never wake each other (B6).
+ */
+export const notifyChannelOf = (table: string) => `${table}_inserted`
+
+/** The trigger function that sends {@link notifyChannelOf} (layout 2). */
+export const notifyFunctionOf = (table: string) => `${table}_notify_inserted`
+
+/** The AFTER INSERT trigger on the events table that calls {@link notifyFunctionOf} (layout 2). */
+export const notifyTriggerOf = (table: string) => `${table}_inserted_trg`
+
+/** A partial expression index on one payload field of one tag ({@link payloadFieldIndexOf}). */
+export interface PayloadIndex {
+	readonly tag: string
+	readonly field: string
+}
+
+/** The newest layout of the Postgres store: its last numbered migration step. */
+export const POSTGRES_LAYOUT_VERSION = 2
+
+/** One database object a Postgres store owns. */
+export interface PostgresStoreObject {
+	readonly kind: "table" | "index" | "sequence" | "function" | "trigger" | "channel"
+	/** As Postgres stores it (an identifier longer than 63 bytes is truncated there). */
+	readonly name: string
+	/** The table an index or a trigger is on. */
+	readonly on?: string
+}
+
+/** What a Postgres store with given options puts in its database, as data. */
+export interface PostgresStoreSchema {
+	readonly table: string
+	/** The layout these objects are at ({@link POSTGRES_LAYOUT_VERSION}). */
+	readonly layout: number
+	/** Every object the store owns; each name is derived from `table`, so two stores never share one. */
+	readonly objects: ReadonlyArray<PostgresStoreObject>
+	/** sha256 of the layout, the objects and the payload indexes: equal hashes, equal structure. */
+	readonly ddlHash: string
+}
+
+/**
+ * The objects a Postgres store owns and the hash of its structure, for given
+ * options, without a database (T06; the Alchemy amendment: a deployment
+ * manifest and `Graph.StoreSchema` can host several stores in one database
+ * and diff their structure). Every name is derived from the table name.
+ */
+export const postgresStoreSchema = (
+	options?: Pick<PostgresStoreOptions, "tableName" | "payloadIndexes">
+): PostgresStoreSchema => {
+	const table = options?.tableName ?? "events"
+	const payloadIndexes = options?.payloadIndexes ?? []
+	const sideTable = (suffix: string): ReadonlyArray<PostgresStoreObject> => [
+		{ kind: "table", name: `${table}_${suffix}` },
+		{ kind: "index", name: `${table}_${suffix}_pkey`, on: `${table}_${suffix}` },
+	]
+	const objects: ReadonlyArray<PostgresStoreObject> = [
+		{ kind: "table", name: table },
+		{ kind: "index", name: `${table}_pkey`, on: table },
+		{ kind: "sequence", name: `${table}_sequence_number_seq` },
+		{ kind: "index", name: sequenceIndexOf(table), on: table },
+		{ kind: "index", name: tagSequenceIndexOf(table), on: table },
+		{ kind: "index", name: tagLineageIndexOf(table), on: table },
+		...payloadIndexes.map(
+			({ tag, field }): PostgresStoreObject => ({
+				kind: "index",
+				name: payloadFieldIndexOf(table, tag, field),
+				on: table,
+			})
+		),
+		{ kind: "function", name: notifyFunctionOf(table) },
+		{ kind: "trigger", name: notifyTriggerOf(table), on: table },
+		{ kind: "channel", name: notifyChannelOf(table) },
+		...sideTable("schema_meta"),
+		...sideTable("sync_status"),
+		...sideTable("backlink_migrations"),
+	]
+	return {
+		table,
+		layout: POSTGRES_LAYOUT_VERSION,
+		objects,
+		ddlHash: hashDdl([
+			JSON.stringify({ layout: POSTGRES_LAYOUT_VERSION, objects, payloadIndexes }),
+		]),
+	}
+}
+
+/** A string as a SQL literal. */
+const quoteLiteral = (value: string) => `'${value.replaceAll("'", "''")}'`
 
 /**
  * Above this many tags a range read filters the sequence index instead of
@@ -441,6 +534,17 @@ export interface PostgresStoreOptions extends LocalOnlyOptions {
 	 * the append: its errors are the hook's to handle.
 	 */
 	readonly onAppended?: (lastSequenceNumber: number) => Effect.Effect<void>
+	/**
+	 * Partial expression indexes on one payload field of one tag, for lookups
+	 * by that field (a command input decoding a wire id into the event it
+	 * names): `(payload->>'<field>') WHERE tag = '<tag>'`, named
+	 * {@link payloadFieldIndexOf}. Built at init by owner services, outside a
+	 * transaction (CONCURRENTLY on a table with rows), and never dropped: an
+	 * index left out of the list stays until dropped by hand. The query must
+	 * spell the key as literal SQL for the planner to match it. Defaults to
+	 * none.
+	 */
+	readonly payloadIndexes?: ReadonlyArray<PayloadIndex>
 }
 
 export const make = <Reg extends SealedEventRegistry>(
@@ -478,8 +582,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			 * event and derives the same row.
 			 */
 			const migrationsTable = `${table}_backlink_migrations`
-			/** `table` with migrated backlinks merged in, for SQL consumers. */
-			const effectiveBacklinksView = `${table}_effective_backlinks`
+			const payloadIndexes = options?.payloadIndexes ?? []
 			const cycleInterval = Duration.fromInputUnsafe(options?.listenCycleInterval ?? "30 minutes")
 			const livePollInterval = Duration.fromInputUnsafe(options?.livePollInterval ?? "5 seconds")
 			const gapTimeout = Duration.fromInputUnsafe(options?.gapTimeout ?? "10 seconds")
@@ -656,6 +759,101 @@ export const make = <Reg extends SealedEventRegistry>(
 			const baselineDdlHash = hashDdl(migrationDdl.map((d) => d.statement))
 
 			/**
+			 * Baseline statements the baseline step no longer runs: they create
+			 * objects named for every table at once (`idx_tag`, `idx_synced_at`,
+			 * `idx_lineage`, `notify_event_inserted` and its channel), which layout
+			 * 2 replaces with per-table ones or drops (B6). They stay in
+			 * `migrationDdl` only because its hash recognises old stores.
+			 */
+			const replacedByLayout2 = new Set([
+				"create_index_tag",
+				"create_index_synced_at",
+				"create_index_lineage",
+				"create_notify_function",
+				"create_notify_trigger",
+			])
+
+			/**
+			 * Layout 2 (T06, B6): every object the store owns is named for its
+			 * table. A per-table notify function, channel and trigger replace the
+			 * shared ones; the shared function goes once no trigger uses it (another
+			 * store in the database may still be at layout 1); the never-read
+			 * `<table>_effective_backlinks` view goes unless something depends on
+			 * it. Every statement is idempotent, so the step runs again whole after
+			 * an interruption. The shared-name indexes (`idx_tag`, `idx_synced_at`,
+			 * `idx_lineage`) are dropped at init, outside this transaction, once
+			 * what covers them is valid (see `dropLegacyIndexes`).
+			 */
+			const layout2Ddl: ReadonlyArray<{ readonly span: string; readonly statement: string }> = [
+				{
+					span: "create_table_notify_function",
+					statement: `
+						CREATE OR REPLACE FUNCTION ${quoteIdentifier(notifyFunctionOf(table))}()
+						RETURNS TRIGGER AS $$
+						BEGIN
+							-- Minimal payload: only id and sequence_number. Consumers read the
+							-- rows by sequence, avoiding pg_notify's 8KB size limit.
+							PERFORM pg_notify(
+								${quoteLiteral(notifyChannelOf(table))},
+								json_build_object(
+									'id', NEW.id,
+									'sequence_number', NEW.sequence_number
+								)::text
+							);
+							RETURN NEW;
+						END;
+						$$ LANGUAGE plpgsql;`,
+				},
+				{
+					span: "create_table_notify_trigger",
+					statement: `
+						CREATE OR REPLACE TRIGGER ${quoteIdentifier(notifyTriggerOf(table))}
+						AFTER INSERT ON ${quoteIdentifier(table)}
+						FOR EACH ROW EXECUTE FUNCTION ${quoteIdentifier(notifyFunctionOf(table))}();`,
+				},
+				{
+					span: "drop_shared_notify_trigger",
+					statement: `DROP TRIGGER IF EXISTS trg_event_inserted ON ${quoteIdentifier(table)}`,
+				},
+				{
+					span: "drop_shared_notify_function",
+					statement: `
+						DO $do$
+						BEGIN
+							IF to_regprocedure('notify_event_inserted()') IS NOT NULL
+								AND NOT EXISTS (
+									SELECT 1 FROM pg_trigger WHERE tgfoid = to_regprocedure('notify_event_inserted()')
+								) THEN
+								DROP FUNCTION notify_event_inserted();
+							END IF;
+						END
+						$do$;`,
+				},
+				{
+					span: "drop_effective_backlinks_view",
+					statement: `
+						DO $do$
+						BEGIN
+							DROP VIEW IF EXISTS ${quoteIdentifier(`${table}_effective_backlinks`)};
+						EXCEPTION WHEN dependent_objects_still_exist THEN
+							RAISE NOTICE 'kept %: other objects depend on it', ${quoteLiteral(`${table}_effective_backlinks`)};
+						END
+						$do$;`,
+				},
+			]
+			const runDdl = (ddl: ReadonlyArray<{ readonly span: string; readonly statement: string }>) =>
+				Effect.forEach(
+					ddl,
+					({ span, statement }) =>
+						sql.unsafe(statement).withoutTransform.pipe(
+							Effect.withSpan(`graph_eventstore.init.${span}`, {
+								attributes: { "db.table": table },
+							})
+						),
+					{ discard: true }
+				)
+
+			/**
 			 * The numbered steps of this store's layout (MG01): each runs once,
 			 * in a transaction of its own under the setup lock, and is recorded
 			 * in `schemaMetaTable` (`Migrations.ts`).
@@ -676,20 +874,26 @@ export const make = <Reg extends SealedEventRegistry>(
 							yield* Effect.logInfo("eventstore init: table at the baseline DDL hash, recording layout 1")
 							return
 						}
-						yield* Effect.forEach(
-							migrationDdl,
-							({ span, statement }) =>
-								sql.unsafe(statement).withoutTransform.pipe(
-									Effect.withSpan(`graph_eventstore.init.${span}`, {
-										attributes: { "db.table": table },
-									})
-								),
-							{ discard: true }
-						)
+						yield* runDdl(migrationDdl.filter((d) => !replacedByLayout2.has(d.span)))
 					}),
+				},
+				{
+					id: 2,
+					name: "per-table object names",
+					run: runDdl(layout2Ddl),
 				},
 			]
 			const knownLayout = knownLayoutVersion(migrationSteps)
+
+			/** Whether an index of this name is on `table`, and valid; `None` when there is none. */
+			const indexState = (name: string) =>
+				sql<{ valid: boolean }>`
+					SELECT i.indisvalid AS valid
+					FROM pg_index i
+					JOIN pg_class c ON c.oid = i.indexrelid
+					WHERE i.indrelid = to_regclass(quote_ident(${table}))
+					  AND c.relname = ${name}
+				`.withoutTransform.pipe(Effect.map((rows) => Option.map(Arr.head(rows), (r) => r.valid)))
 
 			// Owner services migrate; readers (migrate: false) wait for them.
 			const migrateSchema = Effect.gen(function* () {
@@ -731,56 +935,102 @@ export const make = <Reg extends SealedEventRegistry>(
 				)
 
 				// ================================================================
-				// sequence_number index (live delivery reads by sequence range)
+				// Indexes: sequence_number (live delivery reads by sequence range)
 				// ================================================================
-				// Outside the hashed DDL on purpose: an index does not change the
-				// table's shape, so it must not change ddl_hash and re-run the
-				// migration transaction. Built CONCURRENTLY so a large table keeps
+				// Outside the migration steps on purpose: an index does not change
+				// the table's shape, and CREATE INDEX CONCURRENTLY cannot run in a
+				// step's transaction. Built CONCURRENTLY so a large table keeps
 				// taking appends meanwhile, and catalog-checked so a steady-state
 				// boot runs no DDL. Not fatal: without it the live scans fall back
 				// to sequential scans, which is slow but still correct.
-				// On an empty table (a fresh store) this index and the lineage
-				// index below are built plainly: CONCURRENTLY would wait out every
-				// open snapshot in the database for nothing.
+				// On an empty table (a fresh store) every index here is built
+				// plainly: CONCURRENTLY would wait out every open snapshot in the
+				// database for nothing.
 				const concurrently = yield* sql<{ empty: boolean }>`
 					SELECT NOT EXISTS (SELECT 1 FROM ${sql(table)}) AS empty
 				`.withoutTransform.pipe(
 					Effect.map((rows) => sql.literal(rows[0]?.empty === true ? "" : "CONCURRENTLY")),
 					Effect.orElseSucceed(() => sql.literal("CONCURRENTLY"))
 				)
-				const sequenceIndex = `${table}_sequence_number_idx`
-				const sequenceIndexState = sql<{ valid: boolean }>`
-					SELECT i.indisvalid AS valid
-					FROM pg_index i
-					JOIN pg_class c ON c.oid = i.indexrelid
-					WHERE i.indrelid = to_regclass(quote_ident(${table}))
-					  AND c.relname = ${sequenceIndex}
-				`.withoutTransform.pipe(Effect.map((rows) => Option.map(Arr.head(rows), (r) => r.valid)))
-				yield* sequenceIndexState.pipe(
-					Effect.flatMap(
-						Option.match({
-							onNone: () =>
-								sql`CREATE INDEX ${concurrently} IF NOT EXISTS ${sql(sequenceIndex)} ON ${sql(table)} (sequence_number)`.withoutTransform.pipe(
-									Effect.andThen(Effect.logInfo(`eventstore init: created ${sequenceIndex}`))
-								),
-							onSome: (valid) =>
-								valid
-									? Effect.void
-									: Effect.logWarning(
-											`eventstore init: ${sequenceIndex} is INVALID (an interrupted concurrent build); drop it so the next boot rebuilds it. Live scans use sequential scans until then.`
-										),
+				/**
+				 * Creates an index on `table` when there is none of that name, and
+				 * says so when one is there but INVALID (an interrupted concurrent
+				 * build). Not fatal: `fallback` says what reads do without it.
+				 */
+				const ensureIndex = (spec: {
+					readonly name: string
+					readonly create: Effect.Effect<unknown, SqlError.SqlError>
+					readonly fallback: string
+					readonly span: string
+					readonly attributes?: Record<string, unknown>
+				}) =>
+					indexState(spec.name).pipe(
+						Effect.flatMap(
+							Option.match({
+								onNone: () =>
+									spec.create.pipe(
+										Effect.andThen(Effect.logInfo(`eventstore init: created ${spec.name}`))
+									),
+								onSome: (valid) =>
+									valid
+										? Effect.void
+										: Effect.logWarning(
+												`eventstore init: ${spec.name} is INVALID (an interrupted concurrent build); drop it so the next boot rebuilds it. ${spec.fallback} until then.`
+											),
+							})
+						),
+						Effect.catch((e) =>
+							Effect.logWarning(
+								`eventstore init: could not create ${spec.name}; ${spec.fallback} until it exists`,
+								e
+							)
+						),
+						Effect.withSpan(`graph_eventstore.init.${spec.span}`, {
+							attributes: { "db.table": table, ...spec.attributes },
 						})
-					),
-					Effect.catch((e) =>
-						Effect.logWarning(
-							`eventstore init: could not create ${sequenceIndex}; live scans use sequential scans until it exists`,
-							e
+					)
+				/** Drops indexes on `table` once `replacement` is valid; not fatal. */
+				const dropIndexesOnceValid = (replacement: string, names: ReadonlyArray<string>) =>
+					indexState(replacement).pipe(
+						Effect.flatMap((valid) =>
+							Option.contains(valid, true)
+								? Effect.forEach(
+										names,
+										(name) =>
+											indexState(name).pipe(
+												Effect.flatMap(
+													Option.match({
+														onNone: () => Effect.void,
+														onSome: () =>
+															sql`DROP INDEX ${concurrently} IF EXISTS ${sql(name)}`.withoutTransform.pipe(
+																Effect.andThen(
+																	Effect.logInfo(
+																		`eventstore init: dropped ${name} (covered by ${replacement})`
+																	)
+																)
+															),
+													})
+												)
+											),
+										{ discard: true }
+									)
+								: Effect.void
+						),
+						Effect.catch((e) =>
+							Effect.logWarning(
+								`eventstore init: could not drop ${names.join(", ")}; they stay until the next boot`,
+								e
+							)
 						)
-					),
-					Effect.withSpan("graph_eventstore.init.create_sequence_index", {
-						attributes: { "db.table": table },
-					})
-				)
+					)
+
+				yield* ensureIndex({
+					name: sequenceIndexOf(table),
+					create: sql`CREATE INDEX ${concurrently} IF NOT EXISTS ${sql(sequenceIndexOf(table))} ON ${sql(table)} (sequence_number)`
+						.withoutTransform,
+					fallback: "Live scans use sequential scans",
+					span: "create_sequence_index",
+				})
 
 				// ================================================================
 				// lineage index: (tag, ancestor), jsonb_path_ops
@@ -790,134 +1040,52 @@ export const make = <Reg extends SealedEventRegistry>(
 				// exact whatever the ancestor's other descendants (chained lineage
 				// filters §5 step 4). Every lineage condition in this file probes
 				// it (`tagLineageCondition`); none reads `flat_ids @>` alone any
-				// more, so the indexes on bare `flat_ids` go once it is valid: the
-				// hashed DDL's `idx_lineage` (default jsonb_ops, still created on
-				// a fresh database, since changing it would change ddl_hash) and
-				// the `jsonb_path_ops` index that replaced it. Outside the hashed
-				// DDL as the sequence index: an index is not a shape change. The
-				// drops wait for a valid new index, so an interrupted build never
-				// leaves lineage reads with no index; DROP INDEX CONCURRENTLY
-				// cannot run inside a transaction block, and this block runs
-				// outside one. On an empty table (a fresh store) all of it runs
-				// plainly: there are no rows to keep appending to, and
-				// CONCURRENTLY would wait out every open snapshot in the database
-				// for nothing.
+				// more, so the indexes on bare `flat_ids` of older stores go once
+				// it is valid: layout 1's `idx_lineage` (default jsonb_ops; a fresh
+				// store no longer creates it) and the `jsonb_path_ops` index that
+				// replaced it. The drops wait for a valid new index, so an
+				// interrupted build never leaves lineage reads with no index; DROP
+				// INDEX CONCURRENTLY cannot run inside a transaction block, and this
+				// block runs outside one.
 				const lineageIndex = tagLineageIndexOf(table)
-				const indexState = (name: string) =>
-					sql<{ valid: boolean }>`
-						SELECT i.indisvalid AS valid
-						FROM pg_index i
-						JOIN pg_class c ON c.oid = i.indexrelid
-						WHERE i.indrelid = to_regclass(quote_ident(${table}))
-						  AND c.relname = ${name}
-					`.withoutTransform.pipe(Effect.map((rows) => Option.map(Arr.head(rows), (r) => r.valid)))
-				const dropIndex = (name: string) =>
-					indexState(name).pipe(
-						Effect.flatMap(
-							Option.match({
-								onNone: () => Effect.void,
-								onSome: () =>
-									sql`DROP INDEX ${concurrently} IF EXISTS ${sql(name)}`.withoutTransform.pipe(
-										Effect.andThen(
-											Effect.logInfo(
-												`eventstore init: dropped ${name} (replaced by ${lineageIndex})`
-											)
-										)
-									),
-							})
-						)
-					)
-				const dropOldLineageIndexes = Effect.forEach(
-					["idx_lineage", `${table}_lineage_pathops_idx`],
-					dropIndex,
-					{ discard: true }
-				)
-				yield* indexState(lineageIndex).pipe(
-					Effect.flatMap(
-						Option.match({
-							onNone: () =>
-								sql`CREATE INDEX ${concurrently} IF NOT EXISTS ${sql(lineageIndex)} ON ${sql(table)} USING GIN ((${sql.literal(TAG_LINEAGE)}) jsonb_path_ops) WITH (fastupdate = off)`.withoutTransform.pipe(
-									Effect.andThen(Effect.logInfo(`eventstore init: created ${lineageIndex}`)),
-									Effect.andThen(indexState(lineageIndex)),
-									Effect.flatMap((valid) =>
-										Option.contains(valid, true) ? dropOldLineageIndexes : Effect.void
-									)
-								),
-							onSome: (valid) =>
-								valid
-									? dropOldLineageIndexes
-									: Effect.logWarning(
-											`eventstore init: ${lineageIndex} is INVALID (an interrupted concurrent build); drop it so the next boot rebuilds it. Lineage filters use the flat_ids indexes, if present, until then (as bitmap intersections with the tag).`
-										),
-						})
-					),
-					Effect.catch((e) =>
-						Effect.logWarning(
-							`eventstore init: could not create ${lineageIndex} or drop the flat_ids indexes; lineage filters keep whichever index exists`,
-							e
-						)
-					),
-					Effect.withSpan("graph_eventstore.init.create_lineage_index", {
-						attributes: { "db.table": table },
-					})
-				)
+				yield* ensureIndex({
+					name: lineageIndex,
+					create: sql`CREATE INDEX ${concurrently} IF NOT EXISTS ${sql(lineageIndex)} ON ${sql(table)} USING GIN ((${sql.literal(TAG_LINEAGE)}) jsonb_path_ops) WITH (fastupdate = off)`
+						.withoutTransform,
+					fallback:
+						"Lineage filters use the flat_ids indexes, if present (as bitmap intersections with the tag),",
+					span: "create_lineage_index",
+				})
+				yield* dropIndexesOnceValid(lineageIndex, ["idx_lineage", `${table}_lineage_pathops_idx`])
+
 				// ================================================================
-				// Payload field indexes: decode-time lookups on one small tag
+				// Payload field indexes: lookups by one field of one tag (an option)
 				// ================================================================
-				// A handful of command inputs decode a wire id into the event it
-				// names by a payload field (`UserAccountsFromAuthSystemId`,
-				// `EventStoreOrgIdFromAuthSystemOrgId`), reading the whole tag and
-				// filtering in Postgres through `(tag, sequence_number)` (chained
-				// lineage filters §2 step "a small index", 2026-11-09). A partial
-				// expression index on the field, scoped to the tag, turns that into
-				// an index probe: `(payload->>'authSystemId') WHERE tag =
-				// 'UserAccountCreated'`, and the same for `email` (bulk field
-				// researcher designation by email). As with the lineage and sequence
-				// indexes above: outside the hashed DDL (not a shape change),
-				// CONCURRENTLY on a table with rows, catalog-checked, not fatal — a
-				// read without it falls back to the whole-tag scan, slower but
-				// correct. The query must spell the key as literal SQL, not a bound
+				// A command input that decodes a wire id into the event it names by
+				// a payload field reads the whole tag through `(tag,
+				// sequence_number)` and filters in Postgres (chained lineage
+				// filters §2 step "a small index"). A partial expression index on
+				// the field, scoped to the tag, turns that into an index probe. The
+				// application lists them (`PostgresStoreOptions.payloadIndexes`).
+				// The query must spell the key as literal SQL, not a bound
 				// parameter, for the planner to match it (`pgFieldAccess`,
 				// json-logic-effect).
-				const payloadFieldIndexes: ReadonlyArray<{
-					readonly tag: string
-					readonly field: string
-				}> = [
-					{ tag: "UserAccountCreated", field: "authSystemId" },
-					{ tag: "UserAccountCreated", field: "email" },
-				]
 				yield* Effect.forEach(
-					payloadFieldIndexes,
+					payloadIndexes,
 					({ tag, field }) => {
 						const indexName = payloadFieldIndexOf(table, tag, field)
-						return indexState(indexName).pipe(
-							Effect.flatMap(
-								Option.match({
-									onNone: () =>
-										sql`CREATE INDEX ${concurrently} IF NOT EXISTS ${sql(indexName)} ON ${sql(table)} ((payload->>${sql.literal(`'${field}'`)})) WHERE tag = ${sql.literal(`'${tag}'`)}`.withoutTransform.pipe(
-											Effect.andThen(Effect.logInfo(`eventstore init: created ${indexName}`))
-										),
-									onSome: (valid) =>
-										valid
-											? Effect.void
-											: Effect.logWarning(
-													`eventstore init: ${indexName} is INVALID (an interrupted concurrent build); drop it so the next boot rebuilds it. The decode-time lookup scans the tag until then.`
-												),
-								})
-							),
-							Effect.catch((e) =>
-								Effect.logWarning(
-									`eventstore init: could not create ${indexName}; the decode-time lookup scans the tag until it exists`,
-									e
-								)
-							),
-							Effect.withSpan("graph_eventstore.init.create_payload_field_index", {
-								attributes: { "db.table": table, "db.tag": tag, "db.field": field },
-							})
-						)
+						return ensureIndex({
+							name: indexName,
+							create: sql`CREATE INDEX ${concurrently} IF NOT EXISTS ${sql(indexName)} ON ${sql(table)} ((payload->>${sql.literal(quoteLiteral(field))})) WHERE tag = ${sql.literal(quoteLiteral(tag))}`
+								.withoutTransform,
+							fallback: "The lookup scans the tag",
+							span: "create_payload_field_index",
+							attributes: { "db.tag": tag, "db.field": field },
+						})
 					},
 					{ discard: true }
 				)
+
 				// ================================================================
 				// (tag, sequence_number) index: the projectors' range reads
 				// ================================================================
@@ -927,36 +1095,19 @@ export const make = <Reg extends SealedEventRegistry>(
 				// rows read per row kept for a projector that reads no pings);
 				// with this index `readRange` reads each tag's rows and merges
 				// them (analytics projector performance §4: 0.64 ms instead of
-				// 5.6 ms a 500-row step). Outside the hashed DDL, CONCURRENTLY on
-				// a table with rows, catalog-checked, not fatal: as the sequence
-				// index above. `readRange` uses the per-tag read only once it is
-				// valid.
+				// 5.6 ms a 500-row step). `readRange` uses the per-tag read only
+				// once it is valid. It also covers every `tag = …` read, so layout
+				// 1's `idx_tag` goes once it is valid, and `idx_synced_at` (read by
+				// no query) with it.
 				const tagSequenceIndex = tagSequenceIndexOf(table)
-				yield* indexState(tagSequenceIndex).pipe(
-					Effect.flatMap(
-						Option.match({
-							onNone: () =>
-								sql`CREATE INDEX ${concurrently} IF NOT EXISTS ${sql(tagSequenceIndex)} ON ${sql(table)} (tag, sequence_number)`.withoutTransform.pipe(
-									Effect.andThen(Effect.logInfo(`eventstore init: created ${tagSequenceIndex}`))
-								),
-							onSome: (valid) =>
-								valid
-									? Effect.void
-									: Effect.logWarning(
-											`eventstore init: ${tagSequenceIndex} is INVALID (an interrupted concurrent build); drop it so the next boot rebuilds it. Range reads filter the sequence index until then.`
-										),
-						})
-					),
-					Effect.catch((e) =>
-						Effect.logWarning(
-							`eventstore init: could not create ${tagSequenceIndex}; range reads filter the sequence index until it exists`,
-							e
-						)
-					),
-					Effect.withSpan("graph_eventstore.init.create_tag_sequence_index", {
-						attributes: { "db.table": table },
-					})
-				)
+				yield* ensureIndex({
+					name: tagSequenceIndex,
+					create: sql`CREATE INDEX ${concurrently} IF NOT EXISTS ${sql(tagSequenceIndex)} ON ${sql(table)} (tag, sequence_number)`
+						.withoutTransform,
+					fallback: "Range reads filter the sequence index",
+					span: "create_tag_sequence_index",
+				})
+				yield* dropIndexesOnceValid(tagSequenceIndex, ["idx_tag", "idx_synced_at"])
 
 				// ================================================================
 				// Sync-status sidecar (pending-queue design)
@@ -981,11 +1132,10 @@ export const make = <Reg extends SealedEventRegistry>(
 				)
 
 				// ================================================================
-				// Backlink-migration side table + effective-backlinks view
+				// Backlink-migration side table
 				// ================================================================
-				// Outside the hashed DDL on purpose, like the sequence index: neither
-				// changes the events table's shape, so neither may change ddl_hash
-				// and re-run the migration.
+				// Outside the hashed DDL on purpose, like the sequence index: it
+				// does not change the events table's shape.
 				yield* sql`
 					CREATE TABLE IF NOT EXISTS ${sql(migrationsTable)} (
 						event_id TEXT NOT NULL,
@@ -998,45 +1148,6 @@ export const make = <Reg extends SealedEventRegistry>(
 						attributes: { "db.table": migrationsTable },
 					})
 				)
-				// Created once, never replaced: a view something already depends on (a
-				// stream table, a grant) must not be dropped and recreated on every
-				// boot. Stored keys win over migrated ones (right side of `||`). Not
-				// fatal: only SQL consumers read it, never this store.
-				yield* sql
-					.unsafe(
-						`DO $do$
-						BEGIN
-							IF to_regclass(quote_ident('${effectiveBacklinksView}')) IS NULL THEN
-								CREATE VIEW "${effectiveBacklinksView}" AS
-								SELECT e.id,
-								       e.tag,
-								       e.sequence_number,
-								       e.occurred_at,
-								       COALESCE(m.migrated, '{}'::jsonb) || e.backlinks AS backlinks,
-								       e.backlinks AS stored_backlinks
-								FROM "${table}" e
-								LEFT JOIN (
-									SELECT event_id, jsonb_object_agg(key, target_id) AS migrated
-									FROM "${migrationsTable}"
-									WHERE target_id IS NOT NULL
-									GROUP BY event_id
-								) m ON m.event_id = e.id;
-							END IF;
-						END
-						$do$;`
-					)
-					.withoutTransform.pipe(
-						Effect.catch((e) =>
-							Effect.logWarning(
-								`eventstore init: could not create ${effectiveBacklinksView}; SQL consumers must join ${migrationsTable} themselves`,
-								e
-							)
-						),
-						Effect.withSpan("graph_eventstore.init.create_effective_backlinks_view", {
-							attributes: { "db.table": effectiveBacklinksView },
-						})
-					)
-
 				// Legacy migration: older schemas kept mutable is_replicated/is_synced
 				// columns on the events table. Backfill the sidecar from them, then
 				// DROP the columns (their indexes are dropped automatically) so no
@@ -1862,8 +1973,8 @@ export const make = <Reg extends SealedEventRegistry>(
 			// ================================================================
 			// Live subscriptions read by sequence from their own high-water
 			// mark up to the store-wide SAFE FRONTIER (see PostgresLiveDelivery).
-			// The frontier tracker scans on every NOTIFY (any table: the channel
-			// is shared, the payload is ignored), on a periodic tick, and after
+			// The frontier tracker scans on every NOTIFY on this table's own
+			// channel (`notifyChannelOf`; the payload is ignored), on a periodic tick, and after
 			// every LISTEN (re)connect. A lost notification, a reconnect window
 			// or a dead LISTEN socket therefore costs at most one poll interval
 			// of latency, never an event.
@@ -1927,7 +2038,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				// covers whatever happens between sessions.
 				yield* runListenSession({
 					config: sql.config,
-					channel: "event_updates",
+					channel: notifyChannelOf(table),
 					cycleInterval,
 					pingInterval: Duration.seconds(30),
 					pingTimeout: Duration.seconds(10),
@@ -2079,14 +2190,8 @@ export const make = <Reg extends SealedEventRegistry>(
 			// out (`unregisteredTagsBetween` counts them).
 			// Whether the (tag, sequence_number) index is there and valid (its
 			// owner builds it at init): checked again a minute later while it is not.
-			const tagSequenceIndexed = yield* sql<{ valid: boolean }>`
-				SELECT i.indisvalid AS valid
-				FROM pg_index i
-				JOIN pg_class c ON c.oid = i.indexrelid
-				WHERE i.indrelid = to_regclass(quote_ident(${table}))
-				  AND c.relname = ${tagSequenceIndexOf(table)}
-			`.withoutTransform.pipe(
-				Effect.map((rows) => rows[0]?.valid === true),
+			const tagSequenceIndexed = yield* indexState(tagSequenceIndexOf(table)).pipe(
+				Effect.map((valid) => Option.contains(valid, true)),
 				Effect.orElseSucceed(() => false),
 				Effect.cachedWithTTL((exit) => (Exit.isSuccess(exit) && exit.value ? "1 hour" : "1 minute"))
 			)
@@ -3084,8 +3189,8 @@ export const make = <Reg extends SealedEventRegistry>(
 
 					const currentSequenceNumber = yield* getLatestSequenceNumber
 
-					// Listen to the same 'event_updates' channel used by subscribe
-					// but only extract the sequence number
+					// The notifications of this table's channel (`notifyChannelOf`),
+					// only their sequence numbers
 					const liveSequenceStream = Stream.fromPubSub(notificationPubSub).pipe(
 						Stream.map((n) => n.sequence_number),
 						Stream.tapError(Effect.logError),
