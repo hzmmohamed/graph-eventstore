@@ -22,7 +22,7 @@
 ## Upkeep
 
 - Plan updated (`docs/plans/2026-12-11-rebuild-plan.md`): yes / not needed
-- Changeset: yes / not needed
+- Changeset: yes / empty / `no-changeset` label / not needed (required when `api/*.api.md` changed; see RELEASING.md)
 - Progress row in `docs/plans/threads/0.1/README.md`: set
 
 ## Defaults taken and anything left undone
