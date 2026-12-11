@@ -29,6 +29,13 @@ Names in the API (`Access`, `Relation`, `Permission`, `Standing`) are placeholde
 
 ---
 
+
+> **Decided 2026-12-11** (with the authentication study): authorization happens at command time and events are
+> facts. Sync authenticates who recorded events and checks what a device may receive, but never re-authorizes stored
+> events; an offline act that needs approval is recorded as a request event, and a later authorized command decides
+> it. This answers open question 6 and narrows todo A06 to the receive side. The decision record is
+> `docs/decisions/2026-12-identity-and-access.md` on the authentication branch (#9).
+
 ## 1. Summary
 
 1. **An authorization check is a query between two fixed ends, and almost every one has the same shape.** One end
