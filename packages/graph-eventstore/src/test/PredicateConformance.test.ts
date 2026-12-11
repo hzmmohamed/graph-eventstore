@@ -289,6 +289,6 @@ describe("predicate conformance (DR-02): one semantics in three engines", () => 
 						sorted(reference(rule))
 					)
 				})
-			}).pipe(Effect.provide(engine.layer() as never)), 120_000)
+			}).pipe(Effect.provide(engine.layer() as Layer.Layer<EventStore, unknown>)), 120_000)
 	}
 })
