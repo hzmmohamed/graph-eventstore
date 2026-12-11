@@ -39,6 +39,15 @@ import { compileFragment, introspectSchema, jsonLogicToPostgresWhere } from "jso
 
 import { seqCursorFor, sequenceStart } from "./Cursor.js"
 import { hashDdl } from "./DdlHash.js"
+import {
+	ensureMetaTable,
+	knownLayoutVersion,
+	type MigrationStep,
+	readLayoutVersion,
+	runMigrations,
+	ID_FORMAT_VERSION,
+	StoreLayoutTooNew,
+} from "./Migrations.js"
 import { filterMatcher } from "./FilterMatch.js"
 import { describeSqlError } from "./PostgresUtils.js"
 import { makeLiveFrontier, runListenSession, watchSubscription } from "./PostgresLiveDelivery.js"
@@ -464,7 +473,7 @@ export const make = <Reg extends SealedEventRegistry>(
 	options?: PostgresStoreOptions
 ): Effect.Effect<
 	Context.Service.Shape<typeof EventStore>,
-	SqlError.SqlError | EventStoreSchemaPendingError,
+	SqlError.SqlError | EventStoreSchemaPendingError | StoreLayoutTooNew,
 	// The scope of the layer that builds the store: its background loops live in it.
 	PgClient.PgClient | Scope.Scope
 > =>
@@ -552,16 +561,13 @@ export const make = <Reg extends SealedEventRegistry>(
 			// )
 
 			// ================================================================
-			// Schema migration, gated by a stored hash of the DDL script.
+			// Schema migration: numbered steps over a layout record (MG01)
 			// ================================================================
-			// A bare table-exists gate (the previous design) skips the ALTER
-			// TABLE / CREATE OR REPLACE statements forever once the table is
-			// created, freezing the schema at whatever shape the first boot
-			// produced. Instead the full DDL text is hashed and compared to the
-			// hash stored in a sidecar meta table: the steady-state fast path is
-			// one cheap SELECT (preserving the lock-contention fix of the
-			// table-exists gate), and any change to the DDL below re-runs the
-			// whole — idempotent — script.
+			// The layout record (layout version, id format version, applied
+			// steps) lives in a sidecar meta table, with the instance id and the
+			// backlink-migration watermarks. The steady-state fast path is one
+			// cheap SELECT of the layout version; a step runs only when the
+			// recorded layout is older than the steps below (`Migrations.ts`).
 			const schemaMetaTable = `${table}_schema_meta`
 
 			const migrationDdl: ReadonlyArray<{
@@ -666,15 +672,53 @@ export const make = <Reg extends SealedEventRegistry>(
 				},
 			]
 
-			const ddlHash = hashDdl(migrationDdl.map((d) => d.statement))
+			/**
+			 * The hash of the DDL above as the last hash-gated build stored it
+			 * (`ddl_hash`): a store that has it needs no statement to reach
+			 * layout 1. The DDL above is frozen as the baseline; a later change
+			 * to the table is a new numbered step, never an edit to it.
+			 */
+			const baselineDdlHash = hashDdl(migrationDdl.map((d) => d.statement))
+
+			/**
+			 * The numbered steps of this store's layout (MG01): each runs once,
+			 * in a transaction of its own under the setup lock, and is recorded
+			 * in `schemaMetaTable` (`Migrations.ts`).
+			 */
+			const migrationSteps: ReadonlyArray<MigrationStep> = [
+				{
+					// Layout 1, the baseline. A fresh store runs the DDL above; a
+					// store migrated by a hash-gated build at today's hash runs
+					// nothing (no data change); one at an older hash runs the
+					// DDL, which is idempotent, as that build did.
+					id: 1,
+					name: "baseline",
+					run: Effect.gen(function* () {
+						const stored = yield* sql`
+							SELECT value FROM ${sql(schemaMetaTable)} WHERE key = 'ddl_hash'
+						`.withoutTransform.pipe(Effect.map((rows) => rows[0]?.value as string | undefined))
+						if (stored === baselineDdlHash) {
+							yield* Effect.logInfo("eventstore init: table at the baseline DDL hash, recording layout 1")
+							return
+						}
+						yield* Effect.forEach(
+							migrationDdl,
+							({ span, statement }) =>
+								sql.unsafe(statement).withoutTransform.pipe(
+									Effect.withSpan(`graph_eventstore.init.${span}`, {
+										attributes: { "db.table": table },
+									})
+								),
+							{ discard: true }
+						)
+					}),
+				},
+			]
+			const knownLayout = knownLayoutVersion(migrationSteps)
 
 			// Owner services migrate; readers (migrate: false) wait for them.
 			const migrateSchema = Effect.gen(function* () {
-				yield* sql`
-					CREATE TABLE IF NOT EXISTS ${sql(schemaMetaTable)} (
-						key TEXT PRIMARY KEY,
-						value TEXT NOT NULL
-					)`.withoutTransform.pipe(
+				yield* ensureMetaTable(sql, schemaMetaTable).pipe(
 					Effect.withSpan("graph_eventstore.init.create_schema_meta_table", {
 						attributes: { "db.table": schemaMetaTable },
 					})
@@ -687,73 +731,29 @@ export const make = <Reg extends SealedEventRegistry>(
 					ON CONFLICT (key) DO NOTHING
 				`.withoutTransform
 
-				const readStoredDdlHash = sql`
-					SELECT value FROM ${sql(schemaMetaTable)} WHERE key = 'ddl_hash'
-				`.withoutTransform.pipe(Effect.map((rows) => Option.fromNullishOr(rows[0]?.value as string)))
-
-				const storedDdlHash = yield* readStoredDdlHash
-
-				yield* Effect.logInfo(
-					`eventstore init: table=${table} ddl_hash=${ddlHash} stored=${Option.getOrElse(storedDdlHash, () => "<none>")}`
+				// pg_advisory_xact_lock serializes concurrent boots (prevents
+				// "tuple concurrently updated" from parallel CREATE OR REPLACE of
+				// the notify function) and — unlike a session lock — is taken on
+				// the connection that runs the step, and released at its commit or
+				// rollback. A step is sound only while it is ADDITIVE on ${table}
+				// (the projectors read it while it migrates); a DROP/RENAME on
+				// ${table} must be a coordinated migration instead.
+				const lockKey = 2147483647
+				const run = yield* runMigrations(sql, {
+					table,
+					metaTable: schemaMetaTable,
+					steps: migrationSteps,
+					lock: sql`SELECT pg_advisory_xact_lock(${lockKey})`.withoutTransform.pipe(Effect.asVoid),
+				}).pipe(
+					Effect.withSpan("graph_eventstore.init.migrate_schema", {
+						attributes: { "db.table": table, "db.layout_version": knownLayout },
+					})
 				)
-
-				if (Option.contains(storedDdlHash, ddlHash)) {
-					yield* Effect.logInfo("eventstore init: DDL hash unchanged, skipping schema migration")
-				} else {
-					// The whole migration runs in ONE transaction:
-					//
-					// • pg_advisory_xact_lock serializes concurrent boots (prevents
-					//   "tuple concurrently updated" from parallel CREATE OR REPLACE of
-					//   the notify function) and — unlike a session lock — is guaranteed
-					//   to be taken on the same pooled connection that runs the DDL,
-					//   and auto-releases at commit/rollback with no unlock bookkeeping.
-					// • The stored ddl_hash in the schema-meta table records which
-					//   shape of ${table} is deployed; it is rewritten at the end of
-					//   the same transaction, so a crash mid-way re-runs the migration.
-					//   This self-service path is only sound for ADDITIVE source DDL
-					//   (the projectors read ${table} while it migrates); a DROP/RENAME
-					//   on ${table} must be a manual coordinated migration instead.
-					const lockKey = 2147483647
-					yield* Effect.gen(function* () {
-						yield* sql`SELECT pg_advisory_xact_lock(${lockKey})`.withoutTransform.pipe(
-							Effect.tap(() => Effect.logInfo("eventstore init: advisory lock acquired"))
-						)
-
-						// Re-check under the lock: a concurrent boot may have migrated
-						// while this one waited.
-						const current = yield* readStoredDdlHash
-						if (Option.contains(current, ddlHash)) {
-							yield* Effect.logInfo("eventstore init: migrated by concurrent connection, skipping")
-							return
-						}
-
-						yield* Effect.logInfo("eventstore init: running schema migration")
-
-						yield* Effect.forEach(
-							migrationDdl,
-							({ span, statement }) =>
-								sql.unsafe(statement).withoutTransform.pipe(
-									Effect.withSpan(`graph_eventstore.init.${span}`, {
-										attributes: { "db.table": table },
-									})
-								),
-							{ discard: true }
-						)
-
-						yield* sql`
-							INSERT INTO ${sql(schemaMetaTable)} (key, value)
-							VALUES ('ddl_hash', ${ddlHash})
-							ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
-						`.withoutTransform
-
-						yield* Effect.logInfo("eventstore init: schema migration complete")
-					}).pipe(
-						sql.withTransaction,
-						Effect.withSpan("graph_eventstore.init.migrate_schema", {
-							attributes: { "db.table": table, "db.ddl_hash": ddlHash },
-						})
-					)
-				}
+				yield* Effect.logInfo(
+					run.applied.length === 0
+						? `eventstore init: table=${table} at layout ${knownLayout}, nothing to migrate`
+						: `eventstore init: table=${table} migrated to layout ${knownLayout} (${run.applied.map((s) => `${s.id} ${s.name}`).join(", ")})`
+				)
 
 				// ================================================================
 				// sequence_number index (live delivery reads by sequence range)
@@ -1095,23 +1095,33 @@ export const make = <Reg extends SealedEventRegistry>(
 				)
 			})
 
-			const awaitMigrated = sql`
-				SELECT value FROM ${sql(schemaMetaTable)} WHERE key = 'ddl_hash'
-			`.withoutTransform.pipe(
-				Effect.map((rows) => rows[0]?.value as string | undefined),
+			const awaitMigrated = readLayoutVersion(sql, schemaMetaTable).pipe(
+				Effect.map(Option.getOrElse(() => 0)),
+				// A newer layout never becomes this code's: refuse at once.
 				Effect.filterOrFail(
-					(stored) => stored === ddlHash,
-					() => new EventStoreSchemaPendingError({ table, expectedHash: ddlHash })
+					(recorded) => recorded <= knownLayout,
+					(recorded) => new StoreLayoutTooNew({ table, recorded, known: knownLayout })
 				),
-				// A missing meta table (fresh database) or an older hash means an
+				Effect.filterOrFail(
+					(recorded) => recorded === knownLayout,
+					() => new EventStoreSchemaPendingError({ table, expectedLayout: knownLayout })
+				),
+				// A missing meta table (fresh database) or an older layout means an
 				// owner service has not migrated yet. Poll for ~2 minutes, then fail
 				// so the container restarts and tries again.
-				Effect.tapError(() =>
-					Effect.logInfo(`eventstore init: waiting for ${table} schema ${ddlHash} (migrate: false)`)
+				Effect.tapError((e) =>
+					e._tag === "StoreLayoutTooNew"
+						? Effect.void
+						: Effect.logInfo(
+								`eventstore init: waiting for ${table} layout ${knownLayout} (migrate: false)`
+							)
 				),
-				Effect.retry(Schedule.max([Schedule.spaced("2 seconds"), Schedule.recurs(60)])),
+				Effect.retry({
+					schedule: Schedule.max([Schedule.spaced("2 seconds"), Schedule.recurs(60)]),
+					while: (e) => e._tag !== "StoreLayoutTooNew",
+				}),
 				Effect.catchTag("SqlError", () =>
-					Effect.fail(new EventStoreSchemaPendingError({ table, expectedHash: ddlHash }))
+					Effect.fail(new EventStoreSchemaPendingError({ table, expectedLayout: knownLayout }))
 				)
 			)
 
@@ -2437,6 +2447,7 @@ export const make = <Reg extends SealedEventRegistry>(
 
 			return {
 				registry: eventRegistry,
+				layout: { version: knownLayout, idFormat: ID_FORMAT_VERSION },
 				replicateFromRemote,
 				insertReplicatedEvent,
 				getPendingLocalEvents,

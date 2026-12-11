@@ -24,6 +24,14 @@ import { compileFragment, introspectSchema, jsonLogicToSqliteWhere } from "json-
 
 import { seqCursorFor, sequenceStart } from "./Cursor.js"
 import { hashDdl } from "./DdlHash.js"
+import {
+	ensureMetaTable,
+	ID_FORMAT_VERSION,
+	knownLayoutVersion,
+	type MigrationStep,
+	runMigrations,
+	StoreLayoutTooNew,
+} from "./Migrations.js"
 import { filterMatcher } from "./FilterMatch.js"
 import { decodeFailureOf } from "./ChainDecodeFailure.js"
 import { ChainExecutionError, isInputSlot, isNodeRef } from "./DraftEventChain.js"
@@ -263,7 +271,7 @@ export const make = <Reg extends SealedEventRegistry>(
 	options?: SqliteStoreOptions
 ): Effect.Effect<
 	Context.Service.Shape<typeof EventStore>,
-	SqlError.SqlError,
+	SqlError.SqlError | StoreLayoutTooNew,
 	SqlClient.SqlClient
 > =>
 	Effect.withSpan("graph_eventstore.sqlite.client.make", { root: true })(
@@ -325,14 +333,12 @@ export const make = <Reg extends SealedEventRegistry>(
 			})
 
 			// ================================================================
-			// Schema migration, gated by a stored hash of the DDL script.
+			// Schema migration: numbered steps over a layout record (MG01)
 			// ================================================================
-			// Same mechanism as the Postgres client: the full DDL text is hashed
-			// and compared to the hash stored in a sidecar meta table, so the
-			// steady-state boot path is a single SELECT, while any change to the
-			// DDL below (new ALTER TABLE, new index, ...) re-runs the whole —
-			// idempotent — script. A bare table-exists gate would skip future
-			// ALTER statements forever once the table is created.
+			// As in the Postgres client: the layout record lives in a sidecar
+			// meta table, the steady-state boot path is one SELECT of the layout
+			// version, and a step runs only when the recorded layout is older
+			// than the steps below (`Migrations.ts`).
 			//
 			// Note: SQLite stores JSON as TEXT and doesn't have GIN indexes.
 			// sequence_number is managed manually since SQLite AUTOINCREMENT only
@@ -382,17 +388,50 @@ export const make = <Reg extends SealedEventRegistry>(
 				},
 			]
 
-			const ddlHash = hashDdl(migrationDdl.map((d) => d.statement))
+			/**
+			 * The hash of the DDL above as the last hash-gated build stored it
+			 * (`ddl_hash`): a store that has it needs no statement to reach layout
+			 * 1. The DDL above is frozen as the baseline; a later change to the
+			 * table is a new numbered step, never an edit to it.
+			 */
+			const baselineDdlHash = hashDdl(migrationDdl.map((d) => d.statement))
 
-			yield* sql
-				.unsafe(
-					`CREATE TABLE IF NOT EXISTS ${schemaMetaTable} (key TEXT PRIMARY KEY, value TEXT NOT NULL)`
-				)
-				.pipe(
-					Effect.withSpan("graph_eventstore.sqlite.init.create_schema_meta_table", {
-						attributes: { "db.table": schemaMetaTable },
-					})
-				)
+			/**
+			 * The numbered steps of this store's layout (MG01), each run once in a
+			 * transaction of its own and recorded in `schemaMetaTable`
+			 * (`Migrations.ts`).
+			 */
+			const migrationSteps: ReadonlyArray<MigrationStep> = [
+				{
+					// Layout 1, the baseline: the DDL above, or nothing for a store a
+					// hash-gated build left at today's hash (no data change).
+					id: 1,
+					name: "baseline",
+					run: Effect.gen(function* () {
+						const stored = yield* sql`
+							SELECT value FROM ${sql(schemaMetaTable)} WHERE key = 'ddl_hash'
+						`.pipe(Effect.map((rows) => rows[0]?.value as string | undefined))
+						if (stored === baselineDdlHash) return
+						yield* Effect.forEach(
+							migrationDdl,
+							({ span, statement }) =>
+								sql.unsafe(statement).pipe(
+									Effect.withSpan(`graph_eventstore.sqlite.init.${span}`, {
+										attributes: { "db.table": table },
+									})
+								),
+							{ discard: true }
+						)
+					}),
+				},
+			]
+			const knownLayout = knownLayoutVersion(migrationSteps)
+
+			yield* ensureMetaTable(sql, schemaMetaTable).pipe(
+				Effect.withSpan("graph_eventstore.sqlite.init.create_schema_meta_table", {
+					attributes: { "db.table": schemaMetaTable },
+				})
+			)
 
 			yield* sql`INSERT OR IGNORE INTO ${sql(schemaMetaTable)} (key, value) VALUES ('instance_id', lower(hex(randomblob(16))))`
 			const instanceId =
@@ -400,30 +439,17 @@ export const make = <Reg extends SealedEventRegistry>(
 					Effect.map((rows) => String(rows[0]?.value))
 				)
 
-			const storedDdlHash = yield* sql`
-				SELECT value FROM ${sql(schemaMetaTable)} WHERE key = 'ddl_hash'
-			`.pipe(Effect.map((rows) => Option.fromNullishOr(rows[0]?.value as string)))
-
-			if (Option.contains(storedDdlHash, ddlHash)) {
-				yield* Effect.logDebug("eventstore init: DDL hash unchanged, skipping schema migration")
-			} else {
-				yield* Effect.forEach(
-					migrationDdl,
-					({ span, statement }) =>
-						sql.unsafe(statement).pipe(
-							Effect.withSpan(`graph_eventstore.sqlite.init.${span}`, {
-								attributes: { "db.table": table },
-							})
-						),
-					{ discard: true }
-				)
-
-				yield* sql`
-					INSERT INTO ${sql(schemaMetaTable)} (key, value)
-					VALUES ('ddl_hash', ${ddlHash})
-					ON CONFLICT (key) DO UPDATE SET value = excluded.value
-				`
-			}
+			// SQLite's transactions begin IMMEDIATE: a step's transaction is its lock.
+			yield* runMigrations(sql, {
+				table,
+				metaTable: schemaMetaTable,
+				steps: migrationSteps,
+				lock: Effect.void,
+			}).pipe(
+				Effect.withSpan("graph_eventstore.sqlite.init.migrate_schema", {
+					attributes: { "db.table": table, "db.layout_version": knownLayout },
+				})
+			)
 
 			/**
 			 * One filter's `ids` as a condition: `id IN (…)`, none for a filter
@@ -1353,6 +1379,7 @@ export const make = <Reg extends SealedEventRegistry>(
 
 			return {
 				registry: eventRegistry,
+				layout: { version: knownLayout, idFormat: ID_FORMAT_VERSION },
 				replicateFromRemote,
 				insertReplicatedEvent,
 				getPendingLocalEvents,

@@ -54,6 +54,7 @@ import {
 	projectLayer,
 } from "./GraphEventStoreClient.js"
 import { makeUuid7s } from "./Uuid7.js"
+import { ID_FORMAT_VERSION } from "./Migrations.js"
 
 import type { DraftEventChain } from "./DraftEventChain.js"
 import type { EventChain, PersistedEvent } from "./EventChain.js"
@@ -1390,6 +1391,8 @@ export const make = <Reg extends SealedEventRegistry>(
 
 		return {
 			registry: eventRegistry,
+			// Nothing is stored past the process: one layout, always.
+			layout: { version: 1, idFormat: ID_FORMAT_VERSION },
 			getLatestSequenceNumber,
 			getById,
 			queryStream,

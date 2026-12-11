@@ -31,6 +31,7 @@ export { CursorToken, type Delivered, type SubscribeFrom, type SubscribeOptions 
 
 export * from "./DraftEventChain.js"
 export * from "./GraphEventStoreClient.js"
+export { StoreLayoutTooNew, type StoreLayout } from "./Migrations.js"
 export * from "./PendingChains.js"
 export { resolveLocalOnlyTags, type LocalOnlyOptions } from "./LocalOnly.js"
 export {
