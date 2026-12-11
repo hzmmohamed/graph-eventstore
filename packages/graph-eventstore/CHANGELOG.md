@@ -63,8 +63,17 @@ has used in production since 2026. Not yet published to npm — see README
 - `EventRegistry.add` throws on a tag already registered; `addBacklink` throws
   when the target is the tag itself, a tag registered after it, or no
   registered tag (T11).
-- `seal()` returns a frozen object with only `events`, `eventId` and
-  `liveEventNode`; its `events` and definitions are frozen (T11).
+- `seal()` returns a frozen object with only `events`; its `events` and
+  definitions are frozen (T11, T17).
+- **Breaking:** `registry.eventId(tag)` and `registry.liveEventNode(tag)` are
+  removed, with no deprecated delegate: use the free functions
+  `eventIdSchema(registry, tag)` and `liveEventNodeSchema(registry, tag)`
+  (T17). The registry no longer imports the store. In both, a missing id is
+  "not found" and the wrong tag names the event's tag (no longer re-wrapped
+  as "Failed to fetch event"); a storage failure is a defect of the decode
+  carrying the store's error, where `eventId` used to log it and report the
+  id as not existing. The spans are `StoreSchemas.eventId` and
+  `StoreSchemas.liveEventNode`.
 - **Breaking:** a tag's `group` is renamed `domain`, an optional label on
   `.add` (`domain: "HR"`) that nothing reads at run time (T11, DR-C).
   `defineGroups`, `GroupMetadata`, the registry's `groups` and its first type
@@ -76,9 +85,9 @@ has used in production since 2026. Not yet published to npm — see README
   `WritePayloadSchema`, `PathTerminal`, `AnyPathTerminal`, `RuleFn`,
   `CommutesOption`, `DeprecationInfo`, `deprecationOf`, `createPathBuilder`,
   `extractPathSteps`, `tagsReaching` (T11).
-- `eventId`'s span is named `EventRegistry.eventId` (was
-  `CommandRegistry.validateEventId`); it and `liveEventNode`'s span drop the
-  `domain.entity` attribute (`event.tag` carries the tag).
+- The store-checked id schema's span is named `StoreSchemas.eventId` (was
+  `CommandRegistry.validateEventId`); it and `StoreSchemas.liveEventNode` drop
+  the `domain.entity` attribute (`event.tag` carries the tag).
 - The SQLite and Postgres stores record a layout (layout version, id format
   version, applied steps) in `<table>_schema_meta` and change their tables only
   through numbered migration steps, each run once in its own transaction under
