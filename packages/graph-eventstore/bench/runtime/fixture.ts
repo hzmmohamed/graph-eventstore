@@ -7,7 +7,8 @@
  * `pnpm build` runs first.
  */
 import { Effect, Schema as S, Stream } from "effect"
-import { DraftEventChain, EventRegistry, EventStore, makeLineageEventFilter } from "graph-eventstore"
+
+import { DraftEventChain, EventRegistry, EventStore, Filter, makeLineageEventFilter } from "graph-eventstore"
 
 export const registry = new EventRegistry()
 	.add("BookAdded", {
@@ -162,7 +163,7 @@ export const runQuery = (kind: QueryKind, s: Seeded) =>
 	Effect.gen(function* () {
 		const store = yield* EventStore
 		// `any`: filters of several shapes
-		const stream = yield* store.queryStream(queries[kind](s) as any)
+		const stream = yield* store.queryStream(Filter.or(...queries[kind](s)) as any)
 		const rows = yield* Stream.runCollect(stream)
 		return rows.length
 	})

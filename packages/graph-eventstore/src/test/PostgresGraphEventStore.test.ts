@@ -140,12 +140,12 @@ describePg("reads run their statement once (T05)", () => {
 				const filter = makeLineageEventFilter(stressRegistry, "Project", { tracesTo: {} })
 
 				const streamed = yield* countingStatements(
-					Effect.flatMap(store.queryStream([filter]), Stream.runCollect)
+					Effect.flatMap(store.queryStream(filter), Stream.runCollect)
 				)
 				expect(streamed.result.length).toBe(1)
 				expect(streamed.executed).toHaveLength(1)
 
-				const counted = yield* countingStatements(store.queryCount([filter]))
+				const counted = yield* countingStatements(store.queryCount(filter))
 				expect(counted.result).toBe(1)
 				expect(counted.executed).toHaveLength(1)
 			})
