@@ -3,13 +3,19 @@
 	"private": true,
 	"type": "module",
 	"packageManager": "pnpm@12.16.0",
+	"engines": {
+		"node": ">=22.18",
+		"pnpm": "12.16.0"
+	},
 	"scripts": {
 		"build": "pnpm -r build",
 		"test": "pnpm -r test",
 		"typecheck": "pnpm -r typecheck",
-		"lint": "oxlint ."
+		"lint": "oxlint .",
+		"plan-graph": "node scripts/plan-graph.ts"
 	},
 	"devDependencies": {
+		"@changesets/cli": "^3.1.0",
 		"@typescript/native-preview": "7.0.0-dev.20260707.2",
 		"oxlint": "^1.60.0",
 		"typescript": "^5.9.3"
