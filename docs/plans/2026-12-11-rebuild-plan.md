@@ -605,6 +605,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** S · **depends on** T49; DR-11 · **detail** [`architecture/release.md`](../architecture/release.md) §2–3
 - **Review round 2:** The changeset-per-API-change check is wired to T49's report here, right after T49, not at REL03 (R2C-09).
+- **Done in PR11:** `RELEASING.md` states `release.md` §2–3 as policy (versions, what is API, changesets, deprecation, peers, provenance, licences, runtimes). `scripts/changeset-check.ts`, run on every pull request by the `Changeset` workflow, fails when `api/*.api.md` changed against the base and no `.changeset/*.md` was added; an empty changeset or the `no-changeset` label says "no release note needed". Publishing, provenance and the licence check stay REL03's.
 
 #### REL02. Reserve the package names on npm, including `create-graph-eventstore` (owner action OA-2)
 
