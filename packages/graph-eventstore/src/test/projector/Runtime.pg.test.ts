@@ -31,38 +31,37 @@ import * as Undecodable from "../../projector/Undecodable.js"
 // ============================================================================
 
 const registry = new EventRegistry()
-	.defineGroups({ Toy: { label: "Toy", description: "" } })
 	.add("ThingDefined", {
-		group: "Toy",
+		domain: "Toy",
 		payload: S.Struct({ name: S.String, size: S.Number }),
 		backlinks: {},
 	})
 	.add("ThingRenamed", {
-		group: "Toy",
+		domain: "Toy",
 		payload: S.Struct({ name: S.String }),
 		backlinks: { thing: "ThingDefined" },
 	})
 	.add("ThingCounted", {
-		group: "Toy",
+		domain: "Toy",
 		payload: S.Struct({ n: S.Number }),
 		backlinks: { thing: "ThingDefined" },
 	})
 	.add("CountRetracted", {
-		group: "Toy",
+		domain: "Toy",
 		payload: S.Struct({}),
 		backlinks: { count: "ThingCounted" },
 	})
 	.add("ThingAudited", {
-		group: "Toy",
+		domain: "Toy",
 		payload: S.Struct({ note: S.String }),
 		backlinks: { thing: "ThingDefined" },
 	})
 	.add("ThingRemoved", {
-		group: "Toy",
+		domain: "Toy",
 		payload: S.Struct({}),
 		backlinks: { thing: "ThingDefined" },
 	})
-	.add("Unrelated", { group: "Toy", payload: S.Struct({ x: S.Number }), backlinks: {} })
+	.add("Unrelated", { domain: "Toy", payload: S.Struct({ x: S.Number }), backlinks: {} })
 
 const declaration = [
 	Declaration.table(

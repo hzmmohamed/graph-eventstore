@@ -128,11 +128,6 @@ export const backlinkTagMismatch = (
 	return declared.length > 0 && !declared.includes(actualTag) ? declared : undefined
 }
 
-export type GroupMetadata = {
-	readonly label: string
-	readonly description: string
-}
-
 /**
  * A step in a commutativity path.
  *
@@ -415,7 +410,7 @@ export function extractPathSteps(terminal: AnyPathTerminal): ReadonlyArray<PathS
  * type '... { [K in Tag]: V } ...'". Each mutator also carries its own gap
  * between this internal literal and its public return shape — `.add()`'s
  * runtime object also carries `commutes` bookkeeping the per-event type
- * never declares, and its `group`/`description` are typed required in the
+ * never declares, and its `description` is typed required in the
  * return shape (every real caller supplies them) though the input type
  * allows omitting them; `.addBacklink()`/`.addRules()` similarly carry
  * `backlinkMigrations`/`commutes` fields the record type doesn't model. None
@@ -429,7 +424,6 @@ function withEntry<T, R>(record: T, key: string, value: unknown): R {
 }
 
 export class EventRegistry<
-	Groups extends Record<string, GroupMetadata> = Record<string, GroupMetadata>,
 	RegisteredEvents extends Record<
 		string,
 		{
@@ -437,8 +431,9 @@ export class EventRegistry<
 			payload: SchemaNoContext
 			currentPayload?: Schema.Struct<Schema.Struct.Fields>
 			backlinks: Record<string, string | readonly string[] | OptionalBacklink<string>>
-			// group: keyof Groups;
-			description: string // New: Event-level documentation
+			description: string
+			/** The tag's domain: a label for documentation and the domain map, never read at run time. */
+			domain?: string
 			// Bookkeeping the per-call mutator return types don't model (every
 			// `.add`/`.addBacklink`/`.addRules`/`.deprecate` definition carries
 			// some of these at runtime; declaring them here as optional lets
@@ -446,30 +441,14 @@ export class EventRegistry<
 			commutes?: ReadonlyArray<CommutativityRule>
 			backlinkMigrations?: ReadonlyArray<BacklinkMigrationSpec>
 			deprecation?: DeprecationInfo
+			/** The index of the current payload revision: 0 from `.add`, one more per `.revisePayload`. */
+			revision?: number
 		}
-	> = Record<
-		string,
-		{
-			tag: string
-			payload: SchemaNoContext
-			currentPayload?: Schema.Struct<Schema.Struct.Fields>
-			backlinks: Record<string, string | readonly string[] | OptionalBacklink<string>>
-			// group: keyof Groups;
-			description: string // New: Event-level documentation
-			commutes?: ReadonlyArray<CommutativityRule>
-			backlinkMigrations?: ReadonlyArray<BacklinkMigrationSpec>
-			deprecation?: DeprecationInfo
-		}
-	>,
+		// `{}`, so `new EventRegistry()` starts with no tags (and `.add` narrows
+		// from there); `SealedEventRegistry`'s default is the wide record.
+	> = {},
 > {
-	constructor(
-		readonly groups: Groups = {} as Groups,
-		readonly events: RegisteredEvents = {} as RegisteredEvents
-	) {}
-
-	defineGroups<const G extends Record<string, GroupMetadata>>(groups: G): EventRegistry<G, {}> {
-		return new EventRegistry(groups, {})
-	}
+	constructor(readonly events: RegisteredEvents = {} as RegisteredEvents) {}
 
 	add<
 		Tag extends string,
@@ -480,11 +459,11 @@ export class EventRegistry<
 			| readonly (keyof RegisteredEvents & string)[]
 			| OptionalBacklink<keyof RegisteredEvents & string>
 		>,
-		GroupName extends keyof Groups & string,
 	>(
 		tag: Tag,
 		options: {
-			group?: GroupName
+			/** The tag's domain: an optional label for documentation and the domain map. */
+			domain?: string
 			description?: string
 			payload: Payload
 			// The plain form forbids optional markers (they come from `opt`): its
@@ -501,7 +480,6 @@ export class EventRegistry<
 						tag: Tag
 						payload: Payload
 						backlinks: Links
-						group: GroupName
 						description: string
 					}
 				},
@@ -509,15 +487,15 @@ export class EventRegistry<
 			>
 		}
 	): EventRegistry<
-		Groups,
 		RegisteredEvents & {
 			[K in Tag]: {
 				tag: Tag
 				payload: Payload
 				currentPayload: Payload
 				backlinks: Links
-				group: GroupName
 				description: string
+				domain?: string
+				revision: number
 			}
 		}
 	> {
@@ -530,7 +508,6 @@ export class EventRegistry<
 		const resolvedCommutes = resolveCommutes(options.commutes)
 
 		return new EventRegistry(
-			this.groups,
 			withEntry<
 				RegisteredEvents,
 				RegisteredEvents & {
@@ -539,18 +516,20 @@ export class EventRegistry<
 						payload: Payload
 						currentPayload: Payload
 						backlinks: Links
-						group: GroupName
 						description: string
+						domain?: string
+						revision: number
 					}
 				}
 			>(this.events, tag, {
 				tag,
-				group: options.group,
+				domain: options.domain,
 				description: options.description,
 				payload: options.payload,
 				currentPayload: options.payload,
 				backlinks: resolvedBacklinks,
 				commutes: resolvedCommutes,
+				revision: 0,
 			})
 		)
 	}
@@ -618,7 +597,6 @@ export class EventRegistry<
 			) => Schema.Schema.Type<NewPayload>
 		}
 	): EventRegistry<
-		Groups,
 		Omit<RegisteredEvents, Tag> & {
 			[K in Tag]: Omit<RegisteredEvents[Tag], "payload" | "currentPayload"> & {
 				payload: Schema.Codec<
@@ -671,7 +649,6 @@ export class EventRegistry<
 		)
 		const readSchema = S.Union([options.payload, upcastMember])
 		return new EventRegistry(
-			this.groups,
 			withEntry<
 				RegisteredEvents,
 				Omit<RegisteredEvents, Tag> & {
@@ -684,6 +661,7 @@ export class EventRegistry<
 				...this.events[tag],
 				payload: readSchema,
 				currentPayload: options.payload,
+				revision: (this.events[tag].revision ?? 0) + 1,
 			})
 		)
 	}
@@ -760,7 +738,6 @@ export class EventRegistry<
 			>
 		}
 	): EventRegistry<
-		Groups,
 		// An intersection, not `Omit<…> & …`: adding a key only adds to the
 		// definition (`backlinks` intersects to old & new), and intersections
 		// stay flat where each `Omit` nests the registry type a level deeper.
@@ -810,7 +787,6 @@ export class EventRegistry<
 			this.events[tag].backlinkMigrations ?? []
 
 		return new EventRegistry(
-			this.groups,
 			withEntry<
 				RegisteredEvents,
 				RegisteredEvents & {
@@ -849,10 +825,9 @@ export class EventRegistry<
 	addRules<Tag extends keyof RegisteredEvents & string>(
 		tag: Tag,
 		commutes: CommutesOption<RegisteredEvents, Tag>
-	): EventRegistry<Groups, RegisteredEvents> {
+	): EventRegistry<RegisteredEvents> {
 		const previous: ReadonlyArray<CommutativityRule> = this.events[tag].commutes ?? []
 		return new EventRegistry(
-			this.groups,
 			withEntry<RegisteredEvents, RegisteredEvents>(this.events, tag, {
 				...this.events[tag],
 				commutes: [...previous, ...resolveCommutes(commutes)],
@@ -890,7 +865,6 @@ export class EventRegistry<
 			readonly supersededBy?: ReadonlyArray<SupersededBy>
 		}
 	): EventRegistry<
-		Groups,
 		// An intersection, as for `addBacklink`: deprecation only adds a key.
 		RegisteredEvents & {
 			[K in Tag]: {
@@ -903,7 +877,6 @@ export class EventRegistry<
 			supersededBy: options.supersededBy ?? [],
 		}
 		return new EventRegistry(
-			this.groups,
 			withEntry<
 				RegisteredEvents,
 				RegisteredEvents & { [K in Tag]: { readonly deprecation: DeprecationInfo<SupersededBy> } }
@@ -914,11 +887,10 @@ export class EventRegistry<
 	/**
 	 * Seals the registry: returns its read-only surface.
 	 *
-	 * The result is a new, frozen object holding `groups`, `events`, `eventId`
-	 * and `liveEventNode` — and nothing else: `.add()`, `.revisePayload()`,
-	 * `.addBacklink()`, `.addRules()`, `.deprecate()`, `.defineGroups()` and
-	 * `.seal()` are absent at run time as well as in the type. The `groups` and
-	 * `events` records, each definition and its `backlinks`, `commutes`,
+	 * The result is a new, frozen object holding `events`, `eventId` and
+	 * `liveEventNode` — and nothing else: `.add()`, `.revisePayload()`,
+	 * `.addBacklink()`, `.addRules()`, `.deprecate()` and `.seal()` are absent
+	 * at run time as well as in the type. The `events` record, each definition and its `backlinks`, `commutes`,
 	 * `backlinkMigrations` and `deprecation` are frozen. The registry `seal` is
 	 * called on is left usable (it never mutates what it holds).
 	 *
@@ -933,7 +905,7 @@ export class EventRegistry<
 	 * sealed.eventId("TaskAdded")  // OK
 	 * ```
 	 */
-	seal(): SealedEventRegistry<Groups, RegisteredEvents> {
+	seal(): SealedEventRegistry<RegisteredEvents> {
 		for (const definition of Object.values(this.events)) {
 			Object.freeze(definition.backlinks)
 			if (definition.commutes !== undefined) Object.freeze(definition.commutes)
@@ -944,9 +916,7 @@ export class EventRegistry<
 			}
 			Object.freeze(definition)
 		}
-		for (const group of Object.values(this.groups)) Object.freeze(group)
-		const sealed: SealedEventRegistry<Groups, RegisteredEvents> = {
-			groups: Object.freeze(this.groups),
+		const sealed: SealedEventRegistry<RegisteredEvents> = {
 			events: Object.freeze(this.events),
 			eventId: this.eventId.bind(this),
 			liveEventNode: this.liveEventNode.bind(this),
@@ -1030,7 +1000,7 @@ export class EventRegistry<
 		// below; the guard is never run — `decode` replaces it entirely with
 		// the store lookup, and `encode` never produces a value this guard
 		// would need to check.
-		const node = S.declare((_u: unknown): _u is LiveEventNodeSingle<EventRegistry, Tag> => true)
+		const node = S.declare((_u: unknown): _u is LiveEventNodeSingle<SealedEventRegistry, Tag> => true)
 		return EventIdString.pipe(
 			S.decodeTo<typeof node, typeof EventIdString, EventStoreReader, never>(node, {
 				decode: SchemaGetter.transformEffect((id: string) =>
@@ -1058,7 +1028,7 @@ export class EventRegistry<
 							)
 						}
 
-						return eventNode as LiveEventNodeSingle<EventRegistry, Tag>
+						return eventNode as LiveEventNodeSingle<SealedEventRegistry, Tag>
 					}).pipe(
 						// INSTRUMENTATION: Wrap the entire check in a span
 						Effect.withSpan("EventRegistry.fetchLiveEventNode", {
@@ -1081,7 +1051,7 @@ export class EventRegistry<
 				// node.id is a tag-branded EventIdBrand; the transform's from-type is the
 				// EventId (multibase) brand. Same underlying string, different phantom.
 				encode: SchemaGetter.transform(
-					(node: LiveEventNodeSingle<EventRegistry, Tag>) => node.id as string
+					(node: LiveEventNodeSingle<SealedEventRegistry, Tag>) => node.id as string
 				),
 			}),
 			S.annotate({
@@ -1095,9 +1065,9 @@ export class EventRegistry<
 /**
  * A sealed EventRegistry — the read-only surface after `.seal()`.
  *
- * Retains the query methods and properties (eventId, liveEventNode, events,
- * groups) and nothing else: no add, revisePayload, addBacklink, addRules,
- * deprecate, defineGroups or seal, in the type or (for a `.seal()` result) at
+ * Retains the query methods and properties (eventId, liveEventNode, events)
+ * and nothing else: no add, revisePayload, addBacklink, addRules, deprecate or
+ * seal, in the type or (for a `.seal()` result) at
  * run time.
  *
  * All downstream consumers (CommandRegistry, DraftEventChain, store clients,
@@ -1107,7 +1077,6 @@ export class EventRegistry<
  * `.seal()` genuinely prevents further mutation at the call site.
  */
 export type SealedEventRegistry<
-	Groups extends Record<string, GroupMetadata> = Record<string, GroupMetadata>,
 	RegisteredEvents extends Record<
 		string,
 		{
@@ -1116,9 +1085,11 @@ export type SealedEventRegistry<
 			currentPayload?: Schema.Struct<Schema.Struct.Fields>
 			backlinks: Record<string, string | readonly string[] | OptionalBacklink<string>>
 			description: string
+			domain?: string
 			commutes?: ReadonlyArray<CommutativityRule>
 			backlinkMigrations?: ReadonlyArray<BacklinkMigrationSpec>
 			deprecation?: DeprecationInfo
+			revision?: number
 		}
 	> = Record<
 		string,
@@ -1128,14 +1099,16 @@ export type SealedEventRegistry<
 			currentPayload?: Schema.Struct<Schema.Struct.Fields>
 			backlinks: Record<string, string | readonly string[] | OptionalBacklink<string>>
 			description: string
+			domain?: string
 			commutes?: ReadonlyArray<CommutativityRule>
 			backlinkMigrations?: ReadonlyArray<BacklinkMigrationSpec>
 			deprecation?: DeprecationInfo
+			revision?: number
 		}
 	>,
 > = Pick<
-	EventRegistry<Groups, RegisteredEvents>,
-	"groups" | "events" | "eventId" | "liveEventNode"
+	EventRegistry<RegisteredEvents>,
+	"events" | "eventId" | "liveEventNode"
 >
 
 // ============================================================================

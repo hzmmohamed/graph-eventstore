@@ -1,0 +1,97 @@
+import { Effect, Option, Schema as S } from "effect"
+import { describe, expect, it } from "vitest"
+import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
+
+const noMigrate = () => Effect.succeed(Option.none())
+
+// Two roots and a child of both: "A" and "B" may be registered in either order.
+const abFirst = () =>
+	new EventRegistry()
+		.add("A", { payload: S.Struct({ a: S.String }), backlinks: {} })
+		.add("B", { payload: S.Struct({ b: S.String }), backlinks: {} })
+		.add("C", { payload: S.Struct({}), backlinks: { a: "A", either: ["A", "B"] } })
+
+const baFirst = () =>
+	new EventRegistry()
+		.add("B", { payload: S.Struct({ b: S.String }), backlinks: {} })
+		.add("A", { payload: S.Struct({ a: S.String }), backlinks: {} })
+		.add("C", { payload: S.Struct({}), backlinks: { either: ["B", "A"], a: "A" } })
+
+describe("Registry.fingerprint", () => {
+	const base = Registry.fingerprint(abFirst().seal())
+
+	it("is a multibase string, the same for a registry and its sealed form", () => {
+		expect(base).toMatch(/^b[a-z2-7]+$/)
+		expect(Registry.fingerprint(abFirst())).toBe(base)
+	})
+
+	it("does not depend on the order tags and backlink keys were registered in", () => {
+		expect(Registry.fingerprint(baFirst().seal())).toBe(base)
+	})
+
+	it("ignores the domain, the description and commutativity rules", () => {
+		const labelled = new EventRegistry()
+			.add("A", { domain: "Left", description: "a", payload: S.Struct({ a: S.String }), backlinks: {} })
+			.add("B", { domain: "Right", payload: S.Struct({ b: S.String }), backlinks: {} })
+			.add("C", { payload: S.Struct({}), backlinks: { a: "A", either: ["A", "B"] } })
+			.addRules("C", [{ pathA: ["a"], pathB: ["either"] }])
+		expect(Registry.fingerprint(labelled)).toBe(base)
+	})
+
+	it("changes with a payload revision", () => {
+		const revised = abFirst().revisePayload("A", {
+			payload: S.Struct({ a: S.String, n: S.Number }),
+			upcast: (old) => ({ ...old, n: 0 }),
+		})
+		expect(revised.events.A.revision).toBe(1)
+		expect(Registry.fingerprint(revised)).not.toBe(base)
+	})
+
+	it("changes with a backlink", () => {
+		const added = abFirst().addBacklink("B", { key: "a", target: "A", migrate: noMigrate })
+		expect(Registry.fingerprint(added)).not.toBe(base)
+		// Required or optional, single or union: each is a different backlink.
+		const required = new EventRegistry()
+			.add("A", { payload: S.Struct({ a: S.String }), backlinks: {} })
+			.add("B", { payload: S.Struct({ b: S.String }), backlinks: {} })
+			.add("C", { payload: S.Struct({}), backlinks: { a: ["A"], either: ["A", "B"] } })
+		expect(Registry.fingerprint(required)).not.toBe(base)
+		const optional = new EventRegistry()
+			.add("A", { payload: S.Struct({ a: S.String }), backlinks: {} })
+			.add("B", { payload: S.Struct({ b: S.String }), backlinks: {} })
+			.add("C", { payload: S.Struct({}), backlinks: (opt) => ({ a: opt("A"), either: ["A", "B"] as const }) })
+		expect(Registry.fingerprint(optional)).not.toBe(base)
+	})
+
+	it("changes with a deprecation and its successors, not its reason", () => {
+		const deprecated = abFirst().deprecate("C", { reason: "gone" })
+		expect(Registry.fingerprint(deprecated)).not.toBe(base)
+		expect(Registry.fingerprint(abFirst().deprecate("C", { reason: "other words" }))).toBe(
+			Registry.fingerprint(deprecated)
+		)
+		expect(Registry.fingerprint(abFirst().deprecate("B", { reason: "gone", supersededBy: ["A"] }))).not.toBe(
+			Registry.fingerprint(abFirst().deprecate("B", { reason: "gone" }))
+		)
+	})
+
+	it("changes with a tag added", () => {
+		const more = abFirst().add("D", { payload: S.Struct({}), backlinks: {} })
+		expect(Registry.fingerprint(more)).not.toBe(base)
+	})
+})
+
+describe("domain", () => {
+	it("is an optional label kept on the definition", () => {
+		const reg = new EventRegistry()
+			.add("A", { domain: "HR", payload: S.Struct({}), backlinks: {} })
+			.add("B", { payload: S.Struct({}), backlinks: {} })
+		expect(reg.events.A.domain).toBe("HR")
+		expect(reg.events.B.domain).toBeUndefined()
+		expect(reg.seal().events.A.domain).toBe("HR")
+	})
+
+	it("starts every tag at revision 0", () => {
+		expect(abFirst().events.C.revision).toBe(0)
+	})
+})

@@ -13,9 +13,8 @@ import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { SyncServer, SyncServerLive } from "../SyncServer.js"
 
 const registry = new EventRegistry()
-	.defineGroups({ Things: { label: "Things", description: "Things" } })
 	.add("ThingCreated", {
-		group: "Things",
+		domain: "Things",
 		payload: S.Struct({ name: S.String, city: S.String }),
 		backlinks: {},
 	})

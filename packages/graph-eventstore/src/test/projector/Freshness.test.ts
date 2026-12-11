@@ -13,8 +13,7 @@ import { Freshness, FreshnessRecord, fromRecord, toRecord } from "../../projecto
 import { setupHash } from "../../projector/Setup.js"
 
 const registry = new EventRegistry()
-	.defineGroups({ T: { label: "T", description: "" } })
-	.add("A", { group: "T", payload: S.Struct({}), backlinks: {} })
+	.add("A", { domain: "T", payload: S.Struct({}), backlinks: {} })
 
 describe("freshness", () => {
 	it("the tiers carry the decided defaults (D1)", () => {

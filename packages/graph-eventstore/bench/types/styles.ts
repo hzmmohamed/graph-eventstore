@@ -4,9 +4,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Schema } from "effect"
 import { createPathBuilder, EventRegistry } from "../../src/EventRegistry.js"
-import type { GroupMetadata, PathTerminal, RuleFn, TypedCommutativityRule } from "../../src/EventRegistry.js"
+import type { PathTerminal, RuleFn, TypedCommutativityRule } from "../../src/EventRegistry.js"
 import { EventModule, rebuild } from "./compose.js"
-import type { AnyReg, Cast, EventsC, EventsOf, OrEmpty, U2I } from "./compose.js"
+import type { AnyReg, GroupMetadata, Cast, EventsC, EventsOf, OrEmpty, U2I } from "./compose.js"
 
 type Struct = Schema.Struct<Schema.Struct.Fields>
 
@@ -35,7 +35,7 @@ type CurrentPayload<P> = P extends Revised<infer N> ? N : P
 
 type LiteralLinks = Record<string, string | readonly string[]>
 export type LiteralDef = {
-	readonly group?: string
+	readonly domain?: string
 	readonly description?: string
 	readonly payload: Struct | Revised<Struct>
 	readonly backlinks: LiteralLinks
@@ -52,7 +52,7 @@ export type LiteralEvents<E> = {
 				payload: ReadPayload<E[K]["payload"]>
 				currentPayload: CurrentPayload<E[K]["payload"]>
 				backlinks: E[K]["backlinks"]
-				group: E[K]["group"]
+				domain: E[K]["domain"]
 				description: string
 			}
 		: never
@@ -68,18 +68,18 @@ const literalRuntime = (events: Record<string, LiteralDef>) =>
 
 export const defineEvents = <
 	const G extends Record<string, GroupMetadata>,
-	const E extends Record<string, LiteralDef & { readonly group?: keyof G & string }>,
+	const E extends Record<string, LiteralDef & { readonly domain?: keyof G & string }>,
 >(
 	groups: G,
 	events: E & ValidLinks<E, keyof E & string>
-): EventRegistry<G, Cast<LiteralEvents<E>, EventsC>> => rebuild(groups, literalRuntime(events)) as any
+): EventRegistry<Cast<LiteralEvents<E>, EventsC>> => rebuild(groups, literalRuntime(events)) as any
 
 /** A module in the literal style: its own literal, links to own and imported tags. */
 export const literalModule = <const G extends Record<string, GroupMetadata>, const Imports extends readonly AnyReg[]>(
 	groups: G,
 	...imports: Imports
 ) => ({
-	events: <const E extends Record<string, LiteralDef & { readonly group?: keyof G & string }>>(
+	events: <const E extends Record<string, LiteralDef & { readonly domain?: keyof G & string }>>(
 		events: E & ValidLinks<E, (keyof E & string) | (keyof U2I<EventsOf<Imports[number]>> & string)>
 	): EventModule<G, Cast<LiteralEvents<E>, EventsC>, Cast<OrEmpty<U2I<EventsOf<Imports[number]>>>, EventsC>> =>
 		new EventModule(
@@ -97,7 +97,7 @@ export interface AnyEventClass {
 	readonly tag: string
 	readonly payload: Struct | Revised<Struct>
 	readonly backlinks: ClassLinks
-	readonly group: string | undefined
+	readonly domain: string | undefined
 }
 export type ClassLinks = { readonly [key: string]: AnyEventClass | readonly AnyEventClass[] }
 
@@ -119,11 +119,11 @@ export const Event = <
 	const Tag extends string,
 	P extends Struct | Revised<Struct>,
 	const B extends ClassLinks,
-	const Group extends string | undefined = undefined,
+	const Domain extends string | undefined = undefined,
 >(
 	tag: Tag,
 	def: {
-		group?: Group
+		domain?: Domain
 		description?: string
 		payload: P
 		backlinks: B
@@ -138,7 +138,7 @@ export const Event = <
 		static readonly tag: Tag = tag
 		static readonly payload: P = def.payload
 		static readonly backlinks: B = def.backlinks
-		static readonly group: Group = def.group as Group
+		static readonly domain: Domain = def.domain as Domain
 		static readonly commutes = commutes
 	}
 }
@@ -154,7 +154,7 @@ export type ClassEvents<NS> = {
 				payload: ReadPayload<NS[K]["payload"]>
 				currentPayload: CurrentPayload<NS[K]["payload"]>
 				backlinks: ClassLinkTags<NS[K]["backlinks"]>
-				group: NS[K]["group"]
+				domain: NS[K]["domain"]
 				description: string
 			}
 		: never
@@ -167,7 +167,7 @@ const classRuntime = (ns: Record<string, unknown>) =>
 				c.tag,
 				{
 					tag: c.tag,
-					group: c.group,
+					domain: c.domain,
 					payload: c.payload._revised === true ? c.payload.read : c.payload,
 					currentPayload: c.payload._revised === true ? c.payload.current : c.payload,
 					backlinks: Object.fromEntries(
@@ -181,7 +181,7 @@ const classRuntime = (ns: Record<string, unknown>) =>
 export const registryOf = <const G extends Record<string, GroupMetadata>, NS extends Record<string, unknown>>(
 	groups: G,
 	ns: NS
-): EventRegistry<G, Cast<ClassEvents<NS>, EventsC>> => rebuild(groups, classRuntime(ns)) as any
+): EventRegistry<Cast<ClassEvents<NS>, EventsC>> => rebuild(groups, classRuntime(ns)) as any
 
 /** A module in the class style: its own classes, plus `use(...)` imports for what its commands see. */
 export const classModule = <

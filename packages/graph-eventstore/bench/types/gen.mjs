@@ -152,15 +152,15 @@ export function generate({ style, form, N, D, out, features = [] }) {
 	const upcast = `(old) => ({ ...old, revision: "r0" })`
 
 	const addCall = (e) =>
-		`\t.add("${e.tag}", {\n\t\tgroup: "${e.group}",\n\t\tpayload: ${struct(e.fields)},\n\t\tbacklinks: { ${Object.entries(e.links).map(([k, v]) => `${k}: ${lit(v)}`).join(", ")} },${e.commutes ? `\n\t\tcommutes: ${commutesSrc(e)},` : ""}\n\t})` +
+		`\t.add("${e.tag}", {\n\t\tdomain: "${e.group}",\n\t\tpayload: ${struct(e.fields)},\n\t\tbacklinks: { ${Object.entries(e.links).map(([k, v]) => `${k}: ${lit(v)}`).join(", ")} },${e.commutes ? `\n\t\tcommutes: ${commutesSrc(e)},` : ""}\n\t})` +
 		(e.revised ? `\n\t.revisePayload("${e.tag}", { payload: ${struct(revisedFields(e))}, upcast: ${upcast} })` : "")
 	const literalPayload = (e) => (e.revised ? `revise(${struct(e.fields)}, ${struct(revisedFields(e))}, ${upcast})` : struct(e.fields))
 	const literalEntry = (e) =>
-		`\t${e.tag}: {\n\t\tgroup: "${e.group}",\n\t\tpayload: ${literalPayload(e)},\n\t\tbacklinks: { ${Object.entries(e.links).map(([k, v]) => `${k}: ${lit(v)}`).join(", ")} },\n\t},`
+		`\t${e.tag}: {\n\t\tdomain: "${e.group}",\n\t\tpayload: ${literalPayload(e)},\n\t\tbacklinks: { ${Object.entries(e.links).map(([k, v]) => `${k}: ${lit(v)}`).join(", ")} },\n\t},`
 	const literalRules = (es) => es.filter((e) => e.commutes).map((e) => `\t.addRules("${e.tag}", ${commutesSrc(e)})`).join("\n")
 	const classRef = (v) => (Array.isArray(v) ? `[${v.join(", ")}]` : v)
 	const classDecl = (e) =>
-		`export class ${e.tag} extends Event("${e.tag}", {\n\tgroup: "${e.group}",\n\tpayload: ${literalPayload(e)},\n\tbacklinks: { ${Object.entries(e.links).map(([k, v]) => `${k}: ${classRef(v)}`).join(", ")} },${e.commutes ? `\n\tcommutes: ${commutesSrc(e)},` : ""}\n}) {}`
+		`export class ${e.tag} extends Event("${e.tag}", {\n\tdomain: "${e.group}",\n\tpayload: ${literalPayload(e)},\n\tbacklinks: { ${Object.entries(e.links).map(([k, v]) => `${k}: ${classRef(v)}`).join(", ")} },${e.commutes ? `\n\tcommutes: ${commutesSrc(e)},` : ""}\n}) {}`
 
 	const commandsFile = (dom, regImport, regName) => {
 		const lines = [
@@ -273,7 +273,7 @@ export function generate({ style, form, N, D, out, features = [] }) {
 	if (form === "one") {
 		const groups = groupsLit(doms)
 		if (style === "chained")
-			w("events.ts", HEAD + `import { EventRegistry } from "${LIB}/EventRegistry.js"\n\nexport const registry = new EventRegistry()\n\t.defineGroups(${groups})\n${all.map(addCall).join("\n")}\n${seamEvents.map(addCall).join("\n")}\n`)
+			w("events.ts", HEAD + `import { EventRegistry } from "${LIB}/EventRegistry.js"\n\nexport const registry = new EventRegistry()\n${all.map(addCall).join("\n")}\n${seamEvents.map(addCall).join("\n")}\n`)
 		else if (style === "literal")
 			w("events.ts", HEAD + `import { defineEvents, revise } from "${BENCH}/styles.js"\n\nexport const registry = defineEvents(${groups}, {\n${[...all, ...seamEvents].map(literalEntry).join("\n")}\n})\n${literalRules(all)}\n`)
 		else {
@@ -313,7 +313,7 @@ export function generate({ style, form, N, D, out, features = [] }) {
 			const there = s.d + 1
 			const body =
 				style === "classes"
-					? `import { Event } from "${BENCH}/styles.js"\nimport { ${s.links.here} } from "./classes${here}.js"\nimport { ${s.links.there} } from "./classes${there}.js"\nexport class ${s.tag} extends Event("${s.tag}", { group: "Seam${j}", payload: ${struct(s.fields)}, backlinks: { here: ${s.links.here}, there: ${s.links.there} } }) {}\n`
+					? `import { Event } from "${BENCH}/styles.js"\nimport { ${s.links.here} } from "./classes${here}.js"\nimport { ${s.links.there} } from "./classes${there}.js"\nexport class ${s.tag} extends Event("${s.tag}", { domain: "Seam${j}", payload: ${struct(s.fields)}, backlinks: { here: ${s.links.here}, there: ${s.links.there} } }) {}\n`
 					: ""
 			if (style === "classes") w(`seamclasses${j}.ts`, HEAD + body)
 			const mk =
@@ -332,9 +332,9 @@ export function generate({ style, form, N, D, out, features = [] }) {
 		if (param.length > 0) {
 			const subjects = last.events.slice(0, 3).map((e) => `"${e.tag}"`).join(", ")
 			// As sketched in §3.3 (expected to fail with TS2322; measured for the record, not merged).
-			w("sketch.ts", HEAD + `import { defineModule, use } from "${BENCH}/compose.js"\nimport type { AnyModule, OwnOf } from "${BENCH}/compose.js"\nimport { m${last.d} } from "./events${last.d}.js"\n\nexport const commentsOver = <M extends AnyModule, const K extends keyof OwnOf<M> & string>(m: M, subjects: readonly [K, ...K[]]) =>\n\tdefineModule({ Comments: { label: "Comments", description: "comments on anything" } }, use(m, subjects))\n\t\t.add("CommentPosted", { group: "Comments", payload: S.Struct({ text: S.String }), backlinks: { subject: subjects } })\n\nexport const comments = commentsOver(m${last.d}, [${subjects}])\n`)
+			w("sketch.ts", HEAD + `import { defineModule, use } from "${BENCH}/compose.js"\nimport type { AnyModule, OwnOf } from "${BENCH}/compose.js"\nimport { m${last.d} } from "./events${last.d}.js"\n\nexport const commentsOver = <M extends AnyModule, const K extends keyof OwnOf<M> & string>(m: M, subjects: readonly [K, ...K[]]) =>\n\tdefineModule({ Comments: { label: "Comments", description: "comments on anything" } }, use(m, subjects))\n\t\t.add("CommentPosted", { domain: "Comments", payload: S.Struct({ text: S.String }), backlinks: { subject: subjects } })\n\nexport const comments = commentsOver(m${last.d}, [${subjects}])\n`)
 			// The form that compiles: `moduleOver` types the imports as a plain Pick.
-			w("comments.ts", HEAD + `import { moduleOver } from "${BENCH}/compose.js"\nimport type { AnyModule, OwnOf } from "${BENCH}/compose.js"\nimport { makeLineageEventFilter } from "${LIB}/LineageEventFilter.js"\nimport { m${last.d} } from "./events${last.d}.js"\n\nexport const commentsOver = <M extends AnyModule, const K extends keyof OwnOf<M> & string>(m: M, subjects: readonly [K, ...K[]]) =>\n\tmoduleOver({ Comments: { label: "Comments", description: "comments on anything" } }, m, subjects)\n\t\t.add("CommentPosted", { group: "Comments", payload: S.Struct({ text: S.String }), backlinks: { subject: subjects } })\n\nexport const comments = commentsOver(m${last.d}, [${subjects}])\nexport const onSubject = makeLineageEventFilter(comments.registry, "CommentPosted", { tracesTo: { ${last.events[1].tag}: [] } })\n// @ts-expect-error not one of the subjects\nexport const notSubject = makeLineageEventFilter(comments.registry, "CommentPosted", { tracesTo: { ${last.events[3].tag}: [] } })\n`)
+			w("comments.ts", HEAD + `import { moduleOver } from "${BENCH}/compose.js"\nimport type { AnyModule, OwnOf } from "${BENCH}/compose.js"\nimport { makeLineageEventFilter } from "${LIB}/LineageEventFilter.js"\nimport { m${last.d} } from "./events${last.d}.js"\n\nexport const commentsOver = <M extends AnyModule, const K extends keyof OwnOf<M> & string>(m: M, subjects: readonly [K, ...K[]]) =>\n\tmoduleOver({ Comments: { label: "Comments", description: "comments on anything" } }, m, subjects)\n\t\t.add("CommentPosted", { domain: "Comments", payload: S.Struct({ text: S.String }), backlinks: { subject: subjects } })\n\nexport const comments = commentsOver(m${last.d}, [${subjects}])\nexport const onSubject = makeLineageEventFilter(comments.registry, "CommentPosted", { tracesTo: { ${last.events[1].tag}: [] } })\n// @ts-expect-error not one of the subjects\nexport const notSubject = makeLineageEventFilter(comments.registry, "CommentPosted", { tracesTo: { ${last.events[3].tag}: [] } })\n`)
 		}
 		const everything = [...mods.map((x) => `m${x.d}`), ...seamMods, ...(param.length ? ["comments"] : [])]
 		const importsAll = [...mods.map((x) => `import { m${x.d} } from "./events${x.d}.js"`), ...seamMods.map((s) => `import { ${s} } from "./${s}.js"`), ...(param.length ? [`import { comments } from "./comments.js"`] : [])].join("\n")

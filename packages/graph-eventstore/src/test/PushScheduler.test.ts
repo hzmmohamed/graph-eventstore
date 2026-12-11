@@ -29,22 +29,18 @@ import type { EventIdBrand } from "../GraphNode.js"
 // ============================================================================
 
 const registry = new EventRegistry()
-	.defineGroups({
-		Identity: { label: "Identity", description: "" },
-		Surveys: { label: "Surveys", description: "" },
-	})
 	.add("UserAccountCreated", {
-		group: "Identity",
+		domain: "Identity",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},
 	})
 	.add("SurveyStarted", {
-		group: "Surveys",
+		domain: "Surveys",
 		payload: S.Struct({ label: S.String }),
 		backlinks: { startedBy: "UserAccountCreated" },
 	})
 	.add("ObservationRecorded", {
-		group: "Surveys",
+		domain: "Surveys",
 		payload: S.Struct({ note: S.String }),
 		backlinks: { survey: "SurveyStarted", recordedBy: "UserAccountCreated" },
 	})

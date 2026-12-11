@@ -9,7 +9,6 @@ import type { Schema } from "effect"
 
 // Assume we have a registry with these events defined
 declare const registry: EventRegistry<
-	{ Core: { label: "Core"; description: "Core events" } },
 	{
 		OrganizationCreated: {
 			tag: "OrganizationCreated"

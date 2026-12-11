@@ -1,53 +1,57 @@
 // Prototype composition helpers over today's EventRegistry (types are the point; runtime is minimal).
 // From docs/architecture/composable-registries/type-cost-harness.md, with three additions for the benchmark:
 // the helper types are exported for styles.ts, EventModule gains `revisePayload` and `addRules`, and `rebuild` no
-// longer builds a schema graph (T11 removed it from the registry).
+// longer builds a schema graph (T11 removed it from the registry). Since T11's second half the registry has no
+// groups either (a tag's `domain` is a plain label): the `groups` arguments here are the prototype's own module
+// declarations, typed by the local `GroupMetadata` and dropped at run time.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { EventRegistry } from "../../src/EventRegistry.js"
-import type { GroupMetadata } from "../../src/EventRegistry.js"
+import type { SealedEventRegistry } from "../../src/EventRegistry.js"
+
+/** A module's domain declaration in the prototypes (the registry itself only labels tags). */
+export type GroupMetadata = { readonly label: string; readonly description: string }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type AnyReg = EventRegistry<any, any>
-export type EventsOf<R> = R extends EventRegistry<any, infer E> ? E : never
-export type GroupsOf<R> = R extends EventRegistry<infer G, any> ? G : never
+export type AnyReg = EventRegistry<any>
+export type EventsOf<R> = R extends EventRegistry<infer E> ? E : never
 export type U2I<U> = (U extends unknown ? (k: U) => void : never) extends (k: infer I) => void ? I : never
 export type Flatten<T> = { [K in keyof T]: T[K] } & {}
 export type OrEmpty<T> = [T] extends [never] ? {} : unknown extends T ? {} : T
-export type EventsC = EventRegistry extends EventRegistry<any, infer E> ? E : never
+export type EventsC = SealedEventRegistry["events"]
 export type Cast<T, C> = T extends C ? T : C
 
-// Today's registry holds no schema graph (T11 removed it): the groups and the events are the whole state.
-export const rebuild = (groups: Record<string, GroupMetadata>, events: Record<string, any>): AnyReg =>
-	new EventRegistry(groups, events)
+// Today's registry holds no schema graph and no groups (T11): the events are the whole state.
+export const rebuild = (_groups: Record<string, GroupMetadata>, events: Record<string, any>): AnyReg =>
+	new EventRegistry(events)
 
 /** Import surface: only the named tags of another module. */
 export const pick = <R extends AnyReg, const K extends keyof EventsOf<R> & string>(
 	r: R,
 	tags: readonly K[]
-): EventRegistry<{}, Pick<EventsOf<R>, K>> =>
+): EventRegistry<Pick<EventsOf<R>, K>> =>
 	rebuild({}, Object.fromEntries(tags.map((t) => [t, r.events[t]]))) as any
 
 /** A module: its own groups, seeded with what it imports. */
 export const moduleOf = <const G extends Record<string, GroupMetadata>, const Imports extends readonly AnyReg[]>(
 	groups: G,
 	...imports: Imports
-): EventRegistry<G, Cast<OrEmpty<U2I<EventsOf<Imports[number]>>>, EventsC>> =>
+): EventRegistry<Cast<OrEmpty<U2I<EventsOf<Imports[number]>>>, EventsC>> =>
 	rebuild(groups, Object.assign({}, ...imports.map((i) => i.events))) as any
 
 /** Merge modules: an intersection of their event maps. */
 export const merge = <const Rs extends readonly AnyReg[]>(
 	...rs: Rs
-): EventRegistry<Cast<U2I<GroupsOf<Rs[number]>>, Record<string, GroupMetadata>>, Cast<U2I<EventsOf<Rs[number]>>, EventsC>> =>
-	rebuild(Object.assign({}, ...rs.map((r) => r.groups)), Object.assign({}, ...rs.map((r) => r.events))) as any
+): EventRegistry<Cast<U2I<EventsOf<Rs[number]>>, EventsC>> =>
+	rebuild({}, Object.assign({}, ...rs.map((r) => r.events))) as any
 
 /** Merge modules into one flat object type (a mapped type over the intersection). */
 export const mergeFlat = <const Rs extends readonly AnyReg[]>(
 	...rs: Rs
-): EventRegistry<Cast<Flatten<U2I<GroupsOf<Rs[number]>>>, Record<string, GroupMetadata>>, Cast<Flatten<U2I<EventsOf<Rs[number]>>>, EventsC>> =>
-	rebuild(Object.assign({}, ...rs.map((r) => r.groups)), Object.assign({}, ...rs.map((r) => r.events))) as any
+): EventRegistry<Cast<Flatten<U2I<EventsOf<Rs[number]>>>, EventsC>> =>
+	rebuild({}, Object.assign({}, ...rs.map((r) => r.events))) as any
 
 /** Flatten one registry's type (what a flattening `seal()` would return). */
-export const flat = <R extends AnyReg>(r: R): EventRegistry<Cast<Flatten<GroupsOf<R>>, Record<string, GroupMetadata>>, Cast<Flatten<EventsOf<R>>, EventsC>> => r as any
+export const flat = <R extends AnyReg>(r: R): EventRegistry<Cast<Flatten<EventsOf<R>>, EventsC>> => r as any
 
 /** A typed view of one registry: only the named tags (annotation-only registries, narrow consumer types). */
 export const view = pick
@@ -56,7 +60,7 @@ export const view = pick
 export const own = <R extends AnyReg, const K extends keyof EventsOf<R> & string>(
 	r: R,
 	imported: readonly K[]
-): EventRegistry<GroupsOf<R>, Cast<Omit<EventsOf<R>, K>, EventsC>> => r as any
+): EventRegistry<Cast<Omit<EventsOf<R>, K>, EventsC>> => r as any
 
 // ---------------------------------------------------------------------------
 // The recommended shape: a module tracks what it owns apart from what it imports.
@@ -73,7 +77,7 @@ export class EventModule<
 > {
 	constructor(
 		/** What this module's commands, chains and filters are typed by: own and imported tags. */
-		readonly registry: EventRegistry<G, Cast<Own & Imports, EventsC>>
+		readonly registry: EventRegistry<Cast<Own & Imports, EventsC>>
 	) {}
 
 	add<
@@ -87,14 +91,14 @@ export class EventModule<
 	>(
 		tag: Tag,
 		options: {
-			group?: GroupName
+			domain?: GroupName
 			description?: string
 			payload: Payload
 			backlinks: Links & Record<string, string | readonly string[]>
 			// Kept for parity with `EventRegistry.add`, so the comparison is fair.
 			commutes?: CommutesOption<
 				Own & Imports & {
-					[K in Tag]: { tag: Tag; payload: Payload; backlinks: Links; group: GroupName; description: string }
+					[K in Tag]: { tag: Tag; payload: Payload; backlinks: Links; domain: GroupName; description: string }
 				},
 				Tag
 			>
@@ -107,7 +111,7 @@ export class EventModule<
 				payload: Payload
 				currentPayload: Payload
 				backlinks: Links
-				group: GroupName
+				domain: GroupName
 				description: string
 			}
 		},
@@ -150,7 +154,7 @@ export type ModuleGroups<M> = M extends EventModule<infer G, any, any> ? G : nev
 export const use = <M extends AnyModule, const K extends keyof OwnOf<M> & string>(
 	m: M,
 	tags: readonly K[]
-): EventRegistry<{}, Cast<Pick<OwnOf<M>, K>, EventsC>> =>
+): EventRegistry<Cast<Pick<OwnOf<M>, K>, EventsC>> =>
 	rebuild({}, Object.fromEntries(tags.map((t) => [t, m.registry.events[t]]))) as any
 
 export const defineModule = <const G extends Record<string, GroupMetadata>, const Imports extends readonly AnyReg[]>(
@@ -162,12 +166,9 @@ export const defineModule = <const G extends Record<string, GroupMetadata>, cons
 /** The whole: every module's own events. Keys are disjoint, so this is one flat intersection. */
 export const mergeModules = <const Ms extends readonly AnyModule[]>(
 	...ms: Ms
-): EventRegistry<
-	Cast<U2I<ModuleGroups<Ms[number]>>, Record<string, GroupMetadata>>,
-	Cast<U2I<OwnOf<Ms[number]>>, EventsC>
-> =>
+): EventRegistry<Cast<U2I<OwnOf<Ms[number]>>, EventsC>> =>
 	rebuild(
-		Object.assign({}, ...ms.map((m) => m.registry.groups)),
+		{},
 		Object.assign({}, ...ms.map((m) => m.registry.events))
 	) as any
 

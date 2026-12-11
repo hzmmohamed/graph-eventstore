@@ -8,7 +8,6 @@ import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 
 // Simulating a realistic 5-level domain hierarchy
 export const stressRegistry = new EventRegistry()
-	.defineGroups({})
 	.add("Organization", { payload: S.Struct({}), backlinks: {} })
 	.add("Project", {
 		payload: S.Struct({}),

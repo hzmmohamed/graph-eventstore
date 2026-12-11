@@ -9,9 +9,8 @@ import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import type { ConformanceStore } from "./store.js"
 
 export const windowRegistry = new EventRegistry()
-	.defineGroups({ Test: { label: "Test", description: "" } })
 	.add("Tick", {
-		group: "Test",
+		domain: "Test",
 		payload: S.Struct({ n: S.Number }),
 		backlinks: {},
 	})

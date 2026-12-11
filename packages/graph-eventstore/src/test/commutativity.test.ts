@@ -17,7 +17,6 @@ import type { EventIdBrand } from "../GraphNode.js"
 // networks that must NOT share an ancestor — the branches must differ in
 // content. `name` provides that distinguishing content.
 const commutativityRegistry = new EventRegistry()
-	.defineGroups({})
 	.add("Org", {
 		payload: S.Struct({ name: S.optional(S.String) }),
 		backlinks: {},
@@ -504,7 +503,6 @@ describe("Commutativity Enforcement", () => {
 describe("typed commutativity paths", () => {
 	it("valid builder paths compile and produce correct steps", () => {
 		const typedRegistry = new EventRegistry()
-			.defineGroups({})
 			.add("Org", { payload: S.Struct({}), backlinks: {} })
 			.add("Network", { payload: S.Struct({}), backlinks: { org: "Org" } })
 			.add("Terminal", {
@@ -537,7 +535,6 @@ describe("typed commutativity paths", () => {
 
 	it("union backlinks require .narrow() and produce { key, narrow } steps", () => {
 		const typedRegistry = new EventRegistry()
-			.defineGroups({})
 			.add("Org", { payload: S.Struct({}), backlinks: {} })
 			.add("Network", { payload: S.Struct({}), backlinks: { org: "Org" } })
 			.add("Terminal", {
@@ -568,7 +565,6 @@ describe("typed commutativity paths", () => {
 
 	it("backward compat: raw arrays still work", () => {
 		const registry = new EventRegistry()
-			.defineGroups({})
 			.add("Org", { payload: S.Struct({}), backlinks: {} })
 			.add("Network", { payload: S.Struct({}), backlinks: { org: "Org" } })
 			.add("Terminal", {
@@ -592,7 +588,6 @@ describe("typed commutativity paths", () => {
 
 	it("convergesTo rules pass through unchanged in builder callback", () => {
 		const registry = new EventRegistry()
-			.defineGroups({})
 			.add("Org", { payload: S.Struct({}), backlinks: {} })
 			.add("Network", { payload: S.Struct({}), backlinks: { org: "Org" } })
 			.add("Terminal", {

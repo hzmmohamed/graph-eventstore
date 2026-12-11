@@ -21,10 +21,9 @@ import type { ConformanceStore } from "./store.js"
 const Named = S.Struct({ name: S.String })
 
 const multiRegistry = new EventRegistry()
-	.defineGroups({ Test: { label: "Test", description: "" } })
-	.add("Network", { group: "Test", payload: Named, backlinks: {} })
-	.add("Item", { group: "Test", payload: Named, backlinks: { network: "Network" } })
-	.add("Note", { group: "Test", payload: Named, backlinks: {} })
+	.add("Network", { domain: "Test", payload: Named, backlinks: {} })
+	.add("Item", { domain: "Test", payload: Named, backlinks: { network: "Network" } })
+	.add("Note", { domain: "Test", payload: Named, backlinks: {} })
 
 type Reg = typeof multiRegistry
 

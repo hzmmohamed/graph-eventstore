@@ -17,30 +17,28 @@ import type { ConformanceStore } from "./store.js"
  */
 
 export const localOnlyRegistry = new EventRegistry()
-	.defineGroups({ Test: { label: "Test", description: "" } })
-	.add("Network", { group: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
+	.add("Network", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
 	.add("Item", {
-		group: "Test",
+		domain: "Test",
 		payload: S.Struct({ name: S.String }),
 		backlinks: { network: "Network" },
 	})
 	.add("Draft", {
-		group: "Test",
+		domain: "Test",
 		payload: S.Struct({ answer: S.String }),
 		backlinks: { item: "Item" },
 	})
 
 /** A registry where a normal event backlinks the local-only one: refused. */
 const backlinkedRegistry = new EventRegistry()
-	.defineGroups({ Test: { label: "Test", description: "" } })
-	.add("Network", { group: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
+	.add("Network", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
 	.add("Draft", {
-		group: "Test",
+		domain: "Test",
 		payload: S.Struct({ answer: S.String }),
 		backlinks: { network: "Network" },
 	})
 	.add("Submitted", {
-		group: "Test",
+		domain: "Test",
 		payload: S.Struct({ answer: S.String }),
 		backlinks: { draft: "Draft" },
 	})

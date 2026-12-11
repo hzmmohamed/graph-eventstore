@@ -16,20 +16,19 @@ import type { ConformanceStore } from "./store.js"
  */
 
 const deleteRegistry = new EventRegistry()
-	.defineGroups({ Test: { label: "Test", description: "" } })
-	.add("Network", { group: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
+	.add("Network", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
 	.add("Item", {
-		group: "Test",
+		domain: "Test",
 		payload: S.Struct({ name: S.String }),
 		backlinks: { network: "Network" },
 	})
 	.add("Fix", {
-		group: "Test",
+		domain: "Test",
 		payload: S.Struct({ at: S.Number }),
 		backlinks: { network: "Network" },
 	})
 	.add("Draft", {
-		group: "Test",
+		domain: "Test",
 		payload: S.Struct({ answer: S.String }),
 		backlinks: { item: "Item" },
 	})

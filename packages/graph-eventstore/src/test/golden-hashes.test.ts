@@ -45,7 +45,6 @@ const Kind = S.Union([
 ])
 
 const registry = new EventRegistry()
-	.defineGroups({})
 	.add("Root", { payload: S.Struct({ name: S.String }), backlinks: {} })
 	.add("Stamped", {
 		payload: S.Struct({

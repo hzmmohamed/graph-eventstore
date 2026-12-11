@@ -20,9 +20,8 @@ import * as Feed from "../../projector/Feed.js"
 import { Freshness } from "../../projector/Freshness.js"
 
 const registry = new EventRegistry()
-	.defineGroups({ T: { label: "T", description: "" } })
-	.add("Mine", { group: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
-	.add("Other", { group: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
+	.add("Mine", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
+	.add("Other", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
 
 const append = (tag: "Mine" | "Other", n: number) =>
 	Effect.flatMap(EventStore, (store) =>

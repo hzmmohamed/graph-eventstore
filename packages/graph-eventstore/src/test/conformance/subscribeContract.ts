@@ -13,14 +13,13 @@ import type { ConformanceStore } from "./store.js"
 
 /** A login and the location fixes under it: siblings, the widest shape in the real DAG. */
 export const subscribeRegistry = new EventRegistry()
-	.defineGroups({ Test: { label: "Test", description: "" } })
 	.add("Login", {
-		group: "Test",
+		domain: "Test",
 		payload: S.Struct({ device: S.String }),
 		backlinks: {},
 	})
 	.add("Fix", {
-		group: "Test",
+		domain: "Test",
 		payload: S.Struct({ n: S.Number }),
 		backlinks: { login: "Login" },
 	})

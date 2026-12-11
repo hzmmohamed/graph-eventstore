@@ -14,7 +14,6 @@ const P = S.Struct({})
 const DIRECTION = ["RouteDocumented", "RouteReturnDirectionDocumented"] as const
 
 const base = new EventRegistry()
-	.defineGroups({})
 	.add("Org", { payload: P, backlinks: {} })
 	.add("Stop", { payload: P, backlinks: { org: "Org" } })
 	.add("RouteDocumented", { payload: P, backlinks: { org: "Org" } })

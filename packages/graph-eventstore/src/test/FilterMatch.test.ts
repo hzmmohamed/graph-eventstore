@@ -8,10 +8,9 @@ import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import type { EventIdBrand } from "../GraphNode.js"
 
 const registry = new EventRegistry()
-	.defineGroups({ Test: { label: "Test", description: "" } })
-	.add("Root", { group: "Test", payload: S.Struct({}), backlinks: {} })
+	.add("Root", { domain: "Test", payload: S.Struct({}), backlinks: {} })
 	.add("Leaf", {
-		group: "Test",
+		domain: "Test",
 		payload: S.Struct({ n: S.Number }),
 		backlinks: { root: "Root" },
 	})

@@ -19,34 +19,33 @@ import type { EventIdBrand, LiveEventNodeSingle } from "../GraphNode.js"
 // ============================================================================
 
 export const base = new EventRegistry()
-	.defineGroups({ Net: { label: "Net", description: "" } })
 	.add("NetworkCreated", {
-		group: "Net",
+		domain: "Net",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},
 	})
 	.add("RouteAdded", {
-		group: "Net",
+		domain: "Net",
 		payload: S.Struct({ name: S.String }),
 		backlinks: { network: "NetworkCreated" },
 	})
 	.add("NoteWritten", {
-		group: "Net",
+		domain: "Net",
 		payload: S.Struct({ text: S.String }),
 		backlinks: {},
 	})
 	.add("TripObserved", {
-		group: "Net",
+		domain: "Net",
 		payload: S.Struct({ count: S.Number }),
 		backlinks: { route: "RouteAdded" },
 	})
 	.add("OldThing", {
-		group: "Net",
+		domain: "Net",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},
 	})
 	.add("NewThing", {
-		group: "Net",
+		domain: "Net",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},
 	})
