@@ -1,15 +1,15 @@
 /**
  * The library fixture: books and members, a loan of a book to a member, and
- * the rule that a book on loan cannot be loaned again. `ReturnBook` is in the
- * model but no `Api` of the tests exposes it. `JoinLibrary` registers the
- * member running it: it reads the `LibraryActor`.
+ * the rule that a book on loan cannot be loaned again, a condition on the
+ * `OpenLoans` query (Q04). `ReturnBook` is in the model but no `Api` of the
+ * tests exposes it. `JoinLibrary` registers the member running it: it reads
+ * the `LibraryActor`.
  */
-import { Effect, Schema as S, Stream } from "effect"
+import { Effect, Schema as S } from "effect"
 import {
 	Actor,
 	CommandRegistry,
 	EventRegistry,
-	makeLineageEventFilter,
 	Model,
 	queryKit,
 	Requirement,
@@ -31,19 +31,31 @@ const empty = new CommandRegistry(libraryRegistry)
 /** Who runs a command of the library: a member, by name. */
 export const LibraryActor = Actor.Service<{ readonly name: string }>()
 
-const BookOnShelf = Requirement.make(empty, {
-	name: "Book on the shelf",
-	description: "The book has no loan.",
-	errorTypeName: "BookAlreadyLoaned",
-	defaultMessage: "This book is on loan.",
+const { Query, Filter, Id } = queryKit(libraryRegistry)
+
+/** A book's loans that have not been returned. */
+export const OpenLoans = Query.make("OpenLoans", {
+	params: S.Struct({ book: Id("BookAdded") }),
+	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"], { tracesTo: { BookAdded: [book] } }),
+	fold: (f) =>
+		f.reduce<ReadonlyArray<EventIdBrand<"BookLoaned">>>([], (open, event) =>
+			event.tag === "BookLoaned"
+				? [...open, event.id]
+				: open.filter((loan) => loan !== event.immediateBacklinkIds.loan)
+		),
 })
-	.input(S.Struct({ book: S.String }))
-	.filters(({ book }) => ({
-		loans: makeLineageEventFilter(libraryRegistry, "BookLoaned", {
-			tracesTo: { BookAdded: [book as EventIdBrand<"BookAdded">] },
-		}),
-	}))
-	.validate((_input, context) => Effect.map(Stream.runCollect(context.loans), (rows) => rows.length === 0))
+
+/** One open loan per book: a condition on `OpenLoans` (Q04). */
+const BookOnShelf = Requirement.make(
+	empty,
+	{
+		name: "Book on the shelf",
+		description: "The book has no open loan.",
+		errorTypeName: "BookAlreadyLoaned",
+		defaultMessage: "This book is on loan.",
+	},
+	{ over: OpenLoans, holds: (loans) => loans.length === 0 }
+)
 
 const AddBook = empty
 	.defineCommand("AddBook", {})
@@ -60,7 +72,7 @@ const LoanBook = empty
 	.defineCommand("LoanBook", {})
 	.withInput(S.Struct({ book: S.String, member: S.String }).annotate({ description: "Loan a book to a member." }))
 	.emits(["BookLoaned"])
-	.require("onShelf", BookOnShelf, (p) => ({ book: p.book }))
+	.require("onShelf", BookOnShelf, (p) => ({ book: p.book as EventIdBrand<"BookAdded"> }))
 	.handler(({ payload }, chain) =>
 		chain.add("loan", {
 			tag: "BookLoaned",
@@ -101,8 +113,6 @@ const JoinLibrary = empty
 	.build()
 
 export const commands = empty.add(AddBook).add(LoanBook).add(ReturnBook).add(JoinLibrary)
-
-const { Query, Filter, Id } = queryKit(libraryRegistry)
 
 const LoansOf = Query.make("LoansOf", {
 	params: S.Struct({ book: Id("BookAdded") }).annotate({ description: "How many times a book was loaned." }),
