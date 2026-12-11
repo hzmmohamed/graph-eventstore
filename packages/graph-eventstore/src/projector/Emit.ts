@@ -142,8 +142,7 @@ const literalElement = (value: unknown): string =>
  * `::type[]` cast or column (`inferParameter`, PgConnection.ts), and throws
  * when typed elements disagree ("Array parameter elements must have the same
  * inferred OID": `[31, 31.25]` is int4 then float8, `[1, 5e9]` int4 then
- * int8 — GPS coordinates, accuracies and speeds in production's backfill,
- * 2026-11-06). Such an array goes over as the Postgres array literal instead
+ * int8, as GPS coordinates, accuracies and speeds are). Such an array goes over as the Postgres array literal instead
  * (a plain, untyped string), which the backend parses against the
  * placeholder's `::type[]` or the column like any other untyped string
  * parameter. An array the driver binds as it is stays native.

@@ -264,8 +264,7 @@ export const enforceCommutativity = <E>(
  *
  * Existence (the DAG) and payload shape (requirements) are checked elsewhere;
  * neither looks at a backlink's target's TAG, which is how a real id of the
- * wrong kind (2026-11-08: a `scheduledSurveyAssignment` backlink holding a
- * `QuestionnaireSurveyScheduled` id) passed every check on the way in.
+ * wrong kind would pass every check on the way in (docs/history/incidents.md).
  *
  * A target not resolvable here — not in this chain, and `reader.node`
  * answers `EventNotFoundError` — is skipped rather than failed: a local

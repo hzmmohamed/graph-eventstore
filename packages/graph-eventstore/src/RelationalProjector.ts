@@ -201,14 +201,13 @@ export type WithSchemaTransaction = <A, E, R>(
  *
  * `PgConnection.ts` infers a parameter's Postgres type from `instanceof Date`
  * (binds `timestamptz`) but has no case for an Effect `DateTime.Utc` — a gap
- * in `@effect/sql-pg` (confirmed still present in 4.2.1, 2026-12-10), not a
- * RouteLab type — so interpolating one
+ * in `@effect/sql-pg` (still present in 4.2.1) — so interpolating one
  * raises `PgTypesCodecError: Cannot infer a PostgreSQL type for
  * DateTime.Utc(...)`. `StoredEvent.occurredAt` (`Event.ts`) and decoded
  * `S.DateTimeUtc` payload fields are `DateTime.Utc`, and old-builder handlers
- * interpolate them straight into `sql`/`schemaSql` calls (e.g.
- * `ProjectMembershipsProjector`'s `UserAccountCreated` handler binding
- * `event.occurredAt`), so every handler hits this. Converts one level into
+ * interpolate them straight into `sql`/`schemaSql` calls (e.g. a
+ * `MemberRegistered` handler binding `event.occurredAt`), so every handler
+ * hits this. Converts one level into
  * an array too, for a row of values built from event fields, and binds an
  * array the driver cannot type from its elements (numbers mixing int4,
  * int8 and float8) as its Postgres literal (`bindableArray`).
@@ -319,7 +318,7 @@ const makeWithSchemaTransaction = (
 }
 
 /**
- * The gap filler's tail (projector runtime plan, 2026-10-15). The gap filler
+ * The gap filler's tail. The gap filler
  * hears only events of tags the registry knows, so a store whose newest events
  * are of tags since removed (dev has `OnboardCoverageAssertedForRoute`, …), or
  * rows that do not decode, left the checkpoint below the head for good. While
@@ -363,8 +362,7 @@ export interface SetupIdentity {
 	 * none, 1) when rows already projected must be projected again — a new
 	 * column the handlers fill, a fixed handler. The next setup (the
 	 * backfill's) then truncates `tables`, resets the checkpoint and reports
-	 * a replay, which the backfill runs before stepping every unit
-	 * (`apps/projectors-drain/src/programs.ts`). Without it, a changed setup
+	 * a replay, which the backfill runs before stepping every unit. Without it, a changed setup
 	 * only re-runs its DDL.
 	 */
 	readonly replay?: number
@@ -527,24 +525,24 @@ interface RuntimeConfig<
  * @example
  * ```typescript
  * const projector = RelationalProjector.for(eventsRegistry)
- *   .withId("network_model_projector")
- *   .withName("Network Model Projector")
- *   .withSchema("network_model") // Tables created in network_model schema
- *   .description("Projects network model events into relational tables")
- *   .events(["NetworkModelCreated", "TerminalDocumented"])
+ *   .withId("catalogue_projector")
+ *   .withName("Catalogue Projector")
+ *   .withSchema("catalogue") // Tables created in catalogue schema
+ *   .description("Projects catalogue events into relational tables")
+ *   .events(["BookAdded", "BookLoaned"])
  *   .setup((sql, schemaSql, schema) => Effect.gen(function* () {
  *     // sql - regular client (public schema, for extensions)
  *     yield* sql`CREATE EXTENSION IF NOT EXISTS postgis`
  *     // schemaSql - sets search_path to schema before each non-transactional query
- *     yield* schemaSql`CREATE TABLE IF NOT EXISTS terminals (...)`
+ *     yield* schemaSql`CREATE TABLE IF NOT EXISTS loans (...)`
  *   }))
- *   .handle("NetworkModelCreated", (event, sql, schemaSql, schema) =>
+ *   .handle("BookAdded", (event, sql, schemaSql, schema) =>
  *     // Handlers are automatically wrapped in schema-isolated transactions
- *     // All queries here execute in the 'network_model' schema
- *     schemaSql`INSERT INTO network_models ...`
+ *     // All queries here execute in the 'catalogue' schema
+ *     schemaSql`INSERT INTO books ...`
  *   )
- *   .handle("TerminalDocumented", (event, sql, schemaSql, schema) =>
- *     schemaSql`INSERT INTO terminals ...`
+ *   .handle("BookLoaned", (event, sql, schemaSql, schema) =>
+ *     schemaSql`INSERT INTO loans ...`
  *   )
  *   .build()
  *
@@ -679,11 +677,11 @@ export class RelationalProjectorBuilder<
 	}
 
 	/**
-	 * The setup's identity, independent of the bundle (serverless leapfrog
-	 * §1, gap 4b): a revision and the tables the setup creates. The setup
-	 * gate and the step's setup check hash this instead of the setup
-	 * function's source text, which esbuild renames per bundle, so gql-api's
-	 * and the drain's bundles agree with the runner's on whether the schema
+	 * The setup's identity, independent of the bundle: a revision and the
+	 * tables the setup creates. The setup gate and the step's setup check
+	 * hash this instead of the setup function's source text, which a bundler
+	 * renames per bundle, so every bundle (a read API's, a drain's) agrees
+	 * with the runner's on whether the schema
 	 * is set up for this code. Bump the revision with every change to the
 	 * setup (a changed source alone no longer reruns it).
 	 */
@@ -813,7 +811,7 @@ export class RelationalProjectorBuilder<
 
 		// Error tracking: accessible from both execute and the return object
 		const lastErrorRef = Ref.makeUnsafe<Option.Option<ProjectorLastError>>(Option.none())
-		// Rows of our tags the store could not decode, skipped (owner's decision (a))
+		// Rows of our tags the store could not decode, skipped (`UndecodableEvent`)
 		const undecodableTracker = Undecodable.makeTracker({ id: projectorId, name: projectorName })
 
 		// Created once per built projector, so it survives lease hand-offs:
@@ -858,7 +856,7 @@ export class RelationalProjectorBuilder<
 					StoredEvent<Reg, EventTags[number]> | UndecodableEvent
 				>()
 
-				// On the shared feed (PROJECTOR_FEED=1) the producer below reads the
+				// On the shared feed the producer below reads the
 				// feed instead, and there is no gap filler.
 				const feed = yield* Effect.serviceOption(EventFeed)
 
@@ -1625,13 +1623,13 @@ const makeWatchedTQueue = <A>(sizeRef: SubscriptionRef.SubscriptionRef<number>) 
  * @example
  * ```typescript
  * const projector = FreeRelationalProjector.for(eventsRegistry)
- *   .withId("network_model_projector")
- *   .withName("Network Model Projector")
- *   .withSchema("network_model")
- *   .description("Projects network events with batched writes")
- *   .events(["NetworkModelCreated", "TerminalDocumented"])
+ *   .withId("catalogue_projector")
+ *   .withName("Catalogue Projector")
+ *   .withSchema("catalogue")
+ *   .description("Projects catalogue events with batched writes")
+ *   .events(["BookAdded", "BookLoaned"])
  *   .setup((sql, schemaSql, schema) => Effect.gen(function* () {
- *     yield* schemaSql`CREATE TABLE IF NOT EXISTS terminals (...)`
+ *     yield* schemaSql`CREATE TABLE IF NOT EXISTS loans (...)`
  *   }))
  *   .withHandler(({ stream, commitCheckpoint, sql, withSchemaTransaction, metrics }) =>
  *     stream.pipe(
@@ -1639,11 +1637,11 @@ const makeWatchedTQueue = <A>(sizeRef: SubscriptionRef.SubscriptionRef<number>) 
  *         // Use withSchemaTransaction for schema-isolated writes
  *         withSchemaTransaction(Effect.gen(function* () {
  *           switch (event.tag) {
- *             case "NetworkModelCreated":
- *               yield* sql`INSERT INTO network_models ...`
+ *             case "BookAdded":
+ *               yield* sql`INSERT INTO books ...`
  *               break
- *             case "TerminalDocumented":
- *               yield* sql`INSERT INTO terminals ...`
+ *             case "BookLoaned":
+ *               yield* sql`INSERT INTO loans ...`
  *               break
  *           }
  *           yield* Metric.update(metrics.eventsProcessed, 1)
@@ -1938,7 +1936,7 @@ export class FreeRelationalProjectorBuilder<
 		// execute re-runs its body each time the lease is re-acquired.
 		const cpMailbox = Effect.runSync(Queue.sliding<number | null, unknown>(1))
 		const leaseKey = projectorLeaseKey(projectorSchema, projectorId)
-		// Rows of our tags the store could not decode, skipped (owner's decision (a))
+		// Rows of our tags the store could not decode, skipped (`UndecodableEvent`)
 		const undecodableTracker = Undecodable.makeTracker({ id: projectorId, name: projectorName })
 
 		// One tenure, run only while this instance holds the lease:
@@ -1998,7 +1996,7 @@ export class FreeRelationalProjectorBuilder<
 						),
 						Effect.provideService(SqlClient.SqlClient, sql)
 					)
-				// On the shared feed (PROJECTOR_FEED=1) the producer below reads the
+				// On the shared feed the producer below reads the
 				// feed instead, and there is no gap filler.
 				const feed = yield* Effect.serviceOption(EventFeed)
 				const subscription = Option.isSome(feed)

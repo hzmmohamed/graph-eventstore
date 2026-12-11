@@ -1,5 +1,5 @@
 /**
- * The declarative projector runtime (docs/plans/2026-10-15-projector-runtime-implementation.md),
+ * The declarative projector runtime (docs/history/2026-10-15-projector-runtime-implementation.md),
  * exported as `graph-eventstore/projector`: the intent algebra and the
  * combiner (P0.3), the `ddl` tag and its parser (P0.1), the declaration model,
  * lint and smart tags (P0.2), the emitter (P0.4), the batch runtime with its

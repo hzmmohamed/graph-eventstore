@@ -4,8 +4,8 @@
  * what the request carries, and provides them to its handler.
  *
  * The middleware is a plain function of the request (its procedure, headers
- * and payload) to an Effect `Context`; a host supplies it (the Lambda and
- * Worker adapters come with the Alchemy package). It cannot refuse a request:
+ * and payload) to an Effect `Context`; a host supplies it (the serverless
+ * function and Worker adapters come with the Alchemy package). It cannot refuse a request:
  * a failure of access is `access` (later), and a defect in it reaches the
  * caller as a defect with no detail (500), its cause logged on the server.
  *

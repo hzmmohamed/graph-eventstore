@@ -29,11 +29,10 @@ import { SyncAuthMiddleware } from "./SyncRpcMiddleware.js"
  * `RpcSerialization` reads the decoded request body, so the header must ride
  * inside the framed message).
  *
- * The Effect 3 event-sync-server answers a v3 phone's RPC failures with a
- * v3-shaped cause tree by default (`apps/event-sync-server/src/v3-compat-serialization.ts`);
- * a v4 client sends this marker to opt into the plain v4 failure envelope
- * (an array of reasons). Shared here so both the observer (client) and
- * event-sync-server (server) use one definition.
+ * A server that also answers Effect 3 clients may send them a v3-shaped
+ * cause tree by default; a v4 client sends this marker to opt into the plain
+ * v4 failure envelope (an array of reasons). Shared here so client and server
+ * use one definition.
  */
 export const RPC_PROTOCOL_HEADER = "x-routelab-rpc"
 

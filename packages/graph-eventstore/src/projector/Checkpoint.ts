@@ -147,7 +147,7 @@ export const advanceCheckpointMeasured = (options: {
 		)
 	)
 
-/** The declared requirement and the paused flag on the checkpoint row (gql-api and the exporter read them). */
+/** The declared requirement and the paused flag on the checkpoint row (read APIs and exporters read them). */
 export const markFreshness = (options: {
 	readonly schema: string
 	readonly projectorId: string
@@ -180,7 +180,7 @@ export const setPaused = (schema: string, projectorId: string, paused: boolean) 
 		`.withoutTransform
 	).pipe(Effect.asVoid)
 
-/** Tells gql-api's read-your-writes waiter that `schema` reached `sequence` (delivered on commit). */
+/** Tells a read-your-writes waiter that `schema` reached `sequence` (delivered on commit). */
 export const notifyAdvanced = (schema: string, sequence: number) =>
 	Effect.flatMap(
 		SqlClient.SqlClient,

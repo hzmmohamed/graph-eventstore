@@ -67,7 +67,7 @@ const GetEvent = Request.tagged<GetEvent>("GetEvent")
 
 /**
  * Cache misses dispatched into the store's batched read at once: unbounded
- * (2026-11-06's OOM, apps/projectors-drain at 1 GB) held every miss of a
+ * (docs/history/incidents.md) held every miss of a
  * handler batch (up to `maxBatch`, 1,000 for ANALYTIC) decoded in memory
  * simultaneously — each row carries `flat_ids`, the full ancestor closure,
  * not just the payload. Bounded, the store's own batched read (one

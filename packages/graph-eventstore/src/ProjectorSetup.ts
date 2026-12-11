@@ -225,8 +225,8 @@ export interface GatedSetupOutcome {
  * `ALTER TABLE … ADD COLUMN IF NOT EXISTS`, `CREATE OR REPLACE VIEW`,
  * `COMMENT ON …`), but idempotent is not lock-free: `ADD COLUMN IF NOT
  * EXISTS` takes ACCESS EXCLUSIVE on its table even when the column exists.
- * Run on every start against tables that gql-api queries and other
- * projectors' restates read, that deadlocked.
+ * Run on every start against tables that a read API queries and other
+ * projectors' restates read, that deadlocks.
  *
  * So:
  * - Common case, nothing changed: one catalog lookup and one read of

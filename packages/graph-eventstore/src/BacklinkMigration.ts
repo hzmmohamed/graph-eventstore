@@ -21,7 +21,7 @@
  * (`EncodedEventNode.parents`), never a read event's `parents`, which carries
  * the migrated keys.
  *
- * See docs/plans/2026-10-09-registry-evolution-migrate-deprecate.md.
+ * See docs/history/2026-10-09-registry-evolution-migrate-deprecate.md.
  */
 import { Cache, Effect, HashMap, HashSet, Option, SchemaIssue, Predicate, Schema } from "effect"
 

@@ -371,7 +371,7 @@ export class EventRegistry<
 			// values are strings or arrays, and `Links`' constraint already makes
 			// them registered tags. Intersecting with the tag union itself instead
 			// would cross the two tag unions (n² members), and TypeScript refuses
-			// past 100,000 (TS2590): it broke at 317 tags (2026-11-29).
+			// past 100,000 (TS2590), which a registry of a few hundred tags reaches.
 			backlinks:
 				| (Links & Record<string, string | readonly string[]>)
 				| ((opt: OptFn<RegisteredEvents>) => Links)

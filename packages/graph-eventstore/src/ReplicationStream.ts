@@ -8,24 +8,24 @@
  * description runs over any transport that can satisfy `RemoteSource`.
  *
  * ```ts
- * const surveyReferenceData = ReplicationStream.define(
+ * const memberLoans = ReplicationStream.define(
  *   registry,
- *   "surveyReferenceData",
- *   (p: { networkModel: EventIdBrand<"NetworkModelCreated"> }) => [
- *     seed(registry, "TerminalDocumented", {
- *       tracesTo: { NetworkModelCreated: [p.networkModel] },
+ *   "memberLoans",
+ *   (p: { member: EventIdBrand<"MemberRegistered"> }) => [
+ *     seed(registry, "BookLoaned", {
+ *       tracesTo: { MemberRegistered: [p.member] },
  *     }),
  *   ],
  * )
  *
- * const d = surveyReferenceData({ networkModel })   // inert value
+ * const d = memberLoans({ member })   // inert value
  * ```
  *
  * ## Why the key is derived rather than structural
  *
  * `Data.struct`/`Data.Class` give structural `Equal`, but **field-wise via
  * `Equal.equals`** — a plain `readonly string[]` compares by reference. Seeds
- * are full of id arrays (`tracesTo: { NetworkModelCreated: [id] }`), so two
+ * are full of id arrays (`tracesTo: { MemberRegistered: [id] }`), so two
  * descriptors built from equal-but-distinct arrays would not be `Equal`, which
  * is exactly the `Atom.family` refetch-loop footgun.
  *

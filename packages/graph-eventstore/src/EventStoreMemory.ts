@@ -367,7 +367,8 @@ export const make = <Reg extends SealedEventRegistry>(
 		const pubsub = yield* TxPubSub.unbounded<NotifyPayload>()
 
 		// UUID generation: chain ids (sync wire) and the instance id, minted
-		// from the fiber's Clock and Random — no `crypto` global needed (Hermes).
+		// from the fiber's Clock and Random — no `crypto` global needed (some
+		// JavaScript engines, React Native's among them, lack one).
 		const generateIds = makeUuid7s
 
 		/**

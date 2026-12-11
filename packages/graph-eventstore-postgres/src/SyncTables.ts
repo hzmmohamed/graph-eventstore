@@ -63,7 +63,7 @@ export const makeSyncTables = <Reg extends SealedEventRegistry>(
 			const parentIds = Object.values(event.backlinks as Record<string, string>)
 			// `tag` rides along with `flat_ids` in the same batched lookup — one
 			// query for every distinct parent id, not one per backlink — so the
-			// tag check below (2026-11-08 incident) costs nothing extra.
+			// tag check below costs nothing extra.
 			const parentRows =
 				parentIds.length === 0
 					? []

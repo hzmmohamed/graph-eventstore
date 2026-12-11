@@ -1,6 +1,6 @@
 /**
  * Read-time freshness (inline projections design §5.3–5.5, where it was
- * named `InlineProjections`; renamed for its role, owner 2026-11-05): before
+ * named `InlineProjections`): before
  * a read that carries a freshness requirement waits on checkpoints, the
  * projectors behind what it reads are stepped (`CatchUp.ts`) up to the
  * requirement, bounded per unit and by the request's deadline. What is not

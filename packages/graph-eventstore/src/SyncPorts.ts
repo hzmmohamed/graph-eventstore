@@ -67,11 +67,9 @@ export class MissingParentError extends S.TaggedError<MissingParentError>()("Mis
  *
  * Distinct from {@link MissingParentError}: that is "no such event here
  * yet"; this is "the event is here, and it is not the kind of event this
- * backlink key may point at." 2026-11-08: a `RespondentRefused` carried a
- * `scheduledSurveyAssignment` backlink (declared target
- * `ScheduledSurveyAssignedToFR`) whose id actually named a
- * `QuestionnaireSurveyScheduled` — nothing on the way in checked, and the
- * `questionnaire_responses` projector died on it every run. Final, like
+ * backlink key may point at." Unchecked, such an event reaches every
+ * projector that follows the backlink and fails it on every run
+ * (docs/history/incidents.md). Final, like
  * `ChainValidationError`: the event is malformed, not merely early.
  */
 export class BacklinkTagMismatchError extends S.TaggedError<BacklinkTagMismatchError>()(

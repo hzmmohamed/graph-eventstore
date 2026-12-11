@@ -51,7 +51,7 @@ export const decodeReplicateRow = Schema.decodeUnknownSync(ReplicateRowSql)
  * `flat_ids` is read back already-parsed by some test doubles, TEXT by the
  * real driver — same tolerance `EntrySql`'s own callers apply via
  * `parseJsonFields`. `tag` rides along so `append`'s one batched external-
- * parent read also answers the backlink-tag check (2026-11-08 incident) —
+ * parent read also answers the backlink-tag check —
  * no second query.
  */
 const FlatIdsRowSql = Schema.Struct({

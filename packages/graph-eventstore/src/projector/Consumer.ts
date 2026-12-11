@@ -1,7 +1,7 @@
 /**
  * A projector's cursor over the shared feed (shared feed plan §4.1, §4.4),
  * its freshness at runtime (freshness SLA §3), the process-wide batch
- * permits (§3.3), and the old builders' producer on the feed (feed plan T6).
+ * permits (§3.3), and the old builders' producer on the feed.
  *
  * A consumer holds no events: its cursor is the lane's, a take reads
  * `(cursor, position]` from the window or the database, and the next take
@@ -411,7 +411,7 @@ export const withBatchPermit = <A, E, R>(
 	)
 
 // ============================================================================
-// The old builders on the feed (feed plan T6)
+// The old builders on the feed
 // ============================================================================
 
 export interface QueueProducerOptions<E, R> {

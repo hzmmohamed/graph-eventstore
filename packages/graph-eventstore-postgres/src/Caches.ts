@@ -22,9 +22,9 @@ const EVENT_CACHE_TIME_TO_LIVE = Duration.minutes(5)
  *
  * A miss is read by `SqlResolver.findById`: the misses requested together (a
  * step's concurrent handlers, a lookup resolver's batch) are one `id = ANY($1)`
- * per {@link BATCHED_LOOKUP_MAX_IDS} ids instead of one statement each
- * (2026-11-06: 2.47 M single-id reads in production's replay, one per
- * backlinked parent a handler fetched). `SqlResolver` keys its batches by the
+ * per {@link BATCHED_LOOKUP_MAX_IDS} ids instead of one statement each (a
+ * replay otherwise reads once per backlinked parent a handler fetches).
+ * `SqlResolver` keys its batches by the
  * requests' transaction, so a lookup inside a transaction runs on that
  * transaction's connection and never shares a batch with a caller outside it
  * or in another transaction. Rows are decoded per entry: an id not stored fails

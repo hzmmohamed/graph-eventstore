@@ -127,7 +127,7 @@ const ERROR_ACTIONS = new Set(["error"])
 
 /**
  * Derive a short abbreviation for a projector name.
- * "NetworkModel" → "NM", "SamplingTargetProgress" → "STP"
+ * "BookLoans" → "BL", "OverdueLoanReminders" → "OLR"
  * Falls back to first 2 chars uppercased if no word boundaries found.
  */
 const abbreviate = (name: string): string => {

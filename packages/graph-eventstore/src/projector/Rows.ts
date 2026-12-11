@@ -1,8 +1,7 @@
 /**
- * Row types from the declaration (projector runtime plan P0.8; findings
- * F§8.1 "Typing against the declarations").
+ * Row types from the declaration.
  *
- * `apps/projectors-runner/scripts/generate-rows.ts` reads each projector's
+ * A generator script reads each projector's
  * declaration and writes one interface per projector, a {@link RowsShape}: per
  * table its writable row (generated columns left out), its key columns, its
  * numeric columns and its LWW groups. A projector passes it to the builder
@@ -115,7 +114,7 @@ export const intents = <R extends RowsShape<R> = Untyped>(): Intents<R> => ({
 })
 
 // ============================================================================
-// Rendering the generated file (apps/projectors-runner/scripts/generate-rows.ts)
+// Rendering the generated file
 // ============================================================================
 
 export interface RowsSource {

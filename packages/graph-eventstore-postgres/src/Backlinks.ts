@@ -97,7 +97,7 @@ export const makeBacklinks = <Reg extends SealedEventRegistry>(
 						)
 					),
 				// Only the owner writes the side table; readers (projectors,
-				// gql-api) hold SELECT only and just derive what isn't there.
+				// read APIs) hold SELECT only and just derive what isn't there.
 				save: (eventId, tag, migrated) =>
 					!(options?.migrate ?? true)
 						? Effect.void
