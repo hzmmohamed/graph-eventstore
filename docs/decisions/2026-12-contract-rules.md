@@ -21,6 +21,29 @@ Sync code that receives children before parents parks them as pending chains
 outside the store's append (as the key-value store does today); it does not
 weaken the rule.
 
+### 1′. Copies may hold stubs (owner, 2026-12-11)
+
+Rule 1 holds for **authoring stores**: stores where commands append. A **copy**
+(a replica or a device cut at horizon tags, `docs/architecture/dynamic-placement.md`
+§6) may hold an ancestor without its body:
+
+- a **direct parent** of a held event is either present or a **known stub** (its
+  id and tag);
+- **any other ancestor** is at least a **known id** (it appears in a held event's
+  ancestor closure);
+- reading the body of a stub or a known id fails with a typed `BeyondHorizon`,
+  never with "not found".
+
+    getById(<stub id>)
+    // => BeyondHorizon { id, tag: "ProjectCreated", horizon: "ProjectCreated" }
+
+A copy refuses, with `MissingCausalParent`, a parent that is none of the three.
+Lineage filters and conflict checks on a copy give the same answers as on the full
+store (law `law:placement-6`). Ancestor closures and stubs are accepted only from
+an authenticated server source, never from a device (a device's chain is checked
+against the hub's own store). Decided in `docs/decisions/2026-12-review-round-1.md`
+item 4; built by P18.
+
 ## 2. Positions are opaque; sequence numbers are a capability
 
 Reads, subscriptions and command contexts take and return an opaque
@@ -59,3 +82,10 @@ the semantics; the SQL compilers must agree with it (differential test, T23).
 Every read path decodes payloads through the registry, applying
 `revisePayload` upcasts, on every store. A row that does not decode is reported
 the same way everywhere (T24).
+
+## Related, decided elsewhere
+
+- **Ids follow a written format.** How an event becomes its id (canonical form,
+  personal fields as salted commitments, identity modes) is specified in
+  `docs/spec/event-id.md`, frozen at release 0.1 (`2026-12-review-round-1.md`
+  item 2). Every store computes ids by that specification and nothing else.

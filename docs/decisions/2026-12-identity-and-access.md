@@ -30,3 +30,42 @@ Decided by the owner on 2026-12-11, from the open questions of
    bytes" is a signature outside the content address. RouteLab decides per
    tag before more production data exists, because dropping a backlink
    changes that tag's ids.
+
+## Amendments (review round 1, 2026-12-11)
+
+This file is the one record for identity and access. The decision notes that todos A01
+(`2026-12-authorization.md`) and I01 (`2026-12-authentication.md`) would have created are not written; their
+items land here, or in the decision register (`README.md` in this folder) while they wait for the owner.
+
+5. **Authoring classes refine decision 1** (owner, `2026-12-review-round-1.md` item 1). Every tag declares who may
+   author it on a device:
+
+   | Class | Tags | On a synced chain the hub checks |
+   |---|---|---|
+   | `device` | observations, request events (`…Requested`), and acts within the author's own standing (a courier closing a scan on a package assigned to them) | the device is authenticated; each act's actor backlink is the authenticated actor; each act's object lies inside the author's standing (the same computation as the receive gate) |
+   | `hub` (the default) | grants, revocations, admin acts, anything that changes authority | nothing to check: a `hub` tag in a device's chain is refused, and only a command run on the hub can append it |
+
+   The hub never re-runs a command or evaluates the full policy for a synced event; it checks the class, the author
+   and, for device acts, standing. This is **admission** (`docs/architecture/threat-model.md` §3). A device that
+   needs a `hub` act offline records a request event instead. Declared on the tag (`authoring: "device"`); a lint
+   lists every tag a device's command registry can emit that is still `hub`.
+6. **The actor value is the one in `docs/architecture/authentication.md` §2.2**: principal ids (`account`, `person`,
+   `device: Id("DevicePaired")`, `service`), `authentication: { method, strength, at, … }` with `strength` an
+   ordered enum (`Actor.atLeast(actor, "MULTI")`), `presented`, `identity`, `actingFor`. The authorization study's
+   sketch follows it. The service is called `Actor` everywhere.
+7. **Authorization, requirements and authentication are three stages.** Authentication builds the `Actor`;
+   authorization (`Access.policy`) checks it at command time; requirements are domain rules that never see it.
+   Requirements are evaluated in a context from which the `Actor` service has been removed, so
+   `Effect.serviceOption(Actor)` inside one finds nothing; a lint flags the attempt. A rule that compares people
+   named in the data ("the reviewer is not the author") takes the acting person's id as an input field filled by
+   the caller. This closes the authorization study's open question 4.
+8. **Checks read at the command's position, and a context's age is bounded.** An unpinned permission can let a
+   command through that a revocation interleaved with it would have refused; the bound on how stale that decision
+   can be is the age of the context it was decided against, and a permission may declare `maxContextAge` (a
+   phone's context older than that is refused for that permission). Pinning a permission makes an interleaved
+   revocation a conflict.
+9. **A revoking act backlinks the act it revokes**, and revocations are **negating events**: no store prunes or
+   evicts one while the event it negates is held (`docs/architecture/authorization.md` §4.4). Without that a pruned
+   revocation would bring a grant back to life on a device.
+10. **Fail closed.** A tag, command or exposed query with no permission entry cannot be run or read, except under
+   `Access.allowAll`, which exists for tests.
