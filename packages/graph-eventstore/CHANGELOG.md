@@ -177,6 +177,16 @@ has used in production since 2026. Not yet published to npm — see README
   precondition of another registry, typed by that registry (R04). Removed:
   `registerCommand`, `materializeStreamContext`, `PreconditionsBinder`,
   `bindToCommand`, `CommandExecutionError`, `CommandMetadata.deprecated`.
+- The three stores' `append` share one plan (T18, first half): resolving and
+  hashing the chain (`ChainResolution.ts`), reading external parents in one
+  call, ancestor closures and `backlink_paths`, the backlink-tag check
+  (`enforceBacklinkTags`, now also on SQLite and Postgres), pending backlink
+  migrations and commutativity (`AppendPlan.ts`). Ids and closures are
+  unchanged. Two orderings move: deprecated tags are refused after the
+  "Starting append" debug log on SQLite and Postgres, and the memory store
+  checks backlink tags before deriving pending migrations (as the others did).
+  A missing parent is still accepted by memory and Postgres and refused by
+  SQLite; T18's second half refuses it everywhere.
 
 ### Fixed
 
