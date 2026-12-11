@@ -97,6 +97,9 @@
 		"memory.query.tag.warm.n1000_ms": {
 			"max": 0.62
 		},
+		"memory.startup.n100000_ms": {
+			"max": 2480000
+		},
 		"memory.startup.n10000_ms": {
 			"max": 18600
 		},

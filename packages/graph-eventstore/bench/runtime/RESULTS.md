@@ -20,7 +20,7 @@ node bench/runtime/record.ts run.json [--set-budgets]        # make run.json the
 
 ## Machine
 
-Recorded 2026-12-11 04:29 UTC at commit `8d1d9b2`.
+Recorded 2026-12-11 04:47 UTC at commit `7bbdba6`.
 
 - cpu: 12th Gen Intel(R) Core(TM) i7-12700H (20 threads)
 - memory: 31 GiB
@@ -105,7 +105,7 @@ numbers are compared with the same budgets but are only reported.
 |  | memory | sqlite | postgres |
 |---|---:|---:|---:|
 | 10,000 events | 9280 <sub>(≤ 18600)</sub> | 4.49 <sub>(≤ 8.98)</sub> | 36.7 <sub>(≤ 73.4)</sub> |
-| 100,000 events | — | 35.3 <sub>(≤ 70.6)</sub> | 45.2 <sub>(≤ 90.4)</sub> |
+| 100,000 events | 1240000 ¹ <sub>(≤ 2480000)</sub> | 35.3 <sub>(≤ 70.6)</sub> | 45.2 <sub>(≤ 90.4)</sub> |
 
 ## Bundle size, gzipped (kB)
 
@@ -124,7 +124,7 @@ numbers are compared with the same budgets but are only reported.
 <!-- notes:start -->
 - **Memory start-up is quadratic.** `insertReplicatedEvent` in `GraphEventStoreClientMemory.ts` calls
   `Graph.beginMutation`, which copies the whole graph, once per event: loading 5,000 events took 2 s, 10,000
-  took 9 s, 20,000 took 41 s. §4's "under 1 s at 10,000" is not met. Append is not affected the same way
+  took 9 s, 20,000 took 41 s, 100,000 took 21 minutes (one run, marked ¹). §4's "under 1 s at 10,000" is not met. Append is not affected the same way
   (one copy per chain), which is why seeding 100,000 events in chains of 100 takes seconds. Not fixed here
   (PF01 measures; optimising is out of scope); the nightly job leaves memory's 100,000 out for this reason.
 - **One-event append on SQLite and Postgres is over §4's first p50 budgets** (SQLite 0.5 ms, Postgres 2 ms).
