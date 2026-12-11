@@ -1,6 +1,6 @@
 /**
  * The projector step (inline projections design §5.2, `projector/CatchUp.ts`)
- * against Postgres, for both builders. Runs with `PROJECTOR_IT=1`.
+ * against Postgres, for both builders. Runs with `GES_PG_URL` set.
  *
  * - a step applies the events of its tags past the checkpoint and advances it;
  * - an empty step (no events of its tags) only advances: the idle advance, on demand;
@@ -17,7 +17,6 @@
  */
 import { describe, expect, it } from "@effect/vitest"
 import { SqlClient } from "effect/sql"
-import { PgClient } from "@effect/sql-pg"
 import {
 	Context,
 	Deferred,
@@ -27,12 +26,12 @@ import {
 	Fiber,
 	HashMap,
 	Option,
-	Redacted,
 	Schedule,
 	Schema as S,
 } from "effect"
 import * as Arr from "effect/Array"
 
+import { describePg, pgLayer } from "../postgresFixtures.js"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
 import { EventStore, EventStoreReader } from "../../GraphEventStoreClient.js"
@@ -153,12 +152,7 @@ const declared = Projector.for(registry)
  * transaction for a second is terminated (production: 60 s, infra/stack
  * Database.ts).
  */
-const idleGuardLayer = PgClient.layer({
-	host: "localhost",
-	port: 5432,
-	database: "routelab",
-	username: "postgres",
-	password: Redacted.make("password"),
+const idleGuardLayer = pgLayer({
 	maxConnections: 4,
 	startupParameters: { idle_in_transaction_session_timeout: "1000" },
 })
@@ -300,7 +294,7 @@ const behaviours = (unit: CatchUpUnit<string>, schema: string, store: StoreConte
 		return row
 	})
 
-describe.skipIf(!ProjectorTesting.enabled)("the projector step", () => {
+describePg("the projector step", () => {
 	it.live(
 		"old builder: applies, advances, bounds, Busy, GREATEST, no double application, Paused",
 		() =>

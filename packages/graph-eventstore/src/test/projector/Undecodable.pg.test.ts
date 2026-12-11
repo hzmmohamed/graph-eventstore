@@ -1,6 +1,6 @@
 /**
  * Unreadable stored rows (owner's decision (a), projector runtime plan,
- * 2026-10-15), against Postgres. Runs with `PROJECTOR_IT=1`.
+ * 2026-10-15), against Postgres. Runs with `GES_PG_URL` set.
  *
  * Events are written with one registry and read with another, as a release
  * that changed a schema in place would: `Note` reads only `{ text: "ok" }`
@@ -38,6 +38,7 @@ import {
 } from "effect"
 import * as Arr from "effect/Array"
 
+import { describePg } from "../postgresFixtures.js"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
 import { EventStore, EventStoreReader } from "../../GraphEventStoreClient.js"
@@ -221,7 +222,7 @@ const recorded = (schema: string, projectorId: string) =>
 		}))
 	)
 
-describe.skipIf(!ProjectorTesting.enabled)("unreadable stored rows", () => {
+describePg("unreadable stored rows", () => {
 	it.effect(
 		"the Postgres store reports an undecodable row per event, and fails a read that did not ask with the named defect",
 		() =>

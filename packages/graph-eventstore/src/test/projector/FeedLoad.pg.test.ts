@@ -1,7 +1,7 @@
 /** @effect-diagnostics missingEffectContext:skip-file */
 /**
  * T9 of the shared feed plan: the load benchmark. Runs only with
- * `PROJECTOR_IT=1 FEED_LOAD=1`, one path per process:
+ * `GES_PG_URL` and `FEED_LOAD=1`, one path per process:
  *
  *   FEED_LOAD_PATH=old   the subscription per projector, a reserved lease
  *                        connection per projector, pools 62/40 (the runner's
@@ -23,7 +23,6 @@
  */
 import { randomBytes } from "node:crypto"
 import { SqlClient } from "effect/sql"
-import { PgClient } from "@effect/sql-pg"
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
 import {
 	Clock,
@@ -36,13 +35,13 @@ import {
 	Metric,
 	Option,
 	Random,
-	Redacted,
 	Ref,
 	Schedule,
 	Schema as S,
 } from "effect"
 import * as Arr from "effect/Array"
 
+import { pgEnabled, pgLayer } from "../postgresFixtures.js"
 import { hashEvent } from "../../EventHash.js"
 import { EventRegistry } from "../../EventRegistry.js"
 import { PostgresStoreLayer } from "../../GraphEventStoreClientPostgres.js"
@@ -56,7 +55,7 @@ import { insert, stamp } from "../../projector/Intent.js"
 import type { Intent } from "../../projector/Intent.js"
 import * as Runtime from "../../projector/Runtime.js"
 
-const enabled = process.env["PROJECTOR_IT"] === "1" && process.env["FEED_LOAD"] === "1"
+const enabled = pgEnabled && process.env["FEED_LOAD"] === "1"
 const path = process.env["FEED_LOAD_PATH"] === "old" ? "old" : "feed"
 const EVENTS = Number(process.env["FEED_LOAD_EVENTS"] ?? 100_000)
 const PROJECTORS = Number(process.env["FEED_LOAD_PROJECTORS"] ?? 35)
@@ -73,13 +72,9 @@ const batchReserved = ((): readonly [number, number, number] => {
 const database = `zz_feed_bench_${randomBytes(4).toString("hex")}`
 const app = (role: string) => `bench-${path}:${role}`
 
-const connection = (db: string, applicationName: string, maxConnections: number) =>
-	PgClient.layer({
-		host: "localhost",
-		port: 5432,
+const connection = (db: string | undefined, applicationName: string, maxConnections: number) =>
+	pgLayer({
 		database: db,
-		username: "postgres",
-		password: Redacted.make("password"),
 		maxConnections,
 		applicationName,
 		connectTimeout: Duration.seconds(30),
@@ -88,7 +83,7 @@ const connection = (db: string, applicationName: string, maxConnections: number)
 const admin = (statement: string) =>
 	Effect.runPromise(
 		Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement)).pipe(
-			Effect.provide(connection("routelab", "bench:admin", 1)),
+			Effect.provide(connection(undefined, "bench:admin", 1)),
 			Effect.asVoid
 		)
 	)
@@ -312,7 +307,8 @@ const mb = (bytes: number) => Math.round(bytes / 1024 / 1024)
 // The run
 // ============================================================================
 
-describe.skipIf(!enabled)(`feed load (${path})`, () => {
+describe.skipIf(!enabled)(
+	enabled ? `feed load (${path})` : `feed load (${path}) (skipped: needs GES_PG_URL and FEED_LOAD=1)`, () => {
 	beforeAll(() => admin(`CREATE DATABASE ${database}`), 30_000)
 	afterAll(() => admin(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`), 60_000)
 

@@ -1,6 +1,6 @@
 /**
  * The builder, the catalog diff and `.version` replay against Postgres
- * (projector runtime plan P0.7). Runs with `PROJECTOR_IT=1`.
+ * (projector runtime plan P0.7). Runs with `GES_PG_URL` set.
  *
  * The toy declares an enum, a table with two LWW groups, a restated group, a
  * touch column, a default and a generated column, a table stamped by columns
@@ -12,6 +12,7 @@ import { SqlClient } from "effect/sql"
 import { DateTime, Effect, Fiber, Option, Schedule, Schema as S, SubscriptionRef } from "effect"
 import * as Arr from "effect/Array"
 
+import { describePg } from "../postgresFixtures.js"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
 import { EventStore } from "../../GraphEventStoreClient.js"
@@ -207,7 +208,7 @@ const columnsOf = (schema: string, table: string) =>
 		`.withoutTransform
 	)
 
-describe.skipIf(!ProjectorTesting.enabled)("builder, catalog diff, .version", () => {
+describePg("builder, catalog diff, .version", () => {
 	it.effect(
 		"first start creates the declaration and records it; a second start runs no DDL; the real catalog then diffs to nothing",
 		() =>

@@ -1,6 +1,6 @@
 /**
  * The batch runtime against Postgres (projector runtime plan P0.5), on a toy
- * projector through the SQL harness (P0.6). Runs with `PROJECTOR_IT=1`.
+ * projector through the SQL harness (P0.6). Runs with `GES_PG_URL` set.
  *
  * The toy: things with two LWW groups, a logged counter with undo, an audit
  * whose handler is `sequential`, a summary kept by `restate`, deletes, and a
@@ -11,6 +11,7 @@ import { SqlClient } from "effect/sql"
 import { DateTime, Duration, Effect, Option, Ref, Schema as S, Stream } from "effect"
 import * as Arr from "effect/Array"
 
+import { describePg } from "../postgresFixtures.js"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
 import { EventStore, EventStoreReader } from "../../GraphEventStoreClient.js"
@@ -295,7 +296,7 @@ const TABLES = ["things", "thing_counts", "thing_counts__applied", "audits", "th
 const zeroDiff = (diffs: ReadonlyArray<ProjectorTesting.TableDiff>) =>
 	Arr.map(diffs, (d) => [d.table, d.onlyInA, d.onlyInB])
 
-describe.skipIf(!ProjectorTesting.enabled)("runtime: Postgres", () => {
+describePg("runtime: Postgres", () => {
 	it.effect(
 		"300 events (150 definitions, 150 renames) commit in one transaction, checkpoint at the last",
 		() =>
