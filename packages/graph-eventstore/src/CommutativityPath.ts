@@ -224,8 +224,7 @@ const PATH_BUILDER_BRAND = Symbol.for("PathBuilder")
 // typing this function's return as `AnyPathTerminal` fails to compile.
 // Confirmed by removing the cast: tsgo TS2741, "Property '[PathTerminalSymbol]'
 // is missing in type '{ [PATH_BUILDER_BRAND]: boolean; __steps: PathStep[]; }'
-// but required in type 'AnyPathTerminal'." Same runtime-type-erasure
-// reasoning as `makeGhost`'s own Proxy internals (`GraphNode.ts`).
+// but required in type 'AnyPathTerminal'."
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see comment above
 function _createPathBuilderProxy(steps: PathStep[]): any {
 	const target = {

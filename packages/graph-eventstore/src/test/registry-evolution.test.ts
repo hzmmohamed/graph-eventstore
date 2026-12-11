@@ -35,7 +35,7 @@ import {
 import type { SealedEventRegistry } from "../EventRegistry.js"
 import type { EventIdBrand } from "../GraphNode.js"
 import type { Trip } from "./registryEvolutionFixtures.js"
-import { ghostsOf } from "../GraphNode.js"
+import { withAncestors } from "../Ancestors.js"
 import { storedFormOf } from "./storedForm.js"
 
 // ============================================================================
@@ -55,7 +55,7 @@ const stores = [
 const readOldTrip = Effect.gen(function* () {
 	const store = yield* seed
 	const trip = (yield* store.getById(oldTrip.id)) as unknown as Trip
-	const ghosts = ghostsOf(registry, trip)
+	const ghosts = withAncestors(registry, trip).backlinks
 	const viaGhost = yield* ghosts.network.id
 	const originRoute = yield* ghosts.originRoute
 	const stored = yield* storedFormOf(oldTrip.id)

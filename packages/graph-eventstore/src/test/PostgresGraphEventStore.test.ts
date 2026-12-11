@@ -45,7 +45,7 @@ import type {
 	ConformanceStore,
 	ConformanceViewsFactory,
 } from "./conformance/index.js"
-import { ghostsOf } from "../GraphNode.js"
+import { withAncestors } from "../Ancestors.js"
 
 
 /** A Postgres store on its own table, emptied every time the layer builds. */
@@ -266,7 +266,7 @@ describePg("Graph Polymorphism", () => {
 
 				// Access the polymorphic path: Comment -> Ghost(Post|Video) -> Ghost(Org)
 				// The Proxy handles the fact that 'parent' is defined as ["Post", "Video"]
-				const orgGhost = ghostsOf(store.registry, commentNode).parent.backlinks.org
+				const orgGhost = withAncestors(store.registry, commentNode).backlinks.parent.backlinks.org
 
 				// Materialize the Org from the ghost
 				const orgNode = yield* orgGhost.fetch
@@ -276,7 +276,7 @@ describePg("Graph Polymorphism", () => {
 				expect(orgNode.id).toBe(orgId)
 
 				// Verify the parent identity (narrowing the union)
-				const parentNode = yield* ghostsOf(store.registry, commentNode).parent.fetch
+				const parentNode = yield* withAncestors(store.registry, commentNode).backlinks.parent.fetch
 
 				expect(parentNode.tag).toBe("Post")
 				if (parentNode.tag === "Post") {

@@ -10,7 +10,7 @@ import { EventRegistry } from "../EventRegistry.js"
 
 import type { EventIdBrand } from "../GraphNode.js"
 import type { StoredEventSingle } from "../Event.js"
-import { ghostsOf } from "../GraphNode.js"
+import { withAncestors } from "../Ancestors.js"
 
 const P = S.Struct({})
 const DIRECTION = ["RouteDocumented", "RouteReturnDirectionDocumented"] as const
@@ -110,8 +110,8 @@ legacy.addBacklink("Legacy", {
 
 // Readers get a polymorphic ghost (`narrow`, `match`), writers may link any member.
 declare const node: StoredEventSingle<typeof evolved, "Legacy">
-ghostsOf(evolved, node).direction.narrow("RouteReturnDirectionDocumented")
-ghostsOf(evolved, node).maybeDirection.pipe(
+withAncestors(evolved, node).backlinks.direction.narrow("RouteReturnDirectionDocumented")
+withAncestors(evolved, node).backlinks.maybeDirection.pipe(
 	Effect.flatMap(
 		Option.match({ onNone: () => Effect.void, onSome: (ghost) => ghost.narrow("RouteDocumented") })
 	)
