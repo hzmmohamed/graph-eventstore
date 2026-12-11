@@ -20,7 +20,7 @@ has used in production since 2026. Not yet published to npm — see README
   with payload-based invariants ("Command Context Consistency").
 - `DraftEventChain`: a composable, type-safe builder for appending sequences of
   related events in one call, with named refs, input slots, `compose`,
-  `provide`, and `concat`/`concatAll`.
+  `provide`, and `concat`.
 - Three store backends behind one `GraphEventStoreClient` interface: in-memory
   (`./memory`), SQLite (`./sqlite`) and Postgres (`./postgres`).
 - `LineageEventFilter` / `FilterMatch`: query events by DAG lineage
@@ -47,6 +47,13 @@ has used in production since 2026. Not yet published to npm — see README
   `RegistryEventUnion`, `BacklinkTargetTags`, and `EventRegistry.schemaGraph`
   (with the constructor's third argument).
 
+- No longer exported (T10), builder internals: `NodeRef`, `InputSlot`,
+  `nodeRef`, `inputSlot`, `BacklinkValue`, `DraftNode`, `ConstrainedBacklinks`,
+  `BuilderContext`, and the free functions behind the `DraftEventChain`
+  statics, `concatChains`, `concatAllChains`, `concatAllScopedChains` and
+  `namedIdsOfChains` (use `DraftEventChain.concat` and
+  `DraftEventChain.namedIdsPerChain`).
+
 ### Changed
 
 - `EventRegistry.add` throws on a tag already registered; `addBacklink` throws
@@ -67,6 +74,19 @@ has used in production since 2026. Not yet published to npm — see README
   reports `EventStore.layout` (new, `StoreLayout`; memory: constant 1).
 - `EventStoreSchemaPendingError` carries `expectedLayout` (a layout version)
   instead of `expectedHash`; a `migrate: false` reader waits for the layout.
+- `DraftEventChain` has one `add` and one `concat` (T10). Replaced names, each
+  with its replacement:
+  - `chain.addWithRef(name, event)` → `chain.add(name, event)` (`add(event)`
+    still adds an anonymous node).
+  - `DraftEventChain.concat(a, b, …)` → `DraftEventChain.concat([a, b, …])`.
+  - `DraftEventChain.concatAll(registry, chains)` →
+    `DraftEventChain.concat(chains)`; an empty list now throws (it has no
+    registry) instead of giving an empty chain.
+  - `DraftEventChain.concatAllScoped(registry, chains)` →
+    `DraftEventChain.concat(chains, { names: "indexed" })` (the rename to
+    "indexed" retires "scope", A-25). `namedIdsPerChain` is unchanged.
+  - `concat` refuses chains built on different registry types at compile time,
+    as `concatAll` did.
 
 ### Known gaps before a real release
 
