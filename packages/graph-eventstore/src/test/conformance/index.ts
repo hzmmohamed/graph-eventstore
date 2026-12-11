@@ -19,6 +19,7 @@ import { describeEncodedReadContract } from "./encodedReadContract.js"
 import { describeIdsReadContract } from "./idsReadContract.js"
 import { describeLocalOnlyContract } from "./localOnlyContract.js"
 import { describeMultiFilterContract } from "./multiFilterContract.js"
+import { describeQueryContract } from "./queryContract.js"
 import { describeQueryWindowContract } from "./queryWindowContract.js"
 import { describeReadContract } from "./readContract.js"
 import { describeSubscribeContract } from "./subscribeContract.js"
@@ -97,5 +98,6 @@ export const runConformance = (
 		describeMultiFilterContract(subject)
 		describeReadContract(subject)
 		describeDeliveryContract(subject)
+		describeQueryContract(subject)
 	})
 }

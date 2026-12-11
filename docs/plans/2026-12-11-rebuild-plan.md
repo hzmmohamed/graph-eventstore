@@ -519,6 +519,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** M · **depends on** Q01, T22; DR-07 · **detail** [`architecture/queries.md`](../architecture/queries.md) §1–3
 - **Review round 2:** `Query.make` is reached from the registry's kit; the fold takes a kit typed by the sources (`fold: (f) => f.reduce(…)`, R2B-10). Until T27a, `Answer.frontier` carries the store head as a `Sequenced` value (DR-07). `Fold.rows` (the intent algebra, T36a) is out of scope. Written on `queryStream`; T28 renames the call.
+- **Done in PR42:** `queryKit(registry)` (`src/Query.ts`) gives `Query`, `Filter` (`tag`, `or`, `and`) and `Id` typed by the registry; `Query.make(name, { params, sources, fold })` with `fold: (f) => …` over a `FoldKit` typed by the sources' `LiveEventNode`s (`src/Fold.ts`: `exists`, `count`, `list`, `reduce`). `Queries.run(q, params, { upTo? })` (`src/Queries.ts`) reads the sources with `queryStream` up to the store head (or `upTo`), sorts them by `(occurredAt, id)`, folds them and returns `{ value, frontier: Sequenced }`. The `OpenLoans` query of §1 runs in the conformance suite on memory, SQLite and Postgres (`src/test/conformance/queryContract.ts`); `src/test/Query.test.types.ts` checks a fold sees only its sources' events. The definition's `result`, `bound` and `freshness` fields (§1, §6, §7) and `Queries.explain` are not in it; `Model.kit` (MD01) assembles this kit later. Q02 is done.
 
 #### Q04. Requirements are queries
 
