@@ -194,7 +194,7 @@ Status is one of `not started`, `in progress`, `PR open`, `merged`. Each thread 
 | PR18 | merged | [#29](https://github.com/hzmmohamed/graph-eventstore/pull/29) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR19 | merged | [#22](https://github.com/hzmmohamed/graph-eventstore/pull/22) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR20 | merged | [#35](https://github.com/hzmmohamed/graph-eventstore/pull/35) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
-| PR21 | merged | PRLINK | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
+| PR21 | merged | [#47](https://github.com/hzmmohamed/graph-eventstore/pull/47) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR22 | not started | | |
 | PR23 | not started | | |
 | PR24 | merged | [#25](https://github.com/hzmmohamed/graph-eventstore/pull/25) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
