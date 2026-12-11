@@ -1421,4 +1421,13 @@ export interface CommandMetadata {
 	/** Optional: a command needs no version to run. */
 	readonly version?: string
 	readonly summary?: string
+	/**
+	 * Whether the command may be decided on a replica that cannot reach the
+	 * others (V07): `true` says it runs offline, `false` that it runs online
+	 * only. The under-merge check (`laws/Replicas.ts`) reads it: a rule
+	 * declared `merge: "coordinated"` that commands all marked `offline: true`
+	 * can break under merge is a contradiction. Unset, the command is not
+	 * counted as offline.
+	 */
+	readonly offline?: boolean
 }

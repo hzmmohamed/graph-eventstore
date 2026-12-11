@@ -47,8 +47,10 @@ import { tag as tagFilter } from "../Filter.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import * as Explore from "./Explore.js"
+import * as Rules from "./Rules.js"
 
 import type { Scope } from "effect"
+import type { AnyRule, Kind, Merge } from "../Rule.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
 import type { FetchEventResponse } from "../SyncPorts.js"
 
@@ -666,4 +668,449 @@ const describe = (
 	const partition = groups === false ? "no partition" : `partitioned ${describeStep({ _tag: "Partition", groups }).slice("partition ".length)} until healed`
 	const sizes = schedules.map((schedule) => schedule.comparison.sizes[0] ?? 0)
 	return `${schedules.length} schedules of ${k} replicas (${partition}) converged after quiescence: ${runs.length} commands (${accepted} accepted), ${syncs.length} sync steps, ${parked} deliveries parked before their parents; ${Math.min(...sizes)}–${Math.max(...sizes)} events per replica at the end`
+}
+
+// ============================================================================
+// Rules under merge (V07, second half)
+// ============================================================================
+
+/** One command run on a replica. */
+export type RunStep = Extract<Step, { _tag: "Run" }>
+
+export interface UnderMergeOptions extends Omit<ConvergeOptions, "afterQuiescence" | "schedules"> {
+	/** The most commands on each branch of the two-branch search (default 1). */
+	readonly branch?: number
+	/** The most branches the two-branch search explores (`Explore.run`'s budget, default 10 000). */
+	readonly budget?: number
+	/** Sampled schedules re-checked after convergence (default 20; 0 for none). */
+	readonly schedules?: number
+	/** The most down-sets enumerated per merged history for a stable rule (default 10 000). */
+	readonly downSets?: number
+}
+
+/** One side of a two-branch counterexample: the commands one replica ran, and the rule's answer there before the merge. */
+export interface Branch {
+	readonly replica: number
+	readonly steps: ReadonlyArray<RunStep>
+	readonly answer: unknown
+}
+
+/** Where a rule fails after replicas merge. */
+export type MergeCounterexample =
+	| {
+			/**
+			 * Two replicas start from the setup (the common past), each runs its
+			 * branch alone, and a third receives both: the rule fails there.
+			 */
+			readonly _tag: "TwoBranches"
+			/** The setup's events, in sequence order. */
+			readonly past: ReadonlyArray<{ readonly id: string; readonly tag: string }>
+			readonly branches: readonly [Branch, Branch]
+			/** Where the merged replica fails the rule. */
+			readonly failure: Rules.Failure
+			/**
+			 * The same commands on one store, `A`'s then `B`'s, up to and including
+			 * the first that is not accepted: what coordination does instead.
+			 */
+			readonly sequential: ReadonlyArray<RunStep>
+	  }
+	| {
+			/** A sampled schedule (see {@link converge}) after which the converged replicas fail the rule. */
+			readonly _tag: "Schedule"
+			readonly seed: number
+			readonly steps: ReadonlyArray<Step>
+			readonly failure: Rules.Failure
+	  }
+
+/** How one rule fares under merge. */
+export interface MergeResult {
+	readonly rule: string
+	readonly kind: Exclude<Kind, "sometimes">
+	/** The rule's `merge` declaration, if any. */
+	readonly declared: Merge | undefined
+	/** `"holds"`: no merge broke it; `"needs-coordination"`: one did (see `counterexample`). */
+	readonly classification: "holds" | "needs-coordination"
+	readonly counterexample: MergeCounterexample | undefined
+	/**
+	 * Why the classification contradicts the declarations: a `required` rule
+	 * broken under merge, or a `coordinated` rule broken by commands all
+	 * marked `offline: true` (`offlineCounterexample`).
+	 */
+	readonly contradiction: string | undefined
+	/** For a `coordinated` rule: a counterexample using only the commands marked `offline: true`, if one was found. */
+	readonly offlineCounterexample: MergeCounterexample | undefined
+}
+
+export interface MergeReport {
+	/** One per always or stable rule, in the model's order (sometimes rules are not about merging). */
+	readonly results: ReadonlyArray<MergeResult>
+	/** Pairs of branches merged by the two-branch search. */
+	readonly pairs: number
+	/** Sampled schedules re-checked after convergence. */
+	readonly schedules: number
+	/** The commands marked `offline: true`, in registry order. */
+	readonly offline: ReadonlyArray<string>
+	readonly text: string
+}
+
+/** A rule whose classification under merge contradicts its `merge` or its commands' `offline` declarations. */
+export class MergeContradiction extends Data.TaggedError("MergeContradiction")<{
+	readonly rule: string
+	readonly report: MergeReport
+}> {
+	override get message(): string {
+		return this.report.text
+	}
+}
+
+/** First failures found, per rule index. */
+type Found = Map<number, MergeCounterexample>
+
+/** An event-id input from one run of a branch, as the same event on another: ids are per run, so they are translated. */
+const translate = (input: unknown, ids: ReadonlyMap<string, string>): unknown =>
+	typeof input === "object" && input !== null && !Array.isArray(input)
+		? Object.fromEntries(
+				Object.entries(input).map(([key, value]) => [key, typeof value === "string" ? (ids.get(value) ?? value) : value])
+			)
+		: input
+
+/**
+ * Runs an explored branch's commands on `replica`, translating event-id
+ * inputs from the exploration's events to the replica's; stops after the
+ * first command not accepted when `untilRefused`.
+ */
+const runBranch = (cluster: Cluster, replica: number, steps: ReadonlyArray<Explore.Step>, untilRefused = false) =>
+	Effect.gen(function* () {
+		const ids = new Map<string, string>()
+		const ran: Array<RunStep> = []
+		for (const step of steps) {
+			const run = yield* cluster.run(replica, step.plan.command, translate(step.input, ids))
+			ran.push(run)
+			if (step.outcome._tag === "Accepted" && run.outcome._tag === "Accepted")
+				step.outcome.events.forEach((event, i) => {
+					const mine = (run.outcome as Extract<Explore.Outcome, { _tag: "Accepted" }>).events[i]
+					if (mine !== undefined) ids.set(event.id, mine.id)
+				})
+			if (untilRefused && run.outcome._tag !== "Accepted") break
+		}
+		return ran
+	})
+
+/**
+ * The two-branch search: every pair of sequential branches of up to
+ * `branch` accepted commands from the setup (as `Explore.run` reaches them),
+ * fewest commands first and two different branches before a branch paired
+ * with itself; replica 0 runs one, replica 1 the other, replica 2 receives
+ * both, and the open rules are checked there.
+ */
+const twoBranches = (
+	model: Rules.RuleModel,
+	rules: ReadonlyArray<AnyRule>,
+	names: ReadonlyArray<string>,
+	options: UnderMergeOptions
+) =>
+	Effect.gen(function* () {
+		const found: Found = new Map()
+		const registry = model.commands.eventRegistry
+		const exploration = yield* Explore.run(model.commands, {
+			depth: options.branch ?? 1,
+			staleness: 0,
+			commands: names,
+			...(options.budget === undefined ? {} : { budget: options.budget }),
+			...(options.inputs === undefined ? {} : { inputs: options.inputs }),
+			...(options.setup === undefined ? {} : { setup: options.setup }),
+		})
+		const branches = exploration.sequences.filter(
+			(steps) => steps.length > 0 && steps.every((step) => step.outcome._tag === "Accepted")
+		)
+		const pairs: Array<readonly [number, number]> = []
+		for (let i = 0; i < branches.length; i++) for (let j = i; j < branches.length; j++) pairs.push([i, j])
+		pairs.sort(
+			([a, b], [c, d]) =>
+				branches[a]!.length + branches[b]!.length - (branches[c]!.length + branches[d]!.length) ||
+				Number(a === b) - Number(c === d) ||
+				a - c ||
+				b - d
+		)
+		let merged = 0
+		for (const [i, j] of pairs) {
+			if (found.size === rules.length) break
+			merged++
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const cluster = yield* make(model.commands, { replicas: 3, ...(options.setup === undefined ? {} : { setup: options.setup }) })
+					const past = (yield* cluster.on(2, heldEvents(registry))).map((held) => ({ id: held.stored.id, tag: held.stored.tag }))
+					const a = yield* runBranch(cluster, 0, branches[i]!)
+					const b = yield* runBranch(cluster, 1, branches[j]!)
+					yield* cluster.sync(0, 2)
+					yield* cluster.sync(1, 2)
+					const open = rules.map((rule, r) => [rule, r] as const).filter(([, r]) => !found.has(r))
+					const failures = yield* cluster.on(
+						2,
+						Rules.failuresHere(open.map(([rule]) => rule), registry, options.downSets === undefined ? {} : { downSets: options.downSets })
+					)
+					for (const [index, failure] of failures.entries()) {
+						if (failure === undefined) continue
+						const [rule, r] = open[index]!
+						const answerOn = (replica: number) => cluster.on(replica, Rules.answerHere(rule, failure.params))
+						const sequential = yield* Effect.scoped(
+							Effect.gen(function* () {
+								const single = yield* make(model.commands, { replicas: 1, ...(options.setup === undefined ? {} : { setup: options.setup }) })
+								const first = yield* runBranch(single, 0, branches[i]!, true)
+								if (first.some((step) => step.outcome._tag !== "Accepted")) return first
+								return [...first, ...(yield* runBranch(single, 0, branches[j]!, true))]
+							})
+						)
+						found.set(r, {
+							_tag: "TwoBranches",
+							past,
+							branches: [
+								{ replica: 0, steps: a, answer: yield* answerOn(0) },
+								{ replica: 1, steps: b, answer: yield* answerOn(1) },
+							],
+							failure,
+							sequential,
+						})
+					}
+				})
+			)
+		}
+		return { found, pairs: merged }
+	})
+
+/** Sampled schedules (see {@link converge}), the open rules re-checked on each converged cluster. */
+const sampled = (
+	model: Rules.RuleModel,
+	rules: ReadonlyArray<AnyRule>,
+	names: ReadonlyArray<string>,
+	options: UnderMergeOptions,
+	found: Found
+) =>
+	Effect.gen(function* () {
+		const count = options.schedules ?? 20
+		if (count === 0 || found.size === rules.length) return 0
+		const registry = model.commands.eventRegistry
+		const report = yield* converge(model.commands, {
+			...options,
+			commands: names,
+			schedules: count,
+			afterQuiescence: (cluster) =>
+				cluster.on(0, Rules.failuresHere(rules, registry, options.downSets === undefined ? {} : { downSets: options.downSets })),
+		})
+		for (const schedule of report.schedules) {
+			schedule.result?.forEach((failure, r) => {
+				if (failure !== undefined && !found.has(r))
+					found.set(r, { _tag: "Schedule", seed: schedule.seed, steps: schedule.steps, failure })
+			})
+		}
+		return report.schedules.length
+	})
+
+/** Both searches over `names`: the two-branch search first, then sampled schedules for what it did not break. */
+const search = (
+	model: Rules.RuleModel,
+	rules: ReadonlyArray<AnyRule>,
+	names: ReadonlyArray<string>,
+	options: UnderMergeOptions
+) =>
+	Effect.gen(function* () {
+		const { found, pairs } = yield* twoBranches(model, rules, names, options)
+		const schedules = yield* sampled(model, rules, names, options, found)
+		return { found, pairs, schedules }
+	})
+
+/**
+ * Classifies each always and stable rule of `model` as holding under merge or
+ * needing coordination (R4): two replicas that each run a branch of commands
+ * from the setup and then merge (the two-branch search), and sampled
+ * schedules of `k` replicas under a partition that heal and converge (see
+ * {@link converge}), each re-check every rule on the merged store
+ * (`Rules.failuresHere`). The first failure found is the rule's
+ * counterexample. Then the declarations: a rule declared `merge: "required"`
+ * that needs coordination, or one declared `"coordinated"` that the commands
+ * marked `offline: true` break on their own (the search re-run with only
+ * them), is a contradiction. Never fails on a rule (see {@link checkUnderMerge});
+ * fails with {@link Diverged} if replicas do not converge.
+ */
+export const classify = (
+	model: Rules.RuleModel,
+	options: UnderMergeOptions = {}
+): Effect.Effect<MergeReport, Diverged> =>
+	Effect.gen(function* () {
+		const names = options.commands ?? Object.keys(model.commands.commands)
+		const indexed = model.rules.flatMap((rule) => (rule.kind === "sometimes" ? [] : [rule]))
+		const offline = names.filter((name) => model.commands.commands[name]?.metadata.offline === true)
+		const all = yield* search(model, indexed, names, options)
+
+		const coordinated = indexed.filter((rule, r) => rule.merge === "coordinated" && all.found.has(r))
+		const offlineFound: Found = new Map()
+		if (coordinated.length > 0 && offline.length > 0) {
+			const { found } = yield* search(model, coordinated, offline, options)
+			for (const [i, counterexample] of found) offlineFound.set(indexed.indexOf(coordinated[i]!), counterexample)
+		}
+
+		const results = indexed.map((rule, r): MergeResult => {
+			const counterexample = all.found.get(r)
+			const offlineCounterexample = offlineFound.get(r)
+			const contradiction =
+				counterexample !== undefined && rule.merge === "required"
+					? `declared merge: "required", but broken under merge`
+					: offlineCounterexample !== undefined
+						? `declared merge: "coordinated", but commands all marked offline: true (${commandsOf(offlineCounterexample).join(", ")}) break it under merge`
+						: undefined
+			return {
+				rule: rule.name,
+				kind: rule.kind as Exclude<Kind, "sometimes">,
+				declared: rule.merge,
+				classification: counterexample === undefined ? "holds" : "needs-coordination",
+				counterexample,
+				contradiction,
+				offlineCounterexample,
+			}
+		})
+		const partial = { results, pairs: all.pairs, schedules: all.schedules, offline }
+		return { ...partial, text: describeMerge(partial, model, options) }
+	})
+
+/** The commands a counterexample runs, each once, in order. */
+const commandsOf = (counterexample: MergeCounterexample): ReadonlyArray<string> => {
+	const steps =
+		counterexample._tag === "TwoBranches"
+			? counterexample.branches.flatMap((branch) => branch.steps)
+			: counterexample.steps.filter((step): step is RunStep => step._tag === "Run")
+	return [...new Set(steps.map((step) => step.command))]
+}
+
+/** {@link classify}, failing with {@link MergeContradiction} on the first rule, in the model's order, whose classification contradicts its declarations. */
+export const checkUnderMerge = (
+	model: Rules.RuleModel,
+	options: UnderMergeOptions = {}
+): Effect.Effect<MergeReport, MergeContradiction | Diverged> =>
+	Effect.gen(function* () {
+		const report = yield* classify(model, options)
+		const failed = report.results.find((result) => result.contradiction !== undefined)
+		return failed === undefined ? report : yield* new MergeContradiction({ rule: failed.rule, report })
+	})
+
+// ============================================================================
+// The under-merge report
+// ============================================================================
+
+/** Short names for ids: a tag's capitals, lower-cased, and a count per tag (`BookLoaned` → `bl1`). */
+const aliases = () => {
+	const names = new Map<string, string>()
+	const counts = new Map<string, number>()
+	const name = (id: string, tag: string): string => {
+		const known = names.get(id)
+		if (known !== undefined) return known
+		const prefix = (tag.match(/[A-Z]/g) ?? [tag.charAt(0)]).join("").toLowerCase()
+		const n = (counts.get(prefix) ?? 0) + 1
+		counts.set(prefix, n)
+		const alias = `${prefix}${n}`
+		names.set(id, alias)
+		return alias
+	}
+	/** A value with every known id replaced by its alias. */
+	const show = (value: unknown): string => {
+		const text = JSON.stringify(value) ?? String(value)
+		return [...names].reduce((out, [id, alias]) => out.split(JSON.stringify(id)).join(alias).split(id).join(alias), text)
+	}
+	return { name, show }
+}
+
+/**
+ * The report as text, after `docs/evaluation/2026-12-10-alchemy-domain-comparison.md`
+ * §3.5: what was searched, then one line per rule (`✓` holds under merge,
+ * `✗` needs coordination) with its declaration, the counterexample (the
+ * common past, each replica's branch and the rule's answer there, the merged
+ * answer, and what one store does with the same commands) and any
+ * contradiction.
+ */
+const describeMerge = (
+	report: Omit<MergeReport, "text">,
+	model: Rules.RuleModel,
+	options: UnderMergeOptions
+): string => {
+	const k = options.replicas ?? 3
+	const groups = options.partition ?? defaultPartition(k)
+	const partition = groups === false ? "no partition" : describeStep({ _tag: "Partition", groups })
+	const lines = [
+		`Under merge: ${report.pairs} pairs of branches of up to ${options.branch ?? 1} command${(options.branch ?? 1) === 1 ? "" : "s"} from the setup; ` +
+			`${report.schedules} sampled schedules of ${k} replicas (${partition}, healed) re-checked after convergence`,
+	]
+	if (report.offline.length > 0) lines.push(`  offline: ${report.offline.join(", ")}`)
+	const width = Math.max(0, ...report.results.map((result) => result.rule.length))
+	const rules = new Map(model.rules.map((rule) => [rule.name, rule]))
+	for (const result of report.results) {
+		const declared = result.declared === undefined ? "" : `, ${result.declared}`
+		const name = result.rule.padEnd(width)
+		if (result.counterexample === undefined) lines.push(`  ✓ ${name}  ${result.kind}${declared}: holds under merge`)
+		else {
+			lines.push(`  ✗ ${name}  ${result.kind}${declared}: needs coordination`)
+			lines.push(...describeCounterexample(result.counterexample, rules.get(result.rule)!))
+		}
+		if (result.contradiction !== undefined) {
+			lines.push(`      ‼ contradiction: ${result.contradiction}`)
+			if (
+				result.offlineCounterexample !== undefined &&
+				JSON.stringify(result.offlineCounterexample) !== JSON.stringify(result.counterexample)
+			)
+				lines.push(...describeCounterexample(result.offlineCounterexample, rules.get(result.rule)!))
+		}
+	}
+	return lines.join("\n")
+}
+
+const describeCounterexample = (counterexample: MergeCounterexample, rule: AnyRule): ReadonlyArray<string> => {
+	const { name, show } = aliases()
+	const query = rule.over.name
+	const failureLines = (failure: Rules.Failure, label: string): ReadonlyArray<string> => {
+		const at = `${query} ${show(failure.params)}`
+		return failure._tag === "Always"
+			? [`      ${label.padEnd(13)} ${at} = ${show(failure.answer)}`]
+			: [
+					`      ${label.padEnd(13)} ${at}: before ${show(failure.before.answer)} over ${show(failure.before.sources)}, ` +
+						`after ${show(failure.after.answer)} over ${show(failure.after.sources)}`,
+				]
+	}
+	if (counterexample._tag === "Schedule") {
+		return [
+			`      schedule (seed ${counterexample.seed}):`,
+			...counterexample.steps.map((step) => `        ${describeStep(step)}`),
+			...failureLines(counterexample.failure, "converged"),
+		]
+	}
+	for (const event of counterexample.past) name(event.id, event.tag)
+	const run = (step: RunStep): string => {
+		const outcome =
+			step.outcome._tag === "Accepted"
+				? step.outcome.events.map((event) => `${event.tag} ${name(event.id, event.tag)}`).join(", ")
+				: step.outcome._tag === "Refused"
+					? `refused: ${step.outcome.violations.map((violation) => violation.errorTypeName).join(", ")}`
+					: "conflict"
+		return `${step.command} ${show(step.input)}  → ${outcome}`
+	}
+	const [a, b] = counterexample.branches
+	const branchLines = (branch: Branch, label: string) =>
+		branch.steps.map(
+			(step, i) =>
+				`      ${(i === 0 ? label : "").padEnd(13)} ${run(step)}` +
+				(i === branch.steps.length - 1 ? `    ${query} ${show(counterexample.failure.params)} = ${show(branch.answer)}` : "")
+		)
+	const pastLine = counterexample.past.map((event) => `${event.tag} ${name(event.id, event.tag)}`).join(" · ")
+	const lines = [
+		`      ${"common past".padEnd(13)} ${pastLine === "" ? "(empty)" : pastLine}`,
+		...branchLines(a, "replica A"),
+		...branchLines(b, "replica B"),
+		...failureLines(counterexample.failure, "merged"),
+	]
+	const stopped = counterexample.sequential.find((step) => step.outcome._tag !== "Accepted")
+	if (stopped !== undefined) {
+		const reason =
+			stopped.outcome._tag === "Refused"
+				? `refused (${stopped.outcome.violations.map((violation) => violation.errorTypeName).join(", ")})`
+				: "a conflict"
+		lines.push(`      On one store, replica A's commands then replica B's: ${stopped.command} ${show(stopped.input)} is ${reason}.`)
+	} else lines.push(`      On one store, replica A's commands then replica B's are all accepted too.`)
+	return lines
 }
