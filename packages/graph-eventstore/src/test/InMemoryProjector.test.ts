@@ -43,6 +43,20 @@ describe("InMemoryProjector over the memory store", () => {
 		}).pipe(Effect.provide(storeLayer()))
 	)
 
+	it.live("startFrom folds only the events after a store position", () =>
+		Effect.gen(function* () {
+			const alice = yield* appendUser("Alice")
+			yield* appendUser("Bob")
+			const afterAlice = InMemoryProjector.for(registry)
+				.events(["UserAccountCreated"])
+				.startFrom(Effect.succeed(alice.position))
+				.withInitialState((): readonly string[] => [])
+				.handle("UserAccountCreated", (state, event) => Effect.succeed([...state, event.payload.name]))
+				.build()
+			expect(yield* afterAlice.execute).toEqual(["Bob"])
+		}).pipe(Effect.provide(storeLayer()))
+	)
+
 	it.live("executeLive in changes mode re-projects on append", () =>
 		Effect.gen(function* () {
 			yield* appendUser("Alice")

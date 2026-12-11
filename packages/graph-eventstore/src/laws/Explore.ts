@@ -49,7 +49,7 @@ import { filterMatcher } from "../FilterMatch.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
-import { sequencePosition } from "../Position.js"
+import { ownPositions, sequencePosition, sequenceRange } from "../Position.js"
 import { eventIdFields } from "../StoreSchemas.js"
 
 import type { RequirementViolation } from "../CommandBuilder.js"
@@ -221,7 +221,7 @@ const snapshotStore = (sequence: number, onCapture: (filters: AnyFilters) => voi
 				return Effect.map(
 					Effect.all(
 						Object.fromEntries(
-							Object.entries(filters).map(([key, filter]) => [key, store.queryStream(filter, sequence, 0)])
+							Object.entries(filters).map(([key, filter]) => [key, ownPositions(store.queryStream(filter, sequenceRange({ upTo: sequence })))])
 						)
 					),
 					(streams) =>
