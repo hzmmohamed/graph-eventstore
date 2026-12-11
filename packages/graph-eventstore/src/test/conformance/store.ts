@@ -2,7 +2,11 @@ import { it } from "@effect/vitest"
 
 import type { Layer } from "effect"
 import type { SealedEventRegistry } from "../../EventRegistry.js"
-import type { EventStore, EventStoreReader } from "../../GraphEventStoreClient.js"
+import type {
+	EventStore,
+	EventStoreReader,
+	EventStoreWriter,
+} from "../../GraphEventStoreClient.js"
 import type { LocalOnlyOptions } from "../../LocalOnly.js"
 import type { BugId, Capabilities } from "./capabilities.js"
 
@@ -16,6 +20,15 @@ export type ConformanceLayerFactory = (
 	options?: LocalOnlyOptions
 ) => Layer.Layer<EventStore | EventStoreReader, unknown>
 
+/**
+ * The store's standalone reader and writer layers, merged: the two views an
+ * application builds when it wires reads and writes separately, over the same
+ * database (one SQL client), each its own store instance. A fresh store per call.
+ */
+export type ConformanceViewsFactory = (
+	registry: SealedEventRegistry
+) => Layer.Layer<EventStoreReader | EventStoreWriter, unknown>
+
 /** One store under the conformance suite. */
 export interface ConformanceStore {
 	readonly name: string
@@ -23,6 +36,8 @@ export interface ConformanceStore {
 	readonly capabilities: Capabilities
 	/** Divergences this store has today; cases written to the rule are `it.fails` here. */
 	readonly knownBugs: ReadonlyArray<BugId>
+	/** Separately built reader and writer views, when the store has them. */
+	readonly views?: ConformanceViewsFactory
 }
 
 /**
@@ -31,3 +46,7 @@ export interface ConformanceStore {
  */
 export const itEffectUnless = (store: ConformanceStore, bug: BugId) =>
 	store.knownBugs.includes(bug) ? it.effect.fails : it.effect
+
+/** {@link itEffectUnless} on the live clock, for cases that wait on a subscription. */
+export const itLiveUnless = (store: ConformanceStore, bug: BugId) =>
+	store.knownBugs.includes(bug) ? it.live.fails : it.live

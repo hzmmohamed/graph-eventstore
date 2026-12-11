@@ -5,7 +5,11 @@ import { Effect, Layer, Schema as S } from "effect"
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventRegistry } from "../EventRegistry.js"
 import { EventStore } from "../GraphEventStoreClient.js"
-import { SqliteStoreLayerWith } from "../GraphEventStoreClientSqlite.js"
+import {
+	SqliteReaderLayerWith,
+	SqliteStoreLayerWith,
+	SqliteWriterLayerWith,
+} from "../GraphEventStoreClientSqlite.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { runConformance, sqliteCapabilities } from "./conformance/index.js"
 
@@ -18,6 +22,12 @@ import type { LocalOnlyOptions } from "../LocalOnly.js"
  */
 const sqliteTestLayer = (registry: SealedEventRegistry, options?: LocalOnlyOptions) =>
 	SqliteStoreLayerWith(registry, options).pipe(
+		Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
+	)
+
+/** The standalone reader and writer layers over one in-memory database. */
+const sqliteViews = (registry: SealedEventRegistry) =>
+	Layer.merge(SqliteReaderLayerWith(registry), SqliteWriterLayerWith(registry)).pipe(
 		Layer.provide(SqliteClient.layer({ filename: ":memory:" }))
 	)
 
@@ -45,4 +55,10 @@ describe("SQLite store", () => {
 	)
 })
 
-runConformance("SQLite store", sqliteTestLayer, sqliteCapabilities, ["B1"])
+runConformance(
+	"SQLite store",
+	sqliteTestLayer,
+	sqliteCapabilities,
+	["B1", "B2", "B4", "B8", "B9", "B10", "B20", "B38", "B39"],
+	sqliteViews
+)
