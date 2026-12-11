@@ -463,6 +463,7 @@ flowchart LR
 - **Milestone** 0.1 · **size** L · **depends on** T22, T05, T09 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Review round 1:** Lineage leaves match on stored backlink paths when they name a role path; SQLite gains `backlink_paths` (B-10).
 - **Review round 2:** Lands as two PRs, one per SQL store (Postgres; SQLite with `backlink_paths` as a numbered migration).
+- **Postgres half done in PR40:** `src/PostgresFilterSql.ts` `compileFilter(expr, bounds)` renders `or`/`and` and each leaf (tag, payload predicate, window, `ids`, lineage as one (tag, ancestor) index probe, role paths as `backlink_paths @>` per union member on the way); `queryStream`, `queryEncodedStream`, `queryCount`, the conflict check and the batched `captureContext` (row membership computed per member in SQL) use it. Payload type maps are introspected once per tag. A context that read nothing conflicts with nothing (B4). `subscribe` matches the stored row (stored payload and `backlink_paths`). B2, B4, B38 and T23 come off Postgres's list; a differential test (`src/test/FilterDifferential.test.ts`) checks memory and Postgres against `filterMatcher`. The SQLite half (PR41) remains.
 
 #### T25. One predicate language with one semantics in three engines
 
