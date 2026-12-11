@@ -16,7 +16,7 @@ import { MemoryTestLayer, stressRegistry } from "./fixtures.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
 import type { FineGrainedContext } from "../FineGrainedContext.js"
 import type { EventIdBrand } from "../GraphNode.js"
-import type { LineageEventFilter } from "../LineageEventFilter.js"
+import type { FilterExpr, LineageEventFilter } from "../LineageEventFilter.js"
 
 type Reg = typeof stressRegistry
 type AnyFilter = LineageEventFilter<Reg>
@@ -41,7 +41,7 @@ const countingStore = (captured: Captured) =>
 			...store,
 			captureContext: <
 				R extends SealedEventRegistry,
-				F extends Record<string, LineageEventFilter<R>>,
+				F extends Record<string, FilterExpr<R>>,
 			>(
 				filters: F
 			) =>
@@ -69,8 +69,8 @@ const countingStore = (captured: Captured) =>
 const countingCapture = (captured: Captured) =>
 	Effect.map(
 		countingStore(captured),
-		(store) => (filters: Record<string, AnyFilter>) =>
-			store.captureContext<Reg, Record<string, AnyFilter>>(filters)
+		(store) => (filters: Record<string, FilterExpr<Reg>>) =>
+			store.captureContext<Reg, Record<string, FilterExpr<Reg>>>(filters)
 	)
 
 /** An organization with `posts` posts. */
@@ -106,6 +106,7 @@ describe("contextReadKey", () => {
 	const other = "org-2" as EventIdBrand<"Organization">
 	const key = (filter: Parameters<typeof contextReadKey>[0]) => contextReadKey(filter)
 	const base = {
+		_tag: "LineageEventFilter" as const,
 		eventTag: "Comment",
 		payloadPredicate: { and: [{ "==": [{ var: "text" }, "a"] }] } as unknown,
 		tracesTo: { Organization: [org, other] } as Record<string, ReadonlyArray<string>>,

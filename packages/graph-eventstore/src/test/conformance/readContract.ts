@@ -9,6 +9,7 @@ import { DateTime, Effect, Schema as S, Stream } from "effect"
 
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
+import { or } from "../../Filter.js"
 import { EventStore } from "../../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import { stored } from "../registryEvolutionFixtures.js"
@@ -66,10 +67,12 @@ const describeReadOrder = (subject: ConformanceStore) =>
 						}))
 				)
 				const events = yield* store
-					.queryStream([
-						makeLineageEventFilter(libraryRegistry, "BookLoaned"),
-						makeLineageEventFilter(libraryRegistry, "BookAdded"),
-					])
+					.queryStream(
+						or(
+							makeLineageEventFilter(libraryRegistry, "BookLoaned"),
+							makeLineageEventFilter(libraryRegistry, "BookAdded")
+						)
+					)
 					.pipe(Effect.flatMap(Stream.runCollect))
 				expect(Array.from(events).map((e) => e.tag)).toEqual(["BookAdded", "BookLoaned"])
 			}).pipe(Effect.provide(subject.layer(libraryRegistry)))
@@ -90,7 +93,7 @@ const describeStoredRows = (subject: ConformanceStore) =>
 					const old = stored("Thing", { name: "kept" }, {})
 					yield* store.insertReplicatedEvent(old)
 					const events = yield* store
-						.queryStream([makeLineageEventFilter(revisedRegistry, "Thing")])
+						.queryStream(makeLineageEventFilter(revisedRegistry, "Thing"))
 						.pipe(Effect.flatMap(Stream.runCollect))
 					const byId = yield* store.getById(old.id)
 					expect([...Array.from(events).map((e) => e.payload), byId.payload]).toEqual([
@@ -113,7 +116,7 @@ const describeStoredRows = (subject: ConformanceStore) =>
 					yield* store.insertReplicatedEvent(good)
 					const reports: Array<UndecodableEvent> = []
 					const events = yield* store
-						.queryStream([makeLineageEventFilter(revisedRegistry, "Thing")], undefined, undefined, {
+						.queryStream(makeLineageEventFilter(revisedRegistry, "Thing"), undefined, undefined, {
 							onUndecodable: (e) => Effect.sync(() => void reports.push(e)),
 						})
 						.pipe(Effect.flatMap(Stream.runCollect))

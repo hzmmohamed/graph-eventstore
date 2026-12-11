@@ -8,7 +8,7 @@ import type {
 	EventStoreWriter,
 } from "../../GraphEventStoreClient.js"
 import type { LocalOnlyOptions } from "../../LocalOnly.js"
-import type { BugId, Capabilities } from "./capabilities.js"
+import type { Capabilities, KnownGap } from "./capabilities.js"
 
 /**
  * A fresh store per call: every case provides its own, so no case sees another's
@@ -34,8 +34,11 @@ export interface ConformanceStore {
 	readonly name: string
 	readonly layer: ConformanceLayerFactory
 	readonly capabilities: Capabilities
-	/** Divergences this store has today; cases written to the rule are `it.fails` here. */
-	readonly knownBugs: ReadonlyArray<BugId>
+	/**
+	 * Divergences this store has today, and parts it waits on; cases written
+	 * to the rule are `it.fails` here.
+	 */
+	readonly knownBugs: ReadonlyArray<KnownGap>
 	/** Separately built reader and writer views, when the store has them. */
 	readonly views?: ConformanceViewsFactory
 }
@@ -44,9 +47,9 @@ export interface ConformanceStore {
  * `it.effect` for a case written to the contract, or `it.effect.fails` on a
  * store that lists `bug`. Name the bug in the case's title.
  */
-export const itEffectUnless = (store: ConformanceStore, bug: BugId) =>
+export const itEffectUnless = (store: ConformanceStore, bug: KnownGap) =>
 	store.knownBugs.includes(bug) ? it.effect.fails : it.effect
 
 /** {@link itEffectUnless} on the live clock, for cases that wait on a subscription. */
-export const itLiveUnless = (store: ConformanceStore, bug: BugId) =>
+export const itLiveUnless = (store: ConformanceStore, bug: KnownGap) =>
 	store.knownBugs.includes(bug) ? it.live.fails : it.live

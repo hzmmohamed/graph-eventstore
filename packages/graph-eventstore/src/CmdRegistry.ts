@@ -9,7 +9,7 @@ import type { PreconditionOutcome } from "./DomainPrecondition.js"
 import type { EmittableTag, SealedEventRegistry } from "./EventRegistry.js"
 import type { EventStoreReader } from "./GraphEventStoreClient.js"
 import type { BasicLiveEventNode, LiveEventNode } from "./GraphNode.js"
-import type { LineageEventFilter } from "./LineageEventFilter.js"
+import type { FilterExpr, TagsOfFilter } from "./LineageEventFilter.js"
 import type { Effect, Schema as S } from "effect"
 
 // --- Types & Metadata ---
@@ -38,7 +38,7 @@ export interface PreconditionMetadata {
 export interface PreconditionDescription<
 	I,
 	EReg extends SealedEventRegistry,
-	Filters extends Record<string, LineageEventFilter<EReg>>,
+	Filters extends Record<string, FilterExpr<EReg>>,
 > {
 	readonly _tag: "Global"
 	readonly metadata: PreconditionMetadata
@@ -73,7 +73,7 @@ export interface BoundPrecondition<
 	Payload,
 	I,
 	EReg extends SealedEventRegistry,
-	Filters extends Record<string, LineageEventFilter<EReg>>,
+	Filters extends Record<string, FilterExpr<EReg>>,
 > {
 	readonly description: PreconditionDescription<I, EReg, Filters>
 	readonly map: (payload: Payload) => I
@@ -84,7 +84,7 @@ export type AnyBoundPrecondition<EReg extends SealedEventRegistry> = BoundPrecon
 	unknown,
 	unknown,
 	EReg,
-	Record<string, LineageEventFilter<EReg>>
+	Record<string, FilterExpr<EReg>>
 >
 
 /**
@@ -93,11 +93,13 @@ export type AnyBoundPrecondition<EReg extends SealedEventRegistry> = BoundPrecon
  */
 export type MaterializedContext<
 	EReg extends SealedEventRegistry,
-	Filters extends Record<string, LineageEventFilter<EReg>>,
+	Filters extends Record<string, FilterExpr<EReg>>,
 > = {
-	readonly [K in keyof Filters]: Filters[K] extends LineageEventFilter<EReg, infer Tag>
-		? Stream.Stream<BasicLiveEventNode<EReg, Tag>, never, never>
-		: never
+	readonly [K in keyof Filters]: Stream.Stream<
+		BasicLiveEventNode<EReg, TagsOfFilter<Filters[K]>>,
+		never,
+		never
+	>
 }
 
 /**
@@ -120,7 +122,7 @@ export type CombinedContext<
 export type PreconditionsBinder<P> = <
 	I,
 	EReg extends SealedEventRegistry,
-	F extends Record<string, LineageEventFilter<EReg>>,
+	F extends Record<string, FilterExpr<EReg>>,
 >(
 	map: (payload: P) => I,
 	precondition: PreconditionDescription<I, EReg, F>
@@ -139,7 +141,7 @@ export class CommandRegistry<EReg extends SealedEventRegistry> {
 	constructor(readonly eventRegistry: EReg) {}
 	/**
 	 * This helper ensures F is inferred as a specific mapping of keys
-	 * to unique LineageEventFilter instances.
+	 * to filter expressions.
 	 */
 	definePrecondition(metadata: PreconditionMetadata) {
 		return new PreconditionBuilder<unknown, EReg, {}>(metadata, this.eventRegistry)
@@ -178,18 +180,20 @@ export class CommandRegistry<EReg extends SealedEventRegistry> {
 	 * Helper to transform the raw PersistedEvent stream into the keyed Streams
 	 * expected by the Domain Invariants and Command Handlers.
 	 */
-	materializeStreamContext = <Filters extends Record<string, LineageEventFilter<EReg>>>(
+	materializeStreamContext = <Filters extends Record<string, FilterExpr<EReg>>>(
 		eventStream: Stream.Stream<LiveEventNode<EReg>, never, never>,
 		filters: Filters
 	): MaterializedContext<EReg, Filters> => {
 		const result: Record<string, unknown> = {}
 
 		for (const [key, filter] of Object.entries(filters)) {
-			const typedFilter = filter as LineageEventFilter<EReg>
+			const typedFilter = filter as FilterExpr<EReg>
+			const tags: ReadonlyArray<string> =
+				typedFilter._tag === "LineageEventFilter" ? [typedFilter.eventTag] : typedFilter.eventTags
 
 			// Each field becomes a filtered view of the main stream
 			result[key] = eventStream.pipe(
-				Stream.filter((event) => event.tag === typedFilter.eventTag),
+				Stream.filter((event) => tags.includes(event.tag)),
 				Stream.map((event) => ({
 					id: event.id,
 					payload: event.payload,

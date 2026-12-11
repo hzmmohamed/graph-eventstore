@@ -19,12 +19,17 @@
 import { Array as Arr, DateTime, Effect, Option, Ref, Stream } from "effect"
 
 import { canonicalStringify } from "./EventHash.js"
-import { isPinned } from "./LineageEventFilter.js"
+import { lineageConditions, pinnedPart } from "./FilterLeaves.js"
 
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { FineGrainedContext } from "./FineGrainedContext.js"
 import type { PersistedStorageError } from "./GraphEventStoreClient.js"
-import type { AdvisoryRead, LineageEventFilter, OccurredAtWindow } from "./LineageEventFilter.js"
+import type {
+	AdvisoryRead,
+	FilterExpr,
+	LineageIds,
+	OccurredAtWindow,
+} from "./LineageEventFilter.js"
 
 /**
  * Rows one context may memoize, across all its reads. The largest context
@@ -37,15 +42,54 @@ import type { AdvisoryRead, LineageEventFilter, OccurredAtWindow } from "./Linea
  */
 export const CONTEXT_MEMO_ROW_BUDGET = 100_000
 
-/** The fields that decide what a filter reads. */
-interface ReadFilter {
+/** The fields that decide what a leaf reads. */
+interface ReadLeaf {
+	readonly _tag: "LineageEventFilter"
 	readonly eventTag: string
 	readonly payloadPredicate: unknown
-	readonly tracesTo: Readonly<Record<string, ReadonlyArray<string> | undefined>>
+	readonly tracesTo: Readonly<Record<string, LineageIds | undefined>>
 	readonly occurredAt?: OccurredAtWindow
 	readonly advisory?: AdvisoryRead
 	readonly ids?: ReadonlyArray<string>
 }
+
+/** The fields that decide what an expression reads. */
+type ReadFilter =
+	| ReadLeaf
+	| {
+			readonly _tag: "FilterOr" | "FilterAnd"
+			readonly filters: ReadonlyArray<ReadFilter>
+			readonly eventTags: ReadonlyArray<string>
+	  }
+
+/** The tags an expression reads, for logs. */
+const tagsLabel = (filter: ReadFilter): string =>
+	filter._tag === "LineageEventFilter" ? filter.eventTag : filter.eventTags.join(" | ")
+
+/** Is any part of the expression pinned (not advisory)? */
+const isPinnedRead = (filter: ReadFilter): boolean =>
+	Option.isSome(pinnedPart(filter as FilterExpr<SealedEventRegistry>))
+
+/** An expression's structure, every leaf's advisory flag included (combinators only). */
+const exprKey = (filter: ReadFilter): unknown =>
+	filter._tag === "LineageEventFilter"
+		? [leafKey(filter), filter.advisory === undefined]
+		: [filter._tag, filter.filters.map(exprKey)]
+
+const leafKey = (filter: ReadLeaf): unknown => [
+	filter.eventTag,
+	JSON.parse(JSON.stringify(filter.payloadPredicate ?? true)),
+	Arr.sort(
+		Arr.dedupe(
+			lineageConditions(filter.tracesTo).map((c) =>
+				c.via === undefined ? c.id : `${c.id} via ${c.via.join(".")}`
+			)
+		),
+		byCodeUnit
+	),
+	[windowEnd(filter.occurredAt?.from), windowEnd(filter.occurredAt?.to)],
+	filter.ids === undefined ? null : Arr.sort(Arr.dedupe(filter.ids), byCodeUnit),
+]
 
 const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
@@ -61,27 +105,21 @@ const windowEnd = (end: DateTime.Utc | undefined) =>
  *   trip, so a value's `toJSON` decides), serialized with sorted object keys.
  *   Array order is kept: `{"and": [a, b]}` and `{"and": [b, a]}` are
  *   different keys, which only costs a second read.
- * - `tracesTo`: the ancestor ids, sorted and deduplicated. Every store
- *   flattens the record to one conjunction (`Object.values(tracesTo).flat()`),
- *   so neither the grouping tag nor the order matters.
+ * - `tracesTo`: the lineage conditions (an ancestor id, and its role path
+ *   when the leaf names one), sorted and deduplicated. A leaf's conditions
+ *   are one conjunction, so neither the grouping tag nor the order matters.
  * - `occurredAt`: each end as epoch milliseconds, `null` when open.
  * - `ids`: sorted and deduplicated, `null` when absent (any id; `[]` reads
  *   nothing, so it is a different read).
  *
- * `advisory` is not part of it: an advisory and a pinned filter read the same
- * events and differ only in the conflict check ({@link dedupeContextFilters}).
+ * `advisory` is not part of a leaf's key: an advisory and a pinned leaf read
+ * the same events and differ only in the conflict check
+ * ({@link dedupeContextFilters}). An `or` / `and` is keyed by its structure
+ * (parts in order), each leaf's advisory flag included, so two expressions
+ * share a read only when they pin the same parts.
  */
 export const contextReadKey = (filter: ReadFilter): string =>
-	canonicalStringify([
-		filter.eventTag,
-		JSON.parse(JSON.stringify(filter.payloadPredicate ?? true)),
-		Arr.sort(
-			Arr.dedupe(Object.values(filter.tracesTo).flatMap((ids): ReadonlyArray<string> => ids ?? [])),
-			byCodeUnit
-		),
-		[windowEnd(filter.occurredAt?.from), windowEnd(filter.occurredAt?.to)],
-		filter.ids === undefined ? null : Arr.sort(Arr.dedupe(filter.ids), byCodeUnit),
-	])
+	canonicalStringify(filter._tag === "LineageEventFilter" ? leafKey(filter) : exprKey(filter))
 
 /** A context's filters, each read once. */
 export interface DedupedFilters<F> {
@@ -108,7 +146,7 @@ export const dedupeContextFilters = <F extends ReadFilter>(
 			groups.map((group) => [
 				group[0][0],
 				Option.getOrElse(
-					Arr.findFirst(group, ([, filter]) => isPinned(filter)),
+					Arr.findFirst(group, ([, filter]) => isPinnedRead(filter)),
 					() => group[0]
 				)[1],
 			])
@@ -185,7 +223,7 @@ export const memoizeContextStream = <A>(
 /** A captured context whose streams are keyed as declared, each read deduplicated and memoized. */
 export interface ContextReads<Reg extends SealedEventRegistry> {
 	/** The store's context over the distinct reads: what `append` checks conflicts against. */
-	readonly context: FineGrainedContext<Reg, Record<string, LineageEventFilter<Reg>>>
+	readonly context: FineGrainedContext<Reg, Record<string, FilterExpr<Reg>>>
 	/** One stream per declared key; keys that read the same events share one memo. */
 	readonly streams: Readonly<Record<string, Stream.Stream<unknown>>>
 	/** How many distinct reads the declared filters came to. */
@@ -198,12 +236,12 @@ export interface ContextReads<Reg extends SealedEventRegistry> {
  */
 export const readContext = <Reg extends SealedEventRegistry>(
 	capture: (
-		filters: Record<string, LineageEventFilter<Reg>>
+		filters: Record<string, FilterExpr<Reg>>
 	) => Effect.Effect<
-		FineGrainedContext<Reg, Record<string, LineageEventFilter<Reg>>>,
+		FineGrainedContext<Reg, Record<string, FilterExpr<Reg>>>,
 		PersistedStorageError
 	>,
-	filters: Readonly<Record<string, LineageEventFilter<Reg>>>,
+	filters: Readonly<Record<string, FilterExpr<Reg>>>,
 	budget: number = CONTEXT_MEMO_ROW_BUDGET
 ): Effect.Effect<ContextReads<Reg>, PersistedStorageError> =>
 	Effect.gen(function* () {
@@ -214,7 +252,11 @@ export const readContext = <Reg extends SealedEventRegistry>(
 		const memoized = Object.fromEntries(
 			yield* Effect.forEach(Object.entries(captured), ([key, stream]) =>
 				Effect.map(
-					memoizeContextStream(stream, remaining, distinct[key]?.eventTag ?? key),
+					memoizeContextStream(
+						stream,
+						remaining,
+						distinct[key] === undefined ? key : tagsLabel(distinct[key])
+					),
 					(memo) => [key, memo] as const
 				)
 			)

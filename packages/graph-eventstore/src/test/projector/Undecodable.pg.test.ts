@@ -38,6 +38,7 @@ import {
 } from "effect"
 import * as Arr from "effect/Array"
 
+import { or } from "../../Filter.js"
 import { describePg } from "../postgresFixtures.js"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
@@ -230,7 +231,7 @@ describePg("unreadable stored rows", () => {
 
 					// Not asked: the read fails, naming the row.
 					const failed = yield* Effect.exit(
-						Effect.flatMap(store.queryStream(filters), Stream.runCollect)
+						Effect.flatMap(store.queryStream(or(...filters)), Stream.runCollect)
 					)
 					const defect = Exit.isFailure(failed) ? Cause.squash(failed.cause) : undefined
 					expect(Predicate.isTagged(defect, "StoredPayloadUndecodable")).toBe(true)
@@ -239,7 +240,9 @@ describePg("unreadable stored rows", () => {
 					// Asked: reported per event, left out, the read goes on.
 					const query = yield* collector
 					const read = yield* Effect.flatMap(
-						store.queryStream(filters, undefined, undefined, { onUndecodable: query.report }),
+						store.queryStream(or(...filters), undefined, undefined, {
+							onUndecodable: query.report,
+						}),
 						Stream.runCollect
 					)
 					expect(Arr.map(Array.from(read), (e) => e.id)).toEqual([w.ids.org, w.ids.ok1, w.ids.ok2])
@@ -249,7 +252,10 @@ describePg("unreadable stored rows", () => {
 					const subscribed = yield* collector
 					const delivered = yield* Effect.scoped(
 						Effect.flatMap(
-							store.subscribe(filters, { until: w.ids.ok2, onUndecodable: subscribed.report }),
+							store.subscribe(or(...filters), {
+								until: w.ids.ok2,
+								onUndecodable: subscribed.report,
+							}),
 							Stream.runCollect
 						)
 					)

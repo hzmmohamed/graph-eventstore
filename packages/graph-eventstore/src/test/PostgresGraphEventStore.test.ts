@@ -96,7 +96,7 @@ describePg("PostgresGraphEventStore Integration Tests", () => {
 				const filter = makeLineageEventFilter(stressRegistry, "Project", {
 					tracesTo: { Organization: [orgId] },
 				})
-				const stream = yield* store.queryStream([filter])
+				const stream = yield* store.queryStream(filter)
 				const results = yield* stream.pipe(Stream.runCollect)
 				expect(results.length).toBe(1)
 			})
@@ -203,7 +203,7 @@ describePg("PostgresGraphEventStore Performance", () => {
 				const filter = makeLineageEventFilter(stressRegistry, "Validation", {
 					tracesTo: {},
 				})
-				const stream = yield* store.queryStream([filter])
+				const stream = yield* store.queryStream(filter)
 				const allValidations = yield* stream.pipe(Stream.runCollect)
 				expect(allValidations.length).toBe(TOTAL_CHAINS)
 			}))
@@ -312,7 +312,8 @@ describePg("PostgresGraphEventStore concurrency", () => {
 })
 
 /** Postgres's divergences from the contract today (`docs/architecture/module-analysis.md` §2). */
-const POSTGRES_BUGS = ["B1", "B2", "B4", "B38"] as const
+// T23: role paths wait on the Postgres filter compiler (PR40).
+const POSTGRES_BUGS = ["B1", "B2", "B4", "B38", "T23"] as const
 
 // Every case on one table: each case's layer empties it when it builds.
 describePg("Postgres store contracts", () => {
@@ -573,9 +574,9 @@ describePg("live: false", () => {
 				expect(yield* Stream.runCollect(latest)).toEqual([head])
 
 				const subscribed = yield* Effect.exit(
-					store.subscribe([
-						makeLineageEventFilter(stressRegistry, "Organization", { tracesTo: {} }),
-					])
+					store.subscribe(
+						makeLineageEventFilter(stressRegistry, "Organization", { tracesTo: {} })
+					)
 				)
 				expect(Exit.hasDies(subscribed)).toBe(true)
 			}).pipe(Effect.scoped)

@@ -16,6 +16,7 @@ import {
 	toWireEventId,
 	toWireEventIds,
 } from "./EventHash.js"
+import { or } from "./Filter.js"
 import { EventStore, InvalidBacklinkTag, PersistedStorageError } from "./GraphEventStoreClient.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { EventIdBrand, LiveEventNodeSingle } from "./GraphNode.js"
@@ -745,7 +746,7 @@ export const make = Effect.gen(function* () {
 
 			// 3. Count matching events
 			const totalCount = yield* eventStore
-				.queryCount(filters as unknown as AnyLineageFilters, undefined, fromSeq || undefined)
+				.queryCount(or(...(filters as unknown as AnyLineageFilters)), undefined, fromSeq || undefined)
 				.pipe(
 					Effect.catch(
 						(e) =>
@@ -758,7 +759,7 @@ export const make = Effect.gen(function* () {
 
 			// 4. Stream matching events up to limit
 			const stream = yield* eventStore
-				.queryStream(filters as unknown as AnyLineageFilters, undefined, fromSeq || undefined)
+				.queryStream(or(...(filters as unknown as AnyLineageFilters)), undefined, fromSeq || undefined)
 				.pipe(
 					Effect.catch(
 						(e) =>

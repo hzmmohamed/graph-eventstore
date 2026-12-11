@@ -20,6 +20,7 @@ import {
 
 import { WideEvent, withWideEvent } from "effect-wide-event"
 
+import { or } from "./Filter.js"
 import { EventStoreReader, UndecodableEvent } from "./GraphEventStoreClient.js"
 import { sequenceCursor } from "./Cursor.js"
 import { makeLineageEventFilter } from "./LineageEventFilter.js"
@@ -333,7 +334,7 @@ const advanceToFrontierEverySecond = <E, R>(options: {
 		const frontier = yield* store.safeFrontier ?? store.getLatestSequenceNumber
 		const checkpoint = yield* options.checkpoint
 		if (frontier <= checkpoint) return
-		const own = yield* store.queryCount(options.filters, frontier, checkpoint + 1)
+		const own = yield* store.queryCount(or(...options.filters), frontier, checkpoint + 1)
 		const skipped =
 			options.ownSkipped === undefined ? 0 : yield* options.ownSkipped(checkpoint, frontier)
 		if (own - skipped > 0) return
@@ -855,7 +856,7 @@ export class RelationalProjectorBuilder<
 				const subscription = Option.isSome(feed)
 					? Option.none()
 					: Option.some(
-							(yield* store.subscribe(filters, {
+							(yield* store.subscribe(or(...filters), {
 								from: sequenceCursor(initialCheckpoint),
 								onUndecodable: (undecodable) => TxQueue.offer(queue, undecodable),
 							})).pipe(Stream.map((delivered) => delivered.event))
@@ -953,9 +954,11 @@ export class RelationalProjectorBuilder<
 						)
 
 						const ignoredEventsStream = (yield* store.subscribe(
-							Object.keys(eventRegistry.events)
-								.filter((tag) => !config.eventTags.includes(tag))
-								.map((tag) => makeLineageEventFilter(eventRegistry, tag, { tracesTo: {} })),
+							or(
+								...Object.keys(eventRegistry.events)
+									.filter((tag) => !config.eventTags.includes(tag))
+									.map((tag) => makeLineageEventFilter(eventRegistry, tag, { tracesTo: {} }))
+							),
 							// Rows of other tags that do not decode are not ours: pass them
 							// (the frontier step below carries the checkpoint over them)
 							{ from: sequenceCursor(currentCheckpoint), onUndecodable: () => Effect.void }
@@ -1986,14 +1989,14 @@ export class FreeRelationalProjectorBuilder<
 				const subscription = Option.isSome(feed)
 					? Option.none()
 					: Option.some(
-							(yield* store.subscribe(filters, {
+							(yield* store.subscribe(or(...filters), {
 								from: sequenceCursor(Math.max(0, initialCheckpoint - 1)),
 								onUndecodable: recordUnreadable,
 							})).pipe(Stream.map((delivered) => delivered.event))
 						)
 				const subscriptionBacklogSize = Option.isSome(feed)
 					? 0
-					: yield* store.queryCount(filters, undefined, initialCheckpoint)
+					: yield* store.queryCount(or(...filters), undefined, initialCheckpoint)
 
 				// Create SubscriptionRef to track queue size (shared between producer and commitCheckpoint)
 				const queueSizeRef = yield* SubscriptionRef.make(0)
@@ -2093,9 +2096,11 @@ export class FreeRelationalProjectorBuilder<
 						// rows of them that do not decode are not ours: pass them (the
 						// frontier step below carries the checkpoint over them)
 						const ignoredEventsStream = (yield* store.subscribe(
-							Object.keys(eventRegistry.events)
-								.filter((tag) => !config.eventTags.includes(tag))
-								.map((tag) => makeLineageEventFilter(eventRegistry, tag, { tracesTo: {} })),
+							or(
+								...Object.keys(eventRegistry.events)
+									.filter((tag) => !config.eventTags.includes(tag))
+									.map((tag) => makeLineageEventFilter(eventRegistry, tag, { tracesTo: {} }))
+							),
 							{ from: sequenceCursor(currentCheckpoint), onUndecodable: () => Effect.void }
 						)).pipe(Stream.map((delivered) => delivered.event))
 

@@ -59,6 +59,7 @@ export {
 } from "./EventHash.js"
 export * from "./LineageEventFilter.js"
 export * from "./FilterMatch.js"
+export * as Filter from "./Filter.js"
 export * from "./DisplayAlias.js"
 export { CursorToken, type Delivered, type SubscribeFrom, type SubscribeOptions } from "./Cursor.js"
 

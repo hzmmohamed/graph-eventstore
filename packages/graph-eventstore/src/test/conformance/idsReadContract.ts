@@ -4,6 +4,7 @@ import { DateTime, Effect, Schema as S, Stream } from "effect"
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { hashEvent } from "../../EventHash.js"
 import { EventRegistry } from "../../EventRegistry.js"
+import { or } from "../../Filter.js"
 import { EventStore } from "../../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 
@@ -61,7 +62,7 @@ const seed = Effect.gen(function* () {
 const names = (filters: ReadonlyArray<LineageEventFilter<Reg>>) =>
 	Effect.gen(function* () {
 		const store = yield* EventStore
-		const read = yield* store.queryStream(filters).pipe(Effect.flatMap(Stream.runCollect))
+		const read = yield* store.queryStream(or(...filters)).pipe(Effect.flatMap(Stream.runCollect))
 		return Array.from(read)
 			.map((e) => (e.payload as { name: string }).name)
 			.sort()
@@ -76,7 +77,7 @@ export const describeIdsReadContract = (subject: ConformanceStore) =>
 				const [a, b, c] = [items[0]!, items[1]!, items[2]!]
 				const byIds = makeLineageEventFilter(idsRegistry, "Item", { ids: [a, c] })
 				expect(yield* names([byIds])).toEqual(["a", "c"])
-				expect(yield* store.queryCount([byIds])).toBe(2)
+				expect(yield* store.queryCount(byIds)).toBe(2)
 				expect(
 					yield* names([
 						makeLineageEventFilter(idsRegistry, "Item", {
@@ -88,7 +89,7 @@ export const describeIdsReadContract = (subject: ConformanceStore) =>
 				).toEqual(["b"])
 				const none = makeLineageEventFilter(idsRegistry, "Item", { ids: [] })
 				expect(yield* names([none])).toEqual([])
-				expect(yield* store.queryCount([none])).toBe(0)
+				expect(yield* store.queryCount(none)).toBe(0)
 				// Per filter: the notes' filter names no ids.
 				expect(
 					yield* names([

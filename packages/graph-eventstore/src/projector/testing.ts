@@ -6,6 +6,7 @@ import type * as SqlError from "effect/sql/SqlError"
 import type { Context, Scope } from "effect"
 
 import type { SealedEventRegistry } from "../EventRegistry.js"
+import { or } from "../Filter.js"
 import { EventStoreReader } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
@@ -277,8 +278,10 @@ export const withOldProjector = <A, E, R>(
 			Effect.flatMap(EventStoreReader, (reader) =>
 				reader
 					.queryStream(
-						Arr.map(projector.eventTags, (tag) =>
-							makeLineageEventFilter(reader.registry, tag, { tracesTo: {} })
+						or(
+							...Arr.map(projector.eventTags, (tag) =>
+								makeLineageEventFilter(reader.registry, tag, { tracesTo: {} })
+							)
 						)
 					)
 					.pipe(

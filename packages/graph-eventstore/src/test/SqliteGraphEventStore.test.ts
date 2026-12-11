@@ -52,7 +52,7 @@ describe("SQLite store", () => {
 					backlinks: {},
 				})
 			)
-			expect(yield* store.queryCount([makeLineageEventFilter(registry, "Thing")])).toBe(1)
+			expect(yield* store.queryCount(makeLineageEventFilter(registry, "Thing"))).toBe(1)
 		}).pipe(Effect.provide(sqliteTestLayer(registry)))
 	)
 
@@ -105,7 +105,7 @@ describe("SQLite store", () => {
 			expect(result.lastSequenceNumber).toBe(25)
 			const numbers = Array.from(
 				yield* store
-					.queryEncodedStream([makeLineageEventFilter(registry, "Thing")])
+					.queryEncodedStream(makeLineageEventFilter(registry, "Thing"))
 					.pipe(Effect.flatMap(Stream.runCollect))
 			).map((e) => e.sequenceNumber)
 			expect(numbers).toEqual(Array.from({ length: 25 }, (_, i) => i + 1))
@@ -168,6 +168,7 @@ runConformance(
 	"SQLite store",
 	sqliteTestLayer,
 	sqliteCapabilities,
-	["B1", "B2", "B4", "B9", "B10", "B20", "B38", "B39"],
+	// T23: role paths wait on the SQLite filter compiler (PR41).
+	["B1", "B2", "B4", "B9", "B10", "B20", "B38", "B39", "T23"],
 	sqliteViews
 )

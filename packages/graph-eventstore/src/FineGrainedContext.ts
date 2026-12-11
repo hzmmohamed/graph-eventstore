@@ -1,6 +1,6 @@
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { LiveEventNode } from "./GraphNode.js"
-import type { LineageEventFilter } from "./LineageEventFilter.js"
+import type { FilterExpr, TagsOfFilter } from "./LineageEventFilter.js"
 import type { Stream } from "effect"
 
 /**
@@ -10,16 +10,14 @@ import type { Stream } from "effect"
 /* eslint-disable @typescript-eslint/no-explicit-any -- type erasure required for generic filter boundary and conditional type matching */
 export interface FineGrainedContext<
 	Reg extends SealedEventRegistry,
-	F extends Record<string, LineageEventFilter<Reg, any, any, any>> = Record<string, any>,
+	F extends Record<string, FilterExpr<Reg, any>> = Record<string, any>,
 > {
 	/**
 	 * Keyed streams matching the specific filters provided.
 	 * This provides the same developer experience as MaterializedContext.
 	 */
 	readonly streams: {
-		readonly [K in keyof F]: F[K] extends LineageEventFilter<Reg, infer Tag, infer _Payload, any>
-			? Stream.Stream<LiveEventNode<Reg, Tag>, never, never>
-			: never
+		readonly [K in keyof F]: Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F[K]>>, never, never>
 	}
 	/* eslint-enable @typescript-eslint/no-explicit-any */
 

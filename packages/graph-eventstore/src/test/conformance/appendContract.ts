@@ -82,9 +82,9 @@ export const describeAppendContract = (subject: ConformanceStore) =>
 							})
 						)
 						.pipe(Effect.result)
-					const loans = yield* store.queryCount([
-						makeLineageEventFilter(libraryRegistry, "BookLoaned"),
-					])
+					const loans = yield* store.queryCount(
+						makeLineageEventFilter(libraryRegistry, "BookLoaned")
+					)
 					expect({
 						error: Result.isFailure(result) ? result.failure._tag : "Success",
 						loans,
@@ -190,7 +190,7 @@ export const describeAppendContract = (subject: ConformanceStore) =>
 				const second = (yield* store.append(libraryAtT0)).namedIds
 				expect(second).toEqual(first)
 				const count = (tag: "BookAdded" | "MemberRegistered" | "BookLoaned") =>
-					store.queryCount([makeLineageEventFilter(libraryRegistry, tag)])
+					store.queryCount(makeLineageEventFilter(libraryRegistry, tag))
 				expect([
 					yield* count("MemberRegistered"),
 					yield* count("BookAdded"),

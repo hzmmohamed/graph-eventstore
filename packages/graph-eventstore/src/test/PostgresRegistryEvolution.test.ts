@@ -86,13 +86,17 @@ describePg("Postgres: addBacklink migrations", () => {
 
 				// Lineage through the migrated key: already in flat_ids.
 				expect(
-					yield* store.queryCount([
+					yield* store.queryCount(
 						makeLineageEventFilter(registry, "TripObserved", {
 							tracesTo: {
-								NetworkCreated: [network.id as unknown as EventIdBrand<"NetworkCreated">],
+								// Reachable directly and through the route (DR-06): any role.
+								NetworkCreated: {
+									ids: [network.id as unknown as EventIdBrand<"NetworkCreated">],
+									anyRole: true,
+								},
 							},
-						}),
-					])
+						})
+					)
 				).toBe(1)
 			}).pipe(Effect.provide(storeLayer(registry)))
 		})

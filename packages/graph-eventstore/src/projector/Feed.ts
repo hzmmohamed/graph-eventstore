@@ -41,6 +41,7 @@ import * as Arr from "effect/Array"
 
 import type { Scope } from "effect"
 
+import { or } from "../Filter.js"
 import { EventStoreReader, PersistedStorageError } from "../GraphEventStoreClient.js"
 import type {
 	RangeItem,
@@ -426,7 +427,7 @@ const readRangeVia =
 			)
 			const undecodable = yield* Ref.make<ReadonlyArray<UndecodableEvent>>([])
 			const events = yield* store
-				.queryStream(filters, options.upTo, options.after + 1, {
+				.queryStream(or(...filters), options.upTo, options.after + 1, {
 					onUndecodable: (u) => Ref.update(undecodable, Arr.append(u)),
 				})
 				.pipe(Effect.flatMap(Stream.runCollect))

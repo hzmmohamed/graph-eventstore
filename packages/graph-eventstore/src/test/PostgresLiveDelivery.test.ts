@@ -81,7 +81,7 @@ const insertLoginSilently = (device: string) =>
 /** Subscribe from now; delivered devices land in a queue. */
 const watchLogins = Effect.gen(function* () {
 	const store = yield* EventStore
-	const stream = yield* store.subscribe([logins], { from: "now" })
+	const stream = yield* store.subscribe(logins, { from: "now" })
 	const seen = yield* Queue.unbounded<string>()
 	yield* Stream.runForEach(stream, (d) =>
 		Queue.offer(seen, (d.event.payload as { device: string }).device)

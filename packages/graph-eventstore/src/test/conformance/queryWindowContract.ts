@@ -36,12 +36,12 @@ export const describeQueryWindowContract = (subject: ConformanceStore) =>
 				const filter = makeLineageEventFilter(windowRegistry, "Tick", {
 					occurredAt: { from: at(T0 + 1_000), to: at(T0 + 3_000) },
 				})
-				const got = yield* store.queryStream([filter]).pipe(
+				const got = yield* store.queryStream(filter).pipe(
 					Effect.flatMap(Stream.runCollect),
 					Effect.map((xs) => Array.from(xs))
 				)
 				expect(got.map((e) => (e.payload as { n: number }).n)).toEqual([1, 2])
-				expect(yield* store.queryCount([filter])).toBe(2)
+				expect(yield* store.queryCount(filter)).toBe(2)
 			}).pipe(Effect.provide(subject.layer(windowRegistry)))
 		)
 	})

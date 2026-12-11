@@ -1,21 +1,22 @@
 /**
- * Several filters in one read (B2). Contract rule 3 removes the list as a
- * carrier of meaning; its intent is the union, each filter evaluated on its
- * own: neither payload predicates (B2) nor `tracesTo` lineage (B38) are
- * pooled across filters. These cases use today's list API; PR33 (T22) rewrites them as
- * `Filter.or(...)`.
+ * Filter expressions in one read (contract rule 3, T22): leaves combine only
+ * through `Filter.or` and `Filter.and`, each leaf evaluated on its own, so
+ * neither payload predicates (B2) nor `tracesTo` lineage (B38) pool across
+ * leaves. Role paths (DR-06): a leaf that names a path (`via`) matches only
+ * events that reach the ancestor through it; `anyRole` through any.
  */
-import { describe, expect } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema as S, Stream } from "effect"
 
 import { DraftEventChain } from "../../DraftEventChain.js"
 import { EventRegistry } from "../../EventRegistry.js"
+import { and, or } from "../../Filter.js"
 import { EventStore } from "../../GraphEventStoreClient.js"
 import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 import { itEffectUnless } from "./store.js"
 
 import type { EventIdBrand } from "../../GraphNode.js"
-import type { LineageEventFilter } from "../../LineageEventFilter.js"
+import type { FilterExpr } from "../../LineageEventFilter.js"
 import type { ConformanceStore } from "./store.js"
 
 const Named = S.Struct({ name: S.String })
@@ -24,22 +25,40 @@ const multiRegistry = new EventRegistry()
 	.add("Network", { domain: "Test", payload: Named, backlinks: {} })
 	.add("Item", { domain: "Test", payload: Named, backlinks: { network: "Network" } })
 	.add("Note", { domain: "Test", payload: Named, backlinks: {} })
+	.add("Account", { domain: "Test", payload: Named, backlinks: {} })
+	// An account reaches a shift two ways: as its courier and as its actor.
+	.add("Shift", {
+		domain: "Test",
+		payload: Named,
+		backlinks: { courier: "Account", actor: "Account" },
+	})
 
 type Reg = typeof multiRegistry
 
-/** Two networks with an item each, and two notes. */
+/** Two networks with an item each, two notes, and two shifts dispatched by one account. */
 const seed = Effect.gen(function* () {
 	const store = yield* EventStore
 	const network = (name: string) =>
 		Effect.map(
 			store.append(
-				DraftEventChain.create(multiRegistry).add("network", {
+				DraftEventChain.create(multiRegistry).add("root", {
 					tag: "Network",
 					payload: { name },
 					backlinks: {},
 				})
 			),
-			(r) => r.namedIds.network
+			(r) => r.namedIds.root
+		)
+	const account = (name: string) =>
+		Effect.map(
+			store.append(
+				DraftEventChain.create(multiRegistry).add("root", {
+					tag: "Account",
+					payload: { name },
+					backlinks: {},
+				})
+			),
+			(r) => r.namedIds.root
 		)
 	const item = (network: EventIdBrand<"Network">, name: string) =>
 		store.append(
@@ -53,59 +72,123 @@ const seed = Effect.gen(function* () {
 		store.append(
 			DraftEventChain.create(multiRegistry).add({ tag: "Note", payload: { name }, backlinks: {} })
 		)
+	const shift = (courier: EventIdBrand<"Account">, actor: EventIdBrand<"Account">, name: string) =>
+		store.append(
+			DraftEventChain.create(multiRegistry).add({
+				tag: "Shift",
+				payload: { name },
+				backlinks: { courier, actor },
+			})
+		)
 	const n1 = yield* network("n1")
 	const n2 = yield* network("n2")
 	yield* item(n1, "a")
 	yield* item(n2, "b")
 	yield* note("x")
 	yield* note("y")
-	return { n1, n2 }
+	const dispatcher = yield* account("dispatcher")
+	const courier = yield* account("courier")
+	// The dispatcher starts their own shift and the courier's.
+	yield* shift(dispatcher, dispatcher, "own")
+	yield* shift(courier, dispatcher, "dispatched")
+	return { n1, n2, dispatcher, courier }
 })
 
-const read = (filters: ReadonlyArray<LineageEventFilter<Reg>>) =>
+const read = (filter: FilterExpr<Reg>) =>
 	Effect.gen(function* () {
 		const store = yield* EventStore
-		const events = yield* store.queryStream(filters).pipe(Effect.flatMap(Stream.runCollect))
+		const events = yield* store.queryStream(filter).pipe(Effect.flatMap(Stream.runCollect))
 		return {
 			names: Array.from(events)
 				.map((e) => (e.payload as { name: string }).name)
 				.sort(),
-			count: yield* store.queryCount(filters),
+			count: yield* store.queryCount(filter),
 		}
 	})
 
 export const describeMultiFilterContract = (subject: ConformanceStore) =>
-	describe(`${subject.name}: several filters in one read`, () => {
+	describe(`${subject.name}: filter expressions`, () => {
 		itEffectUnless(subject, "B2")(
-			"filters with different payload predicates each select their own events (B2)",
+			"an or of leaves with different payload predicates selects each leaf's events (B2)",
 			() =>
 				Effect.gen(function* () {
 					yield* seed
 					expect(
-						yield* read([
-							makeLineageEventFilter(multiRegistry, "Item", {
-								payload: { "==": [{ var: "name" }, "a"] },
-							}),
-							makeLineageEventFilter(multiRegistry, "Note", {
-								payload: { "==": [{ var: "name" }, "x"] },
-							}),
-						])
+						yield* read(
+							or(
+								makeLineageEventFilter(multiRegistry, "Item", {
+									payload: { "==": [{ var: "name" }, "a"] },
+								}),
+								makeLineageEventFilter(multiRegistry, "Note", {
+									payload: { "==": [{ var: "name" }, "x"] },
+								})
+							)
+						)
 					).toEqual({ names: ["a", "x"], count: 2 })
 				}).pipe(Effect.provide(subject.layer(multiRegistry)))
 		)
 
-		// The lineage half of B2, split out as B38: every store pools it.
+		// The lineage half of B2, split out as B38.
 		itEffectUnless(subject, "B38")(
-			"filters with different tracesTo each select their own lineage (B38)",
+			"an or of leaves with different tracesTo selects each leaf's lineage (B38)",
 			() =>
 				Effect.gen(function* () {
 					const { n1, n2 } = yield* seed
 					expect(
-						yield* read([
-							makeLineageEventFilter(multiRegistry, "Item", { tracesTo: { Network: [n1] } }),
-							makeLineageEventFilter(multiRegistry, "Item", { tracesTo: { Network: [n2] } }),
-						])
+						yield* read(
+							or(
+								makeLineageEventFilter(multiRegistry, "Item", { tracesTo: { Network: [n1] } }),
+								makeLineageEventFilter(multiRegistry, "Item", { tracesTo: { Network: [n2] } })
+							)
+						)
 					).toEqual({ names: ["a", "b"], count: 2 })
+				}).pipe(Effect.provide(subject.layer(multiRegistry)))
+		)
+
+		it.effect("an and of two leaves selects what both select", () =>
+			Effect.gen(function* () {
+				const { n1 } = yield* seed
+				const items = (name: string) =>
+					and(
+						makeLineageEventFilter(multiRegistry, "Item", { tracesTo: { Network: [n1] } }),
+						makeLineageEventFilter(multiRegistry, "Item", {
+							payload: { "==": [{ var: "name" }, name] },
+						})
+					)
+				expect(yield* read(items("a"))).toEqual({ names: ["a"], count: 1 })
+				expect(yield* read(items("b"))).toEqual({ names: [], count: 0 })
+			}).pipe(Effect.provide(subject.layer(multiRegistry)))
+		)
+
+		itEffectUnless(subject, "T23")(
+			"a leaf with a role path matches only events that reach the ancestor through it (DR-06)",
+			() =>
+				Effect.gen(function* () {
+					const { dispatcher } = yield* seed
+					expect(
+						yield* read(
+							makeLineageEventFilter(multiRegistry, "Shift", {
+								tracesTo: { Account: { ids: [dispatcher], via: "courier" } },
+							})
+						)
+					).toEqual({ names: ["own"], count: 1 })
+				}).pipe(Effect.provide(subject.layer(multiRegistry)))
+		)
+
+		it.effect(
+			"anyRole matches an ancestor reached through any backlink path (DR-06)",
+			() =>
+				Effect.gen(function* () {
+					const { dispatcher, courier } = yield* seed
+					const shiftsOf = (account: EventIdBrand<"Account">) =>
+						makeLineageEventFilter(multiRegistry, "Shift", {
+							tracesTo: { Account: { ids: [account], anyRole: true } },
+						})
+					expect(yield* read(shiftsOf(dispatcher))).toEqual({
+						names: ["dispatched", "own"],
+						count: 2,
+					})
+					expect(yield* read(shiftsOf(courier))).toEqual({ names: ["dispatched"], count: 1 })
 				}).pipe(Effect.provide(subject.layer(multiRegistry)))
 		)
 	})

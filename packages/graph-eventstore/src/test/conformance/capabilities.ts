@@ -43,3 +43,14 @@ export const postgresCapabilities: Capabilities = memoryCapabilities
  * the case red until the id comes off the store's list.
  */
 export type BugId = `B${number}`
+
+/**
+ * A todo (or the part of one) a store waits on before it can answer a case
+ * written to the rule, under the parts rule ("For every todo" in the plan):
+ * the case is `it.fails` on that store until the part lands. `T23` is the SQL
+ * filter compiler (PR40 Postgres, PR41 SQLite).
+ */
+export type TodoId = `T${number}`
+
+/** What marks a case `it.fails` on a store: a known bug, or a part not yet landed. */
+export type KnownGap = BugId | TodoId

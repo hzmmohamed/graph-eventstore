@@ -8,7 +8,12 @@ import type { SealedEventRegistry, WritePayloadEncoded } from "./EventRegistry.j
 import type { FineGrainedContext } from "./FineGrainedContext.js"
 import type { StoreLayout } from "./Migrations.js"
 import type { EventIdBrand, LiveEventNode, LiveEventNodeSingle } from "./GraphNode.js"
-import type { LineageEventFilter, TagsFromFilters } from "./LineageEventFilter.js"
+import type {
+	FilterExpr,
+	LineageEventFilter,
+	RegistryOfFilter,
+	TagsOfFilter,
+} from "./LineageEventFilter.js"
 import type {
 	Fetcher,
 	FetchEventResponse,
@@ -568,13 +573,13 @@ export class EventStore extends Context.Service<
 		readonly subscribe: <
 			Reg extends SealedEventRegistry,
 			Tag extends keyof Reg["events"] & string,
-			Filters extends ReadonlyArray<LineageEventFilter<Reg, Tag>>,
+			Filters extends FilterExpr<Reg, Tag>,
 		>(
-			filters: Filters,
+			filter: Filters,
 			options?: SubscribeOptions
 		) => Effect.Effect<
 			Stream.Stream<
-				Delivered<LiveEventNode<Reg, TagsFromFilters<Reg, Filters>>>,
+				Delivered<LiveEventNode<Reg, TagsOfFilter<Filters>>>,
 				PersistedStorageError
 			>,
 			PersistedStorageError,
@@ -630,7 +635,7 @@ export class EventStore extends Context.Service<
 		 */
 		readonly captureContext: <
 			Reg extends SealedEventRegistry,
-			F extends Record<string, LineageEventFilter<Reg>>,
+			F extends Record<string, FilterExpr<Reg>>,
 		>(
 			filters: F
 		) => Effect.Effect<FineGrainedContext<Reg, F>, PersistedStorageError, never>
@@ -642,7 +647,7 @@ export class EventStore extends Context.Service<
 		 * sequence number bounds for time-range queries or point-in-time snapshots.
 		 *
 		 * **How it works**:
-		 * 1. Applies all filters (event tag, payload predicates, lineage) in a single SQL query
+		 * 1. Applies the filter expression (each leaf: event tag, payload predicate, lineage, window, ids)
 		 * 2. Returns events in sequence number order (ascending)
 		 * 3. Decodes payloads lazily as events are consumed from the stream
 		 * 4. Optionally bounds results by sequence number range
@@ -659,7 +664,7 @@ export class EventStore extends Context.Service<
 		 * - Range queries (set both `fromSequenceNumber` and `maxSequenceNumber`)
 		 * - Full history replay (no bounds)
 		 *
-		 * @param filters - Array of LineageEventFilter specifying which events to retrieve
+		 * @param filter - A filter expression (a leaf, or `Filter.or` / `Filter.and` of expressions)
 		 * @param maxSequenceNumber - Optional upper bound (inclusive) - limits query to events ≤ this sequence
 		 * @param fromSequenceNumber - Optional lower bound (inclusive) - limits query to events ≥ this sequence
 		 *
@@ -669,14 +674,14 @@ export class EventStore extends Context.Service<
 		 * const tripFilter = makeLineageEventFilter(registry, "TripCreated", {
 		 *   tracesTo: { networkModel: networkModelId }
 		 * })
-		 * const tripStream = yield* store.queryStream([tripFilter])
+		 * const tripStream = yield* store.queryStream(tripFilter)
 		 * const trips = yield* tripStream.pipe(Stream.runCollect)
 		 *
 		 * // Point-in-time query: all trips up to sequence 1000
-		 * const historicalTrips = yield* store.queryStream([tripFilter], 1000)
+		 * const historicalTrips = yield* store.queryStream(tripFilter, 1000)
 		 *
 		 * // Range query: trips between sequence 100 and 500
-		 * const rangeTrips = yield* store.queryStream([tripFilter], 500, 100)
+		 * const rangeTrips = yield* store.queryStream(tripFilter, 500, 100)
 		 * ```
 		 *
 		 * **Performance notes**:
@@ -685,20 +690,15 @@ export class EventStore extends Context.Service<
 		 * - Stream processing allows handling large result sets without loading all into memory
 		 */
 		readonly queryStream: <
-			F extends ReadonlyArray<LineageEventFilter<SealedEventRegistry, string>>,
-			Reg extends SealedEventRegistry = F extends ReadonlyArray<
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any -- infer requires any in conditional type
-				LineageEventFilter<infer R, any>
-			>
-				? R
-				: SealedEventRegistry,
+			F extends FilterExpr<SealedEventRegistry, string>,
+			Reg extends SealedEventRegistry = RegistryOfFilter<F>,
 		>(
-			filters: F,
+			filter: F,
 			maxSequenceNumber?: number,
 			fromSequenceNumber?: number,
 			readOptions?: ReadOptions
 		) => Effect.Effect<
-			Stream.Stream<LiveEventNode<Reg, TagsFromFilters<Reg, F>>, PersistedStorageError>,
+			Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
 			PersistedStorageError
 		>
 
@@ -711,19 +711,14 @@ export class EventStore extends Context.Service<
 		 * decodes by compiling its XLSForm — so the caller decodes only those.
 		 */
 		readonly queryEncodedStream: <
-			F extends ReadonlyArray<LineageEventFilter<SealedEventRegistry, string>>,
-			Reg extends SealedEventRegistry = F extends ReadonlyArray<
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any -- infer requires any in conditional type
-				LineageEventFilter<infer R, any>
-			>
-				? R
-				: SealedEventRegistry,
+			F extends FilterExpr<SealedEventRegistry, string>,
+			Reg extends SealedEventRegistry = RegistryOfFilter<F>,
 		>(
-			filters: F,
+			filter: F,
 			maxSequenceNumber?: number,
 			fromSequenceNumber?: number
 		) => Effect.Effect<
-			Stream.Stream<EncodedEventNode<TagsFromFilters<Reg, F>>, PersistedStorageError>,
+			Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
 			PersistedStorageError
 		>
 
@@ -755,7 +750,7 @@ export class EventStore extends Context.Service<
 		 * - Metrics/stats: "How many trips were created today?"
 		 * - Validation: "Ensure exactly N events exist before proceeding"
 		 *
-		 * @param filters - Array of LineageEventFilter specifying which events to count
+		 * @param filter - A filter expression, as for `queryStream`
 		 * @param maxSequenceNumber - Optional upper bound (inclusive)
 		 * @param fromSequenceNumber - Optional lower bound (inclusive)
 		 *
@@ -765,14 +760,14 @@ export class EventStore extends Context.Service<
 		 * const tripFilter = makeLineageEventFilter(registry, "TripCreated", {
 		 *   tracesTo: { networkModel: networkModelId }
 		 * })
-		 * const tripCount = yield* store.queryCount([tripFilter])
+		 * const tripCount = yield* store.queryCount(tripFilter)
 		 * console.log(`Found ${tripCount} trips`)
 		 *
 		 * // Count trips created in a specific sequence range (e.g., today's batch)
-		 * const todayCount = yield* store.queryCount([tripFilter], endSeq, startSeq)
+		 * const todayCount = yield* store.queryCount(tripFilter, endSeq, startSeq)
 		 *
 		 * // Check existence (more efficient than queryStream when you only need boolean)
-		 * const hasTrips = (yield* store.queryCount([tripFilter])) > 0
+		 * const hasTrips = (yield* store.queryCount(tripFilter)) > 0
 		 * ```
 		 *
 		 * **Performance notes**:
@@ -783,9 +778,9 @@ export class EventStore extends Context.Service<
 		readonly queryCount: <
 			Reg extends SealedEventRegistry,
 			T extends keyof Reg["events"] & string,
-			F extends ReadonlyArray<LineageEventFilter<Reg, T>>,
+			F extends FilterExpr<Reg, T>,
 		>(
-			filters: F,
+			filter: F,
 			maxSequenceNumber?: number,
 			fromSequenceNumber?: number
 		) => Effect.Effect<number, PersistedStorageError>
@@ -1054,13 +1049,13 @@ export class EventStoreReader extends Context.Service<
 		readonly subscribe: <
 			Reg extends SealedEventRegistry,
 			Tag extends keyof Reg["events"] & string,
-			Filters extends ReadonlyArray<LineageEventFilter<Reg, Tag>>,
+			Filters extends FilterExpr<Reg, Tag>,
 		>(
-			filters: Filters,
+			filter: Filters,
 			options?: SubscribeOptions
 		) => Effect.Effect<
 			Stream.Stream<
-				Delivered<LiveEventNode<Reg, TagsFromFilters<Reg, Filters>>>,
+				Delivered<LiveEventNode<Reg, TagsOfFilter<Filters>>>,
 				PersistedStorageError
 			>,
 			PersistedStorageError,
@@ -1073,52 +1068,42 @@ export class EventStoreReader extends Context.Service<
 
 		readonly captureContext: <
 			Reg extends SealedEventRegistry,
-			F extends Record<string, LineageEventFilter<Reg>>,
+			F extends Record<string, FilterExpr<Reg>>,
 		>(
 			filters: F
 		) => Effect.Effect<FineGrainedContext<Reg, F>, PersistedStorageError, never>
 
 		readonly queryStream: <
-			F extends ReadonlyArray<LineageEventFilter<SealedEventRegistry, string>>,
-			Reg extends SealedEventRegistry = F extends ReadonlyArray<
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any -- infer requires any in conditional type
-				LineageEventFilter<infer R, any>
-			>
-				? R
-				: SealedEventRegistry,
+			F extends FilterExpr<SealedEventRegistry, string>,
+			Reg extends SealedEventRegistry = RegistryOfFilter<F>,
 		>(
-			filters: F,
+			filter: F,
 			maxSequenceNumber?: number,
 			fromSequenceNumber?: number,
 			readOptions?: ReadOptions
 		) => Effect.Effect<
-			Stream.Stream<LiveEventNode<Reg, TagsFromFilters<Reg, F>>, PersistedStorageError>,
+			Stream.Stream<LiveEventNode<Reg, TagsOfFilter<F>>, PersistedStorageError>,
 			PersistedStorageError
 		>
 
 		readonly queryEncodedStream: <
-			F extends ReadonlyArray<LineageEventFilter<SealedEventRegistry, string>>,
-			Reg extends SealedEventRegistry = F extends ReadonlyArray<
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any -- infer requires any in conditional type
-				LineageEventFilter<infer R, any>
-			>
-				? R
-				: SealedEventRegistry,
+			F extends FilterExpr<SealedEventRegistry, string>,
+			Reg extends SealedEventRegistry = RegistryOfFilter<F>,
 		>(
-			filters: F,
+			filter: F,
 			maxSequenceNumber?: number,
 			fromSequenceNumber?: number
 		) => Effect.Effect<
-			Stream.Stream<EncodedEventNode<TagsFromFilters<Reg, F>>, PersistedStorageError>,
+			Stream.Stream<EncodedEventNode<TagsOfFilter<F>>, PersistedStorageError>,
 			PersistedStorageError
 		>
 
 		readonly queryCount: <
 			Reg extends SealedEventRegistry,
 			T extends keyof Reg["events"] & string,
-			F extends ReadonlyArray<LineageEventFilter<Reg, T>>,
+			F extends FilterExpr<Reg, T>,
 		>(
-			filters: F,
+			filter: F,
 			maxSequenceNumber?: number,
 			fromSequenceNumber?: number
 		) => Effect.Effect<number, PersistedStorageError>

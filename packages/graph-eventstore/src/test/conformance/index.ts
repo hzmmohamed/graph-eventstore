@@ -24,7 +24,7 @@ import { describeReadContract } from "./readContract.js"
 import { describeSubscribeContract } from "./subscribeContract.js"
 import { describeUnionCommutativityContract } from "./unionCommutativityContract.js"
 
-import type { BugId, Capabilities } from "./capabilities.js"
+import type { Capabilities, KnownGap } from "./capabilities.js"
 import type {
 	ConformanceLayerFactory,
 	ConformanceStore,
@@ -72,7 +72,7 @@ export const runConformance = (
 	name: string,
 	layer: ConformanceLayerFactory,
 	capabilities: Capabilities,
-	knownBugs: ReadonlyArray<BugId> = [],
+	knownBugs: ReadonlyArray<KnownGap> = [],
 	views?: ConformanceViewsFactory
 ) => {
 	const subject: ConformanceStore = {
