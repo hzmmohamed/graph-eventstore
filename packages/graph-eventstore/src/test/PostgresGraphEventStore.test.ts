@@ -13,28 +13,19 @@ import {
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { stressRegistry } from "./fixtures.js"
 import { describePg, MainTestLayer, pgLayer, TestSqlLayer, truncate } from "./postgresFixtures.js"
-import { describeAdvisoryReadContract } from "./advisoryReadContract.js"
-import { describeEncodedReadContract } from "./encodedReadContract.js"
-import { describeIdsReadContract } from "./idsReadContract.js"
-import { describeLocalOnlyContract } from "./localOnlyContract.js"
-import { describeDeleteContract } from "./deleteContract.js"
-import { describeQueryWindowContract } from "./queryWindowContract.js"
-import { describeSubscribeContract } from "./subscribeContract.js"
-import { describeUnionCommutativityContract } from "./unionCommutativityContract.js"
-import { describeBacklinkTagContract } from "./backlinkTagContract.js"
+import {
+	describeUnionCommutativityContract,
+	postgresCapabilities,
+	runConformance,
+} from "./conformance/index.js"
 
-import type { StoreLayerFactory } from "./queryWindowContract.js"
-import type { LocalOnlyStoreLayerFactory } from "./localOnlyContract.js"
+import type { ConformanceLayerFactory, ConformanceStore } from "./conformance/index.js"
+
 
 /** A Postgres store on its own table, emptied every time the layer builds. */
 const postgresTestLayer =
-	(tableName: string, sqlLayer: typeof TestSqlLayer = TestSqlLayer): StoreLayerFactory =>
-	(registry) =>
-		postgresLocalOnlyLayer(tableName, sqlLayer)(registry, {})
-
-const postgresLocalOnlyLayer =
-	(tableName: string, sqlLayer: typeof TestSqlLayer = TestSqlLayer): LocalOnlyStoreLayerFactory =>
-	(registry, localOnly) => {
+	(tableName: string, sqlLayer: typeof TestSqlLayer = TestSqlLayer): ConformanceLayerFactory =>
+	(registry, localOnly = {}) => {
 		// Bound before returning: a contextually typed return narrows the tap's
 		// context to EventStore, and SqlClient then looks unprovided.
 		const layer = PostgresStoreLayer(registry, { tableName, ...localOnly }).pipe(
@@ -243,28 +234,25 @@ describePg("PostgresGraphEventStore concurrency", () => {
 	)
 })
 
+// Every case on one table: each case's layer empties it when it builds.
 describePg("Postgres store contracts", () => {
-	describeQueryWindowContract("Postgres store", postgresTestLayer("window_contract_events"))
-
-	describeSubscribeContract("Postgres store", postgresTestLayer("subscribe_contract_events"))
-
-	describeUnionCommutativityContract(
+	runConformance(
 		"Postgres store",
-		postgresTestLayer("union_commutativity_events")
+		postgresTestLayer("conformance_events"),
+		postgresCapabilities,
+		["B1"]
 	)
 
-	// The same contract on a pool of ONE connection: rule checking reads stored
-	// events (cache misses included) through append's own transaction, so an
-	// append never waits on a second connection.
-	describeUnionCommutativityContract(
-		"Postgres store, one pooled connection",
-		postgresTestLayer(
-			"union_commutativity_events",
-			pgLayer({ maxConnections: 1 })
-		)
-	)
-
-	describeBacklinkTagContract("Postgres store", postgresTestLayer("backlink_tag_events"))
+	// The union contract again on a pool of ONE connection: rule checking reads
+	// stored events (cache misses included) through append's own transaction, so
+	// an append never waits on a second connection.
+	const oneConnection: ConformanceStore = {
+		name: "Postgres store, one pooled connection",
+		layer: postgresTestLayer("union_commutativity_events", pgLayer({ maxConnections: 1 })),
+		capabilities: postgresCapabilities,
+		knownBugs: ["B1"],
+	}
+	describeUnionCommutativityContract(oneConnection)
 })
 
 // Chained lineage filters §5 step 4: the lineage index is GIN on the (tag,
@@ -583,22 +571,4 @@ describePg("readRange per tag", () => {
 			}).pipe(Effect.scoped)
 		)
 	})
-})
-
-describePg("Postgres store read and delete contracts", () => {
-	describeAdvisoryReadContract("Postgres store", postgresTestLayer("advisory_contract_events"))
-
-	describeIdsReadContract("Postgres store", postgresTestLayer("ids_contract_events"), {
-		contexts: true,
-	})
-
-	describeEncodedReadContract("Postgres store", postgresTestLayer("encoded_contract_events"), {
-		sequences: true,
-	})
-
-	describeLocalOnlyContract("Postgres store", postgresLocalOnlyLayer("local_only_contract_events"), {
-		parking: false,
-	})
-
-	describeDeleteContract("Postgres store", postgresLocalOnlyLayer("delete_contract_events"))
 })

@@ -1,15 +1,15 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Fiber, Schema as S, Stream } from "effect"
 
-import { DraftEventChain } from "../DraftEventChain.js"
-import { hashEvent } from "../EventHash.js"
-import { EventRegistry } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { makeLineageEventFilter } from "../LineageEventFilter.js"
+import { DraftEventChain } from "../../DraftEventChain.js"
+import { hashEvent } from "../../EventHash.js"
+import { EventRegistry } from "../../EventRegistry.js"
+import { EventStore } from "../../GraphEventStoreClient.js"
+import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 
 import type { Scope } from "effect"
-import type { CursorToken } from "../Cursor.js"
-import type { StoreLayerFactory } from "./queryWindowContract.js"
+import type { CursorToken } from "../../Cursor.js"
+import type { ConformanceStore } from "./store.js"
 
 /** A login and the location fixes under it: siblings, the widest shape in the real DAG. */
 export const subscribeRegistry = new EventRegistry()
@@ -69,11 +69,11 @@ const takeN = <A, E>(stream: Stream.Stream<A, E>, n: number) =>
 const ns = (delivered: ReadonlyArray<{ readonly event: any }>) =>
 	delivered.map((d) => d.event.payload.n)
 
-export const describeSubscribeContract = (storeName: string, makeLayer: StoreLayerFactory) =>
-	describe(`${storeName}: subscribe`, () => {
+export const describeSubscribeContract = (subject: ConformanceStore) =>
+	describe(`${subject.name}: subscribe`, () => {
 		// Cases also need a Scope, which it.scopedLive provides.
 		const run = <A, E>(self: Effect.Effect<A, E, EventStore | Scope.Scope>) =>
-			self.pipe(Effect.provide(makeLayer(subscribeRegistry)))
+			self.pipe(Effect.provide(subject.layer(subscribeRegistry)))
 
 		it.live("beginning: backlog then arrivals, filtered by tag; attaches before return", () =>
 			run(
@@ -113,7 +113,7 @@ export const describeSubscribeContract = (storeName: string, makeLayer: StoreLay
 			)
 		)
 
-		it.live("a rewrite of an event already held is not delivered", () =>
+		it.live.skipIf(!subject.capabilities.syncQueue)("a rewrite of an event already held is not delivered", () =>
 			run(
 				Effect.gen(function* () {
 					const store = yield* EventStore
@@ -175,8 +175,10 @@ export const describeSubscribeContract = (storeName: string, makeLayer: StoreLay
 						yield* store.subscribe([fixes], { from: first[0]!.cursor }),
 						1
 					)
-					// Sequence stores resume at 2; the KV store may repeat 1. Never past 2.
-					expect(ns(resumed)[0]).toBeLessThanOrEqual(2)
+					// A sequenced store's cursor is a position: it resumes right after 1.
+					// A store without sequence numbers resumes at the saved event,
+					// repeating it.
+					expect(ns(resumed)).toEqual(subject.capabilities.sequenced ? [2] : [1])
 				})
 			)
 		)

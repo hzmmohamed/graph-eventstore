@@ -1,13 +1,13 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema as S, Stream } from "effect"
 
-import { DraftEventChain } from "../DraftEventChain.js"
-import { EventRegistry } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { makeLineageEventFilter } from "../LineageEventFilter.js"
+import { DraftEventChain } from "../../DraftEventChain.js"
+import { EventRegistry } from "../../EventRegistry.js"
+import { EventStore } from "../../GraphEventStoreClient.js"
+import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 
-import type { EventIdBrand } from "../GraphNode.js"
-import type { LocalOnlyStoreLayerFactory } from "./localOnlyContract.js"
+import type { EventIdBrand } from "../../GraphNode.js"
+import type { ConformanceStore } from "./store.js"
 
 /**
  * `deleteEvents`, the same in every store (rules in EventDeletion.ts): a
@@ -89,9 +89,12 @@ const refusalOf = (ids: ReadonlyArray<string>) =>
 		)
 	)
 
-export const describeDeleteContract = (storeName: string, makeLayer: LocalOnlyStoreLayerFactory) =>
-	describe(`${storeName}: deleteEvents`, () => {
-		it.effect("deletes synced and local-only leaves; the rest reads as before", () =>
+export const describeDeleteContract = (subject: ConformanceStore) =>
+	describe(`${subject.name}: deleteEvents`, () => {
+		// Deletion's rules read sync state: a pending event refuses.
+		const unable = !subject.capabilities.prunable || !subject.capabilities.syncQueue
+
+		it.effect.skipIf(unable)("deletes synced and local-only leaves; the rest reads as before", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const { network, item, fix1, fix2, draft } = yield* seed
@@ -120,20 +123,20 @@ export const describeDeleteContract = (storeName: string, makeLayer: LocalOnlySt
 
 				// A retry is a no-op; unknown ids are ignored.
 				expect(yield* store.deleteEvents([fix1, draft, "bunknown"])).toBe(0)
-			}).pipe(Effect.provide(makeLayer(deleteRegistry, LOCAL_ONLY)))
+			}).pipe(Effect.provide(subject.layer(deleteRegistry, LOCAL_ONLY)))
 		)
 
-		it.effect("refuses a pending event and deletes nothing", () =>
+		it.effect.skipIf(unable)("refuses a pending event and deletes nothing", () =>
 			Effect.gen(function* () {
 				const { network, fix1, draft } = yield* seed
 
 				expect(yield* refusalOf([fix1, draft])).toEqual([`${fix1}:PENDING`])
 				expect(yield* idsOf("Fix", network)).toContain(fix1)
 				expect(yield* idsOf("Draft", network)).toEqual([draft])
-			}).pipe(Effect.provide(makeLayer(deleteRegistry, LOCAL_ONLY)))
+			}).pipe(Effect.provide(subject.layer(deleteRegistry, LOCAL_ONLY)))
 		)
 
-		it.effect("refuses an event with a stored descendant, unless the descendant goes too", () =>
+		it.effect.skipIf(unable)("refuses an event with a stored descendant, unless the descendant goes too", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const { network, item, fix1, fix2, draft } = yield* seed
@@ -148,13 +151,13 @@ export const describeDeleteContract = (storeName: string, makeLayer: LocalOnlySt
 				expect(yield* idsOf("Item", network)).toEqual([])
 				expect(yield* idsOf("Draft", network)).toEqual([])
 				expect(yield* idsOf("Fix", network)).toEqual([fix1, fix2].sort())
-			}).pipe(Effect.provide(makeLayer(deleteRegistry, LOCAL_ONLY)))
+			}).pipe(Effect.provide(subject.layer(deleteRegistry, LOCAL_ONLY)))
 		)
 
-		it.effect("without the local-only option, an unsynced draft is pending", () =>
+		it.effect.skipIf(unable)("without the local-only option, an unsynced draft is pending", () =>
 			Effect.gen(function* () {
 				const { draft } = yield* seed
 				expect(yield* refusalOf([draft])).toEqual([`${draft}:PENDING`])
-			}).pipe(Effect.provide(makeLayer(deleteRegistry, {})))
+			}).pipe(Effect.provide(subject.layer(deleteRegistry, {})))
 		)
 	})

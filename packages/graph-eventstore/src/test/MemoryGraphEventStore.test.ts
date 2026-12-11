@@ -7,13 +7,7 @@ import { EventRegistry } from "../EventRegistry.js"
 import { EventStore } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
-import { describeAdvisoryReadContract } from "./advisoryReadContract.js"
-import { describeEncodedReadContract } from "./encodedReadContract.js"
-import { describeIdsReadContract } from "./idsReadContract.js"
-import { describeLocalOnlyContract } from "./localOnlyContract.js"
-import { describeDeleteContract } from "./deleteContract.js"
-import { describeQueryWindowContract } from "./queryWindowContract.js"
-import { describeSubscribeContract } from "./subscribeContract.js"
+import { memoryCapabilities, runConformance } from "./conformance/index.js"
 
 import type { FetchEventResponse } from "../SyncPorts.js"
 
@@ -373,20 +367,4 @@ describe("In-Memory Graph Event Store", () => {
 	})
 })
 
-describeQueryWindowContract("in-memory store", (registry) => InMemoryStoreLayer(registry))
-
-describeSubscribeContract("in-memory store", (registry) => InMemoryStoreLayer(registry))
-
-describeAdvisoryReadContract("in-memory store", (registry) => InMemoryStoreLayer(registry))
-
-describeIdsReadContract("in-memory store", (registry) => InMemoryStoreLayer(registry), {
-	contexts: true,
-})
-
-describeEncodedReadContract("in-memory store", (registry) => InMemoryStoreLayer(registry), {
-	sequences: true,
-})
-
-describeLocalOnlyContract("in-memory store", InMemoryStoreLayer, { parking: false })
-
-describeDeleteContract("in-memory store", InMemoryStoreLayer)
+runConformance("in-memory store", InMemoryStoreLayer, memoryCapabilities, ["B1"])

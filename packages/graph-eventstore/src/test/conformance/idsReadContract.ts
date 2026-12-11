@@ -1,15 +1,15 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Schema as S, Stream } from "effect"
 
-import { DraftEventChain } from "../DraftEventChain.js"
-import { hashEvent } from "../EventHash.js"
-import { EventRegistry } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
-import { makeLineageEventFilter } from "../LineageEventFilter.js"
+import { DraftEventChain } from "../../DraftEventChain.js"
+import { hashEvent } from "../../EventHash.js"
+import { EventRegistry } from "../../EventRegistry.js"
+import { EventStore } from "../../GraphEventStoreClient.js"
+import { makeLineageEventFilter } from "../../LineageEventFilter.js"
 
-import type { EventIdBrand } from "../GraphNode.js"
-import type { LineageEventFilter } from "../LineageEventFilter.js"
-import type { StoreLayerFactory } from "./queryWindowContract.js"
+import type { EventIdBrand } from "../../GraphNode.js"
+import type { LineageEventFilter } from "../../LineageEventFilter.js"
+import type { ConformanceStore } from "./store.js"
 
 /**
  * `ids` filters, the same in every store (chained lineage filters §3e3): a
@@ -68,12 +68,8 @@ const names = (filters: ReadonlyArray<LineageEventFilter<Reg>>) =>
 			.sort()
 	})
 
-export const describeIdsReadContract = (
-	storeName: string,
-	makeLayer: StoreLayerFactory,
-	options: { readonly contexts: boolean }
-) =>
-	describe(`${storeName}: ids filters`, () => {
+export const describeIdsReadContract = (subject: ConformanceStore) =>
+	describe(`${subject.name}: ids filters`, () => {
 		it.effect("reads exactly the ids, with the filter's lineage and predicate", () =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
@@ -101,43 +97,43 @@ export const describeIdsReadContract = (
 						makeLineageEventFilter(idsRegistry, "Note"),
 					])
 				).toEqual(["b", "x"])
-			}).pipe(Effect.provide(makeLayer(idsRegistry)))
+			}).pipe(Effect.provide(subject.layer(idsRegistry)))
 		)
 
-		if (options.contexts)
-			it.effect("conflicts only when one of its ids is appended after the snapshot", () =>
-				Effect.gen(function* () {
-					const store = yield* EventStore
-					const { network, items } = yield* seed
-					// An item not yet in the store, whose id is known (content-addressed).
-					const future = hashEvent({
-						tag: "Item",
-						payload: { name: "later" },
-						occurredAt: T0,
-						backlinks: { network },
-					})
-					const filters = {
-						items: makeLineageEventFilter(idsRegistry, "Item", { ids: [items[0]!, future] }),
-					}
+		// Contexts are core on every store (contract rule 2).
+		it.effect("conflicts only when one of its ids is appended after the snapshot", () =>
+			Effect.gen(function* () {
+				const store = yield* EventStore
+				const { network, items } = yield* seed
+				// An item not yet in the store, whose id is known (content-addressed).
+				const future = hashEvent({
+					tag: "Item",
+					payload: { name: "later" },
+					occurredAt: T0,
+					backlinks: { network },
+				})
+				const filters = {
+					items: makeLineageEventFilter(idsRegistry, "Item", { ids: [items[0]!, future] }),
+				}
 
-					// Another item of the tag after the snapshot: not one of the ids.
-					const first = yield* store.captureContext<Reg, typeof filters>(filters)
-					expect(Array.from(yield* Stream.runCollect(first.streams.items)).length).toBe(1)
-					yield* store.append(item(network, "d"))
-					expect(
-						(yield* store.append(note("first"), { validatedAgainst: first }).pipe(Effect.result))
-							._tag
-					).toBe("Success")
+				// Another item of the tag after the snapshot: not one of the ids.
+				const first = yield* store.captureContext<Reg, typeof filters>(filters)
+				expect(Array.from(yield* Stream.runCollect(first.streams.items)).length).toBe(1)
+				yield* store.append(item(network, "d"))
+				expect(
+					(yield* store.append(note("first"), { validatedAgainst: first }).pipe(Effect.result))
+						._tag
+				).toBe("Success")
 
-					// One of the ids, absent from the snapshot, appended after it.
-					const second = yield* store.captureContext<Reg, typeof filters>(filters)
-					const appended = yield* store.append(item(network, "later"))
-					expect(appended.namedIds.item).toBe(future)
-					const result = yield* store
-						.append(note("stale"), { validatedAgainst: second })
-						.pipe(Effect.result)
-					expect(result._tag).toBe("Failure")
-					if (result._tag === "Failure") expect(result.failure._tag).toBe("OptimisticLockError")
-				}).pipe(Effect.provide(makeLayer(idsRegistry)))
-			)
+				// One of the ids, absent from the snapshot, appended after it.
+				const second = yield* store.captureContext<Reg, typeof filters>(filters)
+				const appended = yield* store.append(item(network, "later"))
+				expect(appended.namedIds.item).toBe(future)
+				const result = yield* store
+					.append(note("stale"), { validatedAgainst: second })
+					.pipe(Effect.result)
+				expect(result._tag).toBe("Failure")
+				if (result._tag === "Failure") expect(result.failure._tag).toBe("OptimisticLockError")
+			}).pipe(Effect.provide(subject.layer(idsRegistry)))
+		)
 	})
