@@ -208,6 +208,12 @@ export interface LiveEventNodeSingle<
 	readonly persistedAt: DateTime.Utc
 	/** When the event was synced to/from a remote store. */
 	readonly syncedAt: DateTime.Utc
+	/**
+	 * The payload revision the writer encoded with (`docs/spec/event-id.md` §2),
+	 * stored beside the event and outside its id's preimage; absent for an event
+	 * stored before revisions were recorded.
+	 */
+	readonly rev?: number | undefined
 
 	readonly immediateBacklinkIds: {
 		readonly [K in RequiredBacklinkKeys<Reg["events"][Tag]["backlinks"]> &

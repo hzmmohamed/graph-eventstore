@@ -6,7 +6,8 @@
  * different order. They live here once:
  *
  * - {@link checkReplicated}: the checks a replicated event passes before a
- *   store holds it, in one order on every store: its content hashes to its
+ *   store holds it, in one order on every store: its content keeps the
+ *   canonical-form rules (`docs/spec/event-id.md` §6), its content hashes to its
  *   id, its tag is registered, every parent is stored (contract rule 1), every
  *   parent has a tag its backlink declares; then its ancestor closure is
  *   derived from the parents, never taken from the sender. A store runs it
@@ -19,7 +20,7 @@
  */
 import { Effect, Option, Result } from "effect"
 
-import { hashEvent } from "./EventHash.js"
+import { PayloadNotCanonical, checkCanonical, hashEvent } from "./EventHash.js"
 import { backlinkTagMismatch } from "./EventRegistry.js"
 import {
 	ContentAddressMismatch,
@@ -35,6 +36,7 @@ import type { FetchEventResponse, ReplicationResult } from "./SyncPorts.js"
 
 /** Why a store refuses a replicated event. */
 export type ReplicatedEventRefused =
+	| PayloadNotCanonical
 	| ContentAddressMismatch
 	| UnregisteredEventTag
 	| MissingCausalParent
@@ -48,8 +50,11 @@ export interface ReplicatedParent {
 }
 
 /**
- * The checks a replicated event passes, in order: its content hashes to its
- * id (`ContentAddressMismatch`); its tag is registered (`UnregisteredEventTag`);
+ * The checks a replicated event passes, in order: its content keeps the
+ * canonical-form rules (`PayloadNotCanonical`, `docs/spec/event-id.md` §6:
+ * NFC strings, no U+0000 or lone surrogate, whole-millisecond `occurredAt`,
+ * well-formed `$personal` commitments, a `rev` that is a revision index); its
+ * content hashes to its id (`ContentAddressMismatch`); its tag is registered (`UnregisteredEventTag`);
  * every backlink names a stored parent (`MissingCausalParent`, the first
  * missing one by backlink order); every parent has a tag declared for its
  * backlink key (`InvalidBacklinkTag`). On success, the event's ancestor
@@ -65,6 +70,12 @@ export const checkReplicated = (
 	parents: ReadonlyMap<string, ReplicatedParent>
 ): Result.Result<ReadonlyArray<string>, ReplicatedEventRefused> => {
 	const backlinks = event.backlinks as Record<string, string>
+	try {
+		checkCanonical(event)
+	} catch (e) {
+		if (e instanceof PayloadNotCanonical) return Result.fail(e)
+		throw e
+	}
 	const computed = hashEvent({
 		tag: event.tag,
 		payload: event.payload,
@@ -140,6 +151,10 @@ export const replicateFromRemote = (
 			)
 		)
 
+		yield* Effect.try({
+			try: () => checkCanonical(fetched),
+			catch: (e) => e as PayloadNotCanonical,
+		})
 		const computed = hashEvent({
 			tag: fetched.tag,
 			payload: fetched.payload,

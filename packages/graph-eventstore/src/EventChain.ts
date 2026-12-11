@@ -55,6 +55,11 @@ export const PersistedEventSchema = S.Struct({
 	payload: S.Unknown,
 	backlinks: S.Record(S.String, EventIdSchema),
 	occurredAt: S.DateTimeUtcFromString,
+	/**
+	 * The payload revision the writer encoded with (`docs/spec/event-id.md` §2),
+	 * outside the id's preimage; absent for events stored before it was recorded.
+	 */
+	rev: S.optional(S.Number),
 }).annotate({
 	identifier: "PersistedEvent",
 	title: "Persisted Event",

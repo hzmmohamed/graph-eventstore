@@ -214,6 +214,11 @@ export const FetchEventResponseSchema = S.Struct({
 	occurredAt: S.DateTimeUtcFromString,
 	persistedAt: S.DateTimeUtcFromString,
 	backlinks: S.Record(S.String, EventIdSchema),
+	/**
+	 * The payload revision the writer encoded with (`docs/spec/event-id.md` §2),
+	 * outside the id's preimage; absent for events stored before it was recorded.
+	 */
+	rev: S.optional(S.Number),
 }).annotate({
 	identifier: "FetchEventResponse",
 	title: "Fetch Event Response",

@@ -29,6 +29,8 @@ export interface RawEventRecord {
 	readonly persistedAt: DateTime.Utc
 	readonly syncedAt: DateTime.Utc
 	readonly ancestorClosure: ReadonlyArray<string>
+	/** The stored payload revision (`docs/spec/event-id.md` §2); absent for rows stored before it was recorded. */
+	readonly rev?: number | undefined
 }
 
 /**
@@ -99,6 +101,7 @@ export const buildLiveEventNode = <
 		occurredAt: raw.occurredAt,
 		persistedAt: raw.persistedAt,
 		syncedAt: raw.syncedAt,
+		...(raw.rev === undefined ? {} : { rev: raw.rev }),
 		immediateBacklinkIds: typedBacklinkIds,
 		backlinks: ghostBacklinks,
 		ancestorClosure: raw.ancestorClosure,
@@ -141,4 +144,5 @@ export const buildEncodedEventNode = <Tag extends string>(
 	occurredAt: raw.occurredAt,
 	persistedAt: raw.persistedAt,
 	syncedAt: raw.syncedAt,
+	...(raw.rev === undefined ? {} : { rev: raw.rev }),
 })

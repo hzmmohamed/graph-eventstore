@@ -13,6 +13,7 @@ import { EventStore } from "../../GraphEventStoreClient.js"
 import { describeAdvisoryReadContract } from "./advisoryReadContract.js"
 import { describeAppendContract } from "./appendContract.js"
 import { describeBacklinkTagContract } from "./backlinkTagContract.js"
+import { describeCanonicalFormContract } from "./canonicalFormContract.js"
 import { describeDeleteContract } from "./deleteContract.js"
 import { describeDeliveryContract } from "./deliveryContract.js"
 import { describeEncodedReadContract } from "./encodedReadContract.js"
@@ -103,6 +104,7 @@ export const runConformance = (
 		describeDeliveryContract(subject)
 		describeQueryContract(subject)
 		describeReplicationContract(subject)
+		describeCanonicalFormContract(subject)
 		describePendingChainsContract(subject)
 	})
 }

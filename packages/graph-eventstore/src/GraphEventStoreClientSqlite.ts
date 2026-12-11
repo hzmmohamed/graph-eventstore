@@ -98,6 +98,8 @@ const EntrySql = Schema.Struct({
 	flat_ids: Schema.Array(EventIdSchema), // JSON Array of ancestor ids
 	occurred_at: Schema.Union([Schema.DateTimeUtcFromString, Schema.DateTimeUtcFromDate]),
 	persisted_at: Schema.Union([Schema.DateTimeUtcFromString, Schema.DateTimeUtcFromDate]),
+	/** The payload revision (`docs/spec/event-id.md` §2); NULL for rows written before it was stored. */
+	rev: Schema.optional(Schema.NullOr(Schema.Number)),
 	synced_at: Schema.Union([Schema.DateTimeUtcFromString, Schema.DateTimeUtcFromDate]),
 	sequence_number: Schema.Union([Schema.NumberFromString, Schema.Number]),
 	is_replicated: Schema.Union([Schema.NumberFromString, Schema.Number]).pipe(
@@ -124,6 +126,8 @@ const ReplicateRowSql = Schema.Struct({
 	backlinks: Schema.fromJsonString(Schema.Record(Schema.String, EventIdSchema)),
 	occurred_at: Schema.Union([Schema.DateTimeUtcFromString, Schema.DateTimeUtcFromDate]),
 	persisted_at: Schema.Union([Schema.DateTimeUtcFromString, Schema.DateTimeUtcFromDate]),
+	/** The payload revision (`docs/spec/event-id.md` §2); NULL for rows written before it was stored. */
+	rev: Schema.optional(Schema.NullOr(Schema.Number)),
 })
 const decodeReplicateRow = Schema.decodeUnknownSync(ReplicateRowSql)
 
@@ -247,7 +251,7 @@ const makeCachedLookup = <Reg extends SealedEventRegistry>(
 	/** The stored event, uncached. */
 	const fetchStored = (id: string) =>
 		sql`
-			SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at
+			SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at, rev
 			FROM ${sql(table)}
 			WHERE id = ${id}
 		`.pipe(
@@ -578,6 +582,19 @@ export const make = <Reg extends SealedEventRegistry>(
 						yield* backfillBacklinkPaths
 					}),
 				},
+				{
+					// Layout 5: each event's payload revision, `rev`, stored outside its
+					// id's preimage (`docs/spec/event-id.md` §2, ID02). Rows written
+					// before it hold NULL and are read by shape.
+					id: 5,
+					name: "payload_revision",
+					run: Effect.gen(function* () {
+						const columns = yield* sql<{ name: string }>`
+							SELECT name FROM pragma_table_info(${table})
+						`
+						if (!columns.some((c) => c.name === "rev")) yield* sql`ALTER TABLE ${sql(table)} ADD COLUMN rev INTEGER`
+					}),
+				},
 			]
 			const knownLayout = knownLayoutVersion(migrationSteps)
 
@@ -695,7 +712,7 @@ export const make = <Reg extends SealedEventRegistry>(
 				return yield* sql
 					.unsafe(
 						`
-					SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at
+					SELECT id, tag, payload, backlinks, flat_ids, sequence_number, occurred_at, persisted_at, synced_at, rev
 					FROM ${table}
 					WHERE ${where.sql}
 					ORDER BY sequence_number ASC
@@ -781,6 +798,7 @@ export const make = <Reg extends SealedEventRegistry>(
 								sequenceNumber: row.sequence_number,
 								occurredAt: row.occurred_at,
 								persistedAt: row.persisted_at,
+								rev: row.rev ?? undefined,
 								syncedAt: row.synced_at,
 								ancestorClosure: row.flat_ids,
 							},
@@ -939,7 +957,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			 * One bound multi-row `INSERT OR IGNORE`, chunked so no statement
 			 * binds more than `maxBound` parameters.
 			 */
-			const insertRows = (rows: ReadonlyArray<Record<string, string | number>>) =>
+			const insertRows = (rows: ReadonlyArray<Record<string, string | number | null>>) =>
 				rows.length === 0
 					? Effect.void
 					: Effect.forEach(
@@ -1033,6 +1051,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							occurred_at: DateTime.formatIso(event.occurredAt),
 							persisted_at: DateTime.formatIso(event.persistedAt ?? now),
 							synced_at: DateTime.formatIso(now),
+							rev: event.rev ?? null,
 							is_replicated: 1,
 							is_synced: 1,
 						},
@@ -1059,7 +1078,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					const rows = yield* sql
 						.unsafe(
 							`
-						SELECT id, tag, payload, backlinks, flat_ids, occurred_at, persisted_at, synced_at, sequence_number, is_replicated, is_synced
+						SELECT id, tag, payload, backlinks, flat_ids, occurred_at, persisted_at, synced_at, rev, sequence_number, is_replicated, is_synced
 						FROM ${table}
 						WHERE is_replicated = 0 AND is_synced = 0 AND NOT ${isLocalOnly.sql}
 						ORDER BY sequence_number ASC
@@ -1121,7 +1140,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							// 1. Fetch all unsynced, non-replicated events
 							const rows = yield* sql
 								.unsafe(
-									`SELECT id, tag, payload, backlinks, flat_ids, occurred_at, persisted_at, synced_at, sequence_number
+									`SELECT id, tag, payload, backlinks, flat_ids, occurred_at, persisted_at, synced_at, rev, sequence_number
 							FROM ${table}
 							WHERE is_replicated = 0 AND is_synced = 0 AND NOT ${isLocalOnly.sql}
 							ORDER BY sequence_number ASC`,
@@ -1144,6 +1163,7 @@ export const make = <Reg extends SealedEventRegistry>(
 										payload: entry.payload,
 										backlinks: entry.backlinks,
 										occurredAt: entry.occurred_at,
+										...(entry.rev == null ? {} : { rev: entry.rev }),
 									}
 								}),
 								{ ...options, deviceId }
@@ -1159,7 +1179,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					{
 						has: (id) =>
 							sql`
-								SELECT id, tag, payload, backlinks, occurred_at, persisted_at
+								SELECT id, tag, payload, backlinks, occurred_at, persisted_at, rev
 								FROM ${sql(table)} WHERE id = ${id} LIMIT 1
 							`.pipe(
 								Effect.mapError((e) => new PersistedStorageError({ message: String(e), cause: e })),
@@ -1173,6 +1193,7 @@ export const make = <Reg extends SealedEventRegistry>(
 											occurredAt: raw.occurred_at,
 											persistedAt: raw.persisted_at,
 											backlinks: raw.backlinks,
+											...(raw.rev == null ? {} : { rev: raw.rev }),
 										}
 									})
 								)
@@ -1414,6 +1435,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							backlinks: event.backlinks,
 							flat_ids: event.ancestorClosure,
 							backlink_paths: event.backlinkPaths,
+							rev: event.rev,
 						}))
 
 						let lastSequenceNumber: SequenceNumber
@@ -1473,6 +1495,7 @@ export const make = <Reg extends SealedEventRegistry>(
 									occurred_at: DateTime.formatIso(row.occurred_at),
 									persisted_at: DateTime.formatIso(row.persisted_at),
 									synced_at: DateTime.formatIso(row.synced_at),
+									rev: row.rev,
 								}))
 							)
 							toInsert.forEach((row, k) =>
@@ -1664,7 +1687,7 @@ export const make = <Reg extends SealedEventRegistry>(
 						/** Rows of the filters' tags in `(after, upTo]`, in sequence order. */
 						const rowsBetween = (after: number, upTo: number) =>
 							sql.unsafe(
-								`SELECT id, tag, payload, backlinks, flat_ids, backlink_paths, sequence_number, occurred_at, persisted_at, synced_at
+								`SELECT id, tag, payload, backlinks, flat_ids, backlink_paths, sequence_number, occurred_at, persisted_at, synced_at, rev
 								FROM ${table}
 								WHERE sequence_number > ? AND sequence_number <= ?
 								  AND tag IN (${placeholders(tags)})
@@ -1961,6 +1984,7 @@ export const toLiveEventNode = <
 			sequenceNumber: row.sequence_number,
 			occurredAt: row.occurred_at,
 			persistedAt: row.persisted_at,
+			rev: row.rev ?? undefined,
 			syncedAt: row.synced_at,
 			ancestorClosure: row.flat_ids ?? [],
 		},

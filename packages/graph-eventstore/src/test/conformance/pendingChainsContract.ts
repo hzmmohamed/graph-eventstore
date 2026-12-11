@@ -107,6 +107,7 @@ export const describePendingChainsContract = (subject: ConformanceStore) =>
 							payload: { name: "r" },
 							backlinks: {},
 							occurredAt: T0,
+							rev: 0,
 						},
 						{
 							id: child,
@@ -114,6 +115,7 @@ export const describePendingChainsContract = (subject: ConformanceStore) =>
 							payload: { name: "c" },
 							backlinks: { root },
 							occurredAt: T0,
+							rev: 0,
 						},
 					])
 					const again = yield* chains()

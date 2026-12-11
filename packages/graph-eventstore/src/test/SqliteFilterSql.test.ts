@@ -181,26 +181,27 @@ describe("SQLite filter compiler (T23)", () => {
 		})
 	)
 
-	it.effect("a store at layout 3 migrates to 4 and its role-path reads answer correctly", () =>
+	it.effect("a store at layout 3 migrates to the latest and its role-path reads answer correctly", () =>
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient
 			const pathsNow = () =>
 				sql<{ id: string; backlink_paths: string }>`SELECT id, backlink_paths FROM events ORDER BY sequence_number`
-			// Written at layout 4, then rewound to what a layout-3 build left:
-			// no backlink_paths column, no record of step 4.
+			// Written at the latest layout, then rewound to what a layout-3 build
+			// left: no backlink_paths or rev column, no record of steps 4 and 5.
 			const ids = yield* appendPlan(smallPlan).pipe(
 				Effect.provide(SqliteStoreLayerWith(registry, { maxBoundParameters: 2 }))
 			)
 			const written = yield* pathsNow()
 			yield* sql`ALTER TABLE events DROP COLUMN backlink_paths`
-			yield* sql`DELETE FROM events_schema_meta WHERE key = 'migration:4'`
+			yield* sql`ALTER TABLE events DROP COLUMN rev`
+			yield* sql`DELETE FROM events_schema_meta WHERE key IN ('migration:4', 'migration:5')`
 			yield* sql`UPDATE events_schema_meta SET value = '3' WHERE key = 'layout_version'`
 
 			// Reopened: step 4 adds the column and back-fills it, two rows a
 			// batch, so parents come from earlier batches as well as this one.
 			const reads = yield* Effect.gen(function* () {
 				const store = yield* EventStore
-				expect(store.layout.version).toBe(4)
+				expect(store.layout.version).toBe(5)
 				return yield* rolePathReads(ids)
 			}).pipe(Effect.provide(SqliteStoreLayerWith(registry, { maxBoundParameters: 2 })))
 			expect(reads).toEqual(expectedRolePathReads)
