@@ -58,7 +58,9 @@ jobs:
             | tee -a "$GITHUB_STEP_SUMMARY"
           node -p '"effect " + require("./packages/graph-eventstore-alchemy/node_modules/effect/package.json").version' \
             | tee -a "$GITHUB_STEP_SUMMARY"
+      # The package and its workspace dependencies first: the type-check reaches the core and the Postgres store,
+      # which resolve json-logic-effect through its dist (CI's check job also builds before it type-checks).
+      - run: pnpm --filter "graph-eventstore-alchemy..." build
       - run: pnpm --filter graph-eventstore-alchemy typecheck
-      - run: pnpm --filter graph-eventstore-alchemy build
       - run: pnpm --filter graph-eventstore-alchemy test
       - run: pnpm alchemy-imports
