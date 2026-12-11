@@ -66,16 +66,31 @@
 		"typecheck": "tsgo --noEmit --checkers 2 --declaration false --declarationMap false"
 	},
 	"peerDependencies": {
+		"@alchemy.run/cloudflare": ">=2.0.0-beta.88 <2.0.0-beta.89",
+		"@effect/sql-pg": "4.2.1",
 		"alchemy": ">=2.0.0-beta.88 <2.0.0-beta.89",
 		"effect": "^4.2.1",
-		"graph-eventstore": "workspace:^"
+		"graph-eventstore": "workspace:^",
+		"graph-eventstore-postgres": "workspace:^"
+	},
+	"peerDependenciesMeta": {
+		"@alchemy.run/cloudflare": {
+			"optional": true
+		}
 	},
 	"devDependencies": {
+		"@alchemy.run/cloudflare": "2.0.0-beta.88",
+		"@cloudflare/workers-types": "^5.20261209.1",
 		"@effect/language-service": "0.87.5",
+		"@effect/sql-pg": "4.2.1",
+		"@effect/vitest": "4.2.1",
 		"@types/node": "^24.0.0",
 		"alchemy": "2.0.0-beta.88",
 		"effect": "4.2.1",
 		"graph-eventstore": "workspace:*",
+		"graph-eventstore-postgres": "workspace:*",
+		"graph-eventstore-testing": "workspace:*",
+		"pg": "^8.16.3",
 		"tsup": "^8.5.0",
 		"typescript": "^5.9.3",
 		"vitest": "^5.0.5"

@@ -45,15 +45,22 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: install alchemy@${{ inputs.alchemy || 'latest' }}
         if: github.event_name != 'pull_request'
-        # Outside the pinned peer range on purpose: pnpm only warns about the peer.
-        run: pnpm --filter graph-eventstore-alchemy add --save-dev "alchemy@${{ inputs.alchemy || 'latest' }}"
+        # Outside the pinned peer range on purpose: pnpm only warns about the peer. `@alchemy.run/cloudflare` peers
+        # on the exact `alchemy` version, so it moves with it (L05a).
+        run: >-
+          pnpm --filter graph-eventstore-alchemy add --save-dev
+          "alchemy@${{ inputs.alchemy || 'latest' }}" "@alchemy.run/cloudflare@${{ inputs.alchemy || 'latest' }}"
       - name: alchemy and effect versions
         run: |
           node -p '"alchemy " + require("./packages/graph-eventstore-alchemy/node_modules/alchemy/package.json").version' \
             | tee -a "$GITHUB_STEP_SUMMARY"
+          node -p '"@alchemy.run/cloudflare " + require("./packages/graph-eventstore-alchemy/node_modules/@alchemy.run/cloudflare/package.json").version' \
+            | tee -a "$GITHUB_STEP_SUMMARY"
           node -p '"effect " + require("./packages/graph-eventstore-alchemy/node_modules/effect/package.json").version' \
             | tee -a "$GITHUB_STEP_SUMMARY"
+      # The package and its workspace dependencies first: the type-check reaches the core and the Postgres store,
+      # which resolve json-logic-effect through its dist (CI's check job also builds before it type-checks).
+      - run: pnpm --filter "graph-eventstore-alchemy..." build
       - run: pnpm --filter graph-eventstore-alchemy typecheck
-      - run: pnpm --filter graph-eventstore-alchemy build
       - run: pnpm --filter graph-eventstore-alchemy test
       - run: pnpm alchemy-imports

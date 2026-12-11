@@ -1,0 +1,31 @@
+{
+	"name": "graph-eventstore-example-company",
+	"private": true,
+	"version": "0.0.0",
+	"type": "module",
+	"description": "The shipping company on Cloudflare (docs/architecture/alchemy-integration.md §3.4): a Worker over the Postgres store through Hyperdrive, wired by Alchemy.",
+	"license": "MIT",
+	"scripts": {
+		"dev": "alchemy dev",
+		"lint": "oxlint .",
+		"test": "vitest run",
+		"typecheck": "tsgo --noEmit --checkers 2"
+	},
+	"dependencies": {
+		"@effect/sql-pg": "4.2.1",
+		"effect": "4.2.1",
+		"graph-eventstore": "workspace:*",
+		"graph-eventstore-alchemy": "workspace:*",
+		"graph-eventstore-postgres": "workspace:*",
+		"pg": "^8.16.3"
+	},
+	"devDependencies": {
+		"@alchemy.run/cloudflare": "2.0.0-beta.88",
+		"@cloudflare/workers-types": "^5.20261209.1",
+		"@effect/platform-node": "4.2.1",
+		"@types/node": "^24.0.0",
+		"alchemy": "2.0.0-beta.88",
+		"typescript": "^5.9.3",
+		"vitest": "^5.0.5"
+	}
+}

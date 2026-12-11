@@ -6,6 +6,7 @@ packages:
 allowBuilds:
   esbuild: true
   better-sqlite3: true
+  workerd: true
 
 # DOC02's example installs Alchemy's domain package (DR-16) but not its solver: z3-solver is V10's (DR-64).
 overrides:
