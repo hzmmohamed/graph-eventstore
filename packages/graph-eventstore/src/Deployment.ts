@@ -142,8 +142,6 @@ const shapeOf = (expr: FilterExpr<SealedEventRegistry>, params: Set<unknown>): u
 				tracesTo: abstracted(expr.tracesTo, params),
 				ids: abstracted(expr.ids, params),
 				occurredAt: abstracted(expr.occurredAt, params),
-				// The reason is prose; whether the leaf is pinned is not.
-				advisory: expr.advisory !== undefined,
 			}
 	}
 }
@@ -167,14 +165,14 @@ const paramsDescription = (query: AnyQuery): unknown => {
  * - **Sources:** a function of the parameters, so it is probed, as
  *   `Model.make` probes it: called with parameters generated from the schema
  *   by fixed seeds. Each result is described as its tree of `or`, `and` and
- *   leaves (tag, payload predicate, `tracesTo`, `ids`, `occurredAt` window,
- *   advisory or not), with every value that equals a generated parameter's
+ *   leaves (tag, payload predicate, `tracesTo`, `ids`, `occurredAt` window),
+ *   with every value that equals a generated parameter's
  *   scalar replaced by a placeholder, so the description names what the
  *   definition wrote (tags, roles, constants), not the generated values. The
  *   distinct descriptions are sorted. Sources no probe reached hash as `null`.
  *
- * The value is `hashCanonical` of `{ fingerprint: 1, name, params, sources }`,
- * where `1` is the version of this description.
+ * The value is `hashCanonical` of `{ fingerprint: 2, name, params, sources }`,
+ * where `2` is the version of this description (1 also described each leaf's advisory flag).
  */
 export const queryFingerprint = (query: AnyQuery): string => {
 	const sources = Option.match(probeSources(query), {
@@ -188,7 +186,7 @@ export const queryFingerprint = (query: AnyQuery): string => {
 			return [...shapes.keys()].sort().map((key) => shapes.get(key))
 		},
 	})
-	return hashCanonical({ fingerprint: 1, name: query.name, params: paramsDescription(query), sources })
+	return hashCanonical({ fingerprint: 2, name: query.name, params: paramsDescription(query), sources })
 }
 
 // ============================================================================

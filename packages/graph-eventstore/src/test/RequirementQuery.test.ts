@@ -5,12 +5,11 @@
  * and the same query runs on its own with `Queries.run`.
  */
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Option, Schema as S } from "effect"
+import { Effect, Schema as S } from "effect"
 import { TestClock } from "effect/testing"
 
 import { CommandRegistry } from "../CommandRegistry.js"
 import { DraftEventChain } from "../DraftEventChain.js"
-import { pinnedPart } from "../FilterLeaves.js"
 import { EventStore, EventStoreReader } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import * as Model from "../Model.js"
@@ -90,7 +89,7 @@ const loan = (book: BookId, member: EventIdBrand<"MemberRegistered">) =>
 	})
 
 describe("Requirements are queries (Q04)", () => {
-	it("its input is the query's parameters and its read is the query's sources, pinned", () =>
+	it("its input is the query's parameters and its read is the query's sources", () =>
 		Effect.gen(function* () {
 			expect(BookNotOnLoan.over).toBe(OpenLoans)
 			expect(BookNotOnLoan.inputSchema).toBe(OpenLoans.params)
@@ -98,7 +97,6 @@ describe("Requirements are queries (Q04)", () => {
 			const rule = yield* BookNotOnLoan.definition({ book }, undefined as never)
 			expect(Object.keys(rule.filters)).toEqual(["OpenLoans"])
 			expect(rule.filters.OpenLoans).toEqual(OpenLoans.sources({ book }))
-			expect(Option.isSome(pinnedPart(rule.filters.OpenLoans))).toBe(true)
 		}).pipe(Effect.runSync))
 
 	it.effect("refuses a second loan of a book; the same query run alone returns the open loan", () =>

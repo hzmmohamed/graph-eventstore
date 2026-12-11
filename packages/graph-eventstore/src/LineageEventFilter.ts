@@ -1,8 +1,7 @@
 import { backlinkTargets } from "./EventRegistry.js"
-import { isIdList, pinnedPart } from "./FilterLeaves.js"
+import { isIdList } from "./FilterLeaves.js"
 import type { OptionalBacklink, SealedEventRegistry } from "./EventRegistry.js"
 import type { EventIdBrand } from "./GraphNode.js"
-import { Option } from "effect"
 import type { DateTime, Schema } from "effect"
 import { validateJsonLogic } from "json-logic-effect"
 import type { TypedRulesLogic } from "json-logic-effect"
@@ -100,18 +99,6 @@ export interface LineageEventFilter<
 	 */
 	readonly occurredAt?: OccurredAtWindow
 	/**
-	 * Read, not pinned (chained lineage filters §3e1). Present: the filter is
-	 * read inside the context's snapshot (at or before `at`) like any other, but
-	 * left out of the conflict check at append, so an event it would match
-	 * landing after the snapshot does not fail the command. Absent (the
-	 * default): pinned, today's rule.
-	 *
-	 * Only for facts a command cannot hold anyway (an app's version, a
-	 * device's state): misused, it turns a requirement into a check-then-act
-	 * race. The reason says why the fact is advisory; it is not interpreted.
-	 */
-	readonly advisory?: AdvisoryRead
-	/**
 	 * Exactly these events of the tag, by their own ids (chained lineage
 	 * filters §3e3): for a read that would otherwise take the whole tag and
 	 * pick by id in memory. Absent: any id. Empty: no event. It narrows, as
@@ -123,30 +110,6 @@ export interface LineageEventFilter<
 	 * snapshot held never conflicts. Replication seeds refuse it (`seedOf`).
 	 */
 	readonly ids?: ReadonlyArray<string>
-}
-
-/** Why a filter is read without being pinned (see `LineageEventFilter.advisory`). */
-export interface AdvisoryRead {
-	readonly reason: string
-}
-
-/** Whether a filter is part of its context's conflict set (not advisory). */
-export const isPinned = (filter: { readonly advisory?: AdvisoryRead }): boolean =>
-	filter.advisory === undefined
-
-/**
- * The expressions a context pins (each entry's {@link pinnedPart}). Every
- * store's `checkConflicts` scans for these only. `Option.none()` when the
- * context read something and pinned none of it (every read advisory), in
- * which case there is nothing to check; a context with no filters at all
- * keeps each store's existing rule.
- */
-export const pinnedFilters = <Reg extends SealedEventRegistry>(
-	filters: Readonly<Record<string, FilterExpr<Reg>>>
-): Option.Option<ReadonlyArray<FilterExpr<Reg>>> => {
-	const all = Object.values(filters)
-	const pinned = all.flatMap((f) => Option.toArray(pinnedPart(f)))
-	return all.length > 0 && pinned.length === 0 ? Option.none() : Option.some(pinned)
 }
 
 /**
@@ -232,8 +195,6 @@ export const makeLineageEventFilter = <
 		readonly payload?: TypedRulesLogic<Schema.Codec.Encoded<Reg["events"][Tag]["payload"]>>
 		readonly tracesTo?: GetLineageRecord<Reg["events"], Tag>
 		readonly occurredAt?: OccurredAtWindow
-		/** Read without pinning: see `LineageEventFilter.advisory`. */
-		readonly advisory?: AdvisoryRead
 		/** Exactly these events: see `LineageEventFilter.ids`. */
 		readonly ids?: ReadonlyArray<EventIdBrand<Tag>>
 	}
@@ -254,7 +215,6 @@ export const makeLineageEventFilter = <
 		payloadPredicate: options?.payload ?? true,
 		tracesTo,
 		...(options?.occurredAt === undefined ? {} : { occurredAt: options.occurredAt }),
-		...(options?.advisory === undefined ? {} : { advisory: options.advisory }),
 		...(options?.ids === undefined ? {} : { ids: options.ids }),
 	}
 }

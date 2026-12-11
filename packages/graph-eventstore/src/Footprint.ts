@@ -36,7 +36,7 @@ import { Arbitrary, Effect, Exit, Layer, Option, Result, Schema, Stream } from "
 import { isCanonicalValue } from "./EventHash.js"
 import { EventStore } from "./EventStore.js"
 import { InMemoryStoreLayer } from "./EventStoreMemory.js"
-import { leavesOf, pinnedPart } from "./FilterLeaves.js"
+import { leavesOf } from "./FilterLeaves.js"
 import { makeLineageEventFilter } from "./LineageEventFilter.js"
 import { sourceTags } from "./QueryProbe.js"
 import { eventIdFields } from "./StoreSchemas.js"
@@ -44,6 +44,7 @@ import { eventIdFields } from "./StoreSchemas.js"
 import type { AnyCommandDefinition } from "./CommandRegistry.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
 import type { FilterExpr, LineageEventFilter } from "./LineageEventFilter.js"
+import type { CaptureOptions } from "./ReadContext.js"
 import type { AnyRule } from "./Rule.js"
 
 // ============================================================================
@@ -99,18 +100,15 @@ const leafShapes = (leaf: LineageEventFilter<SealedEventRegistry>): ReadonlyArra
 
 /**
  * The watch shapes a context's filters pin: the shapes of the leaves of each
- * filter's pinned part (an advisory leaf of an `or` drops out; an `and` with a
- * pinned part stays whole, as `pinnedPart` says).
+ * filter the context does not read advisory (`CaptureOptions.advisory`).
  */
 export const shapesOfFilters = (
-	filters: Readonly<Record<string, FilterExpr<SealedEventRegistry>>>
+	filters: Readonly<Record<string, FilterExpr<SealedEventRegistry>>>,
+	options?: CaptureOptions<AnyFilters>
 ): ReadonlyArray<WatchShape> =>
 	normalise(
-		Object.values(filters).flatMap((filter) =>
-			Option.match(pinnedPart(filter), {
-				onNone: () => [],
-				onSome: (pinned) => leavesOf(pinned).flatMap(leafShapes),
-			})
+		Object.entries(filters).flatMap(([key, filter]) =>
+			options?.advisory?.[key] === undefined ? leavesOf(filter).flatMap(leafShapes) : []
 		)
 	)
 
@@ -135,16 +133,18 @@ export interface Recorder {
 	readonly reads: () => ReadonlyArray<string>
 }
 
-/** A store whose `captureContext` passes its filters to `onCapture` first. */
+/** A store whose `captureContext` passes its filters and options to `onCapture` first. */
 const recording = (
-	onCapture: (filters: AnyFilters) => Option.Option<Effect.Effect<never>>
+	onCapture: (filters: AnyFilters, options: CaptureOptions<AnyFilters> | undefined) => Option.Option<Effect.Effect<never>>
 ): Layer.Layer<EventStore, never, EventStore> =>
 	Layer.effect(
 		EventStore,
 		Effect.map(Effect.service(EventStore), (store) => ({
 			...store,
-			captureContext: ((filters: AnyFilters) =>
-				Option.getOrElse(onCapture(filters), () => store.captureContext(filters))) as typeof store.captureContext,
+			captureContext: ((filters: AnyFilters, options?: CaptureOptions<AnyFilters>) =>
+				Option.getOrElse(onCapture(filters, options), () =>
+					store.captureContext(filters, options)
+				)) as typeof store.captureContext,
 		}))
 	)
 
@@ -153,8 +153,8 @@ export const recorder = (): Recorder => {
 	const seen: Array<WatchShape> = []
 	const read = new Set<string>()
 	return {
-		layer: recording((filters) => {
-			seen.push(...shapesOfFilters(filters))
+		layer: recording((filters, options) => {
+			seen.push(...shapesOfFilters(filters, options))
 			for (const tag of tagsRead(filters)) read.add(tag)
 			return Option.none()
 		}),
@@ -358,8 +358,8 @@ const commandFootprint = (
 		const reads = new Set<string>()
 		const missed = new Set<string>()
 		let captured = 0
-		const probeStore = recording((filters) => {
-			pins.push(...shapesOfFilters(filters))
+		const probeStore = recording((filters, options) => {
+			pins.push(...shapesOfFilters(filters, options))
 			for (const tag of tagsRead(filters)) reads.add(tag)
 			captured++
 			return Option.some(Effect.die(new ProbeStop()))

@@ -57,7 +57,7 @@ import type { RequirementViolation } from "../CommandBuilder.js"
 import type { AnyCommandDefinition } from "../CommandRegistry.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
 import type { MatchableEvent } from "../FilterMatch.js"
-import type { ReadContext } from "../ReadContext.js"
+import type { CaptureOptions, ReadContext } from "../ReadContext.js"
 import type { Duration } from "effect"
 import type { FilterExpr } from "../LineageEventFilter.js"
 
@@ -217,7 +217,7 @@ const snapshotStore = (sequence: number, onCapture: (filters: AnyFilters) => voi
 		EventStore,
 		Effect.map(Effect.service(EventStore), (store) => ({
 			...store,
-			captureContext: ((filters: AnyFilters) => {
+			captureContext: ((filters: AnyFilters, options?: CaptureOptions<AnyFilters>) => {
 				onCapture(filters)
 				return Effect.map(
 					Effect.all(
@@ -230,6 +230,7 @@ const snapshotStore = (sequence: number, onCapture: (filters: AnyFilters) => voi
 							streams,
 							at: sequencePosition(sequence),
 							filters,
+							...(options?.advisory === undefined ? {} : { advisory: options.advisory }),
 						}) as unknown as ReadContext<SealedEventRegistry>
 				)
 			}) as typeof store.captureContext,

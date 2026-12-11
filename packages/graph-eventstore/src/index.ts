@@ -7,6 +7,7 @@ export {
 	type CommandInfrastructureError,
 	type CommandHandlerDefect,
 	type CommandLimits,
+	type ReadDeclarationOptions,
 	type CommandSuccess,
 	DEFAULT_REQUIREMENT_CONCURRENCY,
 	type RequirementErrorInfo,
@@ -84,7 +85,7 @@ export {
 	type SubscribeFrom,
 	type SubscribeOptions,
 } from "./Position.js"
-export type { ReadContext } from "./ReadContext.js"
+export type { AdvisoryRead, CaptureOptions, ReadContext } from "./ReadContext.js"
 
 export * from "./DraftEventChain.js"
 export {

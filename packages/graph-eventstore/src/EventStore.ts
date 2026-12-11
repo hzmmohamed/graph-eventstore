@@ -8,7 +8,7 @@ import type { EventChain } from "./EventChain.js"
 import type { PayloadNotCanonical } from "./EventHash.js"
 import type { PendingChainsOptions } from "./PendingChains.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { ReadContext } from "./ReadContext.js"
+import type { CaptureOptions, ReadContext } from "./ReadContext.js"
 import type { StoreLayout } from "./Migrations.js"
 import type { EventIdBrand, LiveEventNode, LiveEventNodeSingle } from "./GraphNode.js"
 import type { FilterExpr, RegistryOfFilter, TagsOfFilter } from "./LineageEventFilter.js"
@@ -302,14 +302,15 @@ export class EventStore extends Context.Service<
 		 *
 		 * Passed to `append` as `validatedAgainst`, it makes the append fail
 		 * when an event one of its filters matches was stored after `at`. A
-		 * filter marked `advisory` is read like any other but left out of that
-		 * check (`pinnedFilters`).
+		 * read named in `options.advisory` is read like any other but left out
+		 * of that check ({@link CaptureOptions}).
 		 */
 		readonly captureContext: <
 			Reg extends SealedEventRegistry,
 			F extends Record<string, FilterExpr<Reg>>,
 		>(
-			filters: F
+			filters: F,
+			options?: CaptureOptions<F>
 		) => Effect.Effect<ReadContext<Reg, F>, PersistedStorageError, never>
 
 		/**

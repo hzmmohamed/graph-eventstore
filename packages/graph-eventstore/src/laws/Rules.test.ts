@@ -38,8 +38,8 @@ const isEmpty = <A>(stream: Stream.Stream<A>) => Effect.map(Stream.runCollect(st
 /** How many times a LoanBook handler ran: only exploring runs one (a probe stops at the capture). */
 let loanHandlerRuns = 0
 
-/** "The book has no open loan", pinned unless `advisory`. */
-const bookIsAvailable = (advisory: boolean) =>
+/** "The book has no open loan". */
+const bookIsAvailable =
 	Requirement.make({
 		name: "Book is available",
 		description: "The book has no loan.",
@@ -50,7 +50,6 @@ const bookIsAvailable = (advisory: boolean) =>
 		.filters(({ book }) => ({
 			loans: Filter.tag("BookLoaned", {
 				tracesTo: { BookAdded: [book as never] },
-				...(advisory ? { advisory: { reason: "the pin removed, for the test" } } : {}),
 			}),
 		}))
 		.validate((_input, context) => isEmpty(context.loans))
@@ -73,7 +72,13 @@ const loanBook = (advisory: boolean) =>
 			S.Struct({ book: eventIdSchema(registry, "BookAdded"), member: eventIdSchema(registry, "MemberRegistered") })
 		)
 		.emits(["BookLoaned"])
-		.require("available", bookIsAvailable(advisory), (p) => ({ book: p.book }))
+		.require(
+			"available",
+			bookIsAvailable,
+			(p) => ({ book: p.book }),
+			// Pinned unless `advisory`: the read declared advisory removes the pin.
+			advisory ? { advisory: { reason: "the pin removed, for the test" } } : {}
+		)
 		.handler(({ payload }, chain) => {
 			loanHandlerRuns++
 			return chain.add("loan", { tag: "BookLoaned", payload: {}, backlinks: { book: payload.book, member: payload.member } })

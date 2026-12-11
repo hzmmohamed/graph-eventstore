@@ -58,7 +58,8 @@ import type { DraftEventChain } from "./DraftEventChain.js"
 import type { EventChain, PersistedEvent } from "./EventChain.js"
 import type { CommutativityReader } from "./AppendChecks.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { ReadContext } from "./ReadContext.js"
+import { pinnedFilters } from "./ReadContext.js"
+import type { CaptureOptions, ReadContext } from "./ReadContext.js"
 import type { SequencedPrunableInstance } from "./StoreCapabilities.js"
 import type {
 	AppendResult,
@@ -79,7 +80,6 @@ import type { EventIdBrand, LiveEventNode } from "./GraphNode.js"
 import {
 	type FilterExpr,
 	type LineageEventFilter,
-	pinnedFilters,
 	type TagsOfFilter,
 } from "./LineageEventFilter.js"
 import type { FetchEventResponse } from "./SyncPorts.js"
@@ -638,7 +638,8 @@ export const make = <Reg extends SealedEventRegistry>(
 			})
 
 		const captureContext = function <const F extends Record<string, FilterExpr<Reg>>>(
-			filters: F
+			filters: F,
+			options?: CaptureOptions<F>
 		): Effect.Effect<ReadContext<Reg, F>, PersistedStorageError, never> {
 			// @ts-expect-error — streams record type cannot be inferred precisely
 			return Effect.gen(function* () {
@@ -654,6 +655,7 @@ export const make = <Reg extends SealedEventRegistry>(
 					streams,
 					at: positionOf(maxSeq),
 					filters,
+					...(options?.advisory === undefined ? {} : { advisory: options.advisory }),
 				}
 			}).pipe(Effect.mapError((e) => new PersistedStorageError({ cause: e })))
 		}
@@ -855,10 +857,7 @@ export const make = <Reg extends SealedEventRegistry>(
 			const at = positionSequence(context.at, String(instanceId))
 			if (at._tag === "Failure") return Effect.fail(at.failure)
 			const atSequence = at.success
-			const pinned: ReadonlyArray<FilterExpr<Reg>> = Option.getOrElse(
-				pinnedFilters<Reg>(context.filters),
-				() => []
-			)
+			const pinned: ReadonlyArray<FilterExpr<Reg>> = pinnedFilters<Reg>(context)
 			// Each pinned expression as a read evaluates it (the reference matcher).
 			const latest = pinned
 				.flatMap((filter) => {

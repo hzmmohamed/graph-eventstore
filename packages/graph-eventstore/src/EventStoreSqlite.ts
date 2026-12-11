@@ -69,7 +69,6 @@ import {
 import {
 	type FilterExpr,
 	type LineageEventFilter,
-	pinnedFilters,
 	type TagsOfFilter,
 } from "./LineageEventFilter.js"
 import { leavesOf, lineageIds } from "./FilterLeaves.js"
@@ -83,7 +82,8 @@ import type { CommutativityReader } from "./AppendChecks.js"
 import type { DraftEventChain } from "./DraftEventChain.js"
 import type { EventChain, PersistedEvent } from "./EventChain.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { ReadContext } from "./ReadContext.js"
+import { pinnedFilters } from "./ReadContext.js"
+import type { CaptureOptions, ReadContext } from "./ReadContext.js"
 import type { SequencedPrunableInstance } from "./StoreCapabilities.js"
 import type {
 	AppendResult,
@@ -670,15 +670,15 @@ export const make = <Reg extends SealedEventRegistry>(
 				// Only the pinned filters: an advisory read never conflicts, and a
 				// context that pinned none of its reads, or read nothing, has
 				// nothing to be stale about (B4).
-				const pinned = pinnedFilters(context.filters)
-				if (Option.isNone(pinned) || pinned.value.length === 0) return
+				const pinned = pinnedFilters(context)
+				if (pinned.length === 0) return
 
 				// The pinned reads as one `or`, each evaluated as a read evaluates
 				// it, windows included (B39).
 				const where = compileFilter(
 					{
 						_tag: "FilterOr",
-						filters: pinned.value,
+						filters: pinned,
 						eventTags: [],
 					} as FilterExpr<SealedEventRegistry, string>,
 					{ from: atSequence + 1 }
@@ -1845,7 +1845,8 @@ export const make = <Reg extends SealedEventRegistry>(
 				),
 
 				captureContext<const F extends Record<string, FilterExpr<Reg>>>(
-					filters: F
+					filters: F,
+					options?: CaptureOptions<F>
 				): Effect.Effect<ReadContext<Reg, F>, PersistedStorageError, never> {
 					// @ts-expect-error -- streams record type cannot be inferred precisely
 					return Effect.gen({ self: this }, function* () {
@@ -1899,6 +1900,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							streams,
 							at: seqPositionFor(instanceId)(maxSeq),
 							filters,
+							...(options?.advisory === undefined ? {} : { advisory: options.advisory }),
 						}
 					}).pipe(
 						Effect.withSpan("graph_eventstore.sqlite.captureContext", {

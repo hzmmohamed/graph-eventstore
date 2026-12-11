@@ -11,9 +11,10 @@ import type { ConformanceStore } from "./store.js"
 
 /**
  * Advisory (unpinned) reads, the same in every store that checks conflicts
- * (chained lineage filters §3e1): an advisory filter is read inside the
- * snapshot, and an event it matches landing after the snapshot doesn't fail
- * the append; a pinned filter still does.
+ * (chained lineage filters §3e1): a read `captureContext` is told is advisory
+ * is read inside the snapshot, and an event it matches landing after the
+ * snapshot doesn't fail the append; a pinned read still does. Whether a read
+ * is advisory is the command's declaration, never the filter's.
  */
 export const advisoryRegistry = new EventRegistry()
 	.add("Account", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
@@ -60,11 +61,8 @@ export const describeAdvisoryReadContract = (subject: ConformanceStore) =>
 				)
 			})
 
-		const reportFilter = (account: EventIdBrand<"Account">, advisory: boolean) =>
-			makeLineageEventFilter(advisoryRegistry, "Report", {
-				tracesTo: { Account: [account] },
-				...(advisory ? { advisory: REASON } : {}),
-			})
+		const reportFilter = (account: EventIdBrand<"Account">) =>
+			makeLineageEventFilter(advisoryRegistry, "Report", { tracesTo: { Account: [account] } })
 
 		const work = (account: EventIdBrand<"Account">, name: string) =>
 			DraftEventChain.create(advisoryRegistry).add({
@@ -77,8 +75,11 @@ export const describeAdvisoryReadContract = (subject: ConformanceStore) =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const account = yield* seed
-				const filters = { reports: reportFilter(account, true) }
-				const context = yield* store.captureContext<Reg, typeof filters>(filters)
+				const filters = { reports: reportFilter(account) }
+				const context = yield* store.captureContext<Reg, typeof filters>(filters, {
+					advisory: { reports: REASON },
+				})
+				expect(context.advisory).toEqual({ reports: REASON })
 				// Read inside the snapshot: the seeded report only.
 				const seen = yield* Stream.runCollect(context.streams.reports)
 				expect(Array.from(seen).map((r) => (r.payload as { level: number }).level)).toEqual([2])
@@ -97,7 +98,7 @@ export const describeAdvisoryReadContract = (subject: ConformanceStore) =>
 			Effect.gen(function* () {
 				const store = yield* EventStore
 				const account = yield* seed
-				const filters = { reports: reportFilter(account, false) }
+				const filters = { reports: reportFilter(account) }
 				const context = yield* store.captureContext<Reg, typeof filters>(filters)
 				yield* reportAfter(account, 1)
 				const result = yield* store
@@ -113,13 +114,15 @@ export const describeAdvisoryReadContract = (subject: ConformanceStore) =>
 				const store = yield* EventStore
 				const account = yield* seed
 				const filters = {
-					reports: reportFilter(account, true),
+					reports: reportFilter(account),
 					works: makeLineageEventFilter(advisoryRegistry, "Work", {
 						tracesTo: { Account: [account] },
 					}),
 				}
 				// A new report only: the pinned works filter matches nothing new.
-				const first = yield* store.captureContext<Reg, typeof filters>(filters)
+				const first = yield* store.captureContext<Reg, typeof filters>(filters, {
+					advisory: { reports: REASON },
+				})
 				yield* reportAfter(account, 3)
 				expect(
 					(yield* store
@@ -128,7 +131,9 @@ export const describeAdvisoryReadContract = (subject: ConformanceStore) =>
 				).toBe("Success")
 
 				// A new work after the snapshot: the pinned filter conflicts.
-				const second = yield* store.captureContext<Reg, typeof filters>(filters)
+				const second = yield* store.captureContext<Reg, typeof filters>(filters, {
+					advisory: { reports: REASON },
+				})
 				yield* store.append(work(account, "concurrent"))
 				const result = yield* store
 					.append(work(account, "stale"), { validatedAgainst: second })

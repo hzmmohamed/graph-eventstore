@@ -25,8 +25,8 @@ const commands = new CommandRegistry(registry)
 
 const isEmpty = <A>(stream: Stream.Stream<A>) => Effect.map(Stream.runCollect(stream), (rows) => rows.length === 0)
 
-/** "The book has no loan", pinned unless `advisory`. */
-const bookIsAvailable = (advisory: boolean) =>
+/** "The book has no loan". */
+const bookIsAvailable =
 	Requirement.make(commands, {
 		name: "Book is available",
 		description: "The book has no loan.",
@@ -37,7 +37,6 @@ const bookIsAvailable = (advisory: boolean) =>
 		.filters(({ book }) => ({
 			loans: makeLineageEventFilter(registry, "BookLoaned", {
 				tracesTo: { BookAdded: [book as EventIdBrand<"BookAdded">] },
-				...(advisory ? { advisory: { reason: "the pin removed, for the test" } } : {}),
 			}),
 		}))
 		.validate((_input, context) => isEmpty(context.loans))
@@ -77,7 +76,13 @@ const loanBookCommand = (advisory: boolean) =>
 			S.Struct({ book: eventIdSchema(registry, "BookAdded"), member: eventIdSchema(registry, "MemberRegistered") })
 		)
 		.emits(["BookLoaned"])
-		.require("available", bookIsAvailable(advisory), (p) => ({ book: p.book }))
+		.require(
+			"available",
+			bookIsAvailable,
+			(p) => ({ book: p.book }),
+			// Pinned unless `advisory`: the read declared advisory removes the pin.
+			advisory ? { advisory: { reason: "the pin removed, for the test" } } : {}
+		)
 		.handler(({ payload }, chain) =>
 			chain.add("loan", { tag: "BookLoaned", payload: {}, backlinks: { book: payload.book, member: payload.member } })
 		)
@@ -90,7 +95,7 @@ const strictLoanBook = commands
 		S.Struct({ book: eventIdSchema(registry, "BookAdded"), member: eventIdSchema(registry, "MemberRegistered") })
 	)
 	.emits(["BookLoaned"])
-	.require("available", bookIsAvailable(false), (p) => ({ book: p.book }))
+	.require("available", bookIsAvailable, (p) => ({ book: p.book }))
 	.require("oneLoan", MemberHasNoLoan, (p) => ({ member: p.member }))
 	.handler(({ payload }, chain) =>
 		chain.add("loan", { tag: "BookLoaned", payload: {}, backlinks: { book: payload.book, member: payload.member } })

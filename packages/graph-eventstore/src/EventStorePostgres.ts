@@ -103,7 +103,6 @@ import { makeUuid7s } from "./Uuid7.js"
 import {
 	type FilterExpr,
 	type LineageEventFilter,
-	pinnedFilters,
 	type TagsOfFilter,
 } from "./LineageEventFilter.js"
 import { leavesOf, lineageIds } from "./FilterLeaves.js"
@@ -113,7 +112,8 @@ import type { SubscribeOptions } from "./Position.js"
 import type { DraftEventChain } from "./DraftEventChain.js"
 import type { EventChain, PersistedEvent } from "./EventChain.js"
 import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { ReadContext } from "./ReadContext.js"
+import { pinnedFilters } from "./ReadContext.js"
+import type { CaptureOptions, ReadContext } from "./ReadContext.js"
 import type {
 	AppendResult,
 } from "./EventStore.js"
@@ -1280,17 +1280,17 @@ export const make = <Reg extends SealedEventRegistry>(
 				// Only the pinned filters: an advisory read never conflicts, and a
 				// context that pinned none of its reads, or read nothing at all,
 				// has nothing to be stale about (B4).
-				const pinned = pinnedFilters(context.filters)
-				if (Option.isNone(pinned) || pinned.value.length === 0) return
+				const pinned = pinnedFilters(context)
+				if (pinned.length === 0) return
 
 				// Any event a pinned filter selects, window included, above the
 				// snapshot: the same WHERE clause as the read (rule 3).
 				const conflict = compileFilter(
-					pinned.value.length === 1
-						? (pinned.value[0] as FilterExpr<SealedEventRegistry, string>)
+					pinned.length === 1
+						? (pinned[0] as FilterExpr<SealedEventRegistry, string>)
 						: ({
 								_tag: "FilterOr",
-								filters: pinned.value,
+								filters: pinned,
 								eventTags: [],
 							} as unknown as FilterExpr<SealedEventRegistry, string>),
 					{ from: atSequence + 1 }
@@ -2989,7 +2989,8 @@ export const make = <Reg extends SealedEventRegistry>(
 				),
 
 				captureContext<const F extends Record<string, FilterExpr<Reg>>>(
-					filters: F
+					filters: F,
+					options?: CaptureOptions<F>
 				): Effect.Effect<ReadContext<Reg, F>, PersistedStorageError, never> {
 					// @ts-expect-error -- streams record type cannot be inferred precisely (same shape as EventStoreSqlite.ts / EventStoreMemory.ts's captureContext)
 					return Effect.gen({ self: this }, function* () {
@@ -3018,8 +3019,8 @@ export const make = <Reg extends SealedEventRegistry>(
 							"context.at_sequence": maxSeq,
 						})
 
-						// 2. Filters that share a tag, payload predicate, occurredAt window
-						// and advisory flag — differing only in `tracesTo`/`ids` — are
+						// 2. Filters that share a tag, payload predicate and occurredAt
+						// window — differing only in `tracesTo`/`ids` — are
 						// read with ONE SQL statement (an OR of each member's own
 						// condition) instead of one per filter. A narrowed scope (one
 						// exact filter per named direction or route, chained lineage
@@ -3048,7 +3049,6 @@ export const make = <Reg extends SealedEventRegistry>(
 								f.payloadPredicate,
 								f.occurredAt?.from === undefined ? null : DateTime.formatIso(f.occurredAt.from),
 								f.occurredAt?.to === undefined ? null : DateTime.formatIso(f.occurredAt.to),
-								f.advisory !== undefined,
 							])
 
 						const groups = new Map<string, Array<readonly [string, FilterExpr<Reg>]>>()
@@ -3155,6 +3155,7 @@ export const make = <Reg extends SealedEventRegistry>(
 							streams,
 							at: seqPositionFor(instanceId)(maxSeq),
 							filters,
+							...(options?.advisory === undefined ? {} : { advisory: options.advisory }),
 						}
 					}).pipe(
 						Effect.withSpan("graph_eventstore.captureContext", {

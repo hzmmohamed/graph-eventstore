@@ -251,10 +251,9 @@ describe("CommandBuilder - execution (T34)", () => {
 		return namedIds.org
 	})
 
-	const postsOf = (org: string, options?: { readonly advisory?: { readonly reason: string } }) =>
+	const postsOf = (org: string) =>
 		makeLineageEventFilter(stressRegistry, "Post", {
 			tracesTo: { Organization: [org as EventIdBrand<"Organization">] },
-			...options,
 		})
 
 	/** A requirement whose outcome is `outcome`, after `yields` turns of the scheduler. */
@@ -549,7 +548,7 @@ describe("CommandBuilder - execution (T34)", () => {
 				expect(
 					yield* run(
 						base
-							.query((p) => ({ posts: postsOf(p.org, { advisory: { reason: "display" } }) }))
+							.query((p) => ({ posts: postsOf(p.org) }), { advisory: { reason: "display" } })
 							.handler(openOrg)
 							.build()
 					)
