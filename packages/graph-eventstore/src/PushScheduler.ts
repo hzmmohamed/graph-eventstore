@@ -44,6 +44,10 @@
  * small batches with frequent re-arbitration, the opposite of the usual
  * instinct.
  *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  * @module
  */
 import { Context, DateTime, Duration, Effect, Layer, Match, Option, Ref, Stream } from "effect"

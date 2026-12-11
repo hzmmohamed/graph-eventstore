@@ -5,7 +5,9 @@
  *
  *   node scripts/error-catalogue.ts           write `api/errors.md`
  *   node scripts/error-catalogue.ts --check   fail when it is stale, when an exported error class has no
- *                                             catalogue entry, or when an entry names no exported error
+ *                                             catalogue entry, when an entry names no exported error, or
+ *                                             when a `legacy` entry's error is exported (T43: legacy
+ *                                             errors stay catalogued, outside every published entry)
  *
  * The exported error classes come from the API reports' "Error catalogue" sections (`api/*.api.md`,
  * written by `scripts/api-report.ts`), so both use the same walk. Run `pnpm api-report` first; CI runs
@@ -55,7 +57,8 @@ const sections = layers.flatMap((layer) => {
 	const rows = names.map((name) => {
 		const e = catalogue[name]!;
 		const where = exported.filter((x) => x.name === name);
-		const source = where.length > 0 ? where.map((x) => `\`${x.source}\` (${x.entries})`).join(", ") : "—";
+		const source =
+			where.length > 0 ? where.map((x) => `\`${x.source}\` (${x.entries})`).join(", ") : e.legacy ? "unpublished (DR-15)" : "—";
 		return `| \`${name}\` | ${e.kind} | ${yes(e.retryable)} | ${yes(e.public)}${e.legacy ? ", legacy" : ""} | ${e.http} | ${e.mcp} | ${e.sync ?? "—"} | ${md(e.meaning)} | ${source} |`;
 	});
 	return [
@@ -92,9 +95,13 @@ for (const x of exported)
 		problems.push(
 			`${x.name} (${x.source}, api/${x.report}) is an exported error with no entry in packages/graph-eventstore/src/ErrorCatalogue.ts`,
 		);
-for (const name of Object.keys(catalogue))
-	if (!exported.some((x) => x.name === name))
+for (const name of Object.keys(catalogue)) {
+	const isExported = exported.some((x) => x.name === name);
+	if (catalogue[name]!.legacy && isExported)
+		problems.push(`ErrorCatalogue marks ${name} legacy, but an API report lists it as exported (DR-15: no entry exports it)`);
+	else if (!catalogue[name]!.legacy && !isExported)
 		problems.push(`ErrorCatalogue names ${name}, which no API report lists as an exported error`);
+}
 
 if (check) {
 	const current = existsSync(outPath) ? readFileSync(outPath, "utf8") : undefined;

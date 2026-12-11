@@ -6,6 +6,11 @@
  * for a table or view, `@omit\n<comment>` for an omitted column.
  * `@foreignKey` is table-level in PostGraphile, so it is only rendered on
  * tables and views.
+ *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  */
 import { Option } from "effect"
 import * as Arr from "effect/Array"

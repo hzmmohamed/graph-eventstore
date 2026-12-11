@@ -7,6 +7,11 @@
  * declared setup (P0.7), the row types (P0.8), the metadata (P0.9), the
  * unreadable-event log (`Undecodable`). The SQL test harness (P0.6) is
  * the subpath `graph-eventstore/projector/testing`.
+ *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  */
 export { Projector, ProjectorBuilder } from "./Builder.js"
 export type { ProjectorHandler } from "./Builder.js"

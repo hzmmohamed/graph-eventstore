@@ -10,6 +10,11 @@
  *
  * The AST is libpg_query's JSON, walked structurally (`AstNode`): only a few
  * node kinds matter here.
+ *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  */
 import { Data, Effect, Option, pipe } from "effect"
 import * as Arr from "effect/Array"

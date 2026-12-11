@@ -7,12 +7,6 @@
 		"size": 1.2
 	},
 	"budgets": {
-		"bundle.display-alias.gzip_kB": {
-			"max": 0.617
-		},
-		"bundle.display-alias.with_deps_gzip_kB": {
-			"max": 0.617
-		},
 		"bundle.memory.gzip_kB": {
 			"max": 16.8
 		},
@@ -24,18 +18,6 @@
 		},
 		"bundle.postgres.with_deps_gzip_kB": {
 			"max": 105
-		},
-		"bundle.projector.gzip_kB": {
-			"max": 54.4
-		},
-		"bundle.projector.with_deps_gzip_kB": {
-			"max": 128
-		},
-		"bundle.projector/testing.gzip_kB": {
-			"max": 55.2
-		},
-		"bundle.projector/testing.with_deps_gzip_kB": {
-			"max": 166
 		},
 		"bundle.root.gzip_kB": {
 			"max": 50.4

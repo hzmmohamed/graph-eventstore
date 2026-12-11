@@ -8,6 +8,10 @@
  * sync modules, which import the store: no store entry point reaches the sync
  * client. Pure moves; every signature is as it was.
  *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  * @module
  */
 import { Context, Schema as S } from "effect"

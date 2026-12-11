@@ -14,7 +14,10 @@
  *     side of the seam: it imports only `effect` and contract modules, so it sits inside the contract's own
  *     type cycle by design, and the sync modules depend on it, never the reverse;
  *   - `memory.ts` reaches `SyncClient.ts`, `PushScheduler.ts` or `ReplicationStream.ts` through value
- *     imports (T16: the memory entry point must not load the sync client).
+ *     imports (T16: the memory entry point must not load the sync client);
+ *   - `index.ts` (the root entry) reaches, through value imports, a module that imports `@effect/sql-pg`,
+ *     `pg`, `pgsql-parser`, `effect-wide-event` or `effect/rpc` (T43: `import "graph-eventstore"` loads no
+ *     SQL driver, parser, RPC or wide-event logging).
  *
  * Plain Node (>= 22.18 strips the types); uses the root `typescript` dev dependency to parse.
  */
@@ -27,6 +30,8 @@ const posix = (p: string) => p.split(sep).join("/");
 
 type Edge = { to: string; value: boolean };
 type Graph = Map<string, Edge[]>;
+/** Per module, the packages it imports by value (bare specifiers, subpaths kept). */
+const externals = new Map<string, Set<string>>();
 
 const listSources = (dir: string): string[] =>
 	readdirSync(dir).flatMap((name) => {
@@ -87,10 +92,13 @@ const buildGraph = (srcDir: string): Graph => {
 	const graph: Graph = new Map();
 	for (const file of listSources(srcDir)) {
 		const edges = new Map<string, boolean>();
+		const outside = new Set<string>();
 		for (const { spec, value } of importsOf(file)) {
 			const to = resolveImport(file, spec);
 			if (to && to !== file) edges.set(to, (edges.get(to) ?? false) || value);
+			else if (!to && value && !spec.startsWith(".")) outside.add(spec);
 		}
+		externals.set(file, outside);
 		graph.set(file, [...edges].map(([to, value]) => ({ to, value })));
 	}
 	return graph;
@@ -133,13 +141,14 @@ const cycles = (graph: Graph, valueOnly: boolean): string[][] => {
 	return out;
 };
 
-/** Value-import path from `from` to `to`, if any (breadth-first, so the shortest). */
-const valuePath = (graph: Graph, from: string, to: string): string[] | undefined => {
+/** Value-import path from `from` to the first module `to` accepts, if any (breadth-first, so the shortest). */
+const valuePath = (graph: Graph, from: string, to: string | ((v: string) => boolean)): string[] | undefined => {
 	const prev = new Map<string, string>([[from, from]]);
 	const queue = [from];
+	const found = typeof to === "string" ? (v: string) => v === to : to;
 	while (queue.length > 0) {
 		const v = queue.shift()!;
-		if (v === to) {
+		if (found(v)) {
 			const path = [v];
 			let w = v;
 			while (w !== from) path.unshift((w = prev.get(w)!));
@@ -183,6 +192,14 @@ for (const pkg of readdirSync(packagesDir).sort()) {
 	for (const target of ["SyncClient.ts", "PushScheduler.ts", "ReplicationStream.ts"]) {
 		const path = valuePath(graph, memory, join(srcDir, target));
 		if (path) failures.push(`${pkg}: memory.ts reaches ${target} by value imports: ${path.map(name).join(" -> ")}`);
+	}
+	const index = join(srcDir, "index.ts");
+	for (const forbidden of ["@effect/sql-pg", "pg", "pgsql-parser", "effect-wide-event", "effect/rpc"]) {
+		const matches = (spec: string) => spec === forbidden || spec.startsWith(`${forbidden}/`);
+		const path = valuePath(graph, index, (v) => [...(externals.get(v) ?? [])].some(matches));
+		if (path)
+			failures.push(`${pkg}: index.ts reaches ${forbidden} by value imports: ${path.map(name).join(" -> ")} -> ${forbidden}`);
+		else console.log(`  index.ts reaches no ${forbidden}`);
 	}
 }
 

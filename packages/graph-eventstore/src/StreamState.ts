@@ -44,6 +44,10 @@
  * store it describes. A watermark that outlives its database asserts
  * convergence over events that are no longer there.
  *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  * @module
  */
 import {

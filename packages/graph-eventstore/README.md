@@ -340,24 +340,21 @@ example in `examples/library-loans.ts`).
   that monorepo.
 - **`effect-wide-event`'s licence should be reconfirmed** before a real
   release — its npm listing shows no licence field, though its README states
-  MIT. Only the declarative projector builder (`./projector`) depends on it;
-  the core event-store/command/chain/lineage surface documented above does
-  not.
+  MIT. Only the unpublished projector code depends on it; no published entry
+  point loads it.
 - **Peer dependency on `effect`** is pinned to the major version this
   package was built against (`^4.0.0`); Effect 4 is a recent major and its
   own API still moves (for instance, a command's error channel is
   represented as a `Result` value rather than an `Effect` failure — see
   above).
-- **Not exported for standalone use yet:** the declarative projector builder
-  (`./projector`, `./projector/testing`), the replication/sync protocol
-  (`SyncServer`, `SyncClient`, `Replicator`, `ReplicationStream`,
-  `PushScheduler`, …), and `DisplayAlias`. These ship in the package today
-  because RouteLab's own apps depend on them, and nothing in them is
-  RouteLab-specific, but they haven't been independently documented or
-  exercised outside RouteLab's own usage, and the projector builder in
-  particular is deeply wired into RouteLab's checkpoint/freshness/drain
-  machinery. Treat them as "present, works for us, not yet a public API
-  promise."
+- **Not exported at all in 0.1:** the projector builders (relational,
+  in-memory and declarative), projector leases and setup, the
+  replication/sync protocol and its ports (`SyncServer`, `SyncClient`,
+  `SyncQueue`, `SyncInbox`, `SyncStatus`, `Replicator`, `ReplicationStream`,
+  `PushScheduler`, …) and `DisplayAlias` (DR-15). They stay in the source
+  tree, compiled and tested, but no entry point exports them: the root
+  (`graph-eventstore`) exports the core, and `./memory`, `./sqlite` and
+  `./postgres` the stores. Sync is rebuilt in 0.2, projections in 0.3.
 - **The package name used in this README** (`graph-eventstore`, unscoped
   imports) matches the workspace package as it exists in RouteLab's
   monorepo today. The actual published name (likely `@routelab/graph-

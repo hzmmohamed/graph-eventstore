@@ -6,6 +6,11 @@
  * `COMMENT_DRIFT` comes from the catalog diff (P0.7); `MISSING_SHARD_COLUMN`
  * and `PARTITION_KEY` from the shard declaration (P1.1). Tables declared
  * `unchecked` are skipped by every rule but the name rules.
+ *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  */
 import { Result, HashMap, HashSet, Option, pipe } from "effect"
 import * as Arr from "effect/Array"

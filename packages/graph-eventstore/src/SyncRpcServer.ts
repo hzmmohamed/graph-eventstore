@@ -2,6 +2,10 @@
  * Wires EventSyncRpcs handlers to SyncServer business logic.
  * Provide this layer to an RpcServer to serve the sync protocol.
  *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  * @module
  */
 import { Context, DateTime, Effect, Result, Option } from "effect"

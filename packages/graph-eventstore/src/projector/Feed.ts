@@ -22,6 +22,11 @@
  * Built once per process (`layer`), in the runner's scope, when
  * `PROJECTOR_FEED=1`; the runtimes pick it up from context
  * (`Effect.serviceOption(EventFeed)`), and run their old path without it.
+ *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  */
 import { Sequenced } from "../StoreCapabilities.js"
 import {

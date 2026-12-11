@@ -4,6 +4,10 @@
  * Defines the RPC contract between sync client and server.
  * Includes error types, request/response schemas, and protocol utilities.
  *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  * @module
  */
 import { Schema as S } from "effect"

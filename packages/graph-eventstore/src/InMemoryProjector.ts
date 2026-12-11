@@ -1,3 +1,10 @@
+/**
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
+ * @module
+ */
 import { Array as Arr, Cause, Effect, Stream, SubscriptionRef } from "effect"
 import { Sequenced } from "./StoreCapabilities.js"
 import type { Chunk, Duration, Scope } from "effect"

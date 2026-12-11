@@ -15,6 +15,11 @@
  * - undo: removes the event's contribution and records it as undone; an undo
  *   that arrives first records it, so the late delta is ignored.
  * - restate and raw need a database and are not modelled.
+ *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  */
 import { HashMap, HashSet, Match, Option, pipe } from "effect"
 import * as Arr from "effect/Array"

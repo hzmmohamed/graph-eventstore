@@ -4,6 +4,10 @@
  * Server-side service for receiving, validating, and persisting event chains.
  * Handles external backlink validation, cross-chain dependencies, and idempotency.
  *
+ * Not exported by any published entry point (DR-15, T43): kept compiled and
+ * tested until a later milestone rebuilds or removes it.
+ *
+ * @internal
  * @module
  */
 import { Sequenced } from "./StoreCapabilities.js"
