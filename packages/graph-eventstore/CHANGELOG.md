@@ -109,6 +109,15 @@ has used in production since 2026. Not yet published to npm — see README
   (B5, T05): a debug log evaluated `query.raw`, which ran it a second time. The
   log now carries the compiled SQL text, and `queryStream` logs its predicate
   details once per query instead of stringifying them for every row.
+- The SQLite store (T09): subscribers hear only rows actually inserted, after
+  the transaction commits, so an ignored replicated insert announces nothing
+  (B8); sequence numbers come from a counter (layout 2), so deleting the newest
+  event no longer lets the next append reuse its number and skip a saved
+  cursor (B11); `deleteEvents` clears the event cache and a failed `getById`
+  is not cached (B11); ids and tags are bound parameters, never SQL text (B22);
+  index names carry the table name (layout 3, B6). `append` writes one
+  multi-row insert, chunked by the new `maxBoundParameters` option (default
+  32,766; a Cloudflare Durable Object needs 100).
 
 ### Known gaps before a real release
 
