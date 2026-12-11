@@ -626,6 +626,7 @@ flowchart LR
 - **Milestone** 0.1 · **size** S · **depends on** T02; DR-04, DR-05 · **detail** [`spec/event-id.md`](../spec/event-id.md)
 - **Review round 1:** Spec written in review round 1; this todo generates `test-vectors/event-id-v1.json` from a reference function and adds the vector test.
 - **Review round 2:** Generates the vectors from the spec as amended in round 2 (derived salts and nonces, `rev`, personal array elements, absent optionals, recommended schema encodings, the receiver-side refusals); the vector suite also runs under Hermes once 0.2 adds that job.
+- **Done in PR16:** `packages/graph-eventstore/test-vectors/`: `reference.ts` (JCS, NFC, the refusals, derived salts, nonces and reaction seeds, commitments, `rev` outside the preimage, the receiver's checks; only `@noble/hashes`), `cases.ts` (one or more cases per bullet of spec §8), `generate.ts` (`pnpm --filter graph-eventstore vectors`) writing `event-id-v1.json` (60 cases), and `eventIdVectors.test.ts` (the file equals a regeneration; every case holds from the file alone; today's `hashEvent` equals the vector id exactly on the cases §7 says agree; Effect's JSON codec still encodes each recommended schema as pinned). Spec §1's id length corrected to 56 and the clarifications listed under spec §8.
 
 #### ID02. Canonical form v1 in `EventHash`: JCS, NFC, refused strings, the reserved commitment form, golden vectors
 

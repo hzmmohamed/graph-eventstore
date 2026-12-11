@@ -19,7 +19,7 @@ id = "b" ‖ base32lower_nopad( 0x12 ‖ 0x20 ‖ SHA-256( UTF-8( canonical(prei
 
 - `"b"` is the multibase prefix for RFC 4648 base32, lowercase, no padding.
 - `0x12 0x20` is the multihash header for SHA2-256 with a 32-byte digest.
-- The result is 59 characters. Version 1 has no version marker inside the id; the version is a property of the
+- The result is 56 characters (`"b"` and ⌈34 · 8 / 5⌉ = 55 base32 characters). Version 1 has no version marker inside the id; the version is a property of the
   registry and the store (section 7).
 
 ## 2. The preimage
@@ -207,3 +207,20 @@ revisions of one tag, showing `rev` outside the preimage; the encoded form of ea
 times, `BigDecimal`, `Geo`); and the refused inputs (U+0000, a lone surrogate, `NaN`, an NFD string arriving at a
 receiver). Every store's test suite and any second implementation must reproduce them, and the suite also runs
 under Hermes (`operations.md` §5).
+
+**Clarifications made when generating the vectors (ID01).** Each keeps version 0 and version 1 equal where
+section 7 says they agree:
+
+- Section 1 said an id is 59 characters; the formula gives 56, the length of every id today.
+- `fieldPath` (section 4.1) is a JSON Pointer (RFC 6901) into the encoded payload, such as `/riders/1/name`;
+  `indexInChain` is a decimal string without leading zeros; every string is hashed as UTF-8.
+- The `$nonce` value (section 5) is the 16 nonce bytes in multibase `b` (base32 lowercase, no padding), as
+  commitments are written.
+- A reaction's seed concatenates the triggering id and the reaction name with no separator, as written (ids have a
+  fixed length).
+- Two object keys that become equal under NFC are refused with `PayloadNotCanonical`.
+- The recommended schemas' encoded form is what Effect's JSON codec (`Schema.toCodecJson`) produces. `Geo.Point`
+  has no schema in the library yet; its vector pins a GeoJSON Point (RFC 7946), `{ "type": "Point",
+  "coordinates": [lon, lat] }`, which the library's wrapper must produce.
+- A content with U+0000 has no version 1 id (the canonical form refuses it), so its refusal is a writer vector; the
+  receiver vectors are NFD strings and keys whose sent id matches their content.
