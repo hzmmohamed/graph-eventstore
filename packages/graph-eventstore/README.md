@@ -152,9 +152,9 @@ or transitively) to that one `BookAdded` event — no `loans` table, no
 supports JSON-Logic payload predicates, compiled to SQL where the backing
 store supports it.
 
-## The four stores
+## The three stores
 
-One `GraphEventStoreClient` interface (`EventStore` service), four
+One `GraphEventStoreClient` interface (`EventStore` service), three
 interchangeable backends, each a separate subpath export so you only pull in
 the driver you need:
 
@@ -163,11 +163,13 @@ the driver you need:
 | **Memory**   | `graph-eventstore/memory`   | Tests, examples, anything that doesn't need to survive a process restart.                                                            |
 | **SQLite**   | `graph-eventstore/sqlite`   | A single-process server or an embedded/offline-capable app that wants a real file on disk without running Postgres.                  |
 | **Postgres** | `graph-eventstore/postgres` | Production: a server backing multiple clients, `LISTEN`/`NOTIFY` push subscriptions, full lineage-filter-to-SQL compilation.         |
-| **KV**       | `graph-eventstore/kv`       | Offline-first clients over any key-value store (built for a mobile app's local store, but works over any `ListenableKeyValueStore`). |
 
 Swapping stores is a layer swap — the rest of your code (registry, commands,
 chains, queries) is store-agnostic, and the same `EventRegistry` and
-`EventStore` service type work against all four.
+`EventStore` service type work against all three.
+
+The key-value store (`graph-eventstore/kv`) is removed until 0.2, which rebuilds
+it on the 0.1 store contract.
 
 > **Note:** the Postgres store's live subscription uses PostgreSQL
 > `LISTEN`/`NOTIFY`. If you put PgBouncer in front of it, use session mode
