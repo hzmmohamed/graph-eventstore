@@ -88,21 +88,6 @@
 			"import": "./dist/postgres.js",
 			"require": "./dist/postgres.cjs"
 		},
-		"./display-alias": {
-			"types": "./dist/display-alias.d.ts",
-			"import": "./dist/display-alias.js",
-			"require": "./dist/display-alias.cjs"
-		},
-		"./projector": {
-			"types": "./dist/projector.d.ts",
-			"import": "./dist/projector.js",
-			"require": "./dist/projector.cjs"
-		},
-		"./projector/testing": {
-			"types": "./dist/projector/testing.d.ts",
-			"import": "./dist/projector/testing.js",
-			"require": "./dist/projector/testing.cjs"
-		},
 		"./package.json": "./package.json"
 	}
 }

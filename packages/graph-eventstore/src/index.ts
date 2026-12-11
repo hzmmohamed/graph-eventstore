@@ -75,10 +75,10 @@ export {
 export * from "./LineageEventFilter.js"
 export * from "./FilterMatch.js"
 export * as Filter from "./Filter.js"
-export * from "./DisplayAlias.js"
 export {
 	Position,
 	PositionAhead,
+	sequencePosition,
 	PositionFromAnotherInstance,
 	type Delivered,
 	type QueryBounds,
@@ -132,132 +132,8 @@ export {
 	type LiveEventNode,
 	type LiveEventNodeSingle,
 } from "./GraphNode.js"
-export * from "./InMemoryProjector.js"
-export * from "./ProjectorLease.js"
-export { LeaseSession, layer as leaseSessionLayer } from "./LeaseSession.js"
-export type { LeaseHandle, LeaseSessionOptions } from "./LeaseSession.js"
-export * from "./ProjectorSetup.js"
-export * from "./ProjectorTrace.js"
-export * from "./RelationalProjector.js"
-export * from "./TransientError.js"
-export { failureFields, failureMessage } from "./PostgresUtils.js"
 
-// Replication streams — declarative scopes over the sync substrate
-export {
-	constant as constantReplicationStream,
-	define as defineReplicationStream,
-	deriveSeedKey,
-	deriveStreamKey,
-	isUnfiltered,
-	ReplicationStreamDescriptor,
-	seedOf,
-	type StreamKey,
-	type StreamSeed,
-} from "./ReplicationStream.js"
-export {
-	makeReplicator,
-	RemoteSource,
-	ReplicationDenied,
-	ReplicationIntegrityError,
-	ReplicationStorageError,
-	ReplicationUnavailable,
-	ReplicationUnsupported,
-	Replicator,
-	type FetchByFilterResult,
-	type RemoteCounts,
-	type RemoteSourceService,
-	type ReplicationError,
-	type ReplicationPlan,
-	type ReplicatorService,
-	type RunStats,
-} from "./Replicator.js"
-
-export {
-	emptyStreamState,
-	isCold,
-	isFresh,
-	makeKVStreamStateStore,
-	type StreamStateKV,
-	makeMemoryStreamStateStore,
-	oldestSeedConvergedAt,
-	recordedCounts,
-	RUN_HISTORY_LIMIT,
-	type ScopeState,
-	scopeConvergedAt,
-	type SeedWatermark,
-	SeedWatermarkSchema,
-	unconfirmedSeeds,
-	RunRecordSchema,
-	StreamStateSchema,
-	StreamStateStore,
-	type RunRecord,
-	type StreamState,
-	type StreamStateStoreService,
-} from "./StreamState.js"
-
-// Sync protocol and server
-export * from "./SyncPorts.js"
-export * from "./SyncProtocol.js"
-export { SyncGatekeeper, SyncServer, SyncServerLive } from "./SyncServer.js"
-export type { GateReadableNode, SyncCallerGate, SyncServerService } from "./SyncServer.js"
-
-// RPC contract, middleware, and server handlers
-export * from "./SyncRpc.js"
-export {
-	CurrentUser,
-	CurrentUserTag,
-	SyncAuthDenied,
-	SyncAuthMiddleware,
-} from "./SyncRpcMiddleware.js"
-export { EventSyncHandlers, SyncMaxBatchBytes } from "./SyncRpcServer.js"
-
-// EventChain (resolved chain type used by transport/sync)
-export { ChainId, EventChainSchema, type EventChain } from "./EventChain.js"
-
-// Transport ports + the outbound worker
-export {
-	defaultWorkerConfig,
-	drainPending,
-	initialSyncHealth,
-	pushOnce,
-	Sender,
-	submitWithinBytes,
-	SubmitTransportError,
-	SyncWorker,
-	SyncWorkerLive,
-	Transport,
-} from "./SyncClient.js"
-export type {
-	DrainResult,
-	DrainStop,
-	PushBudget,
-	PushCycle,
-	RemoteEventSender,
-	SyncHealth,
-	SyncTransport,
-	SyncWorkerService,
-	WorkerConfig,
-} from "./SyncClient.js"
-
-// Push scheduling — which pending work goes next
-export {
-	PushScheduler,
-	PushSchedulerLive,
-	allPending,
-	allWindow,
-	between,
-	defaultPushSchedulerConfig,
-	defaultPushSettings,
-	olderThan,
-	since,
-} from "./PushScheduler.js"
-export type {
-	PushBatch,
-	PushSchedulerConfig,
-	PushSchedulerService,
-	PushSelector,
-	PushSettings,
-	PushTier,
-	PushWindow,
-	StandingScope,
-} from "./PushScheduler.js"
+// Not exported by any entry point (DR-15, T43): sync and its ports, the
+// replicator, the push scheduler, leases, and the relational and in-memory
+// projectors stay in the source tree, compiled and tested, until later
+// milestones rebuild them.
