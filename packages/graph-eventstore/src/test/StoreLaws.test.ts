@@ -129,7 +129,7 @@ describe("store laws: memory (V03)", () => {
 		maxEvents: 10,
 		choose: CHOOSE,
 		missing: MISSING,
-		knownBugs: { missingParentInChain: "B40" },
+		knownBugs: { missingParentInChain: "B42" },
 		timeout: 120_000,
 	})
 })
@@ -142,7 +142,7 @@ describe("store laws: SQLite (V03)", () => {
 		maxEvents: 10,
 		choose: CHOOSE,
 		missing: MISSING,
-		knownBugs: { missingParentInChain: "B40" },
+		knownBugs: { missingParentInChain: "B42" },
 		timeout: 120_000,
 	})
 })
@@ -164,7 +164,7 @@ describePg("store laws: Postgres (V03)", () => {
 		maxEvents: 8,
 		choose: PG_CHOOSE,
 		missing: MISSING,
-		knownBugs: { missingParentInChain: "B40", idempotenceRefusedString: "B41" },
+		knownBugs: { missingParentInChain: "B42", idempotenceRefusedString: "B41" },
 		timeout: 300_000,
 	})
 })
