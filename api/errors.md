@@ -10,7 +10,7 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 - **MCP**: `tool-error` is a tool result with `isError: true` carrying the error's tagged JSON; `internal-error` is a JSON-RPC internal error.
 - **Sync verdict**: what a submitted chain gets when this error refuses it (`—`: sync never returns it).
 
-44 tags.
+46 tags.
 
 ## definition
 
@@ -48,6 +48,7 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 | Tag | Kind | Retryable | Public | HTTP | MCP | Sync verdict | Meaning | Source (entry points) |
 |---|---|---|---|---|---|---|---|---|
 | `ChainExecutionError` | expected | no | yes | 400 | tool-error | — | A chain node's payload failed to decode or encode, so the chain could not be executed. | `src/DraftEventChain.ts` (`.`) |
+| `ConflictRetryExhausted` | expected | yes | yes | 409 | tool-error | — | A command's append conflicted with a concurrent one more often than its retries allow (the public name of `OptimisticLockError`). | `src/Rpc.ts` (`.`) |
 | `RequirementFailed` | expected | no | yes | 409 | tool-error | — | The command's requirements refused it; `violations` lists each failed requirement. | `src/CommandBuilder.ts` (`.`) |
 | `UndeclaredEventEmitted` | defect | no | yes | 500 | internal-error | — | A handler's chain holds a tag its command does not declare in `.emits([...])`. | `src/CommandBuilder.ts` (`.`) |
 
@@ -85,3 +86,9 @@ Every error the library can return, one row per tag (`docs/architecture/operatio
 | `ProjectorLeaseLostError` | expected | yes | yes, legacy | 503 | tool-error | — | Another instance claimed the projector's lease; go back to standby. | `src/ProjectorLease.ts` (`.`) |
 | `ProjectorPoisonError` | expected | no | yes, legacy | 500 | tool-error | — | Bisection isolated one event whose handler or writes fail on their own. | `src/projector/Runtime.ts` (`./projector`) |
 | `StepFailed` | expected | yes | yes, legacy | 500 | tool-error | — | A projector step failed and rolled back (a handler, a SQL error, a read). | `src/projector/CatchUp.ts` (`./projector`) |
+
+## surface
+
+| Tag | Kind | Retryable | Public | HTTP | MCP | Sync verdict | Meaning | Source (entry points) |
+|---|---|---|---|---|---|---|---|---|
+| `InvalidInput` | expected | no | yes | 400 | tool-error | — | The input of an exposed command did not decode with its schema; nothing was read or appended. | `src/Rpc.ts` (`.`) |
