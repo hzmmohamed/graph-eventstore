@@ -25,7 +25,7 @@
  * Declarations only: `Model.make` checks them statically (the query's sources
  * and the `forEach` tag are in the registry, the parameter is bound), and
  * `laws/Rules.ts` checks them over the command explorer's histories (V05).
- * `merge` is stored for the under-merge check (V07).
+ * `merge` is read by the under-merge check (`laws/Replicas.ts`, V07).
  *
  * Imported as a namespace: `Rule.always(name, …)`.
  *
