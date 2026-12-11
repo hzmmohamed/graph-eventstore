@@ -19,15 +19,15 @@ const registry = new EventRegistry()
 		payload: S.Struct({ n: S.Number }),
 		backlinks: { root: "Root" },
 	})
-	.add("Note", { group: "Test", payload: S.Struct({ n: S.Number }), backlinks: {} })
-	.add("Account", { group: "Test", payload: Named, backlinks: {} })
+	.add("Note", { domain: "Test", payload: S.Struct({ n: S.Number }), backlinks: {} })
+	.add("Account", { domain: "Test", payload: Named, backlinks: {} })
 	// An account reaches a shift two ways: as its courier and as its actor.
 	.add("Shift", {
-		group: "Test",
+		domain: "Test",
 		payload: Named,
 		backlinks: { courier: "Account", actor: "Account" },
 	})
-	.add("Handover", { group: "Test", payload: Named, backlinks: { shift: "Shift" } })
+	.add("Handover", { domain: "Test", payload: Named, backlinks: { shift: "Shift" } })
 
 type Reg = typeof registry
 
