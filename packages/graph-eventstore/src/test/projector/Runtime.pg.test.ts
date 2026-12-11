@@ -27,6 +27,8 @@ import type { HandlerSpec, RuntimeSpec } from "../../projector/Runtime.js"
 import { ProjectorPoisonError } from "../../projector/Runtime.js"
 import * as ProjectorTesting from "../../projector/testing.js"
 import * as Undecodable from "../../projector/Undecodable.js"
+import { withAncestors } from "../../Ancestors.js"
+import type { StoredEvent } from "../../Event.js"
 
 // ============================================================================
 // The toy projector
@@ -298,6 +300,51 @@ const zeroDiff = (diffs: ReadonlyArray<ProjectorTesting.TableDiff>) =>
 	Arr.map(diffs, (d) => [d.table, d.onlyInA, d.onlyInB])
 
 describePg("runtime: Postgres", () => {
+	it.effect("a handler receives the plain event and opts in to its ancestors with withAncestors", () =>
+		Effect.gen(function* () {
+			const runs = yield* Ref.make(0)
+			const seen: Array<AnyEvent> = []
+			const audit: HandlerSpec = {
+				run: (e) =>
+					Effect.gen(function* () {
+						seen.push(e)
+						const thing = yield* withAncestors(registry, e as StoredEvent<typeof registry, "ThingAudited">)
+							.backlinks.thing.fetch
+						return [
+							upsert(
+								"audits",
+								{ id: e.id },
+								{ thing_id: thing.id, seen_name: thing.payload.name },
+								stamp(e),
+								{ insert: {} }
+							),
+						]
+					}),
+			}
+			yield* ProjectorTesting.withProjector(
+				toy("plain_events", runs, { handlers: { ...handlers(runs), ThingAudited: audit } }),
+				(h) =>
+					Effect.gen(function* () {
+						const [thing] = yield* h.withStore(append([define(1)]))
+						const [audited_] = yield* h.withStore(append([audited(thing!, "look", 2)]))
+						yield* h.run
+						expect(yield* h.rows("audits")).toMatchObject([{ id: audited_, thing_id: thing, seen_name: "t1" }])
+						expect(seen).toHaveLength(1)
+						expect(Object.getPrototypeOf(seen[0])).toBe(Object.prototype)
+						expect(Object.keys(seen[0]!).sort()).toEqual([
+							"ancestors",
+							"id",
+							"occurredAt",
+							"parents",
+							"payload",
+							"stored",
+							"tag",
+						])
+					})
+			)
+		}).pipe(Effect.provide(ProjectorTesting.layer))
+	)
+
 	it.effect(
 		"300 events (150 definitions, 150 renames) commit in one transaction, checkpoint at the last",
 		() =>
