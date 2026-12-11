@@ -242,7 +242,7 @@ Status is one of `not started`, `in progress`, `PR open`, `merged`. Each thread 
 | PR66 | merged | [#75](https://github.com/hzmmohamed/graph-eventstore/pull/75) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR67 | merged | [#85](https://github.com/hzmmohamed/graph-eventstore/pull/85) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR68 | merged | [#77](https://github.com/hzmmohamed/graph-eventstore/pull/77) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
-| PR69 | not started | | |
+| PR69 | merged | [#87](https://github.com/hzmmohamed/graph-eventstore/pull/87) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR70 | merged | [#86](https://github.com/hzmmohamed/graph-eventstore/pull/86) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR71 | merged | [#79](https://github.com/hzmmohamed/graph-eventstore/pull/79) | delegated by T3 thread 8f704813-d888-4f7f-b80d-4fd4c2618f44 |
 | PR72 | not started | | |
