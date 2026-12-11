@@ -61,9 +61,10 @@ const ChildPayload = S.Struct({
 const LinkPayload = S.Struct({ n: S.Int, tags: S.Array(S.String) })
 
 const registry = new EventRegistry()
-	.add("Root", { payload: RootPayload, backlinks: {} })
-	.add("Child", { payload: ChildPayload, backlinks: { root: "Root" } })
+	.add("Root", { identity: { key: ["name"] }, payload: RootPayload, backlinks: {} })
+	.add("Child", { identity: { key: ["root"] }, payload: ChildPayload, backlinks: { root: "Root" } })
 	.add("Link", {
+		identity: { key: ["parent"] },
 		payload: LinkPayload,
 		backlinks: (opt) => ({ parent: ["Root", "Child"], other: opt("Child") }),
 	})

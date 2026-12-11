@@ -26,14 +26,15 @@ const Named = S.Struct({ name: S.optional(S.String) })
 const DIRECTION = ["RouteDocumented", "RouteReturnDirectionDocumented"] as const
 
 const base = new EventRegistry()
-	.add("Org", { payload: Named, backlinks: {} })
-	.add("RouteDocumented", { payload: Named, backlinks: { org: "Org" } })
+	.add("Org", { identity: { key: ["name"] }, payload: Named, backlinks: {} })
+	.add("RouteDocumented", { identity: { key: ["org", "name"] }, payload: Named, backlinks: { org: "Org" } })
 	.add("RouteReturnDirectionDocumented", {
+		identity: { key: ["route"] },
 		payload: Named,
 		backlinks: { route: "RouteDocumented" },
 	})
-	.add("Elsewhere", { payload: Named, backlinks: { org: "Org" } })
-	.add("Scheduled", { payload: Named, backlinks: { route: "RouteDocumented" } })
+	.add("Elsewhere", { identity: { key: ["org"] }, payload: Named, backlinks: { org: "Org" } })
+	.add("Scheduled", { identity: { key: ["route"] }, payload: Named, backlinks: { route: "RouteDocumented" } })
 
 export const registry = base
 	.addBacklink("Scheduled", {
@@ -54,6 +55,7 @@ export const registry = base
 		rule(path.direction.narrow("RouteReturnDirectionDocumented").route, path.route),
 	])
 	.add("Reassigned", {
+		identity: { key: ["scheduling"] },
 		payload: Named,
 		backlinks: (opt) => ({
 			scheduling: "Scheduled",
@@ -68,11 +70,13 @@ export const registry = base
 	// A rule over an optional ADDED key: a writer may omit it, and the rule
 	// must still see the value readers derive.
 	.add("Followed", {
+		identity: { key: ["scheduling"] },
 		payload: Named,
 		backlinks: { scheduling: "Scheduled", direction: DIRECTION },
 		commutes: (path, rule) => [rule(path.scheduling.previousDirection, path.direction)],
 	})
 	.add("Evidence", {
+		identity: { key: ["subject", "elsewhere"] },
 		payload: Named,
 		backlinks: { subject: DIRECTION, elsewhere: "Elsewhere" },
 		commutes: [{ convergesTo: "Org", via: ["subject", "elsewhere"] }],

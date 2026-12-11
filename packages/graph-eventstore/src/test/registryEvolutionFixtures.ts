@@ -20,31 +20,37 @@ import type { EventIdBrand, LiveEventNodeSingle } from "../GraphNode.js"
 
 export const base = new EventRegistry()
 	.add("NetworkCreated", {
+		identity: { key: ["name"] },
 		domain: "Net",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},
 	})
 	.add("RouteAdded", {
+		identity: { key: ["network", "name"] },
 		domain: "Net",
 		payload: S.Struct({ name: S.String }),
 		backlinks: { network: "NetworkCreated" },
 	})
 	.add("NoteWritten", {
+		identity: { key: ["text"] },
 		domain: "Net",
 		payload: S.Struct({ text: S.String }),
 		backlinks: {},
 	})
 	.add("TripObserved", {
+		identity: { key: ["route"] },
 		domain: "Net",
 		payload: S.Struct({ count: S.Number }),
 		backlinks: { route: "RouteAdded" },
 	})
 	.add("OldThing", {
 		domain: "Net",
+		identity: { key: ["name"] },
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},
 	})
 	.add("NewThing", {
+		identity: { key: ["name"] },
 		domain: "Net",
 		payload: S.Struct({ name: S.String }),
 		backlinks: {},

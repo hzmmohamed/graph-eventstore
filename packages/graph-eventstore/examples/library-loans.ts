@@ -32,6 +32,9 @@ import { libraryRegistry } from "../src/test/conformance/libraryRegistry.js"
 // so the conformance suite runs on the same domain this walkthrough shows. Four
 // tags: BookAdded { title, isbn } and MemberRegistered { name } are roots;
 // BookLoaned backlinks a book and a member; BookReturned backlinks its loan.
+// Each tag also declares its identity mode (`identity: { key: [...] }`): with
+// no actor backlink, the key says what makes two recordings one fact, and
+// `seal()` refuses a registry that leaves it out (docs/spec/event-id.md §5).
 const registry = libraryRegistry
 
 // ---------------------------------------------------------------------------

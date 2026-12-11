@@ -12,16 +12,19 @@ import * as Model from "../Model.js"
 
 export const assets = new EventRegistry()
 	.add("DeviceRegistered", {
+		identity: { key: ["serial"] },
 		domain: "Assets",
 		payload: S.Struct({ serial: S.String }),
 		backlinks: {},
 	})
 	.add("DeviceIssued", {
+		identity: { key: ["device"] },
 		domain: "Assets",
 		payload: S.Struct({}),
 		backlinks: { device: "DeviceRegistered" },
 	})
 	.add("DeviceReturned", {
+		identity: { key: ["issue"] },
 		domain: "Assets",
 		payload: S.Struct({}),
 		backlinks: { issue: "DeviceIssued" },
@@ -30,11 +33,13 @@ export const assets = new EventRegistry()
 
 export const shipping = new EventRegistry({ DeviceIssued: assets.events.DeviceIssued })
 	.add("PackageRegistered", {
+		identity: { key: ["ref"] },
 		domain: "Shipping",
 		payload: S.Struct({ ref: S.String }),
 		backlinks: {},
 	})
 	.add("PackageScanned", {
+		identity: { key: ["pkg", "at"] },
 		domain: "Shipping",
 		payload: S.Struct({ at: S.String }),
 		backlinks: { pkg: "PackageRegistered", deviceIssue: "DeviceIssued" },

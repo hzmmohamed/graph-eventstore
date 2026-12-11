@@ -8,15 +8,15 @@ const noMigrate = () => Effect.succeed(Option.none())
 // Two roots and a child of both: "A" and "B" may be registered in either order.
 const abFirst = () =>
 	new EventRegistry()
-		.add("A", { payload: S.Struct({ a: S.String }), backlinks: {} })
-		.add("B", { payload: S.Struct({ b: S.String }), backlinks: {} })
-		.add("C", { payload: S.Struct({}), backlinks: { a: "A", either: ["A", "B"] } })
+		.add("A", { payload: S.Struct({ a: S.String }), backlinks: {}, identity: { key: ["a"] } })
+		.add("B", { payload: S.Struct({ b: S.String }), backlinks: {}, identity: { key: ["b"] } })
+		.add("C", { payload: S.Struct({}), identity: { key: ["a"] }, backlinks: { a: "A", either: ["A", "B"] } })
 
 const baFirst = () =>
 	new EventRegistry()
-		.add("B", { payload: S.Struct({ b: S.String }), backlinks: {} })
-		.add("A", { payload: S.Struct({ a: S.String }), backlinks: {} })
-		.add("C", { payload: S.Struct({}), backlinks: { either: ["B", "A"], a: "A" } })
+		.add("B", { payload: S.Struct({ b: S.String }), backlinks: {}, identity: { key: ["b"] } })
+		.add("A", { payload: S.Struct({ a: S.String }), backlinks: {}, identity: { key: ["a"] } })
+		.add("C", { payload: S.Struct({}), identity: { key: ["a"] }, backlinks: { either: ["B", "A"], a: "A" } })
 
 describe("Registry.fingerprint", () => {
 	const base = Registry.fingerprint(abFirst().seal())
@@ -32,9 +32,9 @@ describe("Registry.fingerprint", () => {
 
 	it("ignores the domain, the description and commutativity rules", () => {
 		const labelled = new EventRegistry()
-			.add("A", { domain: "Left", description: "a", payload: S.Struct({ a: S.String }), backlinks: {} })
-			.add("B", { domain: "Right", payload: S.Struct({ b: S.String }), backlinks: {} })
-			.add("C", { payload: S.Struct({}), backlinks: { a: "A", either: ["A", "B"] } })
+			.add("A", { domain: "Left", description: "a", payload: S.Struct({ a: S.String }), backlinks: {}, identity: { key: ["a"] } })
+			.add("B", { domain: "Right", payload: S.Struct({ b: S.String }), backlinks: {}, identity: { key: ["b"] } })
+			.add("C", { payload: S.Struct({}), identity: { key: ["a"] }, backlinks: { a: "A", either: ["A", "B"] } })
 			.addRules("C", [{ pathA: ["a"], pathB: ["either"] }])
 		expect(Registry.fingerprint(labelled)).toBe(base)
 	})
@@ -53,14 +53,14 @@ describe("Registry.fingerprint", () => {
 		expect(Registry.fingerprint(added)).not.toBe(base)
 		// Required or optional, single or union: each is a different backlink.
 		const required = new EventRegistry()
-			.add("A", { payload: S.Struct({ a: S.String }), backlinks: {} })
-			.add("B", { payload: S.Struct({ b: S.String }), backlinks: {} })
-			.add("C", { payload: S.Struct({}), backlinks: { a: ["A"], either: ["A", "B"] } })
+			.add("A", { payload: S.Struct({ a: S.String }), backlinks: {}, identity: { key: ["a"] } })
+			.add("B", { payload: S.Struct({ b: S.String }), backlinks: {}, identity: { key: ["b"] } })
+			.add("C", { payload: S.Struct({}), identity: { key: ["a"] }, backlinks: { a: ["A"], either: ["A", "B"] } })
 		expect(Registry.fingerprint(required)).not.toBe(base)
 		const optional = new EventRegistry()
-			.add("A", { payload: S.Struct({ a: S.String }), backlinks: {} })
-			.add("B", { payload: S.Struct({ b: S.String }), backlinks: {} })
-			.add("C", { payload: S.Struct({}), backlinks: (opt) => ({ a: opt("A"), either: ["A", "B"] as const }) })
+			.add("A", { payload: S.Struct({ a: S.String }), backlinks: {}, identity: { key: ["a"] } })
+			.add("B", { payload: S.Struct({ b: S.String }), backlinks: {}, identity: { key: ["b"] } })
+			.add("C", { payload: S.Struct({}), identity: { key: ["either"] }, backlinks: (opt) => ({ a: opt("A"), either: ["A", "B"] as const }) })
 		expect(Registry.fingerprint(optional)).not.toBe(base)
 	})
 
@@ -84,8 +84,8 @@ describe("Registry.fingerprint", () => {
 describe("domain", () => {
 	it("is an optional label kept on the definition", () => {
 		const reg = new EventRegistry()
-			.add("A", { domain: "HR", payload: S.Struct({}), backlinks: {} })
-			.add("B", { payload: S.Struct({}), backlinks: {} })
+			.add("A", { domain: "HR", payload: S.Struct({}), backlinks: {}, identity: "occurrence" })
+			.add("B", { payload: S.Struct({}), backlinks: {}, identity: "occurrence" })
 		expect(reg.events.A.domain).toBe("HR")
 		expect(reg.events.B.domain).toBeUndefined()
 		expect(reg.seal().events.A.domain).toBe("HR")

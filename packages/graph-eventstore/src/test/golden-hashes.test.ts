@@ -45,8 +45,9 @@ const Kind = S.Union([
 ])
 
 const registry = new EventRegistry()
-	.add("Root", { payload: S.Struct({ name: S.String }), backlinks: {} })
+	.add("Root", { identity: { key: ["name"] }, payload: S.Struct({ name: S.String }), backlinks: {} })
 	.add("Stamped", {
+		identity: { key: ["root", "thing"] },
 		payload: S.Struct({
 			at: S.DateTimeUtcFromString,
 			thing: ThingId,
@@ -62,8 +63,9 @@ const registry = new EventRegistry()
 		}),
 		backlinks: { root: "Root" },
 	})
-	.add("Other", { payload: S.Struct({}), backlinks: { root: "Root" } })
+	.add("Other", { identity: { key: ["root"] }, payload: S.Struct({}), backlinks: { root: "Root" } })
 	.add("Linked", {
+		identity: { key: ["parent"] },
 		payload: S.Struct({ n: S.Int, kind: Kind }),
 		backlinks: (opt) => ({
 			parent: ["Stamped", "Other"],

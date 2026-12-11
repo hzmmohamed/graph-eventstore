@@ -148,7 +148,7 @@ describe("Deployment.diff (L02)", () => {
 
 	it("names a registry change, each store field and each query added or removed", () => {
 		const grown = new EventRegistry({ ...company.events })
-			.add("PackageDelivered", { domain: "Shipping", payload: S.Struct({}), backlinks: { pkg: "PackageRegistered" } })
+			.add("PackageDelivered", { domain: "Shipping", payload: S.Struct({}), backlinks: { pkg: "PackageRegistered" }, identity: { key: ["pkg"] } })
 			.seal()
 		const next = Deployment.manifest(
 			Model.make("Company", { registry: grown, commands, queries: [DeviceHolder, ScansAt] }),

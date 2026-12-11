@@ -48,7 +48,7 @@ describe("strict payload decoding", () => {
 		}).pipe(
 			Effect.provide(
 				InMemoryStoreLayer(
-					new EventRegistry().add("Named", { payload: S.Struct({ name: S.String }), backlinks: {} }).seal()
+					new EventRegistry().add("Named", { payload: S.Struct({ name: S.String }), backlinks: {}, identity: { key: ["name"] } }).seal()
 				)
 			)
 		)

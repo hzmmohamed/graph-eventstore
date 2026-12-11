@@ -20,9 +20,9 @@ import type { ConformanceStore } from "./store.js"
 const Named = S.Struct({ name: S.String })
 
 const registry = new EventRegistry()
-	.add("Root", { payload: Named, backlinks: {} })
-	.add("Child", { payload: Named, backlinks: { root: "Root" } })
-	.add("Grand", { payload: Named, backlinks: { child: "Child" } })
+	.add("Root", { identity: { key: ["name"] }, payload: Named, backlinks: {} })
+	.add("Child", { identity: { key: ["root"] }, payload: Named, backlinks: { root: "Root" } })
+	.add("Grand", { identity: { key: ["child"] }, payload: Named, backlinks: { child: "Child" } })
 	.seal()
 
 const at = DateTime.makeUnsafe("2026-01-01T00:00:00Z")
