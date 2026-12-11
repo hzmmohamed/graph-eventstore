@@ -501,6 +501,11 @@ export default Alchemy.Stack("Company",
 // $ alchemy dev     (workerd and a local Postgres)     $ alchemy deploy     $ alchemy destroy
 ```
 
+As built in L05a (PR89), `GraphCloudflare.postgres(connection, { registry })` is called inside the Worker's own
+construction effect (it binds the Hyperdrive connection there) and returns a Layer each handler provides, rather
+than a Layer provided to the construction effect as sketched above: a workerd socket, and Hyperdrive's host and
+password, belong to the event that opened them, so the store is built per event. See `examples/company/`.
+
 DEP01 deploys this once from CI to the owner's accounts (credentials from GitHub secrets, DR-18), runs the
 smoke test (a command and a query through the generated HTTP client, the same through an MCP client), records
 the output in its pull request, and destroys the stack. Whether Alchemy ships a Neon resource at the pinned beta
