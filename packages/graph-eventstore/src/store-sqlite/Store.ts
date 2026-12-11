@@ -1,11 +1,11 @@
 import * as SqlClient from "effect/sql/SqlClient"
-import type { LocalTagStats } from "./SyncPorts.js"
-import { buildPendingChains, isPending } from "./PendingChains.js"
-import type { PendingChainsOptions } from "./PendingChains.js"
-import type { LocalOnlyOptions } from "./LocalOnly.js"
-import { resolveLocalOnlyTags } from "./LocalOnly.js"
-import { refusalOf } from "./EventDeletion.js"
-import type { EventDeletionRefused } from "./StoreErrors.js"
+import type { LocalTagStats } from "../SyncPorts.js"
+import { buildPendingChains, isPending } from "../PendingChains.js"
+import type { PendingChainsOptions } from "../PendingChains.js"
+import type { LocalOnlyOptions } from "../LocalOnly.js"
+import { resolveLocalOnlyTags } from "../LocalOnly.js"
+import { refusalOf } from "../EventDeletion.js"
+import type { EventDeletionRefused } from "../StoreErrors.js"
 import {
 	Cache,
 	Chunk,
@@ -27,9 +27,9 @@ import {
 import * as Arr from "effect/Array"
 import * as Schema from "effect/Schema"
 
-import { ownPositions, positionSequence, seqPositionFor, sequenceBounds, sequenceOf, sequencePosition, sequenceStart } from "./Position.js"
-import type { Position, PositionFromAnotherInstance, QueryBounds } from "./Position.js"
-import { hashDdl } from "./DdlHash.js"
+import { ownPositions, positionSequence, seqPositionFor, sequenceBounds, sequenceOf, sequencePosition, sequenceStart } from "../Position.js"
+import type { Position, PositionFromAnotherInstance, QueryBounds } from "../Position.js"
+import { hashDdl } from "../internal/DdlHash.js"
 import {
 	ensureMetaTable,
 	ID_FORMAT_VERSION,
@@ -37,20 +37,20 @@ import {
 	type MigrationStep,
 	runMigrations,
 	StoreLayoutTooNew,
-} from "./Migrations.js"
-import { filterMatcher } from "./FilterMatch.js"
-import { ChainExecutionError } from "./DraftEventChain.js"
-import { makeBacklinkMigrator } from "./BacklinkMigration.js"
-import { planAppend } from "./AppendPlan.js"
-import { backlinkPathEntry, presentBacklinks } from "./AppendChecks.js"
-import { backlinkTagMismatch, EventTagSchema } from "./EventRegistry.js"
-import { EventIdSchema, hashEvent } from "./EventHash.js"
+} from "../Migrations.js"
+import { filterMatcher } from "../FilterMatch.js"
+import { ChainExecutionError } from "../DraftEventChain.js"
+import { makeBacklinkMigrator } from "../BacklinkMigration.js"
+import { planAppend } from "../AppendPlan.js"
+import { backlinkPathEntry, presentBacklinks } from "../AppendChecks.js"
+import { backlinkTagMismatch, EventTagSchema } from "../EventRegistry.js"
+import { EventIdSchema, hashEvent } from "../EventHash.js"
 import {
 	EventStore,
 	getByIdWithTag,
 	queryOf,
-} from "./EventStore.js"
-import { allSyncPorts, storeLayer } from "./StoreCapabilities.js"
+} from "../EventStore.js"
+import { allSyncPorts, storeLayer } from "../StoreCapabilities.js"
 import {
 	ContentAddressMismatch,
 	EventNotFoundError,
@@ -58,48 +58,48 @@ import {
 	MissingCausalParent,
 	OptimisticLockError,
 	PersistedStorageError,
-} from "./StoreErrors.js"
-import { makeUuid7s } from "./Uuid7.js"
+} from "../StoreErrors.js"
+import { makeUuid7s } from "../Uuid7.js"
 import {
 	buildEncodedEventNode,
 	buildStoredEvent,
 	decodeStoredPayload,
 	reportUndecodable,
-} from "./Event.js"
+} from "../Event.js"
 import {
 	type FilterExpr,
 	type LineageEventFilter,
 	type TagsOfFilter,
-} from "./LineageEventFilter.js"
-import { leavesOf, lineageIds } from "./FilterLeaves.js"
-import { allOf, makeSqliteFilterCompiler, placeholders } from "./SqliteFilterSql.js"
-import type { SqlWithParams } from "./SqliteFilterSql.js"
-import { checkReplicated, replicateFromRemote as replicateShared } from "./Replication.js"
-import type { ReplicatedEventRefused, ReplicatedParent } from "./Replication.js"
+} from "../LineageEventFilter.js"
+import { leavesOf, lineageIds } from "../FilterLeaves.js"
+import { allOf, makeSqliteFilterCompiler, placeholders } from "./FilterSql.js"
+import type { SqlWithParams } from "./FilterSql.js"
+import { checkReplicated, replicateFromRemote as replicateShared } from "../Replication.js"
+import type { ReplicatedEventRefused, ReplicatedParent } from "../Replication.js"
 
-import type { SubscribeOptions } from "./Position.js"
-import type { CommutativityReader } from "./AppendChecks.js"
-import type { DraftEventChain } from "./DraftEventChain.js"
-import type { EventChain, PersistedEvent } from "./EventChain.js"
-import type { SealedEventRegistry } from "./EventRegistry.js"
-import { pinnedFilters } from "./ReadContext.js"
-import type { CaptureOptions, ReadContext } from "./ReadContext.js"
-import type { StoreInstance, SyncedStoreServices } from "./StoreCapabilities.js"
+import type { SubscribeOptions } from "../Position.js"
+import type { CommutativityReader } from "../AppendChecks.js"
+import type { DraftEventChain } from "../DraftEventChain.js"
+import type { EventChain, PersistedEvent } from "../EventChain.js"
+import type { SealedEventRegistry } from "../EventRegistry.js"
+import { pinnedFilters } from "../ReadContext.js"
+import type { CaptureOptions, ReadContext } from "../ReadContext.js"
+import type { StoreInstance, SyncedStoreServices } from "../StoreCapabilities.js"
 import type {
 	AppendResult,
 	QueryOptions,
 	UndecodableEvent,
-} from "./EventStore.js"
+} from "../EventStore.js"
 import type {
 	GraphStoreError,
-} from "./StoreErrors.js"
+} from "../StoreErrors.js"
 import type {
 	SequenceNumber,
-} from "./StoreCapabilities.js"
-import type { ReplicationResult } from "./SyncPorts.js"
-import type { EventIdBrand } from "./GraphNode.js"
-import type { RawEventRecord, StoredEvent } from "./Event.js"
-import type { FetchEventResponse } from "./SyncPorts.js"
+} from "../StoreCapabilities.js"
+import type { ReplicationResult } from "../SyncPorts.js"
+import type { EventIdBrand } from "../GraphNode.js"
+import type { RawEventRecord, StoredEvent } from "../Event.js"
+import type { FetchEventResponse } from "../SyncPorts.js"
 import type * as SqlError from "effect/sql/SqlError"
 import type { Context } from "effect"
 

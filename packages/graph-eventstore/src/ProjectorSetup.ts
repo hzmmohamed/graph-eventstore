@@ -8,7 +8,7 @@
 import * as SqlClient from "effect/sql/SqlClient"
 import { Duration, Effect, Option } from "effect"
 
-import { hashDdl } from "./DdlHash.js"
+import { hashDdl } from "./internal/DdlHash.js"
 import type * as SqlError from "effect/sql/SqlError"
 
 /**

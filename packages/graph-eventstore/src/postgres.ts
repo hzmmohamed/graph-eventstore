@@ -4,8 +4,8 @@ export {
 	PostgresWriterLayer,
 	liveNodesCreatedTotal,
 	postgresStoreSchema,
-} from "./EventStorePostgres.js"
-export type { PostgresStoreOptions, PostgresStoreSchema } from "./EventStorePostgres.js"
+} from "./store-postgres/Store.js"
+export type { PostgresStoreOptions, PostgresStoreSchema } from "./store-postgres/Store.js"
 
-export { describeSqlError } from "./PostgresUtils.js"
+export { describeSqlError } from "./store-postgres/SqlErrors.js"
 

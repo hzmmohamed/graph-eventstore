@@ -32,7 +32,7 @@ import * as Arr from "effect/Array"
 import { TestClock } from "effect/testing"
 
 import { EventRegistry } from "../../EventRegistry.js"
-import { SqliteStoreLayerWith } from "../../EventStoreSqlite.js"
+import { SqliteStoreLayerWith } from "../../store-sqlite/Store.js"
 import { ApplyFailed, StepFailed, StepOutcome } from "../../projector/CatchUp.js"
 import type { CatchUpUnit } from "../../projector/CatchUp.js"
 import * as Drain from "../../projector/Drain.js"

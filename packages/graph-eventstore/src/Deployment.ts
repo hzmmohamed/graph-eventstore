@@ -23,7 +23,7 @@ import { hashCanonical } from "./EventHash.js"
 import { probeSources } from "./QueryProbe.js"
 import { fingerprint as registryFingerprint } from "./Registry.js"
 
-import type { PostgresStoreSchema } from "./EventStorePostgres.js"
+import type { PostgresStoreSchema } from "./store-postgres/Store.js"
 import type { FilterExpr } from "./LineageEventFilter.js"
 import type { Model } from "./Model.js"
 import type { AnyQuery } from "./QueryRegistry.js"

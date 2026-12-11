@@ -5,7 +5,7 @@ import * as Arr from "effect/Array"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventStore } from "../EventStore.js"
-import { PostgresStoreLayer } from "../EventStorePostgres.js"
+import { PostgresStoreLayer } from "../store-postgres/Store.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { describePg, TestSqlLayer } from "./postgresFixtures.js"
 import { SyncInbox } from "../SyncPorts.js"

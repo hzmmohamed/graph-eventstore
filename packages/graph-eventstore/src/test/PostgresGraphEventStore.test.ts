@@ -27,9 +27,9 @@ import {
 	PostgresStoreLayer,
 	PostgresWriterLayer,
 	tagLineageIndexOf,
-} from "../EventStorePostgres.js"
-import type { PostgresStoreOptions } from "../EventStorePostgres.js"
-import { tagLineageCondition } from "../PostgresFilterSql.js"
+} from "../store-postgres/Store.js"
+import type { PostgresStoreOptions } from "../store-postgres/Store.js"
+import { tagLineageCondition } from "../store-postgres/FilterSql.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { stressRegistry } from "./fixtures.js"
 import { describePg, MainTestLayer, pgLayer, TestSqlLayer, truncate } from "./postgresFixtures.js"

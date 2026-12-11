@@ -1,5 +1,5 @@
 export {
 	SqliteStoreLayerWith,
-} from "./EventStoreSqlite.js"
-export type { SqliteStoreOptions } from "./EventStoreSqlite.js"
+} from "./store-sqlite/Store.js"
+export type { SqliteStoreOptions } from "./store-sqlite/Store.js"
 

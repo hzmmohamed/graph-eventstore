@@ -1,11 +1,11 @@
 import { PgClient } from "@effect/sql-pg"
-import type { LocalTagStats, SyncInbox, SyncStatus } from "./SyncPorts.js"
-import { buildPendingChains, isPending } from "./PendingChains.js"
-import type { PendingChainsOptions, PendingMeta } from "./PendingChains.js"
-import type { LocalOnlyOptions } from "./LocalOnly.js"
-import { resolveLocalOnlyTags } from "./LocalOnly.js"
-import { refusalOf } from "./EventDeletion.js"
-import type { EventDeletionRefused } from "./StoreErrors.js"
+import type { LocalTagStats, SyncInbox, SyncStatus } from "../SyncPorts.js"
+import { buildPendingChains, isPending } from "../PendingChains.js"
+import type { PendingChainsOptions, PendingMeta } from "../PendingChains.js"
+import type { LocalOnlyOptions } from "../LocalOnly.js"
+import { resolveLocalOnlyTags } from "../LocalOnly.js"
+import { refusalOf } from "../EventDeletion.js"
+import type { EventDeletionRefused } from "../StoreErrors.js"
 import {
 	Filter,
 	Cache,
@@ -34,9 +34,9 @@ import * as Arr from "effect/Array"
 import * as Clock from "effect/Clock"
 import * as Schema from "effect/Schema"
 
-import { ownPositions, positionSequence, seqPositionFor, sequenceBounds, sequenceOf, sequencePosition, sequenceStart } from "./Position.js"
-import type { Position, PositionFromAnotherInstance, QueryBounds } from "./Position.js"
-import { hashDdl } from "./DdlHash.js"
+import { ownPositions, positionSequence, seqPositionFor, sequenceBounds, sequenceOf, sequencePosition, sequenceStart } from "../Position.js"
+import type { Position, PositionFromAnotherInstance, QueryBounds } from "../Position.js"
+import { hashDdl } from "../internal/DdlHash.js"
 import {
 	ensureMetaTable,
 	knownLayoutVersion,
@@ -45,28 +45,28 @@ import {
 	runMigrations,
 	ID_FORMAT_VERSION,
 	StoreLayoutTooNew,
-} from "./Migrations.js"
-import { filterMatcher } from "./FilterMatch.js"
-import { describeSqlError } from "./PostgresUtils.js"
-import { makeLiveFrontier, runListenSession, watchSubscription } from "./PostgresLiveDelivery.js"
-import type { HighWaterMark, LiveFrontier } from "./PostgresLiveDelivery.js"
-import { planAppend } from "./AppendPlan.js"
-import { ChainExecutionError } from "./DraftEventChain.js"
+} from "../Migrations.js"
+import { filterMatcher } from "../FilterMatch.js"
+import { describeSqlError } from "./SqlErrors.js"
+import { makeLiveFrontier, runListenSession, watchSubscription } from "./LiveDelivery.js"
+import type { HighWaterMark, LiveFrontier } from "./LiveDelivery.js"
+import { planAppend } from "../AppendPlan.js"
+import { ChainExecutionError } from "../DraftEventChain.js"
 import {
 	backlinkMigrationsOf,
 	lacksMigratedKey,
 	makeBacklinkMigrator,
-} from "./BacklinkMigration.js"
-import { presentBacklinks } from "./AppendChecks.js"
-import { backlinkTagMismatch, EventTagSchema } from "./EventRegistry.js"
-import { EventIdSchema } from "./EventHash.js"
+} from "../BacklinkMigration.js"
+import { presentBacklinks } from "../AppendChecks.js"
+import { backlinkTagMismatch, EventTagSchema } from "../EventRegistry.js"
+import { EventIdSchema } from "../EventHash.js"
 import {
 	buildEncodedEventNode,
 	buildStoredEvent,
 	decodeStoredPayload,
 	reportUndecodable,
-} from "./Event.js"
-import type { CommutativityReader } from "./AppendChecks.js"
+} from "../Event.js"
+import type { CommutativityReader } from "../AppendChecks.js"
 import {
 	EventStore,
 	EventStoreReader,
@@ -78,9 +78,9 @@ import {
 	projectLayer,
 	readerOf,
 	writerOf,
-} from "./EventStore.js"
-import { Sequenced, allSyncPorts, sequencedOf, storeLayer } from "./StoreCapabilities.js"
-import type { SequencedPrunableServices, StoreInstance, SyncedStoreServices } from "./StoreCapabilities.js"
+} from "../EventStore.js"
+import { Sequenced, allSyncPorts, sequencedOf, storeLayer } from "../StoreCapabilities.js"
+import type { SequencedPrunableServices, StoreInstance, SyncedStoreServices } from "../StoreCapabilities.js"
 import {
 	EventNotFoundError,
 	EventStoreSchemaPendingError,
@@ -88,50 +88,50 @@ import {
 	MissingCausalParent,
 	OptimisticLockError,
 	PersistedStorageError,
-} from "./StoreErrors.js"
+} from "../StoreErrors.js"
 import type {
 	OnUndecodable,
 	QueryOptions,
-} from "./EventStore.js"
+} from "../EventStore.js"
 import type {
 	RangeItem,
 	RangeRead,
 	RangeReadOptions,
 	UnregisteredTagCount,
-} from "./StoreCapabilities.js"
-import { makeUuid7s } from "./Uuid7.js"
+} from "../StoreCapabilities.js"
+import { makeUuid7s } from "../Uuid7.js"
 import {
 	type FilterExpr,
 	type LineageEventFilter,
 	type TagsOfFilter,
-} from "./LineageEventFilter.js"
-import { leavesOf, lineageIds } from "./FilterLeaves.js"
-import { makePostgresFilterCompiler, TAG_LINEAGE } from "./PostgresFilterSql.js"
+} from "../LineageEventFilter.js"
+import { leavesOf, lineageIds } from "../FilterLeaves.js"
+import { makePostgresFilterCompiler, TAG_LINEAGE } from "./FilterSql.js"
 
-import type { SubscribeOptions } from "./Position.js"
-import type { DraftEventChain } from "./DraftEventChain.js"
-import type { EventChain, PersistedEvent } from "./EventChain.js"
-import type { SealedEventRegistry } from "./EventRegistry.js"
-import { pinnedFilters } from "./ReadContext.js"
-import type { CaptureOptions, ReadContext } from "./ReadContext.js"
+import type { SubscribeOptions } from "../Position.js"
+import type { DraftEventChain } from "../DraftEventChain.js"
+import type { EventChain, PersistedEvent } from "../EventChain.js"
+import type { SealedEventRegistry } from "../EventRegistry.js"
+import { pinnedFilters } from "../ReadContext.js"
+import type { CaptureOptions, ReadContext } from "../ReadContext.js"
 import type {
 	AppendResult,
-} from "./EventStore.js"
+} from "../EventStore.js"
 import type {
 	GraphStoreError,
-} from "./StoreErrors.js"
+} from "../StoreErrors.js"
 import type {
 	SequenceNumber,
-} from "./StoreCapabilities.js"
-import type { ReplicationResult } from "./SyncPorts.js"
-import type { RawEventRecord, StoredEvent } from "./Event.js"
-import type { FetchEventResponse } from "./SyncPorts.js"
+} from "../StoreCapabilities.js"
+import type { ReplicationResult } from "../SyncPorts.js"
+import type { RawEventRecord, StoredEvent } from "../Event.js"
+import type { FetchEventResponse } from "../SyncPorts.js"
 import * as SqlClient from "effect/sql/SqlClient"
 import * as SqlResolver from "effect/sql/SqlResolver"
 import type * as SqlError from "effect/sql/SqlError"
 import type * as Statement from "effect/sql/Statement"
-import { checkReplicated, replicateFromRemote as replicateShared } from "./Replication.js"
-import type { ReplicatedEventRefused, ReplicatedParent } from "./Replication.js"
+import { checkReplicated, replicateFromRemote as replicateShared } from "../Replication.js"
+import type { ReplicatedEventRefused, ReplicatedParent } from "../Replication.js"
 
 /**
  * `sequence_number` is a Postgres BIGINT: the driver decodes it as a native

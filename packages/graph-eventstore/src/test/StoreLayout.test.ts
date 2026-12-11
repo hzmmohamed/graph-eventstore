@@ -10,7 +10,7 @@ import { SqlClient } from "effect/sql"
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventStore } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
-import { SqliteStoreLayerWith } from "../EventStoreSqlite.js"
+import { SqliteStoreLayerWith } from "../store-sqlite/Store.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { describeLayoutContract, layoutRegistry } from "./layoutContract.js"
 

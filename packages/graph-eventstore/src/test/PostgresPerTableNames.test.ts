@@ -17,11 +17,11 @@ import {
 	POSTGRES_LAYOUT_VERSION,
 	PostgresStoreLayer,
 	postgresStoreSchema,
-} from "../EventStorePostgres.js"
+} from "../store-postgres/Store.js"
 import { layoutRegistry } from "./layoutContract.js"
 import { describePg, TestSqlLayer } from "./postgresFixtures.js"
 
-import type { PostgresStoreObject } from "../EventStorePostgres.js"
+import type { PostgresStoreObject } from "../store-postgres/Store.js"
 
 const dropStore = (table: string) =>
 	Effect.flatMap(SqlClient.SqlClient, (sql) =>

@@ -10,7 +10,7 @@ import { Clock, Data, Effect, Option } from "effect"
 import * as Arr from "effect/Array"
 import type * as SqlError from "effect/sql/SqlError"
 
-import { hashDdl } from "../DdlHash.js"
+import { hashDdl } from "../internal/DdlHash.js"
 import { lockForSetup, readSetupRecord, recordSetup } from "../ProjectorSetup.js"
 import * as Catalog from "./Catalog.js"
 import { CHECKPOINT_TABLE_DDL } from "./Checkpoint.js"

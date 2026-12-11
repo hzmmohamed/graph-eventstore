@@ -17,12 +17,12 @@
 import { DateTime } from "effect"
 import { compileFragment, introspectSchema, jsonLogicToSqliteWhere } from "json-logic-effect"
 
-import { backlinkTargets, isUnionBacklink } from "./EventRegistry.js"
-import { lineageConditions } from "./FilterLeaves.js"
+import { backlinkTargets, isUnionBacklink } from "../EventRegistry.js"
+import { lineageConditions } from "../FilterLeaves.js"
 
-import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { LineageCondition } from "./FilterLeaves.js"
-import type { FilterExpr, LineageEventFilter } from "./LineageEventFilter.js"
+import type { SealedEventRegistry } from "../EventRegistry.js"
+import type { LineageCondition } from "../FilterLeaves.js"
+import type { FilterExpr, LineageEventFilter } from "../LineageEventFilter.js"
 
 /**
  * A SQL text fragment and the values its `?` placeholders bind, in order.

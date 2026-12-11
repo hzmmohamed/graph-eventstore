@@ -10,14 +10,14 @@
 import { DateTime } from "effect"
 import { introspectSchema, jsonLogicToPostgresWhere } from "json-logic-effect"
 
-import { backlinkTargets, isUnionBacklink } from "./EventRegistry.js"
-import { lineageConditions } from "./FilterLeaves.js"
+import { backlinkTargets, isUnionBacklink } from "../EventRegistry.js"
+import { lineageConditions } from "../FilterLeaves.js"
 
 import type { SqlClient, Statement } from "effect/sql"
 import type { FieldTypeMap } from "json-logic-effect"
-import type { SealedEventRegistry } from "./EventRegistry.js"
-import type { LineageCondition } from "./FilterLeaves.js"
-import type { FilterExpr, LineageEventFilter } from "./LineageEventFilter.js"
+import type { SealedEventRegistry } from "../EventRegistry.js"
+import type { LineageCondition } from "../FilterLeaves.js"
+import type { FilterExpr, LineageEventFilter } from "../LineageEventFilter.js"
 
 /**
  * The (tag, ancestor) key of a row, `{ "<tag>": flat_ids }`, which the lineage
