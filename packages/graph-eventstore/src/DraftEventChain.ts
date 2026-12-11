@@ -1,6 +1,7 @@
-import { Schema } from "effect"
+import { Cause, Exit, Schema } from "effect"
 
 import type { DateTime } from "effect"
+import { withDecodeFailure } from "./ChainDecodeFailure.js"
 import type {
 	EmittableTag,
 	OptionalBacklinkKeys,
@@ -171,6 +172,61 @@ function toDraftNode<
 	return node as any
 }
 
+/**
+ * Builds the node `add`/`addWithRef` append, decoding its payload with the
+ * tag's write schema. A payload that fails to decode does not throw here:
+ * the node keeps the payload as given and carries the failure, which the
+ * store reports as a `ChainExecutionError` when the chain is appended.
+ */
+function decodeNode<EReg extends SealedEventRegistry, Tag extends keyof EReg["events"] & string>(
+	registry: EReg,
+	name: string | null,
+	event: {
+		readonly tag: Tag
+		readonly payload: unknown
+		readonly backlinks: object
+		readonly occurredAt?: DateTime.Utc
+	}
+): DraftNode<EReg> {
+	const decoded = Schema.decodeUnknownExit(writeSchema(registry.events[event.tag]))(event.payload)
+	const node = toDraftNode<EReg, Tag>({
+		name,
+		tag: event.tag,
+		// On a failure the payload is the undecoded input; the node never reaches
+		// a store's encoder (see `decodeFailureOf`).
+		payload: (Exit.isSuccess(decoded) ? decoded.value : event.payload) as Schema.Schema.Type<
+			EReg["events"][Tag]["payload"]
+		>,
+		backlinks: event.backlinks as ChainBacklinks<EReg, Tag>,
+		occurredAt: event.occurredAt,
+	})
+	if (Exit.isSuccess(decoded)) return node
+	const error = Cause.squash(decoded.cause)
+	return withDecodeFailure(node, error instanceof Error ? error.message : String(error))
+}
+
+/**
+ * The required inputs after adding the input slots among `backlinks`. A slot
+ * name already required with another tag is an error, not an overwrite.
+ */
+function requireSlots(
+	required: ReadonlyMap<string, string>,
+	backlinks: object
+): Map<string, string> {
+	const next = new Map(required)
+	for (const value of Object.values(backlinks)) {
+		if (!isInputSlot(value)) continue
+		const existing = next.get(value.name)
+		if (existing !== undefined && existing !== value.tag) {
+			throw new Error(
+				`DraftEventChain: Input "${value.name}" is required as ${existing} and as ${value.tag}.`
+			)
+		}
+		next.set(value.name, value.tag)
+	}
+	return next
+}
+
 // ============================================================================
 // Type-Level Tracking (internal aliases — re-exported via namespace below)
 // ============================================================================
@@ -306,12 +362,22 @@ type DisjointNames<Defined, OtherDefined> = [keyof Defined & keyof OtherDefined]
 	? unknown
 	: ChainTypeError<`Node name "${keyof Defined & keyof OtherDefined & string}" is defined in both chains`>
 
+/**
+ * The keys of a `compose` mapping or a `provide` input whose value is
+ * defined: a key mapped to `undefined` (or to a type that may be
+ * `undefined`) fills nothing, so its slot stays required. An `any` value
+ * counts as filled.
+ */
+type FilledKeys<T> = {
+	[K in keyof T]-?: 0 extends 1 & T[K] ? K : undefined extends T[K] ? never : K
+}[keyof T]
+
 type MappingCheck<Required, OtherRequired, Mapping> = [
 	Exclude<keyof Mapping, keyof OtherRequired>,
 ] extends [never]
-	? [SlotConflicts<Required, Omit<OtherRequired, keyof Mapping>>] extends [never]
+	? [SlotConflicts<Required, Omit<OtherRequired, FilledKeys<Mapping>>>] extends [never]
 		? unknown
-		: ChainTypeError<`Input slot "${SlotConflicts<Required, Omit<OtherRequired, keyof Mapping>> &
+		: ChainTypeError<`Input slot "${SlotConflicts<Required, Omit<OtherRequired, FilledKeys<Mapping>>> &
 				string}" is required with different event tags by the two chains`>
 	: ChainTypeError<`Input slot "${Exclude<keyof Mapping, keyof OtherRequired> &
 			string}" is not required by the composed chain`>
@@ -427,29 +493,9 @@ export class DraftEventChain<
 		const newDefined = new Map(this.definedNames)
 		newDefined.set(name, event.tag)
 
-		const newRequired = new Map(this.requiredInputs)
+		const newRequired = requireSlots(this.requiredInputs, event.backlinks)
 
-		// Extract input slots from backlinks and add to required
-		for (const value of Object.values(event.backlinks)) {
-			if (isInputSlot(value)) {
-				newRequired.set(value.name, value.tag)
-			}
-		}
-
-		const newNodes = [
-			...this.nodes,
-			toDraftNode<EReg, Tag>({
-				name,
-				tag: event.tag,
-				// TODO: Could be better to move the decoding to the append function
-				// TODO: try catch here properly. In a broken test, this showed as an undefined error that I didn't recognize quickly until I traced it
-				payload: Schema.decodeSync(writeSchema(this.registry.events[event.tag]))(
-					event.payload
-				) as Schema.Schema.Type<EReg["events"][Tag]["payload"]>,
-				backlinks: event.backlinks,
-				occurredAt: event.occurredAt,
-			}),
-		]
+		const newNodes = [...this.nodes, decodeNode(this.registry, name, event)]
 
 		return new DraftEventChain(this.registry, newNodes, newDefined, newRequired)
 	}
@@ -491,52 +537,11 @@ export class DraftEventChain<
 		const ctx = this.buildContext()
 		const event = typeof eventOrFn === "function" ? eventOrFn(ctx) : eventOrFn
 
-		const newRequired = new Map(this.requiredInputs)
-		for (const value of Object.values(event.backlinks)) {
-			if (isInputSlot(value)) {
-				newRequired.set(value.name, value.tag)
-			}
-		}
+		const newRequired = requireSlots(this.requiredInputs, event.backlinks)
 
-		const newNodes = [
-			...this.nodes,
-			toDraftNode<EReg, Tag>({
-				name: null,
-				tag: event.tag,
-				payload: Schema.decodeSync(writeSchema(this.registry.events[event.tag]))(
-					event.payload
-				) as Schema.Schema.Type<EReg["events"][Tag]["payload"]>,
-				backlinks: event.backlinks,
-				occurredAt: event.occurredAt,
-			}),
-		]
+		const newNodes = [...this.nodes, decodeNode(this.registry, null, event)]
 
 		return new DraftEventChain(this.registry, newNodes, new Map(this.definedNames), newRequired)
-	}
-
-	/**
-	 * Returns a record of event tags to the count of unnamed (anonymous)
-	 * nodes with that tag in this chain.
-	 *
-	 * @example
-	 * chain.getUnnamedEventCounts()
-	 * // => { AuditLogCreated: 3, NotificationSent: 1 }
-	 */
-	getUnnamedEventCounts(): Partial<Record<Appended, number>> {
-		const counts: Partial<Record<Appended, number>> = {}
-		for (const node of this.nodes) {
-			if (node.name === null) {
-				// TS limitation: `Appended` is a phantom type parameter — nothing on
-				// `node` carries it at runtime — tracking exactly the tags added via
-				// `.add()`. `node.name === null` holds iff the node came from `.add()`
-				// (the only place that sets `name: null`), which is exactly what grows
-				// `Appended`, so this narrowing is sound; there is no runtime guard
-				// that could reconstruct `Appended` from `node.tag` to prove it.
-				const tag: Appended = node.tag as Appended
-				counts[tag] = (counts[tag] ?? 0) + 1
-			}
-		}
-		return counts
 	}
 
 	/**
@@ -565,12 +570,16 @@ export class DraftEventChain<
 	): DraftEventChain<
 		EReg,
 		Simplify<Defined & OtherDefined>,
-		Simplify<Required & Omit<OtherRequired, keyof Mapping>>,
+		Simplify<Required & Omit<OtherRequired, FilledKeys<Mapping>>>,
 		Appended | OtherAppended
 	> {
+		// A slot mapped to `undefined` is not filled: it stays required (B23).
+		const mappingByName = mapping as Record<string, string | undefined>
 		const conflictingSlot = Array.from(other.requiredInputs).find(
 			([name, tag]) =>
-				!(name in mapping) && this.requiredInputs.has(name) && this.requiredInputs.get(name) !== tag
+				mappingByName[name] === undefined &&
+				this.requiredInputs.has(name) &&
+				this.requiredInputs.get(name) !== tag
 		)
 		if (conflictingSlot) {
 			const [name, tag] = conflictingSlot
@@ -615,7 +624,6 @@ export class DraftEventChain<
 		}
 
 		// Transform other's nodes: replace InputSlots with NodeRefs where mapped
-		const mappingByName = mapping as Record<string, string | undefined>
 		const transformedNodes: DraftNode<EReg>[] = other.nodes.map((node) => {
 			const transformedBacklinks: Record<string, BacklinkValue<string>> = {}
 			const backlinkEntries = Object.entries(node.backlinks) as ReadonlyArray<
@@ -643,7 +651,7 @@ export class DraftEventChain<
 		// Merge required inputs: this chain's + other's unsatisfied
 		const newRequired = new Map(this.requiredInputs)
 		for (const [name, tag] of other.requiredInputs) {
-			if (!(name in mapping)) {
+			if (mappingByName[name] === undefined) {
 				newRequired.set(name, tag)
 			}
 		}
@@ -665,8 +673,9 @@ export class DraftEventChain<
 		Inputs extends {
 			[K in keyof Required]?: DistributedEventIdBrand<Required[K] & string>
 		},
-	>(inputs: Inputs): DraftEventChain<EReg, Defined, Omit<Required, keyof Inputs>, Appended> {
-		// Transform nodes: replace InputSlots with provided IDs
+	>(inputs: Inputs): DraftEventChain<EReg, Defined, Omit<Required, FilledKeys<Inputs>>, Appended> {
+		// Transform nodes: replace InputSlots with provided IDs. An input given as
+		// `undefined` provides nothing: its slot and backlink stay (B23).
 		const inputsByName = inputs as Record<string, BacklinkValue<string> | undefined>
 		const transformedNodes: DraftNode<EReg>[] = this.nodes.map((node) => {
 			const transformedBacklinks: Record<string, BacklinkValue<string>> = {}
@@ -675,10 +684,9 @@ export class DraftEventChain<
 			>
 
 			for (const [key, value] of backlinkEntries) {
-				if (isInputSlot(value) && value.name in inputs) {
-					// Replace with provided ID
-					const provided = inputsByName[value.name]
-					if (provided !== undefined) transformedBacklinks[key] = provided
+				const provided = isInputSlot(value) ? inputsByName[value.name] : undefined
+				if (provided !== undefined) {
+					transformedBacklinks[key] = provided
 				} else {
 					transformedBacklinks[key] = value
 				}
@@ -689,8 +697,8 @@ export class DraftEventChain<
 
 		// Remove provided inputs from required
 		const newRequired = new Map(this.requiredInputs)
-		for (const name of Object.keys(inputs)) {
-			newRequired.delete(name)
+		for (const [name, provided] of Object.entries(inputsByName)) {
+			if (provided !== undefined) newRequired.delete(name)
 		}
 
 		return new DraftEventChain(
@@ -838,7 +846,29 @@ function constructChain<
 }
 
 /**
- * Shared runtime merge for `concat`/`concatAll`/`concatAllScoped`: checks no
+ * The concat family's runtime checks on its chains: each is built on
+ * `registry` (the same object, B29) and has no unfilled input slot.
+ */
+function checkSatisfiedOn(
+	label: string,
+	registry: SealedEventRegistry,
+	registryOwner: string,
+	chains: ReadonlyArray<DraftEventChain<SealedEventRegistry, DefinedNodes, RequiredInputs, string>>
+): void {
+	const foreignIndex = chains.findIndex((chain) => chain.registry !== registry)
+	if (foreignIndex !== -1) {
+		throw new Error(
+			`${label}: chain #${foreignIndex} is built on a different registry than ${registryOwner}`
+		)
+	}
+	const unsatisfiedIndex = chains.findIndex((chain) => chain.hasUnsatisfiedInputs())
+	if (unsatisfiedIndex !== -1) {
+		throw new Error(`${label}: chain #${unsatisfiedIndex} has unfilled input slots`)
+	}
+}
+
+/**
+ * Shared runtime merge for `concat`/`concatAll`: checks no
  * unfilled input slots and no node name owned by two chains, then builds one
  * combined chain. Its own return type is the widest honest one it can prove;
  * each caller already proves its OWN precise `Defined`/`Appended` from the
@@ -849,12 +879,10 @@ function constructChain<
 function mergeSatisfied(
 	label: string,
 	registry: SealedEventRegistry,
+	registryOwner: string,
 	chains: ReadonlyArray<DraftEventChain<SealedEventRegistry, DefinedNodes, RequiredInputs, string>>
 ): DraftEventChain<SealedEventRegistry, DefinedNodes, {}, string> {
-	const unsatisfiedIndex = chains.findIndex((chain) => chain.hasUnsatisfiedInputs())
-	if (unsatisfiedIndex !== -1) {
-		throw new Error(`${label}: chain #${unsatisfiedIndex} has unfilled input slots`)
-	}
+	checkSatisfiedOn(label, registry, registryOwner, chains)
 	const owners = chains
 		.flatMap((chain, index) => chain.getDefinedNodes().map((node) => ({ ...node, index })))
 		.reduce((acc, { name, tag, index }) => {
@@ -921,6 +949,7 @@ export const concatChains = <const Chains extends readonly DraftEventChain<any, 
 	return mergeSatisfied(
 		"DraftEventChain.concat",
 		list[0].registry,
+		"chain #0",
 		list
 	) as unknown as DraftEventChain<
 		RegistryOf<Chains[number]>,
@@ -964,6 +993,7 @@ export const concatAllChains = <
 	return mergeSatisfied(
 		"DraftEventChain.concatAll",
 		registry,
+		"the one given",
 		chains as ReadonlyArray<
 			DraftEventChain<SealedEventRegistry, DefinedNodes, RequiredInputs, string>
 		>
@@ -975,6 +1005,24 @@ type ScopedCheck<Chains extends readonly unknown[]> = [UnsatisfiedChain<Chains[n
 ]
 	? unknown
 	: ChainTypeError<"concatAllScoped takes satisfied chains (provide or compose first)">
+
+type ChainNames<C> = C extends unknown ? keyof DefinedOf<C> & string : never
+type TagOfName<C, Name> = C extends unknown
+	? Name extends keyof DefinedOf<C>
+		? DefinedOf<C>[Name]
+		: never
+	: never
+
+/**
+ * The names a `concatAllScoped` batch defines: each chain's names as the
+ * `"<index>:<name>"` keys the stores' `namedIds` carry (B29).
+ */
+type ScopedDefined<C> =
+	Simplify<{
+		[Name in ChainNames<C> as `${number}:${Name}`]: TagOfName<C, Name>
+	}> extends infer D extends DefinedNodes
+		? D
+		: never
 
 /** A node's name and its refs, renamed into chain #index's scope. */
 function scopeNode<EReg extends SealedEventRegistry>(
@@ -1010,7 +1058,8 @@ function scopeNode<EReg extends SealedEventRegistry>(
  *
  * Each chain's names stay private to it: renamed apart (`<index>:<name>`),
  * so two chains may define the same name and each resolves its own refs.
- * The result defines no names. Nothing that goes into an event changes, so
+ * The result defines the renamed names, which are the keys of the append's
+ * `namedIds` (`"0:stop"`, `"1:stop"`, …). Nothing that goes into an event changes, so
  * every id is the one appending each chain separately gives; the append's
  * `ids` hold each chain's ids in turn, and `namedIdsPerChain` reads each
  * chain's `namedIds` back out of them.
@@ -1030,17 +1079,20 @@ export const concatAllScopedChains = <
 >(
 	registry: EReg,
 	chains: Chains & ScopedCheck<Chains>
-): DraftEventChain<EReg, {}, {}, AppendedOf<Chains[number]>> => {
-	const unsatisfiedIndex = chains.findIndex((chain) => chain.hasUnsatisfiedInputs())
-	if (unsatisfiedIndex !== -1) {
-		throw new Error(
-			`DraftEventChain.concatAllScoped: chain #${unsatisfiedIndex} has unfilled input slots`
-		)
-	}
-	return constructChain(
+): DraftEventChain<EReg, ScopedDefined<Chains[number]>, {}, AppendedOf<Chains[number]>> => {
+	checkSatisfiedOn(
+		"DraftEventChain.concatAllScoped",
 		registry,
-		chains.flatMap((chain, index) => chain.nodes.map((node) => scopeNode(index, node))),
-		new Map(),
+		"the one given",
+		chains as ReadonlyArray<
+			DraftEventChain<SealedEventRegistry, DefinedNodes, RequiredInputs, string>
+		>
+	)
+	const nodes = chains.flatMap((chain, index) => chain.nodes.map((node) => scopeNode(index, node)))
+	return constructChain<EReg, ScopedDefined<Chains[number]>, {}, AppendedOf<Chains[number]>>(
+		registry,
+		nodes,
+		new Map(nodes.flatMap((node) => (node.name === null ? [] : [[node.name, node.tag]]))),
 		new Map()
 	)
 }
@@ -1107,13 +1159,6 @@ export namespace DraftEventChain {
 	export type Required = RequiredInputs
 
 	/**
-	 * Type-level check for whether a chain is satisfied (no required inputs).
-	 * Resolves to `true` when R has no keys, `never` otherwise.
-	 * Used internally by store.append() to enforce compile-time safety.
-	 */
-	export type Satisfied<R extends Required> = keyof R extends never ? true : never
-
-	/**
 	 * Extract the Defined map from a DraftEventChain instance type.
 	 *
 	 * @example
@@ -1151,16 +1196,6 @@ export namespace DraftEventChain {
 	 * // => "AuditLogCreated" | "NotificationSent"
 	 */
 	export type InferAppended<T> = AppendedOf<T>
-
-	/**
-	 * The return type of getUnnamedEventCounts() for a given chain.
-	 * Keys are exactly the tags that were added via append(); values are counts.
-	 *
-	 * @example
-	 * type Counts = DraftEventChain.UnnamedEventCounts<typeof myChain>
-	 * // => Partial<Record<"AuditLogCreated" | "NotificationSent", number>>
-	 */
-	export type UnnamedEventCounts<T> = Partial<Record<InferAppended<T>, number>>
 
 	/**
 	 * Concatenates a fixed list of satisfied chains into one, in argument order.

@@ -336,3 +336,39 @@ export type ComposedDefined = Expect<
 // F5: a named chain still widens to an anonymous-looking type, which is why
 // concatAll checks `keyof Defined` explicitly
 export const widened: DraftEventChain<typeof registry, {}, {}, never> = orgChain
+
+// B23: provide with an undefined value leaves the slot required
+const providedUndefined = zoneChain.provide({ projectId: undefined, user: existingUserId })
+export type ProvideUndefinedKeepsSlot = Expect<
+	Equal<DraftEventChain.InferRequired<typeof providedUndefined>, { projectId: "ProjectCreated" }>
+>
+// @ts-expect-error -- the chain still requires "projectId"
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- type-level test
+store.append(providedUndefined).pipe
+
+// B23: compose with an undefined mapping leaves the slot required
+const composedUndefined = projectChain.compose(zoneChain, { projectId: undefined })
+export type ComposeUndefinedKeepsSlot = Expect<
+	Equal<
+		DraftEventChain.InferRequired<typeof composedUndefined>,
+		{ user: "UserAccountCreated"; projectId: "ProjectCreated" }
+	>
+>
+
+// B29: concatAllScoped's names are the "i:name" keys the stores' namedIds carry
+const scopedBatch = DraftEventChain.concatAllScoped(registry, [
+	projectChain.provide({ user: existingUserId }),
+	projectChain.provide({ user: existingUserId }),
+])
+export type ScopedDefined = Expect<
+	Equal<
+		DraftEventChain.InferDefined<typeof scopedBatch>,
+		{ [K: `${number}:org`]: "OrganizationCreated"; [K: `${number}:project`]: "ProjectCreated" }
+	>
+>
+export type ScopedNamedIds = Expect<
+	Equal<
+		DraftEventChain.ExecutionResult<typeof scopedBatch>["0:project"],
+		EventIdBrand<"ProjectCreated">
+	>
+>

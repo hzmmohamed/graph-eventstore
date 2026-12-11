@@ -423,6 +423,7 @@ flowchart LR
 - **Milestone** 0.1 · **size** M · **depends on** RD01 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md)
 - **Review round 1:** `concatAllScoped` is renamed `concatAllIndexed` (A-25: "scope" is retired).
 - **Also (second-pass scope note):** One `add` (overloaded with a name) and one `concat(chains, { names })`; un-export `NodeRef`, `InputSlot`, `nodeRef`, `inputSlot`, `BacklinkValue`, `DraftNode`, `ConstrainedBacklinks`, `BuilderContext` and the four free concat functions
+- **Done in PR07 (first half):** `provide` and `compose` leave a slot given `undefined` required (B23); a slot name reused with another tag throws; a payload that fails to decode is recorded on its node and fails the append with `ChainExecutionError` ("Payload decoding failed for node …") in every store; `concatAllScoped` defines and types its `"i:name"` names (B29); the concat family refuses a chain on another registry object (B29); `DraftEventChain.Satisfied`, `UnnamedEventCounts` and `getUnnamedEventCounts()` are deleted. The rename, one `add`, one `concat` and the un-exports remain for PR14.
 
 #### T11. Registry: refuse bad definitions, real `seal`, `group` → `domain`, delete what nothing reads
 
