@@ -5,59 +5,13 @@ import { DateTime, Effect, Result, Layer, Schema as S } from "effect"
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventChainSchema } from "../EventChain.js"
 import { hashEvent, toWireEventId } from "../EventHash.js"
-import { EventRegistry } from "../EventRegistry.js"
-import { EventStore } from "../GraphEventStoreClient.js"
 import { InMemoryStoreLayer } from "../GraphEventStoreClientMemory.js"
 import { EventSyncRpcs } from "../SyncRpc.js"
 import { AuthorizationError } from "../SyncPorts.js"
 import { CurrentUser, CurrentUserTag, SyncAuthMiddleware } from "../SyncRpcMiddleware.js"
 import { EventSyncHandlers } from "../SyncRpcServer.js"
 import { type SyncCallerGate, SyncGatekeeper, SyncServer, SyncServerLive } from "../SyncServer.js"
-
-// ============================================================================
-// Test Registry — same as DistributedSync.test.ts
-// ============================================================================
-
-const testRegistry = new EventRegistry()
-	.defineGroups({
-		Identity: { label: "Identity", description: "" },
-		ProjectManagement: { label: "Project Management", description: "" },
-		TrafficCounts: { label: "Traffic Counts", description: "" },
-	})
-	.add("UserAccountCreated", {
-		group: "Identity",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
-	.add("OrganizationCreated", {
-		group: "Identity",
-		payload: S.Struct({ name: S.String }),
-		backlinks: { creator: "UserAccountCreated" },
-	})
-	.add("ProjectCreated", {
-		group: "ProjectManagement",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {
-			organization: "OrganizationCreated",
-			createdBy: "UserAccountCreated",
-		},
-	})
-	.add("TrafficCountsEnabledInProject", {
-		group: "TrafficCounts",
-		payload: S.Struct({}),
-		backlinks: {
-			project: "ProjectCreated",
-			enabledBy: "UserAccountCreated",
-		},
-	})
-	.add("TrafficCountZoneCreated", {
-		group: "TrafficCounts",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {
-			trafficCountModule: "TrafficCountsEnabledInProject",
-			createdBy: "UserAccountCreated",
-		},
-	})
+import { libraryRegistry, MARY, seedLibrary } from "./conformance/libraryRegistry.js"
 
 // ============================================================================
 // Layer Factories
@@ -80,52 +34,13 @@ const TestAuthMiddleware = Layer.succeed(SyncAuthMiddleware, (effect, _options) 
 )
 
 const makeRpcTestLayer = () => {
-	const eventStoreLayer = InMemoryStoreLayer(testRegistry)
+	const eventStoreLayer = InMemoryStoreLayer(libraryRegistry)
 	const syncServerLayer = SyncServerLive.pipe(Layer.provideMerge(eventStoreLayer))
 	return EventSyncHandlers.pipe(
 		Layer.provideMerge(syncServerLayer),
 		Layer.provideMerge(TestAuthMiddleware)
 	)
 }
-
-// ============================================================================
-// Helpers
-// ============================================================================
-
-const seedProjectHierarchy = Effect.gen(function* () {
-	const store = yield* EventStore
-
-	const chain = DraftEventChain.create(testRegistry)
-		.addWithRef("user", {
-			tag: "UserAccountCreated",
-			payload: { name: "Alice" },
-			backlinks: {},
-		})
-		.addWithRef("org", (ctx) => ({
-			tag: "OrganizationCreated",
-			payload: { name: "Transport for Cairo" },
-			backlinks: { creator: ctx.refs.user },
-		}))
-		.addWithRef("project", (ctx) => ({
-			tag: "ProjectCreated",
-			payload: { name: "Cairo Metro Study" },
-			backlinks: {
-				organization: ctx.refs.org,
-				createdBy: ctx.refs.user,
-			},
-		}))
-		.addWithRef("tcModule", (ctx) => ({
-			tag: "TrafficCountsEnabledInProject",
-			payload: {},
-			backlinks: {
-				project: ctx.refs.project,
-				enabledBy: ctx.refs.user,
-			},
-		}))
-
-	const result = yield* store.append(chain)
-	return result.namedIds
-})
 
 // ============================================================================
 // Tests
@@ -136,15 +51,15 @@ describe("EventSyncRpcs — RPC contract tests", () => {
 		it.effect("should accept a valid batch and return ACKs", () =>
 			// @ts-expect-error TS2322: Type 'Effect<void, OptimisticLockError | GraphStoreError | ChainExecutionError | AuthorizationErr...
 			Effect.gen(function* () {
-				const ids = yield* seedProjectHierarchy
+				const ids = yield* seedLibrary
 
 				const now = yield* DateTime.now
-				const orgEventId = toWireEventId(
+				const loanEventId = toWireEventId(
 					hashEvent({
-						tag: "OrganizationCreated",
-						payload: { name: "RPC Test Org" },
+						tag: "BookLoaned",
+						payload: {},
 						occurredAt: now,
-						backlinks: { creator: ids.user },
+						backlinks: { book: ids.book, member: ids.member },
 					})
 				)
 				const decodeChain = S.decodeSync(EventChainSchema)
@@ -154,10 +69,10 @@ describe("EventSyncRpcs — RPC contract tests", () => {
 					createdAt: DateTime.formatIso(now),
 					events: [
 						{
-							id: orgEventId,
-							tag: "OrganizationCreated",
-							payload: { name: "RPC Test Org" },
-							backlinks: { creator: ids.user },
+							id: loanEventId,
+							tag: "BookLoaned",
+							payload: {},
+							backlinks: { book: ids.book, member: ids.member },
 							occurredAt: DateTime.formatIso(now),
 						},
 					],
@@ -182,15 +97,15 @@ describe("EventSyncRpcs — RPC contract tests", () => {
 		it.effect("should reject duplicate chain submissions", () =>
 			// @ts-expect-error TS2322: Type 'Effect<void, OptimisticLockError | GraphStoreError | ChainExecutionError | AuthorizationErr...
 			Effect.gen(function* () {
-				const ids = yield* seedProjectHierarchy
+				const ids = yield* seedLibrary
 
 				const now = yield* DateTime.now
-				const dupeEventId = toWireEventId(
+				const dupeLoanId = toWireEventId(
 					hashEvent({
-						tag: "OrganizationCreated",
-						payload: { name: "Dupe Org" },
+						tag: "BookLoaned",
+						payload: {},
 						occurredAt: now,
-						backlinks: { creator: ids.user },
+						backlinks: { book: ids.book, member: ids.member },
 					})
 				)
 				const decodeChain = S.decodeSync(EventChainSchema)
@@ -200,10 +115,10 @@ describe("EventSyncRpcs — RPC contract tests", () => {
 					createdAt: DateTime.formatIso(now),
 					events: [
 						{
-							id: dupeEventId,
-							tag: "OrganizationCreated",
-							payload: { name: "Dupe Org" },
-							backlinks: { creator: ids.user },
+							id: dupeLoanId,
+							tag: "BookLoaned",
+							payload: {},
+							backlinks: { book: ids.book, member: ids.member },
 							occurredAt: DateTime.formatIso(now),
 						},
 					],
@@ -235,15 +150,15 @@ describe("EventSyncRpcs — RPC contract tests", () => {
 		it.effect("should fetch an existing event by ID", () =>
 			// @ts-expect-error TS2322: Type 'Effect<void, OptimisticLockError | GraphStoreError | ChainExecutionError | EventNotFoundInR...
 			Effect.gen(function* () {
-				const ids = yield* seedProjectHierarchy
+				const ids = yield* seedLibrary
 
 				const client = yield* RpcTest.makeClient(EventSyncRpcs)
 				const response = yield* client.FetchEvent({
-					eventId: toWireEventId(ids.user),
+					eventId: toWireEventId(ids.member),
 				})
 
-				expect(response.tag).toBe("UserAccountCreated")
-				expect(response.payload).toEqual({ name: "Alice" })
+				expect(response.tag).toBe("MemberRegistered")
+				expect(response.payload).toEqual(MARY)
 			}).pipe(Effect.scoped)
 		)
 
@@ -254,7 +169,7 @@ describe("EventSyncRpcs — RPC contract tests", () => {
 				// A validly-shaped content address that was never appended.
 				const missingId = toWireEventId(
 					hashEvent({
-						tag: "UserAccountCreated",
+						tag: "MemberRegistered",
 						payload: { name: "Nonexistent" },
 						occurredAt: DateTime.makeUnsafe("2020-01-01T00:00:00Z"),
 						backlinks: {},
@@ -285,15 +200,15 @@ describe("EventSyncRpcs — RPC contract tests", () => {
 		it.effect("should return true after chain is processed", () =>
 			// @ts-expect-error TS2322: Type 'Effect<void, OptimisticLockError | GraphStoreError | ChainExecutionError | SyncError, Event...
 			Effect.gen(function* () {
-				const ids = yield* seedProjectHierarchy
+				const ids = yield* seedLibrary
 
 				const now = yield* DateTime.now
-				const checkEventId = toWireEventId(
+				const checkLoanId = toWireEventId(
 					hashEvent({
-						tag: "OrganizationCreated",
-						payload: { name: "Check Org" },
+						tag: "BookLoaned",
+						payload: {},
 						occurredAt: now,
-						backlinks: { creator: ids.user },
+						backlinks: { book: ids.book, member: ids.member },
 					})
 				)
 				const decodeChain = S.decodeSync(EventChainSchema)
@@ -304,10 +219,10 @@ describe("EventSyncRpcs — RPC contract tests", () => {
 					createdAt: DateTime.formatIso(now),
 					events: [
 						{
-							id: checkEventId,
-							tag: "OrganizationCreated",
-							payload: { name: "Check Org" },
-							backlinks: { creator: ids.user },
+							id: checkLoanId,
+							tag: "BookLoaned",
+							payload: {},
+							backlinks: { book: ids.book, member: ids.member },
 							occurredAt: DateTime.formatIso(now),
 						},
 					],
@@ -332,7 +247,7 @@ describe("EventSyncRpcs — RPC contract tests", () => {
 
 /**
  * A stand-in for the application's policy: it refuses chains whose events are
- * named "Forbidden…", hides projects from reads, and records which caller
+ * named "Forbidden…", hides loans from reads, and records which caller
  * each gate was made for.
  */
 const gatedCallers: Array<string> = []
@@ -347,13 +262,13 @@ const TestGatekeeper = Layer.succeed(SyncGatekeeper, {
 					)
 						? Effect.fail(new AuthorizationError({ reason: "forbidden in this test" }))
 						: Effect.void,
-				canRead: (nodes) => Effect.succeed(nodes.map((node) => node.tag !== "ProjectCreated")),
+				canRead: (nodes) => Effect.succeed(nodes.map((node) => node.tag !== "BookLoaned")),
 			} satisfies SyncCallerGate
 		}),
 })
 
 const makeGatedRpcTestLayer = () => {
-	const eventStoreLayer = InMemoryStoreLayer(testRegistry)
+	const eventStoreLayer = InMemoryStoreLayer(libraryRegistry)
 	// Fresh: `it.layer` shares one memo map across the file, so the other
 	// blocks already built the module-level layers, against their own store
 	// and without a gate.
@@ -365,7 +280,8 @@ const makeGatedRpcTestLayer = () => {
 	)
 }
 
-const orgChain = (creator: string, name: string, now: DateTime.Utc) =>
+/** A member registering: a root event that carries a name for the gate to read. */
+const memberChain = (name: string, now: DateTime.Utc) =>
 	S.decodeSync(EventChainSchema)({
 		chainId: crypto.randomUUID(),
 		deviceId: "test-device",
@@ -374,15 +290,15 @@ const orgChain = (creator: string, name: string, now: DateTime.Utc) =>
 			{
 				id: toWireEventId(
 					hashEvent({
-						tag: "OrganizationCreated",
+						tag: "MemberRegistered",
 						payload: { name },
 						occurredAt: now,
-						backlinks: { creator },
+						backlinks: {},
 					})
 				),
-				tag: "OrganizationCreated",
+				tag: "MemberRegistered",
 				payload: { name },
-				backlinks: { creator },
+				backlinks: {},
 				occurredAt: DateTime.formatIso(now),
 			},
 		],
@@ -393,14 +309,10 @@ describe("EventSyncRpcs — with a SyncGatekeeper", () => {
 		it.effect("refuses the chains the gate refuses, for the authenticated caller", () =>
 			// @ts-expect-error TS2322: RpcTest's client needs ForClient<SyncAuthMiddleware>, as in the tests above
 			Effect.gen(function* () {
-				const ids = yield* seedProjectHierarchy
 				const now = yield* DateTime.now
 				const client = yield* RpcTest.makeClient(EventSyncRpcs)
 				const response = yield* client.SubmitBatch({
-					chains: [
-						orgChain(ids.user, "Allowed Org", now),
-						orgChain(ids.user, "Forbidden Org", now),
-					],
+					chains: [memberChain("Allowed Member", now), memberChain("Forbidden Member", now)],
 					deviceId: "test-device",
 				})
 				expect(response.results.map((result) => result._tag)).toEqual(["Ack", "Error"])
@@ -413,18 +325,18 @@ describe("EventSyncRpcs — with a SyncGatekeeper", () => {
 		it.effect("answers an unreadable event as not found, and drops it from pages", () =>
 			// @ts-expect-error TS2719: RpcTest's client needs ForClient<SyncAuthMiddleware>, as in the tests above
 			Effect.gen(function* () {
-				const ids = yield* seedProjectHierarchy
+				const ids = yield* seedLibrary
 				const client = yield* RpcTest.makeClient(EventSyncRpcs)
 
-				const user = yield* client.FetchEvent({ eventId: toWireEventId(ids.user) })
-				expect(user.tag).toBe("UserAccountCreated")
-				const project = yield* client
-					.FetchEvent({ eventId: toWireEventId(ids.project) })
+				const member = yield* client.FetchEvent({ eventId: toWireEventId(ids.member) })
+				expect(member.tag).toBe("MemberRegistered")
+				const loan = yield* client
+					.FetchEvent({ eventId: toWireEventId(ids.loan) })
 					.pipe(Effect.flip)
-				expect(project._tag).toBe("EventNotFoundInRemoteError")
+				expect(loan._tag).toBe("EventNotFoundInRemoteError")
 
 				const page = yield* client.FetchByFilter({
-					filters: [{ eventTag: "ProjectCreated", payloadPredicate: true, tracesTo: {} }],
+					filters: [{ eventTag: "BookLoaned", payloadPredicate: true, tracesTo: {} }],
 					limit: 10,
 				})
 				expect(page.events).toEqual([])
