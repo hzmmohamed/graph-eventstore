@@ -1,8 +1,8 @@
 {
 	"graph-eventstore": 182,
-	"graph-eventstore-alchemy": 4,
+	"graph-eventstore-alchemy": 21,
 	"graph-eventstore-api": 12,
-	"graph-eventstore-postgres": 8,
+	"graph-eventstore-postgres": 13,
 	"graph-eventstore-sqlite": 2,
 	"graph-eventstore-testing": 36,
 	"json-logic-effect": 16
