@@ -1,7 +1,7 @@
 /**
  * Store laws over generated histories (V03): idempotence, order and missing
  * parent (part 1); filter algebra, SQL agreement, conformance and convergence
- * (part 2).
+ * (part 2); positions and evolution (part 3).
  *
  * Each law takes a history plan (`History`, V01), the registry and a store
  * Layer, and runs against fresh stores built from that Layer, so the same
@@ -21,6 +21,14 @@
  *   one chain, and appended one event per append (the first event whose parent
  *   has not arrived is refused; what arrived before it stays, alone).
  *
+ * - {@link positions}: a subscription resumed from any position (a delivered
+ *   one, an append's, the beginning) has no gap and no repeat, across the
+ *   backlog and the live tail.
+ * - {@link evolution}: a history written under registry revision n reads
+ *   under n+1, every payload decoding and every backlink of the current view
+ *   (those `addBacklink` derives at read time too) inside the event's
+ *   ancestor closure.
+ *
  * A law fails with {@link StoreLawViolation}, which names the law, the order
  * and what differed. A run returns what it covered (B-17): the order law its
  * `Orders.Coverage`, the missing-parent law how many orders it tried; {@link
@@ -32,7 +40,7 @@
  * ids by `resolveChain` (the hash every store uses), closures from the plan's
  * parents.
  */
-import { Data, DateTime, Effect, Layer, Option, Stream } from "effect"
+import { Data, DateTime, Duration, Effect, Layer, Option, Stream } from "effect"
 
 import { backlinkPathEntry } from "../AppendChecks.js"
 import { resolveChain } from "../ChainResolution.js"
@@ -50,6 +58,7 @@ import type { ResolvedEvent } from "../ChainResolution.js"
 import type { SealedEventRegistry } from "../EventRegistry.js"
 import type { MatchableEvent } from "../FilterMatch.js"
 import type { FilterExpr } from "../LineageEventFilter.js"
+import type { Position, SubscribeFrom } from "../Position.js"
 
 // ============================================================================
 // Inputs
@@ -63,7 +72,7 @@ export type StoreLayer<R = never> = (registry: SealedEventRegistry) => Layer.Lay
 
 /** A law broken: which law, in which order of the plan, and what differed. */
 export class StoreLawViolation extends Data.TaggedError("StoreLawViolation")<{
-	readonly law: "idempotence" | "order" | "missingParent" | "filterAlgebra" | "filterAgreement" | "conformance" | "convergence"
+	readonly law: "idempotence" | "order" | "missingParent" | "filterAlgebra" | "filterAgreement" | "conformance" | "convergence" | "positions" | "evolution"
 	/** The arrival order (plan indices), when the law ran one. */
 	readonly order?: ReadonlyArray<number> | undefined
 	readonly message: string
@@ -869,6 +878,308 @@ export const convergence = <R>(
 }
 
 // ============================================================================
+// Positions
+// ============================================================================
+
+/** Options of {@link positions}. */
+export interface PositionsOptions {
+	/** Seed of the arrival order and of the live cut (default 0). */
+	readonly seed?: number
+	/** How long one subscription may take to reach its `until` (default 10 s). */
+	readonly timeout?: Duration.Input
+}
+
+/** What {@link positions} covered for one plan. */
+export interface PositionCoverage {
+	/** Subscriptions resumed (from a delivered position, an append's position or the beginning). */
+	readonly resumes: number
+	/** Of those, the ones opened before the rest of the events were appended (backlog, then tail). */
+	readonly live: number
+}
+
+/**
+ * Where a subscription resumes, and the ids it has seen there: one set, or for
+ * an append's position any of several (see {@link positions}).
+ */
+interface Resume {
+	readonly label: string
+	readonly from: SubscribeFrom
+	readonly seen: ReadonlyArray<ReadonlySet<string>>
+}
+
+/**
+ * A subscription resumed from any position has no gap and no repeat: on a
+ * fresh store the plan's events arrive in one linear extension (one event per
+ * append), cut in two at `cut`. After the first part, a subscription from the
+ * beginning gives a position after each event it delivers; then a
+ * subscription is opened from the beginning, from each delivered position and
+ * from each append's `AppendResult.position`, all before the rest of the
+ * events are appended. Each then runs up to the last event of the plan
+ * (`until`) and delivers exactly the plan's events it had not seen at its
+ * position, each once: the resumed backlog and the live tail meet with no
+ * gap and no repeat.
+ *
+ * An append's position is "past all of its events, newly inserted and
+ * pre-existing alike": when the appended event was already held, the store
+ * may place it just past that event or anywhere up to its head. So from an
+ * append's position the law takes any cut of the store's order between the
+ * appended event and the head at that append; from a delivered position, the
+ * events delivered up to it exactly.
+ *
+ * Two cuts per plan: after every event (backlog only) and one drawn from
+ * `seed` (backlog and tail). Returns what it covered.
+ */
+export const positions = <R>(
+	registry: SealedEventRegistry,
+	layer: StoreLayer<R>,
+	plan: History.HistoryPlan,
+	options: PositionsOptions = {}
+): Effect.Effect<PositionCoverage, StoreLawViolation, R> => {
+	const seed = options.seed ?? 0
+	const timeout = options.timeout ?? "10 seconds"
+	const history = resolve(registry, plan)
+	const arrival: Orders.Order = Orders.sample(plan, 1, seed)[0] ?? [...plan.events.keys()]
+	const ids = arrival.map((i) => history.events[i].id)
+	const all = new Set(ids)
+	/** The plan's ids in the order the store first holds them. */
+	const distinct = [...all]
+	if (ids.length === 0) return Effect.succeed({ resumes: 0, live: 0 })
+	// The stream completes once this is held: the last id to arrive for the first time.
+	const until = ids[lastNew(ids)]
+	const rng = prng(seed)
+	const cuts = [...new Set([arrival.length, rng.int(arrival.length)])]
+
+	const atCut = (cut: number) => {
+		const violation = (message: string) =>
+			new StoreLawViolation({ law: "positions", order: arrival, message: `cut after ${cut} events: ${message}` })
+
+		/** Collects `stream` to its `until`; a repeat, a gap or an extra id breaks the law. */
+		const delivered = (
+			resume: Resume,
+			stream: Stream.Stream<{ readonly event: { readonly id: string }; readonly position: Position }, unknown>,
+			wants: ReadonlyArray<ReadonlySet<string>>
+		) =>
+			Effect.gen(function* () {
+				const got = yield* Stream.runCollect(stream).pipe(
+					Effect.mapError((e) => violation(`the subscription from ${resume.label} failed: ${describeFailure(e)}`)),
+					Effect.timeoutOption(timeout)
+				)
+				if (Option.isNone(got)) {
+					return yield* violation(`the subscription from ${resume.label} did not reach ${until} within ${Duration.format(Duration.fromInputUnsafe(timeout))}`)
+				}
+				const out = Array.from(got.value, ({ event, position }) => ({ id: String(event.id), position }))
+				const seen = new Set<string>()
+				const repeats = out.filter(({ id }) => seen.has(id) || (seen.add(id), false)).map(({ id }) => id)
+				const same = (want: ReadonlySet<string>) => want.size === seen.size && [...want].every((id) => seen.has(id))
+				// Report against the strictest reading: the last one.
+				const want = wants.find(same) ?? wants[wants.length - 1]
+				const missing = [...want].filter((id) => !seen.has(id))
+				const extra = [...seen].filter((id) => !want.has(id))
+				if (repeats.length > 0 || missing.length > 0 || extra.length > 0) {
+					return yield* violation(
+						`the subscription from ${resume.label} delivered ${out.length} events, expected ${want.size}: repeated ${JSON.stringify(repeats)}, missing ${JSON.stringify(missing)}, unexpected ${JSON.stringify(extra)}`
+					)
+				}
+				return out
+			})
+
+		return onFreshStore(
+			registry,
+			layer,
+			Effect.scoped(
+				Effect.gen(function* () {
+					const store = yield* EventStore
+					const resumes: Array<Resume> = [{ label: "the beginning", from: "beginning", seen: [new Set()] }]
+					const held = new Set<string>()
+					const append = (k: number) =>
+						Effect.gen(function* () {
+							const i = arrival[k]
+							const result = yield* tryAppend(chainOf(registry, history, [i]))
+							if (result._tag === "Failure") {
+								return yield* violation(`appending event ${i} (${history.events[i].tag}) failed: ${describeFailure(result.failure)}`)
+							}
+							held.add(history.events[i].id)
+							return result.success.position
+						})
+					for (let k = 0; k < cut; k++) {
+						const position = yield* append(k)
+						// Ids in store order are first arrivals: any prefix from the appended event's to the head.
+						const lo = distinct.indexOf(ids[k]) + 1
+						resumes.push({
+							label: `the position of append ${k}`,
+							from: position,
+							seen: Array.from({ length: held.size - lo + 1 }, (_, n) => new Set(distinct.slice(0, lo + n))),
+						})
+					}
+					if (held.size > 0) {
+						// The positions a subscription gives, one after each event it delivers.
+						const reference: Resume = { label: "the beginning (reference)", from: "beginning", seen: [new Set()] }
+						const last = ids[lastNew(ids.slice(0, cut))]
+						const out = yield* delivered(
+							reference,
+							yield* store.subscribe(tagFilter(registry, Object.keys(registry.events)), { from: "beginning", until: last }),
+							[held]
+						)
+						out.forEach(({ position }, k) =>
+							resumes.push({
+								label: `the position after delivery ${k} (${out[k].id})`,
+								from: position,
+								seen: [new Set(out.slice(0, k + 1).map(({ id }) => id))],
+							})
+						)
+					}
+					const streams = yield* Effect.forEach(resumes, (resume) =>
+						store.subscribe(tagFilter(registry, Object.keys(registry.events)), { from: resume.from, until })
+					)
+					for (let k = cut; k < arrival.length; k++) yield* append(k)
+					yield* Effect.forEach(
+						resumes,
+						(resume, k) =>
+							delivered(
+								resume,
+								streams[k],
+								resume.seen.map((seen) => new Set([...all].filter((id) => !seen.has(id))))
+							),
+						{ discard: true }
+					)
+					return { resumes: resumes.length, live: cut < arrival.length ? resumes.length : 0 }
+				})
+			).pipe(Effect.catchTag("PersistedStorageError", (e) => Effect.fail(violation(describeFailure(e)))))
+		)
+	}
+
+	return Effect.forEach(cuts, atCut).pipe(
+		Effect.map((runs) => ({
+			resumes: runs.reduce((n, run) => n + run.resumes, 0),
+			live: runs.reduce((n, run) => n + run.live, 0),
+		}))
+	)
+}
+
+/** The index of the last id in `ids` that is not repeated from earlier in `ids`. */
+const lastNew = (ids: ReadonlyArray<string>): number => {
+	for (let k = ids.length - 1; k >= 0; k--) if (ids.indexOf(ids[k]) === k) return k
+	return ids.length - 1
+}
+
+// ============================================================================
+// Evolution
+// ============================================================================
+
+/** What {@link evolution} covered for one plan. */
+export interface EvolutionCoverage {
+	/** Events read under the later revision. */
+	readonly events: number
+	/** Backlinks the later revision added and derived at read time (present ones). */
+	readonly migrated: number
+}
+
+/** The ids a node's `immediateBacklinkIds` names, by key (a required key, an `Option`, or a list). */
+const backlinkIds = (value: unknown): ReadonlyArray<string> =>
+	Option.isOption(value)
+		? Option.match(value as Option.Option<unknown>, { onNone: () => [], onSome: backlinkIds })
+		: Array.isArray(value)
+			? value.flatMap(backlinkIds)
+			: value === undefined || value === null
+				? []
+				: [String(value)]
+
+/**
+ * A history written under registry revision n reads under n+1: the plan
+ * resolved under `before` (ids, encoded payloads and backlinks as a build of
+ * revision n writes them) is stored with `insertReplicatedEvent` in a fresh
+ * store of `after`, in plan order. Then `queryStream` and `subscribe` under
+ * `after` each give every event, every payload decoding, the stored bytes and
+ * closures as written; and every backlink of the current view
+ * (`immediateBacklinkIds`, the keys `addBacklink` added derived at read time)
+ * names an event inside that event's ancestor closure. Returns what it covered.
+ */
+export const evolution = <R>(
+	before: SealedEventRegistry,
+	after: SealedEventRegistry,
+	layer: StoreLayer<R>,
+	plan: History.HistoryPlan
+): Effect.Effect<EvolutionCoverage, StoreLawViolation, R> => {
+	const history = resolve(before, plan)
+	const want = expected(history, plan.events.keys())
+	const violation = (message: string) => new StoreLawViolation({ law: "evolution", message })
+	const filter = tagFilter(after, Object.keys(after.events))
+
+	interface Node {
+		readonly id: string
+		readonly tag: string
+		readonly encodedBacklinks: Readonly<Record<string, string>>
+		readonly immediateBacklinkIds: Readonly<Record<string, unknown>>
+		readonly ancestorClosure: ReadonlyArray<string>
+	}
+	const check = (via: string, nodes: ReadonlyArray<Node>) =>
+		Effect.gen(function* () {
+			const got = new Set(nodes.map((node) => String(node.id)))
+			const missing = want.filter((e) => !got.has(e.id)).map((e) => e.id)
+			if (missing.length > 0 || nodes.length !== want.length) {
+				return yield* violation(`${via} gave ${nodes.length} events, expected ${want.length}: missing ${JSON.stringify(missing)}`)
+			}
+			let migrated = 0
+			for (const node of nodes) {
+				const closure = new Set(node.ancestorClosure)
+				for (const [key, value] of Object.entries(node.immediateBacklinkIds)) {
+					const named = backlinkIds(value)
+					if (!(key in node.encodedBacklinks) && named.length > 0) migrated++
+					const outside = named.filter((id) => !closure.has(id))
+					if (outside.length > 0) {
+						return yield* violation(
+							`${via}: event ${node.id} (${node.tag}): backlink ${key} names ${JSON.stringify(outside)}, outside its ancestor closure`
+						)
+					}
+				}
+			}
+			return migrated
+		})
+
+	return onFreshStore(
+		after,
+		layer,
+		Effect.gen(function* () {
+			const store = yield* EventStore
+			for (const [i, event] of history.events.entries()) {
+				const result = yield* Effect.result(
+					// Ids are branded on the wire type; these are the plan's own.
+					store.insertReplicatedEvent({
+						id: event.id as never,
+						tag: event.tag,
+						payload: event.encodedPayload,
+						occurredAt: event.occurredAt,
+						persistedAt: event.occurredAt,
+						backlinks: { ...event.backlinks } as never,
+						rev: event.rev,
+					})
+				)
+				if (result._tag === "Failure") {
+					return yield* violation(`storing event ${i} (${event.tag}) as revision n wrote it failed: ${describeFailure(result.failure)}`)
+				}
+			}
+			const read = yield* store.queryStream(filter).pipe(
+				Effect.flatMap(Stream.runCollect),
+				Effect.mapError((e) => violation(`reading under revision n+1 failed: ${describeFailure(e)}`))
+			)
+			const diff = differ(yield* snapshot(after), want)
+			if (diff !== undefined) return yield* violation(`the stored events changed: ${diff}`)
+			const migrated = yield* check("queryStream", Array.from(read) as unknown as ReadonlyArray<Node>)
+			const until = history.events[history.events.length - 1]?.id
+			if (until !== undefined) {
+				const delivered = yield* Effect.scoped(
+					Effect.flatMap(store.subscribe(filter, { until }), (stream) =>
+						Stream.runCollect(Stream.map(stream, ({ event }) => event))
+					)
+				).pipe(Effect.mapError((e) => violation(`subscribing under revision n+1 failed: ${describeFailure(e)}`)))
+				yield* check("subscribe", Array.from(delivered) as unknown as ReadonlyArray<Node>)
+			}
+			return { events: read.length, migrated }
+		}).pipe(Effect.catchTag("PersistedStorageError", (e) => Effect.fail(violation(describeFailure(e)))))
+	)
+}
+
+// ============================================================================
 // Report
 // ============================================================================
 
@@ -891,6 +1202,12 @@ export interface Tally {
 	identities: number
 	/** Convergence law: histories whose two replicas converged. */
 	converged: number
+	/** Positions law: subscriptions resumed, and of those opened before the tail arrived. */
+	resumes: number
+	live: number
+	/** Evolution law: events read under the later revision, and backlinks derived at read time. */
+	evolved: number
+	migrated: number
 }
 
 export const emptyTally = (): Tally => ({
@@ -906,6 +1223,10 @@ export const emptyTally = (): Tally => ({
 	nonEmpty: 0,
 	identities: 0,
 	converged: 0,
+	resumes: 0,
+	live: 0,
+	evolved: 0,
+	migrated: 0,
 })
 
 /** Adds one history's run to `tally`. */
@@ -914,7 +1235,12 @@ export const record = (
 	plan: History.HistoryPlan,
 	coverage: Orders.Coverage | undefined,
 	nonExtensionsTried: number | undefined,
-	more: { readonly filters?: FilterCoverage; readonly converged?: boolean } = {}
+	more: {
+		readonly filters?: FilterCoverage
+		readonly converged?: boolean
+		readonly positions?: PositionCoverage
+		readonly evolution?: EvolutionCoverage
+	} = {}
 ): void => {
 	tally.histories++
 	tally.events += plan.events.length
@@ -935,6 +1261,14 @@ export const record = (
 		tally.identities += more.filters.identities
 	}
 	if (more.converged === true) tally.converged++
+	if (more.positions !== undefined) {
+		tally.resumes += more.positions.resumes
+		tally.live += more.positions.live
+	}
+	if (more.evolution !== undefined) {
+		tally.evolved += more.evolution.events
+		tally.migrated += more.evolution.migrated
+	}
 }
 
 /** One line per law that ran. */
@@ -956,6 +1290,12 @@ export const describeTally = (name: string, tally: Tally, options: Orders.Choose
 	}
 	if (tally.converged > 0) {
 		lines.push(`  convergence: ${tally.converged} pairs of replicas converged`)
+	}
+	if (tally.resumes > 0) {
+		lines.push(`  positions: ${tally.resumes} subscriptions resumed, ${tally.live} of them before the tail arrived`)
+	}
+	if (tally.evolved > 0) {
+		lines.push(`  evolution: ${tally.evolved} events read under revision n+1, ${tally.migrated} backlinks derived at read time`)
 	}
 	return lines.join("\n")
 }
