@@ -102,7 +102,7 @@ jobs:
       - run: pnpm build
       # Every `ts example` block of docs-site/ extracted and type-checked with examples.tsconfig.json (DOC01).
       - run: pnpm docs:examples
-      # Reference pages generated from api/*.api.md, api/errors.md and docs/spec/, then the static site. No deploy.
+      # Reference pages generated from api/*.api.md, api/errors.md and docs/spec/, then the static site. pages.yml deploys it from main.
       - run: pnpm docs:build
 
   pack:

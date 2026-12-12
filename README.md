@@ -6,6 +6,10 @@ Postgres / SQLite / KV / memory backends. Built with Effect.
 
 Extracted from the RouteLab monorepo on 2026-12-10 to be developed in the open.
 
+**[Try the in-browser demo](https://hzmmohamed.github.io/graph-eventstore/demo)**: a day at a shipping company's
+depot, run in your browser on the memory store, ending with Verify breaking a rule on purpose. The
+[docs site](https://hzmmohamed.github.io/graph-eventstore/) has the reference pages.
+
 - `packages/graph-eventstore` — the library: the core and the memory store
 - `packages/graph-eventstore-postgres` — the Postgres store (`@effect/sql-pg` and `pg` as peers)
 - `packages/graph-eventstore-sqlite` — the SQLite store (`@effect/sql-sqlite-node` as a peer)
