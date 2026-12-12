@@ -3,7 +3,7 @@
  * on purpose. Nothing here needs Node: the demo runs `Verify.model` in the browser, on the memory store.
  */
 import { DraftEventChain, EventStore, Model } from "graph-eventstore"
-import { Effect } from "effect"
+import { Effect, Result } from "effect"
 import { Verify } from "graph-eventstore-testing"
 
 import { company, Courier, makeCommands, makeOneOpenCasePerScan, makeOpenCase, queries } from "./Company.ts"
@@ -72,3 +72,14 @@ export const OfflineCases = Model.make("Company", {
 /** `Verify.model` over `model` with {@link verifyOptions}; the courier who scans in a checked sequence is Amira. */
 export const verify = (model: typeof OfflineCases) =>
 	Verify.model(model, verifyOptions).pipe(Effect.provideService(Courier, { name: "Amira" }))
+
+/** {@link verify} as a promise for the demo: whether it passed, and the report either way. */
+export const runVerify = async (model: typeof OfflineCases) => {
+	const result = await Effect.runPromise(Effect.result(verify(model)))
+	return Result.isSuccess(result)
+		? { passed: true, report: result.success }
+		: { passed: false, report: (result.failure as Verify.VerifyFailed).report }
+}
+
+/** The fixed model and the one with the mistake, for the demo (which imports nothing from `effect` itself). */
+export { Company } from "./Company.ts"
