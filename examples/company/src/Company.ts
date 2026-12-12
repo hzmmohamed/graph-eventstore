@@ -11,7 +11,7 @@
  * the Worker (`src/Api.ts`) serves and what the in-browser demo runs on the memory store.
  */
 import { DateTime, Effect, Schema as S } from "effect"
-import { Actor, CommandRegistry, eventIdSchema, EventRegistry, Model, Rule } from "graph-eventstore"
+import { Actor, CommandRegistry, eventIdSchema, Model, Registry, Rule } from "graph-eventstore"
 import { Api } from "graph-eventstore-api"
 
 // ============================================================================
@@ -20,57 +20,58 @@ import { Api } from "graph-eventstore-api"
 
 export const CaseReason = S.Literals(["LATE", "DAMAGED", "LOST"])
 
-export const company = new EventRegistry()
-	.add("DepotOpened", {
-		identity: { key: ["name"] },
-		domain: "Org",
-		payload: S.Struct({ name: S.String, city: S.String }),
-		backlinks: {},
-	})
-	.add("CourierOnboarded", {
-		identity: { key: ["name"] },
-		domain: "Org",
-		payload: S.Struct({ name: S.String }),
-		backlinks: { depot: "DepotOpened" },
-	})
-	.add("PackageRegistered", {
-		identity: { key: ["ref"] },
-		domain: "Shipping",
-		payload: S.Struct({ ref: S.String }),
-		backlinks: {},
-	})
-	.add("PackageAssigned", {
-		// One assignment of a package to a courier is one fact, however often it is recorded.
-		identity: { key: ["package", "courier"] },
-		domain: "Shipping",
-		payload: S.Struct({}),
-		backlinks: { package: "PackageRegistered", courier: "CourierOnboarded" },
-	})
-	.add("ShiftStarted", {
-		identity: { key: ["courier", "day"] },
-		domain: "Shipping",
-		payload: S.Struct({ day: S.String, everySeconds: S.Int }),
-		backlinks: { courier: "CourierOnboarded" },
-	})
-	.add("PackageScanned", {
-		identity: { key: ["assignment", "shift", "at"] },
-		domain: "Shipping",
-		payload: S.Struct({ at: S.String, by: S.String }),
-		backlinks: { assignment: "PackageAssigned", shift: "ShiftStarted" },
-	})
-	.add("CaseOpened", {
-		identity: { key: ["about", "reason"] },
-		domain: "Cases",
-		payload: S.Struct({ reason: CaseReason }),
-		backlinks: { about: "PackageScanned" },
-	})
-	.add("CaseResolved", {
-		identity: { key: ["case"] },
-		domain: "Cases",
-		payload: S.Struct({ outcome: S.String }),
-		backlinks: { case: "CaseOpened" },
-	})
-	.seal()
+/**
+ * The events, one literal grouped by domain. Per event, `payload` and `oneFactPer` (what makes two recordings one
+ * fact) are required; `backlinks` (default: none, a root event), `actor` and `description` are optional.
+ */
+export const company = Registry.define({
+	Org: {
+		DepotOpened: {
+			payload: { name: S.String, city: S.String },
+			oneFactPer: ["name"],
+		},
+		CourierOnboarded: {
+			payload: { name: S.String },
+			backlinks: { depot: "DepotOpened" },
+			oneFactPer: ["name"],
+		},
+	},
+	Shipping: {
+		PackageRegistered: {
+			payload: { ref: S.String },
+			oneFactPer: ["ref"],
+		},
+		PackageAssigned: {
+			payload: {},
+			// A backlink may cross domains, and a key may name backlinks as well as payload fields: one assignment of
+			// a package to a courier is one fact, however often it is recorded.
+			backlinks: { package: "PackageRegistered", courier: "CourierOnboarded" },
+			oneFactPer: ["package", "courier"],
+		},
+		ShiftStarted: {
+			payload: { day: S.String, everySeconds: S.Int },
+			backlinks: { courier: "CourierOnboarded" },
+			oneFactPer: ["courier", "day"],
+		},
+		PackageScanned: {
+			payload: { at: S.String, by: S.String },
+			backlinks: { assignment: "PackageAssigned", shift: "ShiftStarted" },
+			oneFactPer: ["assignment", "shift", "at"],
+		},
+	},
+	Cases: {
+		CaseOpened: {
+			payload: { reason: CaseReason },
+			backlinks: { about: "PackageScanned" },
+			oneFactPer: ["about", "reason"],
+		},
+		CaseResolved: {
+			payload: { outcome: S.String },
+			backlinks: { case: "CaseOpened" },
+			oneFactPer: ["case"],
+		},
+	},
+})
 
 /** The store's table: the deploy step applies its schema (L07; `test/dev.test.ts` stands in for it until then). */
 export const tableName = "company_events"

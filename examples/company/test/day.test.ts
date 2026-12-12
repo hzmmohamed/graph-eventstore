@@ -46,6 +46,25 @@ const day = Effect.gen(function* () {
 	}
 }).pipe(Effect.provide(InMemoryStoreLayer(company)))
 
+/**
+ * The day's event ids, as the registry built with the `.add` chain gave them before `Registry.define` (PR101).
+ * Ids are content addresses: a registry that builds the same tags with the same identity modes gives the same ids.
+ */
+const dayIds = {
+	depot: "bciqprzphj2mfphjctak3mwvetz7m42qldhne5cgrsexyodarrlkxgnq",
+	amira: "bciqhjg4qapu3shdildod4dqprecfcy37sug7fz2yi5oycrauqqtxqqi",
+	youssef: "bciqhmowe3q6wy7hlwt3qqa7vxi3itiv4i6427nkmvdy3d7w5o52s3ka",
+	pkg41: "bciqiabzygajrfiwncjnmzpkczyccqjmajimjsv2cwidvehtf6flapeq",
+	pkg42: "bciqkui4suidqrdlyimtd6ackukb2bwgkkyahah2jv6j4neowe673oqa",
+	assign41: "bciql5hkcdyuzu6gouiyumge5zvfziaqqpi6sdxcbyyzly3sxxjhgvky",
+	assign42: "bciqbdwm67yacv6ltqnfuvcztdald2r5wn22tgqyclneyksffhav5yuq",
+	shift: "bciqbzyb3r53lkzoinphp6lgw3pluborjdum44u56fiwdfwetehzm45y",
+	scanDepot: "bciqiagdmhli62k22uwnsx4piwereajgfb4qjik3awhch74fzkvlipgi",
+	scanHub: "bciqjpjq5oan2acnyx32adwrg2ff5onc4mcqk62ot6qhmfgfbhioxzfa",
+	case: "bciqniuzku3xjvys2kcmdbalqmkjpjplbiink6m5wc77x6ow7eecoeoy",
+	resolution: "bciqhhxoqzb7jok5p7xtwl55gpgbcbbi7gia7t3ptubzrgwipmg2bx4y",
+}
+
 describe("a day at Cairo East", () => {
 	it("runs every step, refuses the second assignment, and the queries follow", async () => {
 		const result = await Effect.runPromise(day)
@@ -54,6 +73,7 @@ describe("a day at Cairo East", () => {
 			{ command: "AssignPackage", refused: "PackageAlreadyAssigned" },
 		])
 		expect(result.outcomes).toHaveLength(13)
+		expect(result.ids).toEqual(dayIds)
 		// One open case after step 5, until step 7 resolves it.
 		expect(result.openAtDepot).toEqual([0, 0, 0, 0, 1, 1, 0])
 
