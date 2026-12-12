@@ -19,7 +19,7 @@ import { SqlClient } from "effect/sql"
 import { Api } from "graph-eventstore-api"
 import { PostgresStoreLayer } from "graph-eventstore-postgres"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { company, CompanyApi, tableName } from "../src/Company.ts"
+import { commandNames, company, CompanyApi, queryNames, tableName } from "../src/Company.ts"
 
 const enabled = process.env["GES_ALCHEMY_DEV"] === "1"
 
@@ -94,10 +94,15 @@ describe.skipIf(!enabled)(`the Worker under alchemy dev${enabled ? "" : " (skipp
 		const viaHttp = await run(
 			Effect.gen(function* () {
 				const client = yield* Api.clientHttp(CompanyApi, { baseUrl: dev.url, headers: { "x-courier": "Ada" } })
+				// A package can be scanned only on an assignment and a shift: the depot, a courier, both, first.
+				const depot = (yield* client.OpenDepot({ name: "Rotterdam West", city: "Rotterdam" })).namedIds.depot
+				const courier = (yield* client.OnboardCourier({ depot, name: "Ada" })).namedIds.courier
 				const { namedIds } = yield* client.RegisterPackage({ ref: "PKG-1" })
-				const scan = yield* client.ScanPackage({ pkg: namedIds.pkg, at: "Cairo" })
+				const assignment = (yield* client.AssignPackage({ package: namedIds.pkg, courier })).namedIds.assignment
+				const shift = (yield* client.StartShift({ courier, day: "2026-12-12", everySeconds: 30 })).namedIds.shift
+				const scan = yield* client.ScanPackage({ assignment, shift, at: "Cairo" })
 				const scans = yield* client.Scans({ pkg: namedIds.pkg })
-				return { pkg: namedIds.pkg, scan: scan.namedIds.scan, scans: scans.value }
+				return { pkg: namedIds.pkg, assignment, shift, scan: scan.namedIds.scan, scans: scans.value }
 			})
 		)
 		expect(viaHttp.scans).toEqual([{ id: viaHttp.scan, at: "Cairo", by: "Ada" }])
@@ -116,7 +121,11 @@ describe.skipIf(!enabled)(`the Worker under alchemy dev${enabled ? "" : " (skipp
 				const tools = yield* client.listTools()
 				const call = (name: string, args: Record<string, unknown>) =>
 					client.callTool({ tool: tools.find((tool) => tool.name === name)!, arguments: args })
-				const scan = yield* call("ScanPackage", { pkg: viaHttp.pkg, at: "Rotterdam" })
+				const scan = yield* call("ScanPackage", {
+					assignment: viaHttp.assignment,
+					shift: viaHttp.shift,
+					at: "Rotterdam",
+				})
 				const scans = yield* call("Scans", { pkg: viaHttp.pkg })
 				return {
 					tools: tools.map((tool) => tool.name),
@@ -125,7 +134,7 @@ describe.skipIf(!enabled)(`the Worker under alchemy dev${enabled ? "" : " (skipp
 				}
 			})
 		)
-		expect(viaMcp.tools).toEqual(["RegisterPackage", "ScanPackage", "Scans"])
+		expect(viaMcp.tools).toEqual([...commandNames, ...queryNames])
 		expect(viaMcp.scans).toEqual([
 			{ id: viaHttp.scan, at: "Cairo", by: "Ada" },
 			{ id: viaMcp.scan, at: "Rotterdam", by: "Grace" },
@@ -150,9 +159,8 @@ describe.skipIf(!enabled)(`the Worker under alchemy dev${enabled ? "" : " (skipp
 
 		const document = (await (await fetch(new URL("/openapi.json", dev.url))).json()) as { paths: object }
 		expect(Object.keys(document.paths)).toEqual([
-			"/commands/RegisterPackage",
-			"/commands/ScanPackage",
-			"/queries/Scans",
+			...commandNames.map((name) => `/commands/${name}`),
+			...queryNames.map((name) => `/queries/${name}`),
 		])
 	}, 60_000)
 })
