@@ -473,7 +473,7 @@ WHERE payload.coursePublishedId = 'd4e5f6a7-b8c9-4012-d4e5-f6a7b8c9d012'
    OR payload.scopes.coursePublishedId = 'd4e5f6a7-b8c9-4012-d4e5-f6a7b8c9d012'
 ```
 
-> **In RouteLab:** the store does this recording, not the author. An event declares only its direct parents (e.g. `RouteDocumented` → `originTerminalAddition`, `destinationTerminalAddition`, `vehicleTypeAddition`, `actorAccountCreation`); on append every store computes the ancestor closure and keeps it with the event (`flat_ids`, GIN-indexed in Postgres). A lineage filter — `makeLineageEventFilter(registry, "RouteDocumented", { tracesTo: { TerminalDocumented: [id] } })` — becomes `flat_ids @> [id]`. Where two paths must reach the same ancestor (both terminals in the same network model), the event declares a `commutes` rule that is checked at append.
+> **In RouteLab:** the store does this recording, not the author. An event declares only its direct parents (e.g. `RouteDocumented` → `originTerminalAddition`, `destinationTerminalAddition`, `vehicleTypeAddition`, `actorAccountCreation`); on append every store computes the ancestor closure and keeps it with the event (`flat_ids`, GIN-indexed in Postgres). A lineage filter — `Filter.tag(registry, "RouteDocumented").tracesTo(id, { anyRole: "TerminalDocumented" })` — becomes `flat_ids @> [id]`. Where two paths must reach the same ancestor (both terminals in the same network model), the event declares a `commutes` rule that is checked at append.
 
 ### Retroactive Scope Creation
 

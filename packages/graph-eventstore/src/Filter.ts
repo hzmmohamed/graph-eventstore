@@ -17,7 +17,7 @@
 import { backlinkTargets } from "./EventRegistry.js"
 import { makeLineageEventFilter } from "./LineageEventFilter.js"
 
-import type { SealedEventRegistry } from "./EventRegistry.js"
+import type { OptionalBacklink, SealedEventRegistry } from "./EventRegistry.js"
 import type { DistributedEventIdBrand, EventIdBrand } from "./GraphNode.js"
 import type {
 	FilterAnd,
@@ -25,7 +25,6 @@ import type {
 	FilterOr,
 	LineageIds,
 	OccurredAtWindow,
-	PathsTo,
 	RegistryOfFilter,
 	TagsOfFilter,
 } from "./LineageEventFilter.js"
@@ -50,6 +49,42 @@ export const and = <const Fs extends ReadonlyArray<FilterExpr<SealedEventRegistr
 	({ _tag: "FilterAnd", filters, eventTags: tagsOf(filters) }) as never
 
 type Tags<Reg extends SealedEventRegistry> = keyof Reg["events"] & string
+
+/** The tag(s) one backlink definition points at: a tag, a union's members, or an optional backlink's target. */
+type BacklinkTagsOf<B> =
+	B extends OptionalBacklink<infer T> ? T : B extends ReadonlyArray<infer M> ? M : B
+
+/**
+ * The role paths (`"assignment.package"`) from an event tagged `Tag` to an
+ * ancestor tagged `Target`: the backlink keys, dot-separated, to depth 6
+ * (as `PathBuilder`). A path through a union backlink counts when one of its
+ * members leads on. What `Filter.tag(…).tracesTo(id, { via })` takes.
+ */
+export type PathsTo<
+	Events extends Record<
+		string,
+		{
+			backlinks: Record<string, string | readonly string[] | OptionalBacklink<string>>
+		}
+	>,
+	Tag extends keyof Events,
+	Target extends string,
+	Depth extends ReadonlyArray<0> = [],
+> = Depth["length"] extends 6
+	? never
+	: {
+			[K in keyof Events[Tag]["backlinks"] & string]: BacklinkTagsOf<
+				Events[Tag]["backlinks"][K]
+			> extends infer Next
+				? Next extends string
+					?
+							| (Next extends Target ? K : never)
+							| (Next extends keyof Events
+									? `${K}.${PathsTo<Events, Next, Target, [...Depth, 0]>}`
+									: never)
+					: never
+				: never
+		}[keyof Events[Tag]["backlinks"] & string]
 
 /**
  * The role paths from every one of `Tags` to `Target` (a path a filter over

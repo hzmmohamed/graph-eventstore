@@ -41,7 +41,7 @@ free:
 
 - **Causal history** — which events caused or enabled which other events.
 - **Lineage queries** — "every `BookLoaned` that traces back to this book"
-  (`LineageEventFilter`, `tracesTo`), without a join table.
+  (`Filter.tag("BookLoaned").tracesTo(book, { via: "book" })`), without a join table.
 - **Lifecycle enforcement** — a `BookReturned` can only reference a real
   `BookLoaned`; the DAG itself guarantees the parent exists.
 
@@ -140,64 +140,69 @@ unfilled slots.
 **3. Query by lineage** instead of joining tables:
 
 ```ts
-import { makeLineageEventFilter } from "graph-eventstore"
+import { Filter } from "graph-eventstore"
 import { Stream } from "effect"
 
-const filter = makeLineageEventFilter(registry, "BookLoaned", {
-	tracesTo: { BookAdded: [namedIds.book] },
-})
+const filter = Filter.tag(registry, "BookLoaned").tracesTo(namedIds.book, { via: "book" })
 
 const loans = yield * store.query(filter).pipe(Effect.flatMap(Stream.runCollect))
 ```
 
 This returns every `BookLoaned` event whose backlinks trace back (directly
 or transitively) to that one `BookAdded` event — no `loans` table, no
-`book_id` foreign key, just a walk over the DAG. `LineageEventFilter` also
-supports JSON-Logic payload predicates, compiled to SQL where the backing
-store supports it.
+`book_id` foreign key, just a walk over the DAG. `via` is the backlink path
+from `BookLoaned` to the book, typed by the registry: a path that does not lead
+there does not compile. A filter also narrows by payload (`.where({ field:
+value })`, or a JSON Logic predicate as `Filter.tag`'s `payload` option),
+compiled to SQL where the backing store supports it.
 
 ### Filters
 
 A read, a count, a subscription and each entry of a command's context take one
-**filter expression**: a leaf (`makeLineageEventFilter`) or an explicit
-combination of expressions. There is no implicit meaning for a list of filters.
+**filter expression**: a leaf (`Filter.tag`) or an explicit combination of
+expressions. There is no implicit meaning for a list of filters. A leaf reads as
+a sentence: the tag, then what narrows it.
 
 ```ts
-import { Filter, makeLineageEventFilter } from "graph-eventstore"
+import { Filter } from "graph-eventstore"
 
 // Any of the parts, each evaluated on its own.
 const activity = Filter.or(
-	makeLineageEventFilter(registry, "BookLoaned", { tracesTo: { BookAdded: [book] } }),
-	makeLineageEventFilter(registry, "BookReturned", {
-		payload: { "==": [{ var: "condition" }, "damaged"] },
-	})
+	Filter.tag(registry, "BookLoaned").tracesTo(book, { via: "book" }),
+	Filter.tag(registry, "BookReturned").where({ condition: "damaged" })
 )
 
 // Every part at once.
 const longLoansOfBook = Filter.and(
-	makeLineageEventFilter(registry, "BookLoaned", { tracesTo: { BookAdded: [book] } }),
-	makeLineageEventFilter(registry, "BookLoaned", { payload: { ">": [{ var: "days" }, 14] } })
+	Filter.tag(registry, "BookLoaned").tracesTo(book, { via: "book" }),
+	Filter.tag(registry, "BookLoaned", { payload: { ">": [{ var: "days" }, 14] } })
 )
 
 // Several tags with the same narrowing: exactly an `or` of one leaf per tag.
-const history = Filter.tag(registry, ["BookLoaned", "BookReturned"], {
-	tracesTo: { BookAdded: [book] },
+const history = Filter.tag(registry, ["BookLoaned", "BookReturned"]).tracesTo(book, {
+	anyRole: "BookAdded",
 })
+
+// Exactly these events of the tag, by id.
+const theseLoans = Filter.tag(registry, "BookLoaned").only(loan1, loan2)
 ```
 
+(In a model, `Model.kit(registry).Filter.tag("BookLoaned")` takes no registry.)
+
 - **Each leaf on its own.** A leaf matches on its own tag, `occurredAt` window,
-  `ids`, payload predicate and `tracesTo` lineage. Lineage is never pooled
-  across leaves: `Filter.or(leaf tracing to n1, leaf tracing to n2)` reads
-  both lineages' events. Within one leaf, several ids under one `tracesTo` key
-  mean "all of them".
-- **Role paths.** `tracesTo: { Account: { ids: [a], via: "courier" } }`
-  matches events that reach `a` through the `courier` backlink (dot-separate
-  the keys for a longer path, `"shift.courier"`). When the ancestor's tag is
-  reachable from the leaf's tag by more than one backlink path, the leaf must
-  name one with `via` or say `{ ids: [a], anyRole: true }`;
-  `makeLineageEventFilter` refuses a bare list there. Until the SQL filter
-  compilers land, SQLite and Postgres match a role path as `anyRole` (a
-  superset).
+  `ids` (`.only`), payload predicate (`.where`, or the `payload` option) and
+  lineage (`.tracesTo`; the leaf's data field is `lineage`). Lineage is never
+  pooled across leaves: `Filter.or(leaf tracing to n1, leaf tracing to n2)`
+  reads both lineages' events. Within one leaf, several ids
+  (`.tracesTo([a, b], { via })`) mean "all of them", and `.tracesTo` calls
+  compose.
+- **Role paths (DR-06).** `.tracesTo(a, { via: "courier" })` matches events
+  that reach `a` through the `courier` backlink (dot-separate the keys for a
+  longer path, `"shift.courier"`). The ancestor's tag is the id's own, and
+  `via` is typed as the paths that lead from the leaf's tag to it, so a
+  misspelt path does not compile. `.tracesTo(a, { anyRole: "Account" })` is
+  path-free: `a` through any backlink path. A path that ends at a union
+  backlink names the ancestor under each of its members.
 - **No `not`.** Absence is an answer (`count` is 0), not a filter.
 - **A predicate that throws fails the read**; it is never taken as "no match".
 - `filterMatcher(expr)` is the reference semantics every store follows.

@@ -5,7 +5,7 @@
 import { Filter } from "./fluentFixture.js"
 
 import type { EventIdBrand } from "../GraphNode.js"
-import type { PathsTo } from "../LineageEventFilter.js"
+import type { PathsTo } from "../Filter.js"
 import type { shipping } from "./fluentFixture.js"
 
 declare const pkg: EventIdBrand<"PackageRegistered">

@@ -234,7 +234,7 @@ const { Command, Requirement, Query, Filter, Id } = Model.kit(shipping)
 // The scope: every assignment whose `package` backlink reaches this package. No tag was written for it.
 export const CurrentAssignment = Query.make("CurrentAssignment", {
 	params: S.Struct({ pkg: Id("PackageRegistered") }),
-	sources: ({ pkg }) => Filter.tag("PackageAssigned", { tracesTo: { PackageRegistered: { ids: [pkg], via: "package" } } }),
+	sources: ({ pkg }) => Filter.tag("PackageAssigned").tracesTo(pkg, { via: "package" }),
 	fold: (f) => f.list((assignment) => ({ id: assignment.id, courier: assignment.parents.courier })),
 	bound: { events: 100 },
 })
@@ -285,7 +285,7 @@ What runs when `AssignPackage` is called, in order:
 
 At the store, step 4 is the same mechanism as DCB's append condition, and Westphal's "ensure context stability":
 a query, a position, and "nothing new matches". The difference is where the query's reach comes from. DCB selects
-by tags the writer chose; this library selects by lineage (`tracesTo` a creation event, along a named backlink
+by tags the writer chose; this library selects by lineage (`.tracesTo` a creation event, along a named backlink
 path), which every event has by construction. One more difference: in this library "tag" means the event's type
 name (`PackageAssigned`), not a DCB-style label.
 
@@ -300,7 +300,7 @@ The difference shows when a later requirement needs a boundary nobody planned fo
 
 | Change | Aggregates | Dynamic consistency boundaries | This library |
 |---|---|---|---|
-| **A rule across two things:** a courier holds at most 30 open assignments | The `Package` stream does not see the courier's other assignments. Move assignments into a `Courier` aggregate as well (two writes, a process between them), or merge the two aggregates | One query on `PackageAssigned` tagged `courier:<id>`. Works if that tag was written from the start; events appended without it are not selected | One new query, `Filter.tag("PackageAssigned", { tracesTo: { CourierOnboarded: { ids: [courier], via: "courier" } } })`, and a requirement over it. Every stored assignment already links its courier |
+| **A rule across two things:** a courier holds at most 30 open assignments | The `Package` stream does not see the courier's other assignments. Move assignments into a `Courier` aggregate as well (two writes, a process between them), or merge the two aggregates | One query on `PackageAssigned` tagged `courier:<id>`. Works if that tag was written from the start; events appended without it are not selected | One new query, `Filter.tag("PackageAssigned").tracesTo(courier, { via: "courier" })`, and a requirement over it. Every stored assignment already links its courier |
 | **A view along a longer chain:** the cases about scans on a depot's couriers' shifts | A projection that subscribes to the depot, courier, shift, scan and case streams and joins them | Selectable by tag only if `CaseOpened` was tagged with the depot when it was appended; otherwise a projection, as with aggregates | A query whose leaf names the path, `via: "about.shift.courier.depot"`. This is `CasesByDepot` in the company model, over events stored before it was written |
 | **A command moves offline:** cases opened on a phone, without a network | The stream needs one writer; offline appends need a merge rule per aggregate | The specification describes one store whose positions have one order; it says nothing about replicas or offline writers | Mark the command `offline: true`. `Verify` (0.1) then checks every rule under merge and fails if one declared to survive merges can break. Running it on a phone is 0.2 |
 
