@@ -10,10 +10,13 @@ as far as L13 goes: one Cloudflare Worker serving the model's generated API (HTT
 | `alchemy.run.ts` | The stack: the Worker, with Alchemy's local state |
 | `src/Company.ts` | The model and `CompanyApi`, what the Worker exposes (below) |
 | `src/Day.ts` | A day at the Cairo East depot: the calls the in-browser demo runs, step by step |
+| `src/Story.ts` | The demo's state after each step: the DAG's events, each call's outcome, the queries' answers |
+| `src/Requests.ts` | The demo's command card: a call as TypeScript, as the HTTP request and as the MCP tool call |
 | `src/Checks.ts` | What `Verify.model` checks the model with, and `OfflineCases`, the model the demo's last step breaks |
 | `src/Db.ts` | The Hyperdrive connection; its `dev` origin is `compose.yaml`'s Postgres 16 |
 | `src/Api.ts` | The Worker: `GraphCloudflare.postgres` binds the connection; `GraphCloudflare.serve` serves `CompanyApi` on one `fetch`, with the store per request and the courier from a header |
 | `test/day.test.ts` | The day on the memory store: one refusal, and the queries the demo shows |
+| `test/story.test.ts` | The demo's state per step, as the mockups draw it, and the command card's three tabs |
 | `test/verify.test.ts` | `Verify.model`: the model keeps its rules; `OfflineCases` breaks `OneOpenCasePerScan` under merge |
 | `test/browser.test.ts` | The day and `Verify.model`, bundled by Vite for the browser, run without Node (what the demo needs) |
 | `test/dev.test.ts` | Starts `alchemy dev`; the generated HTTP client and an MCP client run the same commands and query on the Worker |

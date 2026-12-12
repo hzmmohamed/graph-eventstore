@@ -9,6 +9,9 @@ events it depends on (its backlinks), so the store is a DAG rather than a set of
 check requirements against the events they read; queries fold the events their filters select. The library is
 built with [Effect](https://effect.website) and ships memory, SQLite and Postgres stores.
 
+> **Try it:** [the in-browser demo](/demo) runs a day at a shipping company's depot on the memory store, in your
+> browser, ending with Verify breaking a rule on purpose.
+
 > This site is a skeleton (DOC01). The getting-started guide, the "why entity-less" page and the guides land
 > with their own todos; see `docs/architecture/release.md` §5 in the repository.
 

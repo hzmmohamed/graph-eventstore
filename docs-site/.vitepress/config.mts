@@ -16,10 +16,14 @@ export default defineConfig({
 	lastUpdated: false,
 	// Static output only: no server, no hosting yet (DOC01 builds; hosting is a later todo).
 	outDir: ".vitepress/dist",
+	// The demo page's runtime (Effect, the library, the memory store) is one lazy chunk of about 700 kB, loaded
+	// only on /demo; Verify adds one more at its last step. Nothing else comes near the limit.
+	vite: { build: { chunkSizeWarningLimit: 1_000 } },
 	themeConfig: {
 		nav: [
 			{ text: "Home", link: "/" },
 			{ text: "The same domain in both", link: "/side-by-side" },
+			{ text: "Demo", link: "/demo" },
 			{ text: "Reference", link: "/reference/" },
 			{ text: "Contributing to the docs", link: "/contributing" },
 		],

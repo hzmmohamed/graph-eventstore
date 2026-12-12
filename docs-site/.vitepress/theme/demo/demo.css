@@ -1,0 +1,746 @@
+/* The in-browser demo, on VitePress's default theme: every colour is a theme variable (design/_kit/kit.css mirrors
+   them), so the demo follows light and dark. The --demo-* names are aliases, never new colours. */
+.ges-demo {
+	--demo-domain-org: var(--vp-c-text-2);
+	--demo-domain-shipping: var(--vp-c-brand-1);
+	--demo-domain-cases: var(--vp-c-important-1);
+	--demo-appended: var(--vp-c-success-1);
+	--demo-ringed: var(--vp-c-danger-1);
+	--demo-edge: var(--vp-c-text-3);
+	--demo-panel-height: calc(100vh - var(--vp-nav-height));
+
+	display: grid;
+	grid-template-columns: 340px minmax(0, 1fr);
+	grid-template-rows: auto 1fr;
+	align-items: start;
+	font-size: 14px;
+	line-height: 22px;
+	color: var(--vp-c-text-1);
+	background: var(--vp-c-bg);
+	border-top: 1px solid var(--vp-c-divider);
+}
+.ges-demo.wide {
+	grid-template-columns: 340px minmax(0, 1fr) 320px;
+	grid-template-rows: 1fr;
+}
+.ges-demo *,
+.ges-demo *::before,
+.ges-demo *::after {
+	box-sizing: border-box;
+}
+.ges-demo p {
+	margin: 0;
+}
+.ges-demo button {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: 0;
+	padding: 0;
+	cursor: pointer;
+}
+.ges-demo .loading,
+.ges-demo > .block {
+	grid-column: 1 / -1;
+	padding: 24px;
+	margin: 24px;
+}
+.ges-demo .mono,
+.ges-demo code,
+.ges-demo .id {
+	font-family: var(--vp-font-family-mono);
+}
+.ges-demo .muted {
+	color: var(--vp-c-text-2);
+}
+.ges-demo .faint {
+	color: var(--vp-c-text-3);
+}
+.ges-demo .small {
+	font-size: 12px;
+	line-height: 18px;
+}
+.ges-demo .eyebrow {
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--vp-c-text-2);
+}
+
+/* Theme components, as kit.css draws them (VPButton, VPBadge, custom blocks, code groups, VPFeature cards). */
+.ges-demo .btn {
+	display: inline-block;
+	border: 1px solid transparent;
+	text-align: center;
+	font-weight: 600;
+	white-space: nowrap;
+	border-radius: 16px;
+	padding: 0 14px;
+	line-height: 30px;
+	font-size: 13px;
+	color: var(--vp-button-alt-text);
+	background: var(--vp-button-alt-bg);
+	transition: background-color 0.25s;
+}
+.ges-demo .btn:hover:not(:disabled) {
+	background: var(--vp-button-alt-hover-bg);
+}
+.ges-demo .btn.brand {
+	color: var(--vp-button-brand-text);
+	background: var(--vp-button-brand-bg);
+}
+.ges-demo .btn.brand:hover:not(:disabled) {
+	background: var(--vp-button-brand-hover-bg);
+}
+.ges-demo .btn:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+.ges-demo .badge {
+	display: inline-block;
+	border-radius: 12px;
+	padding: 0 8px;
+	line-height: 20px;
+	font-size: 11px;
+	font-weight: 500;
+	white-space: nowrap;
+	color: var(--vp-badge-info-text);
+	background: var(--vp-badge-info-bg);
+}
+.ges-demo .badge.success {
+	color: var(--vp-c-success-1);
+	background: var(--vp-c-success-soft);
+}
+.ges-demo .badge.danger {
+	color: var(--vp-badge-danger-text);
+	background: var(--vp-badge-danger-bg);
+}
+.ges-demo .block {
+	border-radius: 8px;
+	padding: 10px 14px;
+	line-height: 20px;
+	font-size: 13px;
+	color: var(--vp-c-text-1);
+	background: var(--vp-c-default-soft);
+	margin-top: 12px;
+}
+.ges-demo .block.success {
+	background: var(--vp-c-success-soft);
+}
+.ges-demo .block.danger {
+	background: var(--vp-c-danger-soft);
+}
+.ges-demo .block.warning {
+	background: var(--vp-c-warning-soft);
+}
+.ges-demo .block.tip {
+	background: var(--vp-c-brand-soft);
+}
+.ges-demo .block-title {
+	font-weight: 600;
+	margin-bottom: 2px;
+}
+.ges-demo .icode {
+	font-size: var(--vp-code-font-size);
+	color: var(--vp-code-color);
+	background: var(--vp-code-bg);
+	border-radius: 4px;
+	padding: 2px 5px;
+}
+.ges-demo .codeblock {
+	margin: 0;
+	font-family: var(--vp-font-family-mono);
+	font-size: 12.5px;
+	line-height: 1.7;
+	color: var(--vp-c-text-1);
+	background: var(--vp-code-block-bg);
+	border-radius: 0 0 8px 8px;
+	padding: 10px 14px;
+	overflow-x: auto;
+	white-space: pre;
+}
+.ges-demo .verify .codeblock,
+.ges-demo .report .codeblock {
+	border-radius: 8px;
+}
+.ges-demo .codeblock .name {
+	color: var(--vp-c-brand-1);
+}
+.ges-demo .codeblock .string {
+	color: var(--vp-c-success-1);
+}
+.ges-demo .codeblock .number {
+	color: var(--vp-c-important-1);
+}
+.ges-demo .codeblock .comment,
+.ges-demo .codeblock .muted {
+	color: var(--vp-c-text-3);
+}
+.ges-demo .tabs {
+	display: flex;
+	border-bottom: 1px solid var(--vp-code-tab-divider);
+	padding: 0 8px;
+	background: var(--vp-code-block-bg);
+	border-radius: 8px 8px 0 0;
+	overflow-x: auto;
+}
+.ges-demo .tabs > button {
+	padding: 0 10px;
+	line-height: 40px;
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--vp-code-tab-text-color);
+	border-bottom: 2px solid transparent;
+	white-space: nowrap;
+}
+.ges-demo .tabs > button.on {
+	color: var(--vp-code-tab-active-text-color);
+	border-color: var(--vp-code-tab-active-bar-color);
+}
+.ges-demo .card {
+	border-radius: 12px;
+	background: var(--vp-c-bg-soft);
+	padding: 12px 14px;
+	margin-bottom: 10px;
+}
+.ges-demo .card.flat {
+	background: var(--vp-c-bg);
+	border: 1px solid var(--vp-c-divider);
+}
+.ges-demo .card-title {
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 22px;
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	flex-wrap: wrap;
+}
+.ges-demo .card-title .badge {
+	margin-left: auto;
+}
+.ges-demo .chip {
+	display: inline-flex;
+	gap: 4px;
+	align-items: center;
+	border-radius: 10px;
+	padding: 0 8px;
+	line-height: 20px;
+	font-size: 11px;
+	background: var(--vp-c-default-soft);
+	color: var(--vp-c-text-2);
+	white-space: nowrap;
+}
+.ges-demo .chip .mono {
+	color: var(--vp-c-text-1);
+}
+.ges-demo button.chip:hover {
+	background: var(--vp-c-default-3);
+}
+
+/* The event node, the step list (kit.css: NEW, demo only). */
+.ges-demo .ev {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	text-align: left;
+	border: 1px solid var(--vp-c-divider);
+	border-left: 3px solid var(--demo-domain-shipping);
+	border-radius: 6px;
+	background: var(--vp-c-bg);
+	padding: 3px 8px;
+	font-size: 12px;
+	line-height: 16px;
+	overflow: hidden;
+	white-space: nowrap;
+	transition: opacity 0.2s, box-shadow 0.2s;
+}
+.ges-demo .ev > * {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.ges-demo .ev b {
+	font-weight: 600;
+	color: var(--vp-c-text-1);
+}
+.ges-demo .ev .id {
+	color: var(--vp-c-text-3);
+	font-size: 11px;
+}
+.ges-demo .ev.org {
+	border-left-color: var(--demo-domain-org);
+}
+.ges-demo .ev.cases {
+	border-left-color: var(--demo-domain-cases);
+}
+.ges-demo .ev.new {
+	box-shadow: 0 0 0 2px var(--demo-appended);
+}
+.ges-demo .ev.ringed {
+	box-shadow: 0 0 0 2px var(--demo-ringed);
+}
+.ges-demo .ev.on {
+	border-color: var(--vp-c-brand-1);
+}
+.ges-demo .ev.faded {
+	opacity: 0.25;
+}
+.ges-demo .steps {
+	list-style: none;
+	margin: 8px 0 0;
+	padding: 0;
+}
+.ges-demo .step {
+	display: flex;
+	gap: 10px;
+	align-items: flex-start;
+	width: 100%;
+	text-align: left;
+	font-size: 13px;
+	line-height: 20px;
+	padding: 4px 0;
+	color: var(--vp-c-text-2);
+}
+.ges-demo .step:hover {
+	color: var(--vp-c-text-1);
+}
+.ges-demo .step .n {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	font-size: 11px;
+	font-weight: 600;
+	background: var(--vp-c-default-soft);
+	color: var(--vp-c-text-2);
+}
+.ges-demo .step.done .n {
+	background: var(--vp-c-success-soft);
+	color: var(--vp-c-success-1);
+}
+.ges-demo .step.on {
+	color: var(--vp-c-text-1);
+	font-weight: 600;
+}
+.ges-demo .step.on .n {
+	background: var(--vp-c-brand-3);
+	color: var(--vp-c-white);
+}
+
+/* The story column. */
+.ges-demo .story {
+	grid-row: 1 / -1;
+	display: flex;
+	flex-direction: column;
+	padding: 20px 20px 16px;
+	border-right: 1px solid var(--vp-c-divider);
+	min-height: var(--demo-panel-height);
+}
+.ges-demo.wide .story,
+.ges-demo:not(.phone) .story {
+	position: sticky;
+	top: var(--vp-nav-height);
+	height: var(--demo-panel-height);
+	overflow-y: auto;
+}
+.ges-demo .card-body {
+	border-top: 1px solid var(--vp-c-divider);
+	margin-top: 12px;
+	padding-top: 14px;
+	flex: 1;
+}
+.ges-demo .step-title {
+	font-size: 16px;
+	line-height: 24px;
+	font-weight: 600;
+	margin: 0 0 4px;
+	border: 0;
+	padding: 0;
+}
+.ges-demo .step-story {
+	color: var(--vp-c-text-2);
+	font-size: 13px;
+	line-height: 20px;
+	margin-bottom: 12px;
+}
+.ges-demo .command {
+	margin-top: 8px;
+}
+.ges-demo .ref {
+	margin-top: 12px;
+	color: var(--vp-c-text-2);
+}
+.ges-demo .ref a {
+	color: var(--vp-c-brand-1);
+	font-weight: 500;
+}
+.ges-demo .stepper {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	padding-top: 14px;
+}
+.ges-demo .progress {
+	display: flex;
+	gap: 4px;
+	margin: 6px 0 0;
+}
+.ges-demo .progress i {
+	flex: 1;
+	height: 3px;
+	border-radius: 2px;
+	background: var(--vp-c-default-soft);
+}
+.ges-demo .progress i.on {
+	background: var(--vp-c-brand-3);
+}
+
+/* The DAG panel. */
+.ges-demo .dag-col {
+	min-width: 0;
+	padding: 16px 20px 24px;
+}
+.ges-demo.wide .dag-col {
+	border-right: 1px solid var(--vp-c-divider);
+	min-height: var(--demo-panel-height);
+}
+.ges-demo .dag-head {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 12px;
+	align-items: center;
+	font-size: 13px;
+	margin-bottom: 10px;
+}
+.ges-demo .legend {
+	display: inline-flex;
+	gap: 6px;
+	align-items: center;
+	color: var(--vp-c-text-2);
+	font-size: 12px;
+}
+.ges-demo .legend i {
+	display: inline-block;
+	width: 3px;
+	height: 12px;
+	border-radius: 2px;
+	margin-left: 4px;
+}
+.ges-demo .legend i.org {
+	background: var(--demo-domain-org);
+}
+.ges-demo .legend i.shipping {
+	background: var(--demo-domain-shipping);
+}
+.ges-demo .legend i.cases {
+	background: var(--demo-domain-cases);
+}
+.ges-demo .switcher {
+	border-radius: 8px;
+	margin-bottom: 12px;
+}
+.ges-demo .caption {
+	font-size: 12px;
+	color: var(--vp-c-text-2);
+	margin: -4px 0 12px;
+}
+.ges-demo .empty,
+.ges-demo .hint {
+	margin-top: 12px;
+}
+
+/* Graph (2A). */
+.ges-demo .graph {
+	position: relative;
+	margin-top: 8px;
+}
+.ges-demo .graph .edges {
+	position: absolute;
+	inset: 0;
+	overflow: visible;
+}
+.ges-demo .graph .edges path {
+	fill: none;
+	stroke: var(--demo-edge);
+	stroke-width: 1;
+}
+.ges-demo .graph .edges text {
+	font-family: var(--vp-font-family-mono);
+	font-size: 10px;
+	fill: var(--vp-c-text-3);
+}
+.ges-demo .graph .edges g.faded {
+	opacity: 0.15;
+}
+.ges-demo .graph .ev {
+	position: absolute;
+}
+.ges-demo .graph .badge {
+	position: absolute;
+}
+.ges-demo .sheet {
+	margin-top: 16px;
+	border-radius: 8px;
+	background: var(--vp-c-bg-soft);
+	padding: 10px 14px;
+	font-size: 13px;
+}
+.ges-demo .chips {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+	margin-top: 6px;
+}
+
+/* Lineage lanes (2B). */
+.ges-demo .lanes {
+	overflow-x: auto;
+}
+.ges-demo .lanes > * {
+	min-width: calc(130px + var(--track));
+}
+.ges-demo .lane-axis {
+	display: flex;
+	justify-content: space-between;
+	margin-left: 130px;
+}
+.ges-demo .lane {
+	display: grid;
+	grid-template-columns: 130px minmax(var(--track), 1fr);
+	align-items: center;
+	border-top: 1px solid var(--vp-c-divider);
+	min-height: 84px;
+}
+.ges-demo .lane-title {
+	display: flex;
+	flex-direction: column;
+	font-size: 13px;
+}
+.ges-demo .lane-track {
+	position: relative;
+	height: 48px;
+}
+.ges-demo .small-ev {
+	position: absolute;
+	top: 4px;
+	height: 40px;
+	padding: 2px 5px;
+	font-size: 11px;
+}
+.ges-demo .small-ev .cross {
+	position: absolute;
+	top: 1px;
+	right: 3px;
+	color: var(--vp-c-text-3);
+}
+
+/* Nested (2C). */
+.ges-demo .nested .card {
+	margin-bottom: 12px;
+}
+.ges-demo .row-ev {
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	margin-top: 6px;
+	padding: 5px 10px;
+}
+.ges-demo .row-ev .grow {
+	flex: 1;
+}
+.ges-demo .row-ev.flash,
+.ges-demo tr.flash td {
+	background: var(--vp-c-brand-soft);
+}
+
+/* Table (2D). */
+.ges-demo .table-wrap {
+	overflow-x: auto;
+}
+.ges-demo table.events {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13px;
+	display: table;
+	margin: 0 0 10px;
+}
+.ges-demo table.events th {
+	text-align: left;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--vp-c-text-2);
+	padding: 6px 8px;
+	border-bottom: 1px solid var(--vp-c-divider);
+	background: none;
+}
+.ges-demo table.events td {
+	padding: 6px 8px;
+	border-bottom: 1px solid var(--vp-c-divider);
+	border-left: 0;
+	border-right: 0;
+	vertical-align: middle;
+}
+.ges-demo table.events tr {
+	background: none;
+	border: 0;
+}
+.ges-demo table.events td.tag {
+	border-left: 3px solid var(--demo-domain-shipping);
+}
+.ges-demo table.events tr.org td.tag {
+	border-left-color: var(--demo-domain-org);
+}
+.ges-demo table.events tr.cases td.tag {
+	border-left-color: var(--demo-domain-cases);
+}
+.ges-demo table.events tr.new td {
+	background: var(--vp-c-success-soft);
+}
+.ges-demo table.events tr.ringed td {
+	background: var(--vp-c-danger-soft);
+}
+.ges-demo table.events td .chip {
+	margin: 1px 4px 1px 0;
+}
+
+/* The queries panel. */
+.ges-demo .queries {
+	padding: 16px 16px 24px;
+	min-width: 0;
+}
+.ges-demo.wide .queries {
+	position: sticky;
+	top: var(--vp-nav-height);
+	max-height: var(--demo-panel-height);
+	overflow-y: auto;
+}
+.ges-demo .queries-head {
+	margin-bottom: 10px;
+	font-size: 13px;
+}
+.ges-demo .queries .big {
+	font-size: 28px;
+	line-height: 36px;
+	font-weight: 600;
+}
+.ges-demo .queries .big .small {
+	font-weight: 400;
+}
+.ges-demo .queries .row {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+}
+.ges-demo .queries .line.cases {
+	color: var(--vp-c-important-1);
+}
+
+/* Step 8: Verify. */
+.ges-demo .verify .eyebrow {
+	margin-bottom: 6px;
+}
+.ges-demo .verify .params {
+	margin-top: 10px;
+}
+.ges-demo .verify .actions {
+	margin-top: 10px;
+	display: flex;
+	gap: 8px;
+}
+.ges-demo .minimal {
+	margin-top: 10px;
+	display: grid;
+	gap: 6px;
+}
+.ges-demo .desk {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	flex-wrap: wrap;
+}
+.ges-demo .desk .who {
+	width: 96px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--vp-c-text-2);
+}
+.ges-demo .desk .ev {
+	flex-direction: row;
+	gap: 6px;
+}
+.ges-demo .verify > p.small {
+	margin-top: 8px;
+}
+.ges-demo .report {
+	margin-top: 12px;
+	font-size: 13px;
+}
+.ges-demo .report summary {
+	cursor: pointer;
+	color: var(--vp-c-brand-1);
+	font-weight: 500;
+	margin-bottom: 6px;
+}
+
+/* Below 1200 px: the queries are a tab beside the DAG. */
+.ges-demo:not(.wide) .panel-tabs {
+	grid-column: 2;
+	margin: 16px 20px 0;
+	border-radius: 8px;
+}
+.ges-demo:not(.wide) .dag-col,
+.ges-demo:not(.wide) .queries {
+	grid-column: 2;
+}
+.ges-demo:not(.wide) .queries {
+	padding: 16px 20px 24px;
+}
+
+/* The phone: the step card on top, the DAG and the queries as tabs, Back and Next fixed at the bottom. */
+.ges-demo.phone {
+	display: block;
+	padding-bottom: 64px;
+}
+.ges-demo.phone .story {
+	border-right: 0;
+	min-height: 0;
+	padding: 14px 16px 0;
+}
+.ges-demo.phone .card-body {
+	border-top: 0;
+	margin-top: 8px;
+	padding-top: 0;
+	max-height: 45vh;
+	overflow-y: auto;
+}
+.ges-demo.phone .panel-tabs {
+	margin: 12px 16px 0;
+}
+.ges-demo.phone .dag-col,
+.ges-demo.phone .queries,
+.ges-demo.phone .aggregates-tab {
+	padding: 12px 16px 16px;
+}
+.ges-demo.phone .stepper {
+	position: fixed;
+	z-index: 20;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	padding: 10px 16px;
+	background: var(--vp-c-bg);
+	border-top: 1px solid var(--vp-c-divider);
+}
+.ges-demo.phone .stepper .next {
+	flex: 1;
+	line-height: 38px;
+	border-radius: 20px;
+}
+.ges-demo.phone .stepper .btn:first-child {
+	line-height: 38px;
+	border-radius: 20px;
+	padding: 0 20px;
+}
