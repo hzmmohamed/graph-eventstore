@@ -307,34 +307,120 @@ function withEntry<T, R>(record: T, key: string, value: unknown): R {
 	return { ...record, [key]: value } as any
 }
 
-export class EventRegistry<
-	RegisteredEvents extends Record<
-		string,
-		{
-			tag: string
-			payload: SchemaNoContext
-			currentPayload?: Schema.Struct<Schema.Struct.Fields>
-			backlinks: Record<string, string | readonly string[] | OptionalBacklink<string>>
-			description: string
-			/** The tag's domain: a label for documentation and the domain map, never read at run time. */
-			domain?: string
-			// Bookkeeping the per-call mutator return types don't model (every
-			// `.add`/`.addBacklink`/`.addRules`/`.deprecate` definition carries
-			// some of these at runtime; declaring them here as optional lets
-			// readers access them without a cast).
-			commutes?: ReadonlyArray<CommutativityRule>
-			backlinkMigrations?: ReadonlyArray<BacklinkMigrationSpec>
-			deprecation?: DeprecationInfo
-			/** The index of the current payload revision: 0 from `.add`, one more per `.revisePayload`. */
-			revision?: number
-			/** How the tag's id is formed (`docs/spec/event-id.md` §5); absent means `"content"`. */
-			identity?: IdentityMode
-			/** The backlinks that name the act's actor; read by the `seal()` identity lint. */
-			actorBacklinks?: ReadonlyArray<string>
+/**
+ * What a registry holds per tag: the constraint of {@link EventRegistry} and
+ * {@link SealedEventRegistry} (and the default of the latter).
+ */
+export type RegistryEvents = Record<
+	string,
+	{
+		tag: string
+		payload: SchemaNoContext
+		currentPayload?: Schema.Struct<Schema.Struct.Fields>
+		backlinks: Record<string, string | readonly string[] | OptionalBacklink<string>>
+		description: string
+		/** The tag's domain: a label for documentation and the domain map, never read at run time. */
+		domain?: string
+		// Bookkeeping the per-call mutator return types don't model (every
+		// `.add`/`.addBacklink`/`.addRules`/`.deprecate` definition carries
+		// some of these at runtime; declaring them here as optional lets
+		// readers access them without a cast).
+		commutes?: ReadonlyArray<CommutativityRule>
+		backlinkMigrations?: ReadonlyArray<BacklinkMigrationSpec>
+		deprecation?: DeprecationInfo
+		/** The index of the current payload revision: 0 from `.add`, one more per `.revisePayload`. */
+		revision?: number
+		/** How the tag's id is formed (`docs/spec/event-id.md` §5); absent means `"content"`. */
+		identity?: IdentityMode
+		/** The backlinks that name the act's actor; read by the `seal()` identity lint. */
+		actorBacklinks?: ReadonlyArray<string>
+	}
+>
+
+/** The options of `revisePayload` on a registry holding `Events`. */
+export type RevisePayloadOptions<
+	Events extends RegistryEvents,
+	Tag extends keyof Events & string,
+	NewPayload extends Schema.Struct<Schema.Struct.Fields>,
+> = {
+	payload: NewPayload
+	upcast: (old: Schema.Schema.Type<Events[Tag]["payload"]>) => Schema.Schema.Type<NewPayload>
+}
+
+/** `Events` after `revisePayload(tag, { payload: NewPayload, … })`. */
+export type RevisedEvents<
+	Events extends RegistryEvents,
+	Tag extends keyof Events & string,
+	NewPayload extends Schema.Struct<Schema.Struct.Fields>,
+> = Omit<Events, Tag> & {
+	[K in Tag]: Omit<Events[Tag], "payload" | "currentPayload"> & {
+		payload: Schema.Codec<
+			Schema.Schema.Type<NewPayload>,
+			// The previous-shape branch decodes from raw input.
+			unknown
+		>
+		currentPayload: NewPayload
+	}
+}
+
+/** The options of `addBacklink` on a registry holding `Events`. */
+export type AddBacklinkOptions<
+	Events extends RegistryEvents,
+	Tag extends keyof Events & string,
+	Key extends string,
+	Target extends (keyof Events & string) | readonly (keyof Events & string)[],
+	Req extends boolean,
+> = {
+	key: Key
+	target: Target
+	required?: Req
+	migrate: (event: ClosureNodeSingle<Events, Tag>) => Effect.Effect<
+		Req extends true
+			? DistributedEventIdBrand<TargetTags<Target>>
+			: Option.Option<DistributedEventIdBrand<TargetTags<Target>>>,
+		unknown,
+		// Closure-only: no services. Following `event.backlinks` needs none.
+		never
+	>
+}
+
+/**
+ * `Events` after `addBacklink(tag, { key: Key, target: Target, required: Req })`.
+ * An intersection, not `Omit<…> & …`: adding a key only adds to the
+ * definition (`backlinks` intersects to old & new), and intersections stay
+ * flat where each `Omit` nests the registry type a level deeper.
+ */
+export type WithBacklink<
+	Events extends RegistryEvents,
+	Tag extends keyof Events & string,
+	Key extends string,
+	Target,
+	Req extends boolean,
+> = Events & {
+	[K in Tag]: {
+		backlinks: {
+			[K2 in Key]: Req extends true ? Target : OptionalBacklink<TargetTags<Target>>
 		}
-		// `{}`, so `new EventRegistry()` starts with no tags (and `.add` narrows
-		// from there); `SealedEventRegistry`'s default is the wide record.
-	> = {},
+	}
+}
+
+/** The options of `deprecate`. */
+export type DeprecateOptions<SupersededBy extends string> = {
+	readonly reason: string
+	readonly supersededBy?: ReadonlyArray<SupersededBy>
+}
+
+/** `Events` after `deprecate(tag, …)`: an intersection, as for {@link WithBacklink}. */
+export type WithDeprecation<Events extends RegistryEvents, Tag extends string, SupersededBy extends string> = Events & {
+	[K in Tag]: {
+		readonly deprecation: DeprecationInfo<SupersededBy>
+	}
+}
+
+export class EventRegistry<
+	// `{}`, so `new EventRegistry()` starts with no tags (and `.add` narrows
+	// from there); `SealedEventRegistry`'s default is the wide record.
+	RegisteredEvents extends RegistryEvents = {},
 > {
 	constructor(readonly events: RegisteredEvents = {} as RegisteredEvents) {}
 
@@ -505,24 +591,8 @@ export class EventRegistry<
 		NewPayload extends Schema.Struct<Schema.Struct.Fields>,
 	>(
 		tag: Tag,
-		options: {
-			payload: NewPayload
-			upcast: (
-				old: Schema.Schema.Type<RegisteredEvents[Tag]["payload"]>
-			) => Schema.Schema.Type<NewPayload>
-		}
-	): EventRegistry<
-		Omit<RegisteredEvents, Tag> & {
-			[K in Tag]: Omit<RegisteredEvents[Tag], "payload" | "currentPayload"> & {
-				payload: Schema.Codec<
-					Schema.Schema.Type<NewPayload>,
-					// The previous-shape branch decodes from raw input.
-					unknown
-				>
-				currentPayload: NewPayload
-			}
-		}
-	> {
+		options: RevisePayloadOptions<RegisteredEvents, Tag, NewPayload>
+	): EventRegistry<RevisedEvents<RegisteredEvents, Tag, NewPayload>> {
 		refuseReservedMembers("revisePayload", tag, options.payload)
 		const identity = this.events[tag].identity ?? "content"
 		checkIdentityKey(tag, identity, options.payload, this.events[tag].backlinks)
@@ -568,15 +638,7 @@ export class EventRegistry<
 		)
 		const readSchema = S.Union([revised, upcastMember])
 		return new EventRegistry(
-			withEntry<
-				RegisteredEvents,
-				Omit<RegisteredEvents, Tag> & {
-					[K in Tag]: Omit<RegisteredEvents[Tag], "payload" | "currentPayload"> & {
-						payload: Schema.Codec<Schema.Schema.Type<NewPayload>, unknown>
-						currentPayload: NewPayload
-					}
-				}
-			>(this.events, tag, {
+			withEntry<RegisteredEvents, RevisedEvents<RegisteredEvents, Tag, NewPayload>>(this.events, tag, {
 				...this.events[tag],
 				payload: readSchema,
 				currentPayload: revised,
@@ -643,84 +705,9 @@ export class EventRegistry<
 		Req extends boolean = false,
 	>(
 		tag: Tag,
-		options: {
-			key: Key
-			target: Target
-			required?: Req
-			migrate: (event: ClosureNodeSingle<RegisteredEvents, Tag>) => Effect.Effect<
-				Req extends true
-					? DistributedEventIdBrand<TargetTags<Target>>
-					: Option.Option<DistributedEventIdBrand<TargetTags<Target>>>,
-				unknown,
-				// Closure-only: no services. Following `event.backlinks` needs none.
-				never
-			>
-		}
-	): EventRegistry<
-		// An intersection, not `Omit<…> & …`: adding a key only adds to the
-		// definition (`backlinks` intersects to old & new), and intersections
-		// stay flat where each `Omit` nests the registry type a level deeper.
-		RegisteredEvents & {
-			[K in Tag]: {
-				backlinks: {
-					[K2 in Key]: Req extends true ? Target : OptionalBacklink<TargetTags<Target>>
-				}
-			}
-		}
-	> {
-		const targets = backlinkTargets(options.target)
-		// A backlink points at an earlier tag: never the tag itself (an event
-		// cannot be its own parent) nor a later one (the definition order is a
-		// topological order of the backlink graph, so it stays acyclic).
-		const order = Object.keys(this.events)
-		const position = order.indexOf(tag)
-		for (const target of targets) {
-			if (target === tag) {
-				throw new Error(`EventRegistry.addBacklink: "${tag}" cannot backlink to itself`)
-			}
-			const targetPosition = order.indexOf(target)
-			if (targetPosition === -1) {
-				throw new Error(
-					`EventRegistry.addBacklink: "${tag}" cannot backlink to "${target}": "${target}" is not registered`
-				)
-			}
-			if (targetPosition > position) {
-				throw new Error(
-					`EventRegistry.addBacklink: "${tag}" cannot backlink to "${target}": "${target}" is registered after it`
-				)
-			}
-		}
-		const updatedBacklinks = {
-			...this.events[tag].backlinks,
-			[options.key]:
-				options.required === true ? options.target : mkOptional<string>(options.target),
-		}
-
-		const spec: BacklinkMigrationSpec = {
-			key: options.key,
-			targets,
-			required: options.required === true,
-			migrate: options.migrate as BacklinkMigrationSpec["migrate"],
-		}
-		const previousMigrations: ReadonlyArray<BacklinkMigrationSpec> =
-			this.events[tag].backlinkMigrations ?? []
-
-		return new EventRegistry(
-			withEntry<
-				RegisteredEvents,
-				RegisteredEvents & {
-					[K in Tag]: {
-						backlinks: {
-							[K2 in Key]: Req extends true ? Target : OptionalBacklink<TargetTags<Target>>
-						}
-					}
-				}
-			>(this.events, tag, {
-				...this.events[tag],
-				backlinks: updatedBacklinks,
-				backlinkMigrations: [...previousMigrations, spec],
-			})
-		)
+		options: AddBacklinkOptions<RegisteredEvents, Tag, Key, Target, Req>
+	): EventRegistry<WithBacklink<RegisteredEvents, Tag, Key, Target, Req>> {
+		return addBacklinkTo(this, tag, options, "registration")
 	}
 
 	/**
@@ -777,29 +764,16 @@ export class EventRegistry<
 	deprecate<
 		Tag extends keyof RegisteredEvents & string,
 		const SupersededBy extends keyof RegisteredEvents & string = never,
-	>(
-		tag: Tag,
-		options: {
-			readonly reason: string
-			readonly supersededBy?: ReadonlyArray<SupersededBy>
-		}
-	): EventRegistry<
-		// An intersection, as for `addBacklink`: deprecation only adds a key.
-		RegisteredEvents & {
-			[K in Tag]: {
-				readonly deprecation: DeprecationInfo<SupersededBy>
-			}
-		}
-	> {
+	>(tag: Tag, options: DeprecateOptions<SupersededBy>): EventRegistry<WithDeprecation<RegisteredEvents, Tag, SupersededBy>> {
 		const deprecation: DeprecationInfo<SupersededBy> = {
 			reason: options.reason,
 			supersededBy: options.supersededBy ?? [],
 		}
 		return new EventRegistry(
-			withEntry<
-				RegisteredEvents,
-				RegisteredEvents & { [K in Tag]: { readonly deprecation: DeprecationInfo<SupersededBy> } }
-			>(this.events, tag, { ...this.events[tag], deprecation })
+			withEntry<RegisteredEvents, WithDeprecation<RegisteredEvents, Tag, SupersededBy>>(this.events, tag, {
+				...this.events[tag],
+				deprecation,
+			})
 		)
 	}
 
@@ -853,6 +827,97 @@ export class EventRegistry<
 
 }
 
+/** The tags `from` reaches through backlinks, as a path from `from` to `to` (both included), or none. */
+const backlinkPath = (events: RegistryEvents, from: string, to: string): ReadonlyArray<string> | undefined => {
+	const seen = new Set<string>()
+	const walk = (tag: string): ReadonlyArray<string> | undefined => {
+		if (tag === to) return [tag]
+		if (seen.has(tag)) return undefined
+		seen.add(tag)
+		for (const parent of Object.values(events[tag]?.backlinks ?? {}).flatMap(backlinkTargets)) {
+			const rest = walk(parent)
+			if (rest !== undefined) return [tag, ...rest]
+		}
+		return undefined
+	}
+	return walk(from)
+}
+
+/**
+ * `addBacklink`, for both ways of building a registry. `"registration"` (the
+ * `.add` chain) keeps the definition order a topological order of the
+ * backlink graph: a target registered after `tag` is refused. `"acyclic"`
+ * (`Registry.define`, whose order is not the author's) refuses only a target
+ * that already traces back to `tag`, naming the cycle.
+ *
+ * @internal
+ */
+export function addBacklinkTo<
+	RegisteredEvents extends RegistryEvents,
+	Tag extends keyof RegisteredEvents & string,
+	Key extends string,
+	const Target extends (keyof RegisteredEvents & string) | readonly (keyof RegisteredEvents & string)[],
+	Req extends boolean,
+>(
+	registry: EventRegistry<RegisteredEvents>,
+	tag: Tag,
+	options: AddBacklinkOptions<RegisteredEvents, Tag, Key, Target, Req>,
+	order: "registration" | "acyclic"
+): EventRegistry<WithBacklink<RegisteredEvents, Tag, Key, Target, Req>> {
+	const events = registry.events
+	const targets = backlinkTargets(options.target)
+	// A backlink never points at the tag itself (an event cannot be its own
+	// parent), and the backlink graph stays acyclic.
+	const tags = Object.keys(events)
+	const position = tags.indexOf(tag)
+	for (const target of targets) {
+		if (target === tag) {
+			throw new Error(`EventRegistry.addBacklink: "${tag}" cannot backlink to itself`)
+		}
+		const targetPosition = tags.indexOf(target)
+		if (targetPosition === -1) {
+			throw new Error(
+				`EventRegistry.addBacklink: "${tag}" cannot backlink to "${target}": "${target}" is not registered`
+			)
+		}
+		if (order === "registration" && targetPosition > position) {
+			throw new Error(
+				`EventRegistry.addBacklink: "${tag}" cannot backlink to "${target}": "${target}" is registered after it`
+			)
+		}
+		const cycle = order === "acyclic" ? backlinkPath(events, target, tag) : undefined
+		if (cycle !== undefined) {
+			throw new Error(
+				`EventRegistry.addBacklink: "${tag}" cannot backlink to "${target}": backlink cycle ${[tag, ...cycle].join(" → ")}`
+			)
+		}
+	}
+	const updatedBacklinks = {
+		...events[tag].backlinks,
+		[options.key]: options.required === true ? options.target : mkOptional<string>(options.target),
+	}
+
+	const spec: BacklinkMigrationSpec = {
+		key: options.key,
+		targets,
+		required: options.required === true,
+		migrate: options.migrate as BacklinkMigrationSpec["migrate"],
+	}
+	const previousMigrations: ReadonlyArray<BacklinkMigrationSpec> = events[tag].backlinkMigrations ?? []
+
+	return new EventRegistry(
+		withEntry<RegisteredEvents, WithBacklink<RegisteredEvents, Tag, Key, Target, Req>>(events, tag, {
+			...events[tag],
+			backlinks: updatedBacklinks,
+			backlinkMigrations: [...previousMigrations, spec],
+		})
+	)
+}
+
+/** An optional backlink to `target` (one tag, or a union's members): `optional("Tag")` in `Registry.define`. */
+export const optionalBacklink = <const T extends string>(target: T | ReadonlyArray<T>): OptionalBacklink<T> =>
+	mkOptional(target)
+
 /**
  * A sealed EventRegistry — the read-only surface after `.seal()`.
  *
@@ -867,39 +932,7 @@ export class EventRegistry<
  * `.seal()` genuinely prevents further mutation at the call site.
  */
 export type SealedEventRegistry<
-	RegisteredEvents extends Record<
-		string,
-		{
-			tag: string
-			payload: SchemaNoContext
-			currentPayload?: Schema.Struct<Schema.Struct.Fields>
-			backlinks: Record<string, string | readonly string[] | OptionalBacklink<string>>
-			description: string
-			domain?: string
-			commutes?: ReadonlyArray<CommutativityRule>
-			backlinkMigrations?: ReadonlyArray<BacklinkMigrationSpec>
-			deprecation?: DeprecationInfo
-			revision?: number
-			identity?: IdentityMode
-			actorBacklinks?: ReadonlyArray<string>
-		}
-	> = Record<
-		string,
-		{
-			tag: string
-			payload: SchemaNoContext
-			currentPayload?: Schema.Struct<Schema.Struct.Fields>
-			backlinks: Record<string, string | readonly string[] | OptionalBacklink<string>>
-			description: string
-			domain?: string
-			commutes?: ReadonlyArray<CommutativityRule>
-			backlinkMigrations?: ReadonlyArray<BacklinkMigrationSpec>
-			deprecation?: DeprecationInfo
-			revision?: number
-			identity?: IdentityMode
-			actorBacklinks?: ReadonlyArray<string>
-		}
-	>,
+	RegisteredEvents extends RegistryEvents = RegistryEvents,
 > = Pick<EventRegistry<RegisteredEvents>, "events">
 
 // ============================================================================

@@ -1,7 +1,8 @@
 /**
  * What a registry says about itself (`docs/architecture/evolution.md` §2).
  *
- * Imported as a namespace: `Registry.fingerprint(registry)`,
+ * Imported as a namespace: `Registry.define({ … })`, `Registry.optional("Tag")`,
+ * `Registry.fingerprint(registry)`,
  * `Registry.describe(registry)`, `Registry.evolution(previous, next)`.
  */
 import { hashCanonical } from "./EventHash.js"
@@ -175,3 +176,14 @@ export const evolution = (
 	}
 	return found
 }
+
+export {
+	define,
+	optional,
+	type BacklinkDefinition,
+	type DefinedRegistry,
+	type DomainsDefinition,
+	type EventDefinition,
+	type EventsOf,
+	type OneFactPer,
+} from "./RegistryDefine.js"
