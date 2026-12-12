@@ -527,11 +527,9 @@ Requirements are reusable validators for payload-based business rules.
 #### Defining a Requirement
 
 ```typescript
-export const TerminalNameIsUnique = Requirement.make(cmdRegistry, {
-    name: "Terminal Name Uniqueness",
+export const TerminalNameIsUnique = Requirement.make(cmdRegistry, "TerminalNameIsUnique", {
+    otherwise: Requirement.refuse("TerminalNameTaken", "A terminal with this name already exists in the network model."),
     description: "Terminal name must be unique within a network model.",
-    errorTypeName: "TerminalNameTaken",
-    defaultMessage: "A terminal with this name already exists in the network model.",
   })
   .input(
     S.Struct({

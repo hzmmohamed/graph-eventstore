@@ -80,10 +80,14 @@ definitions:
 // commands-lending.ts
 import { libraryRegistry } from "./registry.js"
 
-const { Command, Requirement, Query, Filter, Id } = Model.kit(libraryRegistry)
+const { Command, Requirement, Query, Filter, Id, refuse } = Model.kit(libraryRegistry)
 
-export const OpenLoans = Query.make("OpenLoans", { /* … */ })
-export const BookIsAvailable = Requirement.make({ /* … */ }, { over: OpenLoans, holds: (loans) => loans.length === 0 })
+export const OpenLoans = Query.make("OpenLoans", { description: "A book's open loans.", /* … */ })
+export const BookIsAvailable = Requirement.make("BookIsAvailable", {
+	over: OpenLoans,
+	holds: (loans) => loans.length === 0,
+	otherwise: refuse("BookAlreadyLoaned", "This book is already on loan."),
+})
 export const LoanBook = Command.make("LoanBook", { version: "1.0.0" }) /* … */ .build()
 export const lendingQueries = [OpenLoans] as const
 ```

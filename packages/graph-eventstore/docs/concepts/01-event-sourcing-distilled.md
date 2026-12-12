@@ -167,7 +167,7 @@ Ensure prerequisites still hold:
 
 This is **generalized optimistic locking** for event stores[^8]. Instead of checking a single stream version, verify that the filtered event set hasn't changed.
 
-> **In RouteLab:** a command's filters come from its requirements, each built with `Requirement.make(cmdRegistry, meta).input(S).filters((input) => ({ key: makeLineageEventFilter(...) })).validate(...)` and attached with `.require(key, requirement, (payload) => input)`. The store's `captureContext(filters)` pins the context to a sequence number, and `append(chain, { validatedAgainst: context })` fails with `OptimisticLockError` if a matching event arrived since. Existence and lifecycle are not checked here: they are enforced by the backlinks themselves (a parent must exist to be linked).
+> **In RouteLab:** a command's filters come from its requirements, each built with `Requirement.make(cmdRegistry, name, { otherwise: refuse(error, message) }).input(S).filters((input) => ({ key: makeLineageEventFilter(...) })).validate(...)` and attached with `.require(key, requirement, (payload) => input)`. The store's `captureContext(filters)` pins the context to a sequence number, and `append(chain, { validatedAgainst: context })` fails with `OptimisticLockError` if a matching event arrived since. Existence and lifecycle are not checked here: they are enforced by the backlinks themselves (a parent must exist to be linked).
 
 ### Example: Enroll Student in Course
 
