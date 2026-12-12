@@ -25,7 +25,7 @@ const { Query, Filter, Id } = queryKit(libraryRegistry)
 
 const OpenCount = Query.make("OpenCount", {
 	params: S.Struct({ book: Id("BookAdded") }),
-	sources: ({ book }) => Filter.tag("BookLoaned", { tracesTo: { BookAdded: [book] } }),
+	sources: ({ book }) => Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
 	fold: (f) => f.count(),
 })
 

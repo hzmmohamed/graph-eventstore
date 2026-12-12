@@ -75,7 +75,7 @@ describe("A requirement of another registry (R04)", () => {
 		.input(S.Struct({ issue: S.String }))
 		.filters(({ issue }) => ({
 			returns: makeLineageEventFilter(assets, "DeviceReturned", {
-				tracesTo: { DeviceIssued: [issue as EventIdBrand<"DeviceIssued">] },
+				lineage: { DeviceIssued: [issue as EventIdBrand<"DeviceIssued">] },
 			}),
 		}))
 		.validate((_input, context) =>

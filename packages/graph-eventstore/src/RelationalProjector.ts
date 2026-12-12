@@ -783,7 +783,7 @@ export class RelationalProjectorBuilder<
 
 		// Build filters from event tags
 		const filters = config.eventTags.map((tag) =>
-			makeLineageEventFilter(this.registry, tag, { tracesTo: {} })
+			makeLineageEventFilter(this.registry, tag, { lineage: {} })
 		)
 		// Define metrics for this projector (shared metric name + projector labels as MetricLabel)
 		const labels = { projector_name: projectorName, projector_id: projectorId }
@@ -967,7 +967,7 @@ export class RelationalProjectorBuilder<
 							or(
 								...Object.keys(eventRegistry.events)
 									.filter((tag) => !config.eventTags.includes(tag))
-									.map((tag) => makeLineageEventFilter(eventRegistry, tag, { tracesTo: {} }))
+									.map((tag) => makeLineageEventFilter(eventRegistry, tag, { lineage: {} }))
 							),
 							// Rows of other tags that do not decode are not ours: pass them
 							// (the frontier step below carries the checkpoint over them)
@@ -1904,7 +1904,7 @@ export class FreeRelationalProjectorBuilder<
 
 		// Build lineage filters from event tags for the event store subscription
 		const filters = config.eventTags.map((tag) =>
-			makeLineageEventFilter(this.registry, tag, { tracesTo: {} })
+			makeLineageEventFilter(this.registry, tag, { lineage: {} })
 		)
 
 		// Define metrics for this projector (shared metric name + projector labels)
@@ -2112,7 +2112,7 @@ export class FreeRelationalProjectorBuilder<
 							or(
 								...Object.keys(eventRegistry.events)
 									.filter((tag) => !config.eventTags.includes(tag))
-									.map((tag) => makeLineageEventFilter(eventRegistry, tag, { tracesTo: {} }))
+									.map((tag) => makeLineageEventFilter(eventRegistry, tag, { lineage: {} }))
 							),
 							{ from: sequencePosition(currentCheckpoint), onUndecodable: () => Effect.void }
 						)).pipe(Stream.map((delivered) => delivered.event))

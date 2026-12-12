@@ -147,7 +147,7 @@ const DeviceStillHeld = Requirement.make(new CommandRegistry(assets), {
 	.input(S.Struct({ issue: S.String }))
 	.filters(({ issue }) => ({
 		returns: makeLineageEventFilter(assets, "DeviceReturned", {
-			tracesTo: { DeviceIssued: [issue as EventIdBrand<"DeviceIssued">] },
+			lineage: { DeviceIssued: [issue as EventIdBrand<"DeviceIssued">] },
 		}),
 	}))
 	.validate((_input, context) =>

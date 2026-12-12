@@ -19,7 +19,7 @@ const { Command, Requirement, Query, Filter, Id } = Model.kit(libraryRegistry)
 // `(occurredAt, id)` order. A loan is open until a return backlinks it.
 export const OpenLoans = Query.make("OpenLoans", {
 	params: S.Struct({ book: Id("BookAdded") }),
-	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"], { tracesTo: { BookAdded: [book] } }),
+	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
 	fold: (f) =>
 		f.reduce<ReadonlyArray<EventIdBrand<"BookLoaned">>>([], (open, event) =>
 			event.tag === "BookLoaned"

@@ -27,7 +27,7 @@ type LoanId = EventIdBrand<"BookLoaned">
 /** A book's loans that have not been returned. */
 const OpenLoans = Query.make("OpenLoans", {
 	params: S.Struct({ book: Id("BookAdded") }),
-	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"], { tracesTo: { BookAdded: [book] } }),
+	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
 	fold: (f) =>
 		f.reduce<ReadonlyArray<LoanId>>([], (open, event) =>
 			event.tag === "BookLoaned"

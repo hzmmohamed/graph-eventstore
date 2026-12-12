@@ -433,7 +433,7 @@ const readRangeVia =
 		Effect.gen(function* () {
 			const tags = options.tags ?? Object.keys(store.registry.events)
 			const filters = Arr.map(tags, (tag) =>
-				makeLineageEventFilter(store.registry, tag, { tracesTo: {} })
+				makeLineageEventFilter(store.registry, tag, { lineage: {} })
 			)
 			const undecodable = yield* Ref.make<ReadonlyArray<UndecodableEvent>>([])
 			const events = yield* store

@@ -8,7 +8,7 @@
  *
  *     export const OpenLoans = Query.make("OpenLoans", {
  *       params: S.Struct({ book: Id("BookAdded") }),
- *       sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"], { tracesTo: { BookAdded: [book] } }),
+ *       sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
  *       fold: (f) => f.reduce(Loans.empty, Loans.apply),
  *     })
  *
@@ -31,7 +31,6 @@ import type {
 	FilterOr,
 	TagsOfFilter,
 } from "./LineageEventFilter.js"
-import type { makeLineageEventFilter } from "./LineageEventFilter.js"
 
 /** The events a query over sources `F` folds, typed by the registry. */
 export type SourceEvent<Reg extends SealedEventRegistry, F> = StoredEvent<
@@ -111,11 +110,14 @@ export interface QueryKit<Reg extends SealedEventRegistry> {
 	/** The schema of an id of a tag (a branded event id; no store lookup). */
 	readonly Id: <const T extends Tags<Reg>>(tag: T) => S.Codec<EventIdBrand<T>, string>
 	readonly Filter: {
-		/** One leaf per tag, all narrowed the same way (`Filter.tag`). */
+		/**
+		 * One leaf per tag, all narrowed the same way (`Filter.tag`): narrow it
+		 * with `.tracesTo(id, { via })`, `.only(id, …)`, `.where({ field: value })`.
+		 */
 		readonly tag: <const T extends Tags<Reg>>(
 			tags: T | ReadonlyArray<T>,
-			options?: Parameters<typeof makeLineageEventFilter<Reg, T>>[2]
-		) => FilterExpr<Reg, T>
+			options?: FilterFns.TagOptions<Reg, T>
+		) => FilterFns.TagFilter<Reg, T>
 		/** Any of the parts (`Filter.or`). */
 		readonly or: <const Fs extends ReadonlyArray<FilterExpr<Reg, Tags<Reg>>>>(
 			...filters: Fs
@@ -153,7 +155,7 @@ export const queryKit = <Reg extends SealedEventRegistry>(registry: Reg): QueryK
 	registry,
 	Id: (tag) => EventIdString.pipe(S.brand(tag as never)) as never,
 	Filter: {
-		tag: (tags, options) => FilterFns.tag(registry, tags, options as never) as never,
+		tag: (tags, options) => FilterFns.tag(registry, tags, options),
 		or: (...filters) => FilterFns.or(...filters) as never,
 		and: (...filters) => FilterFns.and(...filters) as never,
 	},

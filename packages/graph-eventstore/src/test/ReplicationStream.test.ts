@@ -199,7 +199,7 @@ describe("stream key derivation", () => {
 		// structurally-equal-but-distinct arrays must not produce two keys.
 		const scope = define("terminals", (p: { network: EventIdBrand<"NetworkCreated"> }) => [
 			makeLineageEventFilter(registry, "TerminalDocumented", {
-				tracesTo: { NetworkCreated: [p.network] },
+				lineage: { NetworkCreated: [p.network] },
 			}),
 		])
 		const id = "bnm1" as EventIdBrand<"NetworkCreated">
@@ -279,7 +279,7 @@ describe("convergence", () => {
 				"myWork",
 				(p: { user: EventIdBrand<"PersonHired"> }) => [
 					makeLineageEventFilter(registry, "SurveyAssigned", {
-						tracesTo: { PersonHired: { ids: [p.user], anyRole: true } },
+						lineage: { PersonHired: { ids: [p.user], anyRole: true } },
 					}),
 				]
 			)
@@ -326,7 +326,7 @@ describe("convergence", () => {
 
 			const scope = define("terminals", (p: { network: EventIdBrand<"NetworkCreated"> }) => [
 				makeLineageEventFilter(registry, "TerminalDocumented", {
-					tracesTo: { NetworkCreated: [p.network] },
+					lineage: { NetworkCreated: [p.network] },
 				}),
 			])
 			const descriptor = scope({ network: seeded.network })
@@ -406,7 +406,7 @@ describe("convergence", () => {
 				"terminals",
 				(p: { network: EventIdBrand<"NetworkCreated"> }) => [
 					makeLineageEventFilter(registry, "TerminalDocumented", {
-						tracesTo: { NetworkCreated: [p.network] },
+						lineage: { NetworkCreated: [p.network] },
 					}),
 				]
 			)({ network: seeded.network })
@@ -496,7 +496,7 @@ describe("convergence", () => {
 
 			const scope = define("myWork", (p: { user: EventIdBrand<"PersonHired"> }) => [
 				makeLineageEventFilter(registry, "SurveyAssigned", {
-					tracesTo: { PersonHired: { ids: [p.user], anyRole: true } },
+					lineage: { PersonHired: { ids: [p.user], anyRole: true } },
 				}),
 			])
 
@@ -674,7 +674,7 @@ describe("probe", () => {
 			const { seeded, sourceLayer } = yield* makeRemote(seedGraph)
 			const scope = define("terminals", (p: { network: EventIdBrand<"NetworkCreated"> }) => [
 				makeLineageEventFilter(registry, "TerminalDocumented", {
-					tracesTo: { NetworkCreated: [p.network] },
+					lineage: { NetworkCreated: [p.network] },
 				}),
 			])
 
@@ -692,7 +692,7 @@ describe("probe", () => {
 			const { seeded, sourceLayer } = yield* makeRemote(seedGraph)
 			const scope = define("terminals", (p: { network: EventIdBrand<"NetworkCreated"> }) => [
 				makeLineageEventFilter(registry, "TerminalDocumented", {
-					tracesTo: { NetworkCreated: [p.network] },
+					lineage: { NetworkCreated: [p.network] },
 				}),
 			])
 			const descriptor = scope({ network: seeded.network })
@@ -712,7 +712,7 @@ describe("probe", () => {
 			const { seeded, sourceLayer } = yield* makeRemote(seedGraph)
 			const scope = define("terminals", (p: { network: EventIdBrand<"NetworkCreated"> }) => [
 				makeLineageEventFilter(registry, "TerminalDocumented", {
-					tracesTo: { NetworkCreated: [p.network] },
+					lineage: { NetworkCreated: [p.network] },
 				}),
 			])
 			const descriptor = scope({ network: seeded.network })

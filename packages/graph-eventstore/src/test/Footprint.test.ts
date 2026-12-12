@@ -41,7 +41,7 @@ const BookIsAvailable = Requirement.make(commands, {
 	.input(S.Struct({ book: S.String }))
 	.filters(({ book }) => ({
 		loans: makeLineageEventFilter(registry, "BookLoaned", {
-			tracesTo: { BookAdded: [book as EventIdBrand<"BookAdded">] },
+			lineage: { BookAdded: [book as EventIdBrand<"BookAdded">] },
 		}),
 	}))
 	.validate((_input, context) => isEmpty(context.loans))
@@ -55,7 +55,7 @@ const LoanIsOpen = Requirement.make(commands, {
 	.input(S.Struct({ loan: S.String }))
 	.filters(({ loan }) => ({
 		returns: makeLineageEventFilter(registry, "BookReturned", {
-			tracesTo: { BookLoaned: [loan as EventIdBrand<"BookLoaned">] },
+			lineage: { BookLoaned: [loan as EventIdBrand<"BookLoaned">] },
 		}),
 	}))
 	.validate((_input, context) => isEmpty(context.returns))
@@ -84,7 +84,7 @@ const loanBook = commands
 	.query(
 		(p) => ({
 			memberLoans: makeLineageEventFilter(registry, "BookLoaned", {
-				tracesTo: { MemberRegistered: [p.member as EventIdBrand<"MemberRegistered">] },
+				lineage: { MemberRegistered: [p.member as EventIdBrand<"MemberRegistered">] },
 			}),
 		}),
 		{ advisory: { reason: "shown to the librarian only" } }

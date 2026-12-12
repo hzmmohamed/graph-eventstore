@@ -11,7 +11,7 @@ import type {
 	LineageIds,
 } from "./LineageEventFilter.js"
 
-/** Is this `tracesTo` entry a plain list of ids (path-free)? */
+/** Is this `lineage` entry a plain list of ids (path-free)? */
 export const isIdList = (entry: LineageIds): entry is ReadonlyArray<string> => Array.isArray(entry)
 
 /** One lineage condition of a leaf: an ancestor id, and the backlink path it is reached by (none: any). */
@@ -23,9 +23,9 @@ export interface LineageCondition {
 
 /** A leaf's lineage as conditions, every one of which must hold. */
 export const lineageConditions = (
-	tracesTo: Readonly<Record<string, LineageIds | undefined>>
+	lineage: Readonly<Record<string, LineageIds | undefined>>
 ): ReadonlyArray<LineageCondition> =>
-	Object.values(tracesTo).flatMap((entry): ReadonlyArray<LineageCondition> => {
+	Object.values(lineage).flatMap((entry): ReadonlyArray<LineageCondition> => {
 		if (entry === undefined) return []
 		if (isIdList(entry)) return entry.map((id) => ({ id }))
 		const via = "via" in entry ? entry.via.split(".") : undefined
@@ -37,8 +37,8 @@ export const lineageConditions = (
  * leaf's lineage (span attributes, replication scopes).
  */
 export const lineageIds = (
-	tracesTo: Readonly<Record<string, LineageIds | undefined>>
-): ReadonlyArray<string> => lineageConditions(tracesTo).map((c) => c.id)
+	lineage: Readonly<Record<string, LineageIds | undefined>>
+): ReadonlyArray<string> => lineageConditions(lineage).map((c) => c.id)
 
 /** The leaves of an expression, in order. */
 export const leavesOf = <Reg extends SealedEventRegistry>(

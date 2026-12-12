@@ -9,7 +9,7 @@
  *
  *     export const OpenLoans = Query.make("OpenLoans", {
  *       params: S.Struct({ book: Id("BookAdded") }),
- *       sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"], { tracesTo: { BookAdded: [book] } }),
+ *       sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
  *       fold: (f) => f.count(),
  *       bound: { events: 10_000 },
  *     })

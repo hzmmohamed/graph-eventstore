@@ -192,7 +192,7 @@ void handled.retryOnConflict(2).limits({ requirementConcurrency: 4 }).build()
 // T34: a `.queryById` key equal to a `.query` key does not compile, either way round.
 const postsOf = (org: string) =>
 	makeLineageEventFilter(stressRegistry, "Post", {
-		tracesTo: { Organization: [org as EventIdBrand<"Organization">] },
+		lineage: { Organization: [org as EventIdBrand<"Organization">] },
 	})
 const withQuery = registry
 	.defineCommand("Keys", {})

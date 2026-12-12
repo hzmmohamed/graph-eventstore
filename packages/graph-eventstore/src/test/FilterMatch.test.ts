@@ -78,23 +78,23 @@ describe("windowContains", () => {
 
 describe("filterMatcher: the reference semantics (contract rule 3)", () => {
 	const byLineage = or(
-		leafWith({ tracesTo: { Root: [root1] } }),
-		leafWith({ tracesTo: { Root: [root2] } })
+		leafWith({ lineage: { Root: [root1] } }),
+		leafWith({ lineage: { Root: [root2] } })
 	)
 	const byPredicate = or(
 		leafWith({ payload: n(1) }),
 		makeLineageEventFilter(registry, "Note", { payload: n(2) })
 	)
-	const both = and(leafWith({ tracesTo: { Root: [root1] } }), leafWith({ payload: n(1) }))
+	const both = and(leafWith({ lineage: { Root: [root1] } }), leafWith({ payload: n(1) }))
 	const leafIdA = ["leaf-a" as EventIdBrand<"Leaf">]
 
 	const cases: ReadonlyArray<
 		readonly [name: string, expr: FilterExpr<Reg>, event: MatchableEvent, expected: boolean]
 	> = [
-		// Two leaves with different tracesTo: their union, lineage never pooled.
-		["or, different tracesTo: the first leaf's lineage", byLineage, leaf(1, 0, [root1]), true],
-		["or, different tracesTo: the second leaf's lineage", byLineage, leaf(1, 0, [root2]), true],
-		["or, different tracesTo: neither lineage", byLineage, leaf(1, 0, ["root-3"]), false],
+		// Two leaves with different lineage: their union, lineage never pooled.
+		["or, different lineage: the first leaf's lineage", byLineage, leaf(1, 0, [root1]), true],
+		["or, different lineage: the second leaf's lineage", byLineage, leaf(1, 0, [root2]), true],
+		["or, different lineage: neither lineage", byLineage, leaf(1, 0, ["root-3"]), false],
 		// Two leaves with different predicates, over different tags.
 		["or, different predicates: the first leaf's", byPredicate, leaf(1, 0), true],
 		["or, different predicates: the second leaf's", byPredicate, note(2), true],
@@ -121,13 +121,13 @@ describe("filterMatcher: the reference semantics (contract rule 3)", () => {
 		// Within one leaf, several ids under one key mean all of them.
 		[
 			"several ids under one key: all present",
-			leafWith({ tracesTo: { Root: [root1, root2] } }),
+			leafWith({ lineage: { Root: [root1, root2] } }),
 			leaf(1, 0, [root1, root2]),
 			true,
 		],
 		[
 			"several ids under one key: one missing",
-			leafWith({ tracesTo: { Root: [root1, root2] } }),
+			leafWith({ lineage: { Root: [root1, root2] } }),
 			leaf(1, 0, [root1]),
 			false,
 		],
@@ -135,7 +135,7 @@ describe("filterMatcher: the reference semantics (contract rule 3)", () => {
 		[
 			"a role path: the ancestor through that path",
 			makeLineageEventFilter(registry, "Shift", {
-				tracesTo: { Account: { ids: [alice], via: "courier" } },
+				lineage: { Account: { ids: [alice], via: "courier" } },
 			}),
 			shift("alice", "bob"),
 			true,
@@ -143,7 +143,7 @@ describe("filterMatcher: the reference semantics (contract rule 3)", () => {
 		[
 			"a role path: the ancestor only through another path",
 			makeLineageEventFilter(registry, "Shift", {
-				tracesTo: { Account: { ids: [bob], via: "courier" } },
+				lineage: { Account: { ids: [bob], via: "courier" } },
 			}),
 			shift("alice", "bob"),
 			false,
@@ -151,7 +151,7 @@ describe("filterMatcher: the reference semantics (contract rule 3)", () => {
 		[
 			"a two-step role path",
 			makeLineageEventFilter(registry, "Handover", {
-				tracesTo: { Account: { ids: [alice], via: "shift.courier" } },
+				lineage: { Account: { ids: [alice], via: "shift.courier" } },
 			}),
 			{
 				id: "handover-1",
@@ -168,7 +168,7 @@ describe("filterMatcher: the reference semantics (contract rule 3)", () => {
 		[
 			"a role path where the store keeps no paths: path-free (a superset)",
 			makeLineageEventFilter(registry, "Shift", {
-				tracesTo: { Account: { ids: [bob], via: "courier" } },
+				lineage: { Account: { ids: [bob], via: "courier" } },
 			}),
 			{ ...shift("alice", "bob"), backlinkPaths: undefined },
 			true,
@@ -177,7 +177,7 @@ describe("filterMatcher: the reference semantics (contract rule 3)", () => {
 		[
 			"anyRole: the ancestor through any path",
 			makeLineageEventFilter(registry, "Shift", {
-				tracesTo: { Account: { ids: [bob], anyRole: true } },
+				lineage: { Account: { ids: [bob], anyRole: true } },
 			}),
 			shift("alice", "bob"),
 			true,
@@ -185,7 +185,7 @@ describe("filterMatcher: the reference semantics (contract rule 3)", () => {
 		[
 			"anyRole: not an ancestor at all",
 			makeLineageEventFilter(registry, "Shift", {
-				tracesTo: { Account: { ids: ["carol" as EventIdBrand<"Account">], anyRole: true } },
+				lineage: { Account: { ids: ["carol" as EventIdBrand<"Account">], anyRole: true } },
 			}),
 			shift("alice", "bob"),
 			false,
@@ -252,18 +252,18 @@ describe("filterMatcher: the reference semantics (contract rule 3)", () => {
 describe("makeLineageEventFilter: role paths (DR-06)", () => {
 	it("refuses path-free lineage to a target reachable by more than one path", () => {
 		expect(() =>
-			makeLineageEventFilter(registry, "Shift", { tracesTo: { Account: [alice] } })
+			makeLineageEventFilter(registry, "Shift", { lineage: { Account: [alice] } })
 		).toThrow(/more than one backlink path/)
 	})
 
 	it("takes path-free lineage to a target reachable by one path", () => {
-		expect(() => leafWith({ tracesTo: { Root: [root1] } })).not.toThrow()
+		expect(() => leafWith({ lineage: { Root: [root1] } })).not.toThrow()
 	})
 
 	it("refuses a role path that does not lead to the key's tag", () => {
 		expect(() =>
 			makeLineageEventFilter(registry, "Handover", {
-				tracesTo: { Account: { ids: [alice], via: "shift" } },
+				lineage: { Account: { ids: [alice], via: "shift" } },
 			})
 		).toThrow(/does not lead to Account/)
 	})

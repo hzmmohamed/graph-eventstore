@@ -48,7 +48,7 @@ const registry = new EventRegistry()
 
 const surveyScope = define("surveyScope", (p: { survey: EventIdBrand<"SurveyStarted"> }) => [
 	makeLineageEventFilter(registry, "ObservationRecorded", {
-		tracesTo: { SurveyStarted: [p.survey] },
+		lineage: { SurveyStarted: [p.survey] },
 	}),
 ])
 

@@ -290,7 +290,7 @@ export const withOldProjector = <A, E, R>(
 					.query(
 						or(
 							...Arr.map(projector.eventTags, (tag) =>
-								makeLineageEventFilter(reader.registry, tag, { tracesTo: {} })
+								makeLineageEventFilter(reader.registry, tag, { lineage: {} })
 							)
 						)
 					)

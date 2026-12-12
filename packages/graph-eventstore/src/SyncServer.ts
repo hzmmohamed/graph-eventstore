@@ -709,7 +709,7 @@ export const make = Effect.gen(function* () {
 			const node: ServedNode = yield* eventStore
 				.query(
 					makeLineageEventFilter(eventStore.registry, found.tag, {
-						tracesTo: {},
+						lineage: {},
 						ids: [found.id],
 					}),
 					{ decode: false }
@@ -812,7 +812,7 @@ export const make = Effect.gen(function* () {
 				_tag: "LineageEventFilter" as const,
 				eventTag: f.eventTag,
 				payloadPredicate: f.payloadPredicate ?? true,
-				tracesTo: f.tracesTo ?? {},
+				lineage: f.tracesTo ?? {},
 			}))
 
 			// TS limitation, confirmed by removing the cast (TS2345, then TS2352 for

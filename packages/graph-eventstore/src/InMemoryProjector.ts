@@ -118,7 +118,7 @@ const lineageFilters = <Reg extends SealedEventRegistry>(config: {
 	config.eventTags.map((tag) =>
 		makeLineageEventFilter(config.registry, tag, {
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any -- per-tag lineage records are checked at the call site
-			tracesTo: config.tracesTo as any,
+			lineage: config.tracesTo as any,
 		})
 	)
 

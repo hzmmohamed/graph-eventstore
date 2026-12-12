@@ -362,7 +362,7 @@ export const makeUnit = <const Id extends string>(spec: UnitSpec<Id>): CatchUpUn
 	const { id, schema } = spec
 	const leaseKey = makeLeaseKey(schema, id)
 	const filters = Arr.map(spec.tags, (tag) =>
-		makeLineageEventFilter(spec.registry, tag, { tracesTo: {} })
+		makeLineageEventFilter(spec.registry, tag, { lineage: {} })
 	)
 	const latency = Consumer.applyLatencyOf(id)
 	const requirementMs = Option.map(spec.freshness, (f) => Duration.toMillis(f.requirement))

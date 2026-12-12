@@ -28,7 +28,7 @@ export type GetLineageRecord<
 }
 
 /**
- * The ancestors one `tracesTo` key names (role paths, decision DR-06):
+ * The ancestors one `lineage` key names (role paths, decision DR-06):
  *
  * - `[id, …]`: path-free, for a target reachable from the leaf's tag by one
  *   backlink path only (checked by {@link makeLineageEventFilter});
@@ -67,6 +67,42 @@ type GetLineageTags<
 		}[keyof Events[Tag]["backlinks"]]
 	: never
 
+/** The tag(s) one backlink definition points at: a tag, a union's members, or an optional backlink's target. */
+type BacklinkTagsOf<B> =
+	B extends OptionalBacklink<infer T> ? T : B extends ReadonlyArray<infer M> ? M : B
+
+/**
+ * The role paths (`"assignment.package"`) from an event tagged `Tag` to an
+ * ancestor tagged `Target`: the backlink keys, dot-separated, to depth 6
+ * (as `PathBuilder`). A path through a union backlink counts when one of its
+ * members leads on. What `Filter.tag(…).tracesTo(id, { via })` takes.
+ */
+export type PathsTo<
+	Events extends Record<
+		string,
+		{
+			backlinks: Record<string, string | readonly string[] | OptionalBacklink<string>>
+		}
+	>,
+	Tag extends keyof Events,
+	Target extends string,
+	Depth extends ReadonlyArray<0> = [],
+> = Depth["length"] extends 6
+	? never
+	: {
+			[K in keyof Events[Tag]["backlinks"] & string]: BacklinkTagsOf<
+				Events[Tag]["backlinks"][K]
+			> extends infer Next
+				? Next extends string
+					?
+							| (Next extends Target ? K : never)
+							| (Next extends keyof Events
+									? `${K}.${PathsTo<Events, Next, Target, [...Depth, 0]>}`
+									: never)
+					: never
+				: never
+		}[keyof Events[Tag]["backlinks"] & string]
+
 /** A half-open `[from, to)` window on `occurredAt`; either end may be open. */
 export interface OccurredAtWindow {
 	readonly from?: DateTime.Utc
@@ -87,9 +123,9 @@ export interface LineageEventFilter<
 	 * event's causal past, through the role path given (see {@link LineageIds}).
 	 * Example: { "BookAdded": ["book_123"] }. Several ids under one key mean
 	 * "all of them". Lineage is this leaf's own: it never pools with another
-	 * leaf's (contract rule 3).
+	 * leaf's (contract rule 3). Written with `Filter.tag(…).tracesTo(id, { via })`.
 	 */
-	readonly tracesTo: LineageRecord
+	readonly lineage: LineageRecord
 	/**
 	 * Only events whose `occurredAt` falls in this window. It filters; it is
 	 * never a position. It never ends a subscription, because an offline device
@@ -102,7 +138,7 @@ export interface LineageEventFilter<
 	 * Exactly these events of the tag, by their own ids (chained lineage
 	 * filters §3e3): for a read that would otherwise take the whole tag and
 	 * pick by id in memory. Absent: any id. Empty: no event. It narrows, as
-	 * `tracesTo` and the predicate do (every condition holds).
+	 * `lineage` and the predicate do (every condition holds).
 	 *
 	 * Conflicts: an id names one immutable, content-addressed event, which is
 	 * stored once. So an `ids` filter conflicts only when one of its ids is
@@ -167,11 +203,11 @@ const pathReaches = (
 const checkRolePaths = (
 	registry: SealedEventRegistry,
 	tag: string,
-	tracesTo: Readonly<Record<string, LineageIds | undefined>>
+	lineage: Readonly<Record<string, LineageIds | undefined>>
 ): void => {
 	// A registry without event definitions (a test double) has nothing to check against.
 	if (registry.events?.[tag] === undefined) return
-	for (const [target, entry] of Object.entries(tracesTo)) {
+	for (const [target, entry] of Object.entries(lineage)) {
 		if (entry === undefined) continue
 		if (isIdList(entry)) {
 			if (pathsTo(registry, tag, target, 2).length > 1)
@@ -193,7 +229,7 @@ export const makeLineageEventFilter = <
 	tag: Tag,
 	options?: {
 		readonly payload?: TypedRulesLogic<Schema.Codec.Encoded<Reg["events"][Tag]["payload"]>>
-		readonly tracesTo?: GetLineageRecord<Reg["events"], Tag>
+		readonly lineage?: GetLineageRecord<Reg["events"], Tag>
 		readonly occurredAt?: OccurredAtWindow
 		/** Exactly these events: see `LineageEventFilter.ids`. */
 		readonly ids?: ReadonlyArray<EventIdBrand<Tag>>
@@ -204,8 +240,8 @@ export const makeLineageEventFilter = <
 	Schema.Codec.Encoded<Reg["events"][Tag]["payload"]>,
 	GetLineageRecord<Reg["events"], Tag>
 > => {
-	const tracesTo = options?.tracesTo ?? {}
-	checkRolePaths(registry, tag, tracesTo)
+	const lineage = options?.lineage ?? {}
+	checkRolePaths(registry, tag, lineage)
 	// The predicate's operators are the SQL compilers' set (T25): another
 	// operator in untyped input is a `JsonLogicError` here, not at the read.
 	if (options?.payload !== undefined) validateJsonLogic(options.payload)
@@ -213,7 +249,7 @@ export const makeLineageEventFilter = <
 		_tag: "LineageEventFilter",
 		eventTag: tag,
 		payloadPredicate: options?.payload ?? true,
-		tracesTo,
+		lineage,
 		...(options?.occurredAt === undefined ? {} : { occurredAt: options.occurredAt }),
 		...(options?.ids === undefined ? {} : { ids: options.ids }),
 	}
