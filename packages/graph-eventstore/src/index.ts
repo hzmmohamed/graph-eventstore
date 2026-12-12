@@ -36,19 +36,16 @@ export {
 	type IdentityMode,
 	type OptionalBacklink,
 	type OptionalBacklinkKeys,
-	type RegistryEvents,
 	type RequiredBacklinkKeys,
-	type RevisedEvents,
 	type SchemaNoContext,
 	type SealedEventRegistry,
 	type UnwrapBacklinkTarget,
-	type WithBacklink,
-	type WithDeprecation,
 	type WritePayloadEncoded,
 } from "./EventRegistry.js"
-// The types of a registry `Registry.define` returns, named at the root so a
-// package that exports one can name its type in its declarations.
-export type { DefinedRegistry, EventsOf } from "./RegistryDefine.js"
+// The type of a registry `Registry.define` returns, named at the root so a
+// package that exports one can name its type in its declarations (an
+// interface is never inlined there; the type aliases it is built from are).
+export type { DefinedRegistry } from "./RegistryDefine.js"
 export {
 	type AnyTypedCommutativityRule,
 	type CommutativityRule,

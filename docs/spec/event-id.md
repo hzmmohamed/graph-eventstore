@@ -156,6 +156,9 @@ spec, `target-api.md` §1 and DR-05:
 identity: "content" | "content-per-run" | "occurrence" | { key: ReadonlyArray<string> }
 ```
 
+In `Registry.define` the slot is named `oneFactPer` and is required on every tag (DR-66): `oneFactPer: ["ref"]` is
+`{ key: ["ref"] }`, and the other three modes keep their names.
+
 | Mode | Preimage | Default for |
 |---|---|---|
 | `content` | as above | tags with an actor backlink and no personal field (decision 4 puts an actor backlink on every act) |

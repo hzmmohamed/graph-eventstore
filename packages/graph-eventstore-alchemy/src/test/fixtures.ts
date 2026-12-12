@@ -8,7 +8,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { CommandRegistry, DomainLint, DomainMap, Model, Registry, Rule } from "graph-eventstore"
-import { libraryDomains, libraryRegistry } from "graph-eventstore-testing"
+import { libraryRegistry } from "graph-eventstore-testing"
 import { Lock } from "graph-eventstore-testing/laws"
 
 import type { SealedEventRegistry } from "graph-eventstore"
@@ -52,9 +52,24 @@ export const library = (rule: typeof OneOpenLoanPerBook = OneOpenLoanPerBook) =>
 export const bare = (registry: SealedEventRegistry) =>
 	Model.make("Library", { registry, commands: new CommandRegistry(registry), queries: [], rules: [] })
 
+/**
+ * The library's domain blocks, as graph-eventstore-testing's `src/library/` defines them: a registry with one more
+ * domain is `Registry.define({ ...libraryBlocks, More: { … } })`.
+ */
+export const libraryBlocks = {
+	Catalog: {
+		BookAdded: { payload: { title: S.String, isbn: S.String }, oneFactPer: ["isbn"] },
+		MemberRegistered: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+	Lending: {
+		BookLoaned: { payload: {}, backlinks: { book: "BookAdded", member: "MemberRegistered" }, oneFactPer: ["book", "member"] },
+		BookReturned: { payload: {}, backlinks: { loan: "BookLoaned" }, oneFactPer: ["loan"] },
+	},
+} as const
+
 /** The library's registry and a Reviews domain linking the Catalog: a cross-domain link the baseline lacks. */
 export const withReviews = Registry.define({
-	...libraryDomains,
+	...libraryBlocks,
 	Reviews: { BookReviewed: { payload: {}, backlinks: { book: "BookAdded" }, oneFactPer: ["book"] } },
 })
 

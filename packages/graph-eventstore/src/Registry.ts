@@ -183,5 +183,6 @@ export {
 	type BacklinkDefinition,
 	type DomainsDefinition,
 	type EventDefinition,
+	type EventsOf,
 	type OneFactPer,
 } from "./RegistryDefine.js"

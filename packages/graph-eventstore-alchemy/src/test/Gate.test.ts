@@ -6,11 +6,11 @@ import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema as S } from "effect"
 
 import * as Graph from "../index.js"
-import { bare, library, revised, Weakened, withGateFiles, withReviews } from "./fixtures.js"
+import { bare, library, libraryBlocks, revised, Weakened, withGateFiles, withReviews } from "./fixtures.js"
 import { testStack } from "./harness.js"
 
 import { Registry } from "graph-eventstore"
-import { libraryDomains, libraryRegistry } from "graph-eventstore-testing"
+import { libraryRegistry } from "graph-eventstore-testing"
 
 const findingsOf = (error: unknown): ReadonlyArray<string> => {
 	expect(error).toBeInstanceOf(Graph.GateFailed)
@@ -66,7 +66,7 @@ describe("Graph.gate", () => {
 			])
 			// A compatible change (a tag added) plans an update.
 			const archived = Registry.define({
-				...libraryDomains,
+				...libraryBlocks,
 				Archive: { BookArchived: { payload: {}, backlinks: { book: "BookAdded" }, oneFactPer: ["book"] } },
 			}).revisePayload("BookAdded", {
 				payload: S.Struct({ title: S.String, isbn: S.String, year: S.Number }),
