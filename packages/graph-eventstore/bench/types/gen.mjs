@@ -4,7 +4,8 @@
 //
 //   node gen.mjs <style> <form> <N> <D> <outDir> [cmd=<commands>] [feature ...]
 //
-//   style:    chained (today's `.add` chain) | literal (`defineEvents({...})`) | classes (a class per event)
+//   style:    chained (today's `.add` chain) | literal (`Registry.define({...})`; a module per domain in the modules
+//             form, prototyped in styles.ts) | classes (a class per event)
 //   form:     one (one registry; commands typed by all of it) | modules (a module per domain, per-tag imports)
 //   commands: builder (today's API, the default) | fluent | list | object | record (the shapes of
 //             docs/architecture/api-ergonomics.md, from ergonomics.ts; see `commandsFile`)
@@ -161,6 +162,14 @@ export function generate({ style, form, N, D, out, features = [], cmd = "builder
 	const literalPayload = (e) => (e.revised ? `revise(${struct(e.fields)}, ${struct(revisedFields(e))}, ${upcast})` : struct(e.fields))
 	const literalEntry = (e) =>
 		`\t${e.tag}: {\n\t\tdomain: "${e.group}",\n\t\tpayload: ${literalPayload(e)},\n\t\tbacklinks: { ${Object.entries(e.links).map(([k, v]) => `${k}: ${lit(v)}`).join(", ")} },\n\t},`
+	// `Registry.define` (AE02): the literal grouped by domain, `oneFactPer` on every tag (the actor's content when the
+	// tag has an actor backlink, else each recording its own event); revisions and rules follow it as methods.
+	const defineEntry = (e) =>
+		`\t\t${e.tag}: {\n\t\t\tpayload: { ${e.fields.map(([n, sch]) => `${n}: ${sch}`).join(", ")} },\n\t\t\tbacklinks: { ${Object.entries(e.links).map(([k, v]) => `${k}: ${lit(v)}`).join(", ")} },\n\t\t\t${e.links.actor ? `actor: ["actor"],\n\t\t\toneFactPer: "content"` : `oneFactPer: "occurrence"`},\n\t\t},`
+	const defineDomains = (es) =>
+		[...new Set(es.map((e) => e.group))].map((g) => `\t${g}: {\n${es.filter((e) => e.group === g).map(defineEntry).join("\n")}\n\t},`).join("\n")
+	const defineRevisions = (es) =>
+		es.filter((e) => e.revised).map((e) => `\t.revisePayload("${e.tag}", { payload: ${struct(revisedFields(e))}, upcast: ${upcast} })`).join("\n")
 	const literalRules = (es) => es.filter((e) => e.commutes).map((e) => `\t.addRules("${e.tag}", ${commutesSrc(e)})`).join("\n")
 	const classRef = (v) => (Array.isArray(v) ? `[${v.join(", ")}]` : v)
 	const classDecl = (e) =>
@@ -329,7 +338,7 @@ export function generate({ style, form, N, D, out, features = [], cmd = "builder
 		if (style === "chained")
 			w("events.ts", HEAD + `import { EventRegistry } from "${LIB}/EventRegistry.js"\n\nexport const registry = new EventRegistry()\n${all.map(addCall).join("\n")}\n${seamEvents.map(addCall).join("\n")}\n`)
 		else if (style === "literal")
-			w("events.ts", HEAD + `import { defineEvents, revise } from "${BENCH}/styles.js"\n\nexport const registry = defineEvents(${groups}, {\n${[...all, ...seamEvents].map(literalEntry).join("\n")}\n})\n${literalRules(all)}\n`)
+			w("events.ts", HEAD + `import * as Registry from "${LIB}/Registry.js"\n\nexport const registry = Registry.define({\n${defineDomains([...all, ...seamEvents])}\n})\n${defineRevisions(all)}\n${literalRules(all)}\n`)
 		else {
 			w("classes.ts", HEAD + `import { Event, revise } from "${BENCH}/styles.js"\n\n${[...all, ...seamEvents].map(classDecl).join("\n")}\n`)
 			w("events.ts", `import { registryOf } from "${BENCH}/styles.js"\nimport * as C from "./classes.js"\n\nexport const registry = registryOf(${groups}, C)\n`)
@@ -403,10 +412,10 @@ export function generate({ style, form, N, D, out, features = [], cmd = "builder
 		const regFile = form === "one" ? "./events.js" : `./events${last.d}.js`
 		const two = last.events.filter((e) => e.links.actor).slice(0, 2)
 		const notImported = doms[2].events.map((e) => e.tag).find((t) => ![...(last.imports.get(2) ?? [])].includes(t))
-		const P = [`import { Schema as S } from "effect"`, `import { makeLineageEventFilter } from "${LIB}/LineageEventFilter.js"`, `import { CommandRegistry } from "${LIB}/CommandRegistry.js"`, `import { kit } from "${BENCH}/shapes.js"`, `import type { Id } from "${BENCH}/shapes.js"`, ...(form === "one" ? [`import { registry } from "./events.js"`] : [`import { ${reg} } from "${regFile}"`, `import { registry } from "./events.js"`]), `import { Event, defineEvents } from "${BENCH}/styles.js"`, `import { defineModule } from "${BENCH}/compose.js"`, `import { c${last.d}_0 } from "./commands${last.d}.js"`, ``, `const K = kit(${reg})`, ``]
+		const P = [`import { Schema as S } from "effect"`, `import { makeLineageEventFilter } from "${LIB}/LineageEventFilter.js"`, `import { CommandRegistry } from "${LIB}/CommandRegistry.js"`, `import { kit } from "${BENCH}/shapes.js"`, `import type { Id } from "${BENCH}/shapes.js"`, ...(form === "one" ? [`import { registry } from "./events.js"`] : [`import { ${reg} } from "${regFile}"`, `import { registry } from "./events.js"`]), `import { Event } from "${BENCH}/styles.js"`, `import * as Registry from "${LIB}/Registry.js"`, `import { defineModule } from "${BENCH}/compose.js"`, `import { c${last.d}_0 } from "./commands${last.d}.js"`, ``, `const K = kit(${reg})`, ``]
 		// A backlink to a tag that does not exist.
 		if (style === "chained") P.push(`// @ts-expect-error unknown backlink target`, `export const b1 = ${form === "one" ? "registry" : "defineModule({ X: { label: \"X\", description: \"x\" } })"}.add("Bad", { payload: S.Struct({}), backlinks: { x: "Nope" } })`)
-		if (style === "literal") P.push(`// @ts-expect-error unknown backlink target`, `export const b1 = defineEvents({}, { A: { payload: S.Struct({}), backlinks: { x: "Nope" } } })`)
+		if (style === "literal") P.push(`// @ts-expect-error unknown backlink target`, `export const b1 = Registry.define({ X: { A: { payload: {}, backlinks: { x: "Nope" }, oneFactPer: "occurrence" } } })`)
 		if (style === "classes") P.push(`// @ts-expect-error a backlink names a class, not a string`, `export class B1 extends Event("B1", { payload: S.Struct({}), backlinks: { x: "Nope" } }) {}`)
 		// A commutativity rule whose paths end on different tags, then a correct one.
 		if (two.length === 2 && form === "one") {

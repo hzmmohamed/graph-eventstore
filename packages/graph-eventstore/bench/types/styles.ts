@@ -30,7 +30,8 @@ type ReadPayload<P> = P extends Revised<infer N> ? Schema.Codec<Schema.Schema.Ty
 type CurrentPayload<P> = P extends Revised<infer N> ? N : P
 
 // ---------------------------------------------------------------------------
-// Style 2: one object literal, `defineEvents(groups, { Tag: { … }, … })`.
+// Style 2, modules form: one object literal per domain module, `literalModule(groups, ...imports).events({ … })`.
+// The one-registry form is the library's own `Registry.define` (AE02).
 // ---------------------------------------------------------------------------
 
 type LiteralLinks = Record<string, string | readonly string[]>
@@ -65,14 +66,6 @@ const literalRuntime = (events: Record<string, LiteralDef>) =>
 			return [tag, { tag, ...def, payload: p._revised === true ? p.read : p, currentPayload: current }]
 		})
 	)
-
-export const defineEvents = <
-	const G extends Record<string, GroupMetadata>,
-	const E extends Record<string, LiteralDef & { readonly domain?: keyof G & string }>,
->(
-	groups: G,
-	events: E & ValidLinks<E, keyof E & string>
-): EventRegistry<Cast<LiteralEvents<E>, EventsC>> => rebuild(groups, literalRuntime(events)) as any
 
 /** A module in the literal style: its own literal, links to own and imported tags. */
 export const literalModule = <const G extends Record<string, GroupMetadata>, const Imports extends readonly AnyReg[]>(
