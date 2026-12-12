@@ -26,9 +26,9 @@ A code block whose info string is `ts example` is an example:
 
 ````md
 ```ts example
-import { EventRegistry } from "graph-eventstore"
+import { Registry } from "graph-eventstore"
 
-export const registry = new EventRegistry()
+export const registry = Registry.define({})
 ```
 ````
 

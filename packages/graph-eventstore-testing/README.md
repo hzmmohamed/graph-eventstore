@@ -9,7 +9,7 @@ What a store needs to prove itself, and what an application's tests can reuse:
   random histories of a registry, payloads drawn from `Arbitrary.schema` of each event's schema, appended
   to the memory store and to the store under test; the two must hold the same events, each read listing
   every event after its parents.
-- **The library fixture**: `libraryRegistry` (books, members, loans, returns), `seedLibrary`, `MARY`, `BOOK`.
+- **The library fixture**: `libraryRegistry` (books, members, loans, returns), its domain blocks `libraryDomains` (to define a registry with one more domain: `Registry.define({ ...libraryDomains, More: { … } })`), `seedLibrary`, `MARY`, `BOOK`.
 - **The laws**, from `graph-eventstore-testing/laws`: `History` (generated histories), `Orders`,
   `OrderIndependence`, `Explore` (the command explorer), `Rules`, `Replicas` (rules under merge) and
   `StoreLaws`, `Report` (the model report's sections and summary), `Shrink` (a counterexample made

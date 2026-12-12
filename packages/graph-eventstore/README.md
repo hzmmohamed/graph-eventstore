@@ -56,7 +56,7 @@ it.
 
 A small library-loans domain. Full runnable version in
 [`examples/library-loans.ts`](./examples/library-loans.ts), with its registry
-and commands split one file per domain under [`examples/library/`](./examples/library/)
+(one block per domain file) and commands under [`examples/library/`](./examples/library/)
 — run it with:
 
 ```sh
@@ -64,36 +64,39 @@ pnpm install
 pnpm exec tsx examples/library-loans.ts
 ```
 
-**1. Define events and their backlinks** with `EventRegistry`:
+**1. Define events and their backlinks** with `Registry.define`, one literal
+grouped by domain:
 
 ```ts
-import { EventRegistry } from "graph-eventstore"
+import { Registry } from "graph-eventstore"
 import { Schema as S } from "effect"
 
-const registry = new EventRegistry()
-	.add("BookAdded", {
-		domain: "Catalog",
-		payload: S.Struct({ title: S.String, isbn: S.String }),
-		backlinks: {},
-	})
-	.add("MemberRegistered", {
-		domain: "Catalog",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
-	.add("BookLoaned", {
-		domain: "Lending",
-		payload: S.Struct({}),
-		backlinks: { book: "BookAdded", member: "MemberRegistered" },
-	})
+const registry = Registry.define({
+	Catalog: {
+		BookAdded: { payload: { title: S.String, isbn: S.String }, oneFactPer: ["isbn"] },
+		MemberRegistered: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+	Lending: {
+		BookLoaned: {
+			payload: {},
+			backlinks: { book: "BookAdded", member: "MemberRegistered" },
+			oneFactPer: ["book", "member"],
+		},
+	},
+})
 ```
 
-`EventRegistry` is immutable and chainable — each `.add()` returns a new,
-more-typed registry. Backlinks can be a single tag, an array of tags
-(a union — "this event's parent is either an `A` or a `B`"), or `opt(...)`
-for an optional backlink. The registry also tracks **revisions**
-(`.revisePayload()`, `.addBacklink()`, `.deprecate()`), so changing an event
-never means editing its old definition in place.
+Per event, `payload` (plain fields, `{}` for none) and `oneFactPer` are
+required: what makes two recordings one fact — payload fields and backlinks
+(a natural key), `"occurrence"` (each recording is its own event), or
+`"content"` for an event with an `actor` backlink. `backlinks` (default:
+none), `actor` and `description` are optional. A backlink can be a single
+tag, an array of tags (a union — "this event's parent is either an `A` or a
+`B`"), or `Registry.optional(...)`. The type checks every backlink, key and
+actor against the literal; a backlink cycle is refused when `define` runs.
+The result also carries **evolution** (`.revisePayload()`, `.addBacklink()`,
+`.deprecate()`), so changing an event never means editing its old definition
+in place.
 
 **2. Append a sequence of related events** with `DraftEventChain`, naming
 nodes so later ones can reference them without juggling ids by hand:
@@ -201,8 +204,8 @@ const history = Filter.tag(registry, ["BookLoaned", "BookReturned"], {
 
 ## Domains
 
-Each tag may carry a `domain` label (`.add("BookLoaned", { domain: "Lending", ... })`);
-it is documentation, never read at run time. `DomainMap.domainMap(registry, { commands })`
+Each tag's domain is the block of `Registry.define` it is written in
+(`Lending: { BookLoaned: { … } }`); it is documentation, never read at run time. `DomainMap.domainMap(registry, { commands })`
 derives each domain's tags, the foreign tags it links (imports) and its tags linked from
 outside (surface), the edges between domains with the backlinks behind them, any cycles
 (with the links to move to break each) and the domains each command emits into; it
@@ -222,8 +225,8 @@ flowchart LR
 ```
 
 To split a large registry and its command files one file per domain with
-today's API (the chain continued across files, seam events in the linking
-domain's file, one `CommandRegistry`, the map picking the order), see the guide
+today's API (a domain's block per file, defined together; seam events in the
+linking domain's file; one `CommandRegistry`), see the guide
 [One file per domain](./docs/guides/registry-by-domain.md).
 
 ## The three stores
@@ -240,7 +243,7 @@ a peer dependency, so you only pull in the driver you need:
 | **Postgres** | `graph-eventstore-postgres` | Production: a server backing multiple clients, `LISTEN`/`NOTIFY` push subscriptions, full lineage-filter-to-SQL compilation.         |
 
 Swapping stores is a layer swap — the rest of your code (registry, commands,
-chains, queries) is store-agnostic, and the same `EventRegistry` and
+chains, queries) is store-agnostic, and the same registry and
 `EventStore` service type work against all three.
 
 The key-value store (`graph-eventstore/kv`) is removed until 0.2, which rebuilds
@@ -254,7 +257,7 @@ it on the 0.1 store contract.
 
 ## Commands and requirements (`CommandRegistry`)
 
-A `CommandRegistry` wraps an `EventRegistry` and gives you declarative
+A `CommandRegistry` wraps the event registry and gives you declarative
 commands: an input schema, named `.require(...)` requirements (reusable,
 each its own lineage-filtered read), and a handler that
 builds a `DraftEventChain`.
