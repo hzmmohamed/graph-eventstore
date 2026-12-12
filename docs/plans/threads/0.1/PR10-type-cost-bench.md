@@ -5,7 +5,7 @@
 **Todos:** T04, R05  
 **Depends on:** [PR01](PR01-repo-readiness.md)  
 **Wave:** 2 · **Size:** M+ (1½ d)  
-**Unblocks:** [PR36](PR36-typed-command-registry.md), [PR83](PR83-typed-store.md)
+**Unblocks:** [PR36](PR36-typed-command-registry.md), [PR83](PR83-typed-store.md), [PR100](PR100-type-bench-repaired.md)
 
 This file is a complete brief for one pull request of milestone 0.1 of graph-eventstore. It assumes nothing but the repository.
 

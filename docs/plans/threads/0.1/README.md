@@ -2,7 +2,9 @@
 
 One file per pull request of milestone 0.1 (the "0.1 PR sequence" of [`../../2026-12-11-rebuild-plan.md`](../../2026-12-11-rebuild-plan.md)). Each file is the whole brief for one top-level agent thread: the goal, what exists today, the todos it covers with their bodies copied in, the decisions that bind it, scope, acceptance criteria and commands, files, risks with defaults, and the same working rules. A thread needs nothing but its file and the repository.
 
-**99 PRs in 29 waves**, about 103 agent-days in total. Every 0.1 todo is covered by exactly one PR row (split todos by several rows, each naming its half) except **REL02**, which is owner action OA-2. Every owner decision the milestone needs was decided on 2026-12-11; the owner actions still open are listed below.
+**112 PRs in 31 waves**, about 121 agent-days in total. Every 0.1 todo is covered by exactly one PR row (split todos by several rows, each naming its half) except **REL02**, which is owner action OA-2. Every owner decision the milestone needs was decided on 2026-12-11, and those of the API ergonomics batch on 2026-12-12; the owner actions still open are listed below.
+
+**The API ergonomics batch (PR100–PR112)** was added on 2026-12-12 from the owner's decisions on [`docs/architecture/api-ergonomics.md`](../../../architecture/api-ergonomics.md) (DR-65 to DR-73, [`docs/decisions/2026-12-api-ergonomics.md`](../../../decisions/2026-12-api-ergonomics.md)). PR100 (the type-cost benchmark repaired, AE01) comes first; PR98 and PR99 now wait for the batch's last PRs (PR111, PR112) so the guide and the template teach the shape that stays (DR-72). Every PR of the batch renames each public name everywhere in the same PR (packages, examples, the demo, the docs site, the API reports) and keeps the demo on GitHub Pages working. AE12–AE14 come after 0.1 and are todos in the plan, not PRs here.
 
 ## How to launch
 
@@ -47,20 +49,24 @@ One file per pull request of milestone 0.1 (the "0.1 PR sequence" of [`../../202
 | 19 | [PR79](PR79-plain-stored-event.md), [PR80](PR80-root-entry-core-only.md) |
 | 20 | [PR81](PR81-ghosts-opt-in.md), [PR82](PR82-split-store-files.md) |
 | 21 | [PR83](PR83-typed-store.md), [PR84](PR84-store-packages.md) |
-| 22 | [PR85](PR85-leftover-sweep.md), [PR86](PR86-testing-package.md), [PR87](PR87-alchemy-skeleton.md) |
-| 23 | [PR88](PR88-verify-model.md), [PR89](PR89-worker-postgres-layer.md), [PR90](PR90-publishable-packages.md) |
-| 24 | [PR91](PR91-shrinking-stories.md), [PR92](PR92-serve-worker.md), [PR93](PR93-release-workflow.md) |
-| 25 | [PR94](PR94-rule-lock.md), [PR95](PR95-side-by-side.md) |
-| 26 | [PR96](PR96-store-schema-gate.md) |
-| 27 | [PR97](PR97-deploy-smoke.md) |
-| 28 | [PR98](PR98-getting-started.md) |
-| 29 | [PR99](PR99-create-template.md) |
+| 22 | [PR85](PR85-leftover-sweep.md), [PR86](PR86-testing-package.md), [PR87](PR87-alchemy-skeleton.md), [PR100](PR100-type-bench-repaired.md) |
+| 23 | [PR88](PR88-verify-model.md), [PR89](PR89-worker-postgres-layer.md), [PR90](PR90-publishable-packages.md), [PR101](PR101-registry-define.md), [PR103](PR103-fluent-filters.md) |
+| 24 | [PR91](PR91-shrinking-stories.md), [PR92](PR92-serve-worker.md), [PR93](PR93-release-workflow.md), [PR102](PR102-registry-chain-removed.md), [PR104](PR104-query-requirement-make.md) |
+| 25 | [PR94](PR94-rule-lock.md), [PR95](PR95-side-by-side.md), [PR105](PR105-command-definition.md), [PR110](PR110-vocabulary-renames.md) |
+| 26 | [PR96](PR96-store-schema-gate.md), [PR106](PR106-command-chain-removed.md) |
+| 27 | [PR97](PR97-deploy-smoke.md), [PR107](PR107-command-record.md), [PR108](PR108-model-from-lists.md), [PR109](PR109-commands-run-ids.md) |
+| 28 | [PR111](PR111-entry-points.md) |
+| 29 | [PR112](PR112-example-docs-rewrite.md) |
+| 30 | [PR98](PR98-getting-started.md) |
+| 31 | [PR99](PR99-create-template.md) |
 
 ## Critical path
 
-29 PRs, about 33.5 agent-days end to end, not counting review and rebase waits:
+31 PRs, about 39.5 agent-days end to end, not counting review and rebase waits:
 
-PR01 → PR03 → PR19 → PR24 → PR35 → PR38 → PR44 → PR50 → PR56 → PR60 → PR63 → PR65 → PR67 → PR69 → PR72 → PR75 → PR77 → PR78 → PR80 → PR82 → PR84 → PR86 → PR88 → PR91 → PR94 → PR96 → PR97 → PR98 → PR99
+PR01 → PR03 → PR19 → PR24 → PR35 → PR38 → PR44 → PR50 → PR56 → PR60 → PR63 → PR65 → PR67 → PR69 → PR72 → PR75 → PR77 → PR78 → PR79 → PR81 → PR83 → PR100 → PR103 → PR104 → PR105 → PR106 → PR109 → PR111 → PR112 → PR98 → PR99
+
+**What remains from 2026-12-12** (PR01–PR92 and PR94–PR96 merged): PR100 → PR103 → PR104 → PR105 → PR106 → PR109 → PR111 → PR112 → PR98 → PR99, about 13.5 agent-days. **Ready now:** PR100 (and PR93 and PR97, which wait on owner actions). Off that path, PR101 → PR102 (the registry) and PR110 (renames) run beside PR103–PR105; PR107 and PR108 beside PR109. PR93 and PR97 run beside the whole batch; PR98 needs PR97 as well.
 
 PR03 and PR04 tie at the second step (both ½ d, both before PR19). The store track (T18 → T19 → T20 → T21 → T24 → T27 → T28 → T29) is strictly sequential; everything off the path has slack, so keep the path's PRs moving first.
 
@@ -165,8 +171,21 @@ PR03 and PR04 tie at the second step (both ½ d, both before PR19). The store tr
 | PR95 | [PR95-side-by-side.md](PR95-side-by-side.md) | DOC02 | PR61, PR62, PR91 | 25 | M+ (1½ d) |
 | PR96 | [PR96-store-schema-gate.md](PR96-store-schema-gate.md) | L07 | PR26, PR59, PR87, PR94 | 26 | M+ (1½ d) |
 | PR97 | [PR97-deploy-smoke.md](PR97-deploy-smoke.md) | DEP01 | PR92, PR96 | 27 | M (1 d) |
-| PR98 | [PR98-getting-started.md](PR98-getting-started.md) | DOC03 (first half) | PR22, PR61, PR90, PR91, PR97 | 28 | M (1 d) |
-| PR99 | [PR99-create-template.md](PR99-create-template.md) | DOC03 (second half) | PR90, PR98 | 29 | M (1 d) |
+| PR100 | [PR100-type-bench-repaired.md](PR100-type-bench-repaired.md) | AE01 | PR10, PR83 | 22 | S (1 d) |
+| PR101 | [PR101-registry-define.md](PR101-registry-define.md) | AE02 (first half) | PR100 | 23 | L (2 d) |
+| PR103 | [PR103-fluent-filters.md](PR103-fluent-filters.md) | AE03 | PR100 | 23 | M+ (1½ d) |
+| PR102 | [PR102-registry-chain-removed.md](PR102-registry-chain-removed.md) | AE02 (second half) | PR101 | 24 | M+ (1½ d) |
+| PR104 | [PR104-query-requirement-make.md](PR104-query-requirement-make.md) | AE04 | PR103 | 24 | M+ (1½ d) |
+| PR105 | [PR105-command-definition.md](PR105-command-definition.md) | AE05 (first half) | PR104 | 25 | L (2 d) |
+| PR110 | [PR110-vocabulary-renames.md](PR110-vocabulary-renames.md) | AE09 | PR102 | 25 | M (1 d) |
+| PR106 | [PR106-command-chain-removed.md](PR106-command-chain-removed.md) | AE05 (second half) | PR102, PR105 | 26 | M+ (1½ d) |
+| PR107 | [PR107-command-record.md](PR107-command-record.md) | AE06 | PR106 | 27 | M (1 d) |
+| PR108 | [PR108-model-from-lists.md](PR108-model-from-lists.md) | AE07 | PR106 | 27 | M (1 d) |
+| PR109 | [PR109-commands-run-ids.md](PR109-commands-run-ids.md) | AE08 | PR106 | 27 | M+ (1½ d) |
+| PR111 | [PR111-entry-points.md](PR111-entry-points.md) | AE10 | PR107, PR108, PR109, PR110 | 28 | M+ (1½ d) |
+| PR112 | [PR112-example-docs-rewrite.md](PR112-example-docs-rewrite.md) | AE11 | PR111 | 29 | M (1 d) |
+| PR98 | [PR98-getting-started.md](PR98-getting-started.md) | DOC03 (first half) | PR22, PR61, PR90, PR91, PR97, PR111, PR112 | 30 | M (1 d) |
+| PR99 | [PR99-create-template.md](PR99-create-template.md) | DOC03 (second half) | PR90, PR98, PR112 | 31 | M (1 d) |
 
 ## Progress
 
@@ -273,3 +292,16 @@ Status is one of `not started`, `in progress`, `PR open`, `merged`. Each thread 
 | PR97 | not started | | |
 | PR98 | not started | | |
 | PR99 | not started | | |
+| PR100 | not started | | |
+| PR101 | not started | | |
+| PR102 | not started | | |
+| PR103 | not started | | |
+| PR104 | not started | | |
+| PR105 | not started | | |
+| PR106 | not started | | |
+| PR107 | not started | | |
+| PR108 | not started | | |
+| PR109 | not started | | |
+| PR110 | not started | | |
+| PR111 | not started | | |
+| PR112 | not started | | |

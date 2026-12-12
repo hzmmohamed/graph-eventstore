@@ -3,8 +3,8 @@
 **PR title:** `feat: the create-graph-eventstore template (DOC03, second half)`  
 **Branch:** `pr/99-create-template`  
 **Todos:** DOC03 (second half)  
-**Depends on:** [PR90](PR90-publishable-packages.md), [PR98](PR98-getting-started.md)  
-**Wave:** 29 · **Size:** M (1 d)  
+**Depends on:** [PR90](PR90-publishable-packages.md), [PR98](PR98-getting-started.md), [PR112](PR112-example-docs-rewrite.md)  
+**Wave:** 31 · **Size:** M (1 d)  
 **Unblocks:** nothing in 0.1
 
 This file is a complete brief for one pull request of milestone 0.1 of graph-eventstore. It assumes nothing but the repository.
@@ -19,6 +19,7 @@ This file is a complete brief for one pull request of milestone 0.1 of graph-eve
 
 ### Builds on
 
+- **PR112** (AE11): The example, the side-by-side, the docs site and the README in the new shape (the template starts from it, DR-72).
 - **PR90** (T47): Publishable packages (core, -postgres, -sqlite, -api, -testing, -alchemy, json-logic-effect).
 - **PR98** (DOC03 (first half)): Getting started: one tested page per step, "Deploying" included.
 

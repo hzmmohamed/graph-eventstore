@@ -30,6 +30,15 @@ decisions listed for it.
 | DR-18 | The 0.1 deploy runs on the owner's personal Cloudflare and Neon accounts; credentials come from the owner through a secret prompt into GitHub secrets, never into the repository or a chat | `2026-12-review-round-2.md` item 3 | 2026-12-11 |
 | DR-26 | Admission judges an act's standing as of the device's last acknowledged sync; events outside it are quarantined, never dropped, until an authorized hub command accepts or rejects them (catalogue item AC32 holds) | `2026-12-review-round-2.md` item 4; `2026-12-identity-and-access.md` item 11 | 2026-12-11 |
 | DR-48 | The Yielded adapter is the first identity-provider todo of 0.4 (I14 after I04 and I07, its only predecessors), pinned to the beta current then; no spike gate | this register; `2026-12-review-round-2.md` | 2026-12-11 |
+| DR-65 | The registry is one literal grouped by domain (`Registry.define`); no `.add` chain, no `.seal()`; evolution and path agreements are methods on its result | `2026-12-api-ergonomics.md` study §2 | 2026-12-12 |
+| DR-66 | The identity slot is `oneFactPer`, required on every tag and checked in the type; the `seal()` lint goes; "identity mode" stays the spec's term | `2026-12-api-ergonomics.md` study §2.4 | 2026-12-12 |
+| DR-67 | `Command.record(tag, …)`: a command derived from a fact, named by the event's tag, under `/commands` and an ordinary MCP tool | `2026-12-api-ergonomics.md` study §3 | 2026-12-12 |
+| DR-68 | One definition object (`Command.make(name, { … })`) replaces the command builder chain before 0.1; no second way | `2026-12-api-ergonomics.md` study §1.2 | 2026-12-12 |
+| DR-69 | Requirements bound by `requires: (input) => [R.for({ … })]`, the list read once with a stand-in input | `2026-12-api-ergonomics.md` study §1.3 | 2026-12-12 |
+| DR-70 | Renames in 0.1: `underMerge: "holds" \| "needsCoordination"`, `agree` for `commutes`, `events:` for `registry:` in `Model.make`, `Memory.layer` and its siblings | `2026-12-api-ergonomics.md` study §1.5, §1.6, §6 | 2026-12-12 |
+| DR-71 | The root entry point holds what a model author uses (about 40 names); the store contract moves to `graph-eventstore/store` | `2026-12-api-ergonomics.md` study §5.5 | 2026-12-12 |
+| DR-72 | The batch AE02–AE11 lands before the getting-started guide and the template (PR98, PR99); AE01 first | `2026-12-api-ergonomics.md` study §7 | 2026-12-12 |
+| DR-73 | Zooming in has two levels; `{ answers }` after 0.1 (AE12); a design note for backlinks required of new events in 0.2 (AE13) | `2026-12-api-ergonomics.md` study §4 | 2026-12-12 |
 
 ## Owner actions
 

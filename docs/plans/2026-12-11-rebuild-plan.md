@@ -48,11 +48,11 @@ The package layout's one picture is [`../architecture/module-restructure.html`](
 
 | Milestone | What ships | Todos |
 |---|---|---|
-| **0.1** the case, on one machine | the store contract on memory, SQLite and Postgres; queries without materialisation; `Verify` with rules under merge; generated RPC, HTTP and MCP; docs with the side-by-side; one Cloudflare Worker over Neon Postgres through Alchemy, deployed once and destroyed | 82 |
-| **0.2** sync and phones | the key-value store rebuilt on the 0.1 contract, sync with a versioned protocol, admission by authoring class with quarantine, skew and layout upgrades, the actor and its authentication port (DR-27), live queries, client atoms | 30 |
+| **0.1** the case, on one machine | the store contract on memory, SQLite and Postgres; queries without materialisation; `Verify` with rules under merge; generated RPC, HTTP and MCP; docs with the side-by-side; one Cloudflare Worker over Neon Postgres through Alchemy, deployed once and destroyed | 93 |
+| **0.2** sync and phones | the key-value store rebuilt on the 0.1 contract, sync with a versioned protocol, admission by authoring class with quarantine, skew and layout upgrades, the actor and its authentication port (DR-27), live queries, client atoms | 32 |
 | **0.3** materialisation and serverless | the intent algebra, projectors as queries, fold caches, the drain and wake, AWS, reactions, backups, one Durable Object unit | 43 |
 | **0.4** identity, access and personal data | relations, permissions and the policy; identity facts, credentials, devices, sign-in; personal fields and erasure | 30 |
-| **later**, on evidence | placement, storage classes, blobs, domain modules, boxed notes | 56 |
+| **later**, on evidence | placement, storage classes, blobs, domain modules, boxed notes | 57 |
 | **RouteLab migration** | once the library's APIs have settled: RouteLab's canary, audit, migration tool and steps, all in RouteLab's repository (round-2 decision 1) | 10 |
 
 Each milestone ends with a tag, a changelog and the decisions it needed cleared. No RouteLab step gates a library
@@ -64,7 +64,7 @@ and PR02 writes what they still call for.
 
 ## Milestone 0.1: the case, on one machine
 
-Decisions: all decided on 2026-12-11 (DR-01 to DR-05, DR-07 to DR-11, DR-14, DR-19 and DR-29, with DR-06, DR-12 and DR-15 to DR-18 earlier; `../decisions/README.md`), so the milestone needs no owner session. Owner actions: OA-5 is done (the plan is on `main`); OA-1 after RD01, OA-2 and OA-3 before REL03, OA-4 before DEP01. The first threads: RD01 and PR02 (the decision notes Q01, PD01 and L01 still call for), then (once RD01 is merged) KV00, T02, T04 with R05, T05, T08, T10, T11, T16, T32 and T49. Each PR of the sequence below has a thread brief in [`threads/0.1/`](threads/0.1/README.md), which also holds the launch waves and the progress table.
+Decisions: all decided on 2026-12-11 (DR-01 to DR-05, DR-07 to DR-11, DR-14, DR-19 and DR-29, with DR-06, DR-12 and DR-15 to DR-18 earlier; `../decisions/README.md`), and the API ergonomics batch's DR-65 to DR-73 on 2026-12-12 (`../decisions/2026-12-api-ergonomics.md`), so the milestone needs no owner session. Owner actions: OA-5 is done (the plan is on `main`); OA-1 after RD01, OA-2 and OA-3 before REL03, OA-4 before DEP01. The first threads: RD01 and PR02 (the decision notes Q01, PD01 and L01 still call for), then (once RD01 is merged) KV00, T02, T04 with R05, T05, T08, T10, T11, T16, T32 and T49. Each PR of the sequence below has a thread brief in [`threads/0.1/`](threads/0.1/README.md), which also holds the launch waves and the progress table.
 
 ### Index
 
@@ -151,7 +151,18 @@ Decisions: all decided on 2026-12-11 (DR-01 to DR-05, DR-07 to DR-11, DR-14, DR-
 | DOC02 | The same domain in Alchemy's package and in this library, side by side | V08, U02 | M |
 | L07 | `Graph.StoreSchema` and `Graph.gate` | L02, L04, T06, MG01, V09, R02 | M |
 | DEP01 | The 0.1 deploy: one Cloudflare Worker over Neon, deployed once, smoke-tested over HTTP and MCP, destroyed | L05a, L07, L13; DR-18, DR-19 (OA-4) | M |
-| DOC03 | Getting started, one tested page per step, and the `create-graph-eventstore` template | U02, L13, V08, T47, DOC01, DEP01 | M |
+| AE01 | Type-cost benchmark repaired: fixtures compile and a broken one fails the run; the study's command and model shapes as styles | T04, T30 | S |
+| AE02 | `Registry.define`: the registry as one literal grouped by domain, `oneFactPer` required and typed; `.add`, `.seal()` and the identity lint removed | AE01; DR-65, DR-66, DR-67 | L |
+| AE03 | Filters as a sentence: `.tracesTo(id, { via })` with a typed path, `.only`, `.where`; the leaf's `lineage` field | AE01; DR-06 | M |
+| AE04 | `Query.make` with `description` and plain `params`; `Requirement.make(name, { over, holds, otherwise })` and `.for(params)` | AE03; DR-69 | M |
+| AE05 | `Command.make(name, { … })` as one definition object; `Id.existing`; the builder chain removed | AE02, AE04; DR-68, DR-69 | L |
+| AE06 | `Command.record(tag, …)`: commands derived from a fact, named by the tag | AE05; DR-67 | M |
+| AE07 | `Model.make({ events, commands: [...], queries, rules })`; `Api.make` exposing by value; `underMerge` | AE05; DR-70 | M |
+| AE08 | `Commands.run`; a result's `ids`, `all` and `appended`, on the wire too | AE05 | M |
+| AE09 | Vocabulary: path agreements (`agree`, `PathAgreementViolated`), `_tag: "Requirement"`, `Memory.layer` and its siblings | AE02; DR-70 | M |
+| AE10 | Entry points: the root for model authors, `graph-eventstore/store` for the contract | AE06–AE09; DR-71 | M |
+| AE11 | The company example, the side-by-side, the docs site and the README in the new shape; the sketch layer retired | AE10 | M |
+| DOC03 | Getting started, one tested page per step, and the `create-graph-eventstore` template | U02, L13, V08, T47, DOC01, DEP01, AE10, AE11 | M |
 
 ### Dependencies inside the milestone
 
@@ -318,6 +329,8 @@ flowchart LR
   T47 --> DOC03
   DOC01 --> DOC03
   DEP01 --> DOC03
+  AE10 --> DOC03
+  AE11 --> DOC03
 ```
 
 ### Todos
@@ -891,11 +904,67 @@ flowchart LR
 - **Review round 2:** New (R2C-06; owner, round-2 item 3). Its first step **confirms DR-19** (decided 2026-12-11: Hyperdrive) by recording round trips per command for Hyperdrive and Neon's serverless driver against a Neon branch. Then a `workflow_dispatch` workflow deploys the 0.1 stack with `alchemy deploy` to the owner's Cloudflare and Neon accounts (credentials from GitHub secrets, DR-18), smoke-tests a command and a query through the generated HTTP client and an MCP client, and runs `alchemy destroy` always, even on failure.
 - **Done when (0.1):** the workflow's log, linked from the PR, shows deploy, both smoke paths green and destroy; the accounts hold nothing afterwards; DR-19 is recorded as confirmed by measurement.
 
+#### AE01. Type-cost benchmark repaired: fixtures compile and a broken one fails the run; the study's command and model shapes as styles
+
+- **Milestone** 0.1 · **size** S · **depends on** T04, T30 · **detail** [`architecture/api-ergonomics.md`](../architecture/api-ergonomics.md) §5.6, §5.7
+- **API ergonomics (owner, 2026-12-12):** AE01 (P14). First PR of the batch (DR-72). Split by PR: one row, PR100.
+
+#### AE02. `Registry.define`: the registry as one literal grouped by domain, `oneFactPer` required and typed; `.add`, `.seal()` and the identity lint removed
+
+- **Milestone** 0.1 · **size** L · **depends on** AE01; DR-65, DR-66, DR-67 · **detail** [`architecture/api-ergonomics.md`](../architecture/api-ergonomics.md) §2, §5.1, §6 rows 7–9
+- **API ergonomics (owner, 2026-12-12):** AE02 (P1, P6). Lands as two PRs: `Registry.define` and every model a reader sees moved onto it (PR101); the chain, `.seal()`, `identity:` and the identity lint removed, the rest of the tests moved (PR102). The registry refuses a tag whose payload field and backlink share a name (DR-67). Replaces ID03's `seal()` lint by the type of `oneFactPer` (DR-66).
+
+#### AE03. Filters as a sentence: `.tracesTo(id, { via })` with a typed path, `.only`, `.where`; the leaf's `lineage` field
+
+- **Milestone** 0.1 · **size** M · **depends on** AE01; DR-06 · **detail** [`architecture/api-ergonomics.md`](../architecture/api-ergonomics.md) §1.4
+- **API ergonomics (owner, 2026-12-12):** AE03 (P5). Path-free lineage is `.tracesTo(id, { anyRole: "Tag" })` (DR-06). The leaf's data field `tracesTo` becomes `lineage` so a method cannot shadow it (the sketch's bug, study §1.4); a conformance case pins that a narrowed leaf narrows.
+
+#### AE04. `Query.make` with `description` and plain `params`; `Requirement.make(name, { over, holds, otherwise })` and `.for(params)`
+
+- **Milestone** 0.1 · **size** M · **depends on** AE03; DR-69 · **detail** [`architecture/api-ergonomics.md`](../architecture/api-ergonomics.md) §1.3, §1.4, §6 row 13
+- **API ergonomics (owner, 2026-12-12):** AE04 (P4, P5). `.for(params)` is the bound requirement `requires` takes in AE05.
+
+#### AE05. `Command.make(name, { … })` as one definition object; `Id.existing`; the builder chain removed
+
+- **Milestone** 0.1 · **size** L · **depends on** AE02, AE04; DR-68, DR-69 · **detail** [`architecture/api-ergonomics.md`](../architecture/api-ergonomics.md) §1.2, §1.3, §5.2, §6 rows 3, 4, 13
+- **API ergonomics (owner, 2026-12-12):** AE05 (P3). Lands as two PRs: the object form, with the example, demo and docs moved (PR105); the chain and `eventIdSchema` removed, the rest moved (PR106, after AE02's removal so the two migrations do not collide). No second way (DR-68).
+
+#### AE06. `Command.record(tag, …)`: commands derived from a fact, named by the tag
+
+- **Milestone** 0.1 · **size** M · **depends on** AE05; DR-67 · **detail** [`architecture/api-ergonomics.md`](../architecture/api-ergonomics.md) §3
+- **API ergonomics (owner, 2026-12-12):** AE06 (P2). The example's four plain commands become records and the demo's names follow (`OnboardCourier` → `CourierOnboarded`).
+
+#### AE07. `Model.make({ events, commands: [...], queries, rules })`; `Api.make` exposing by value; `underMerge`
+
+- **Milestone** 0.1 · **size** M · **depends on** AE05; DR-70 · **detail** [`architecture/api-ergonomics.md`](../architecture/api-ergonomics.md) §1.5, §1.6
+- **API ergonomics (owner, 2026-12-12):** AE07 (P7, P9). `CommandRegistry` leaves the public surface; a duplicate command name is a `ModelInvalid` problem.
+
+#### AE08. `Commands.run`; a result's `ids`, `all` and `appended`, on the wire too
+
+- **Milestone** 0.1 · **size** M · **depends on** AE05 · **detail** [`architecture/api-ergonomics.md`](../architecture/api-ergonomics.md) §6 rows 1, 2; §5.4
+- **API ergonomics (owner, 2026-12-12):** AE08 (P8). Changes the HTTP and MCP answers.
+
+#### AE09. Vocabulary: path agreements (`agree`, `PathAgreementViolated`), `_tag: "Requirement"`, `Memory.layer` and its siblings
+
+- **Milestone** 0.1 · **size** M · **depends on** AE02; DR-70 · **detail** [`architecture/api-ergonomics.md`](../architecture/api-ergonomics.md) §6 rows 5, 6, 10
+- **API ergonomics (owner, 2026-12-12):** AE09 (table 6 rows 5, 6, 10). The error catalogue entry is renamed with its wire mapping; status codes unchanged.
+
+#### AE10. Entry points: the root for model authors, `graph-eventstore/store` for the contract
+
+- **Milestone** 0.1 · **size** M · **depends on** AE06–AE09; DR-71 · **detail** [`architecture/api-ergonomics.md`](../architecture/api-ergonomics.md) §5.5
+- **API ergonomics (owner, 2026-12-12):** AE10 (P10). Moves names; renames nothing. The API report budget is lowered to the new counts.
+
+#### AE11. The company example, the side-by-side, the docs site and the README in the new shape; the sketch layer retired
+
+- **Milestone** 0.1 · **size** M · **depends on** AE10 · **detail** [`architecture/api-ergonomics.md`](../architecture/api-ergonomics.md) §1–§3, §6, §7
+- **API ergonomics (owner, 2026-12-12):** AE11. Reads the result as a whole after each PR changed its names; retires the sketch layer under `docs/architecture/api-ergonomics/`.
+
 #### DOC03. Getting started, one tested page per step, and the `create-graph-eventstore` template
 
-- **Milestone** 0.1 · **size** M · **depends on** U02, L13, V08, T47, DOC01, DEP01 · **detail** [`architecture/release.md`](../architecture/release.md) §5–6
+- **Milestone** 0.1 · **size** M · **depends on** U02, L13, V08, T47, DOC01, DEP01, AE10, AE11 · **detail** [`architecture/release.md`](../architecture/release.md) §5–6
 - **Also (Alchemy amendment):** The guide gains "Deploying": with Alchemy (two stacks of section 3) and without (the `Config` table and the CLI)
 - **Review round 2:** Owns the "Deploying" page (R2C-26). Lands as two PRs: the tested pages; then the `create-graph-eventstore` template.
+- **API ergonomics (owner, 2026-12-12):** Written after the batch AE02–AE11, in the shape that stays (DR-72): depends on AE10 and AE11.
 
 ## 0.1 PR sequence
 
@@ -906,10 +975,11 @@ about a day; ½ d is the smallest, nothing is over 2 d, and the 2 d rows are pur
 can run in parallel. Groups are computed from "Depends on", which carries every todo dependency of the index above.
 `scripts/plan-graph.ts` recomputes both.
 
-- **99 PRs** in this repository, covering every 0.1 todo except the gate REL02 (owner action OA-2). Q01, PD01 and L01 are one decision-notes PR (PR02): the owner accepted their designs on 2026-12-11, and the PR writes what they still call for.
+- **112 PRs** in this repository, covering every 0.1 todo except the gate REL02 (owner action OA-2). Q01, PD01 and L01 are one decision-notes PR (PR02): the owner accepted their designs on 2026-12-11, and the PR writes what they still call for.
+- **API ergonomics batch (PR100–PR112):** added on 2026-12-12 from the owner's decisions on [`../architecture/api-ergonomics.md`](../architecture/api-ergonomics.md) (DR-65 to DR-73, [`../decisions/2026-12-api-ergonomics.md`](../decisions/2026-12-api-ergonomics.md)): AE01 first, then AE02–AE11, before the getting-started guide and the template (PR98, PR99, DR-72). AE12 and AE13 are 0.2 todos and AE14 a later one, not PRs of 0.1.
 - **Thread briefs:** one per row in [`threads/0.1/`](threads/0.1/README.md), with the launch waves and the progress table.
-- **Critical path:** 29 PRs, about 33.5 agent-days end to end, not counting review and rebase waits: PR01 → PR04 → PR19 → PR24 → PR35 → PR38 → PR44 → PR50 → PR56 → PR60 → PR63 → PR65 → PR67 → PR69 → PR72 → PR75 → PR77 → PR78 → PR80 → PR82 → PR84 → PR86 → PR88 → PR91 → PR94 → PR96 → PR97 → PR98 → PR99.
-- **Total work:** about 103 agent-days. **Parallelism:** group 3 has 12 PRs ready at once and groups 2–8 have 6–12 each; the store track (T18 → T19 → T20 → T21 → T24 → T27 → T28 → T29) is strictly sequential.
+- **Critical path:** 31 PRs, about 39.5 agent-days end to end, not counting review and rebase waits: PR01 → PR03 → PR19 → PR24 → PR35 → PR38 → PR44 → PR50 → PR56 → PR60 → PR63 → PR65 → PR67 → PR69 → PR72 → PR75 → PR77 → PR78 → PR79 → PR81 → PR83 → PR100 → PR103 → PR104 → PR105 → PR106 → PR109 → PR111 → PR112 → PR98 → PR99. From 2026-12-12, with PR01–PR92 and PR94–PR96 merged, what remains is the API ergonomics batch and the guide: PR100 → PR103 → PR104 → PR105 → PR106 → PR109 → PR111 → PR112 → PR98 → PR99, about 13.5 agent-days; PR93 and PR97 run beside it.
+- **Total work:** about 121 agent-days. **Parallelism:** group 3 has 12 PRs ready at once and groups 2–8 have 6–12 each; the store track (T18 → T19 → T20 → T21 → T24 → T27 → T28 → T29) is strictly sequential.
 - **Owner gates on the way:** OA-5 is done and every 0.1 decision is decided (2026-12-11); OA-1 once PR01 is green; OA-4 (credentials, requested by PR97's thread) before DEP01; OA-2 and OA-3 before REL03.
 
 | PR | What | Todos | Depends on | Group | Blocking decisions | Size |
@@ -1011,8 +1081,21 @@ can run in parallel. Groups are computed from "Depends on", which carries every 
 | PR95 | The same domain in Alchemy's package and here, side by side | DOC02 | PR61, PR62, PR91 | 25 | — (DR-16 decided) | M+ (1½ d) |
 | PR96 | Graph.StoreSchema and Graph.gate (lock, domain lint, evolution) | L07 | PR26, PR59, PR87, PR94 | 26 | — | M+ (1½ d) |
 | PR97 | Confirm the driver by measurement (DR-19), deploy the 0.1 stack once to Cloudflare and Neon, smoke-test over HTTP and MCP, destroy | DEP01 | PR92, PR96 | 27 | OA-4 (DR-18, DR-19 decided) | M (1 d) |
-| PR98 | Getting started: one tested page per step, "Deploying" included | DOC03 (first half) | PR22, PR61, PR90, PR91, PR97 | 28 | — | M (1 d) |
-| PR99 | The create-graph-eventstore template | DOC03 (second half) | PR90, PR98 | 29 | — | M (1 d) |
+| PR100 | Type-cost benchmark repaired (fixtures compile, a broken one fails the run); the study's command and model shapes as styles | AE01 | PR10, PR83 | 22 | — (DR-72 decided) | S (1 d) |
+| PR101 | `Registry.define`: one literal grouped by domain, `oneFactPer` required and typed; models a reader sees moved onto it | AE02 (first half) | PR100 | 23 | — (DR-65, DR-66, DR-67 decided) | L (2 d) |
+| PR103 | Fluent filter leaves: `.tracesTo(id, { via })` with typed paths, `.only`, `.where`; the leaf's `lineage` field | AE03 | PR100 | 23 | — (DR-06 decided) | M+ (1½ d) |
+| PR102 | The registry chain, `.seal()` and the identity lint removed; every test and fixture on `define` | AE02 (second half) | PR101 | 24 | — (DR-65, DR-66 decided) | M+ (1½ d) |
+| PR104 | `Query.make` with description and plain params; `Requirement.make(name, { over, holds, otherwise })`, `.for` | AE04 | PR103 | 24 | — (DR-69 decided) | M+ (1½ d) |
+| PR105 | `Command.make(name, { … })` as one definition object; `Id.existing`; example, demo and docs moved | AE05 (first half) | PR104 | 25 | — (DR-68, DR-69 decided) | L (2 d) |
+| PR110 | Vocabulary: path agreements (`agree`), `_tag: "Requirement"`, `Memory.layer` and its siblings | AE09 | PR102 | 25 | — (DR-70 decided) | M (1 d) |
+| PR106 | The command builder chain and `eventIdSchema` removed; every test on the object form | AE05 (second half) | PR102, PR105 | 26 | — (DR-68 decided) | M+ (1½ d) |
+| PR107 | `Command.record(tag, …)`; the example's plain commands and the demo's names follow | AE06 | PR106 | 27 | — (DR-67 decided) | M (1 d) |
+| PR108 | `Model.make({ events, commands: [...] })`, `Api.make` by value, `underMerge` | AE07 | PR106 | 27 | — (DR-70 decided) | M (1 d) |
+| PR109 | `Commands.run`; a result's `ids`, `all`, `appended`, on the wire too | AE08 | PR106 | 27 | — | M+ (1½ d) |
+| PR111 | Entry points: the root for model authors, `graph-eventstore/store` for the contract | AE10 | PR107, PR108, PR109, PR110 | 28 | — (DR-71 decided) | M+ (1½ d) |
+| PR112 | The example, the side-by-side, the docs site and the README in the new shape; sketch layer retired | AE11 | PR111 | 29 | — | M (1 d) |
+| PR98 | Getting started: one tested page per step, "Deploying" included | DOC03 (first half) | PR22, PR61, PR90, PR91, PR97, PR111, PR112 | 30 | — | M (1 d) |
+| PR99 | The create-graph-eventstore template | DOC03 (second half) | PR90, PR98, PR112 | 31 | — | M (1 d) |
 
 **Gates outside the PR table:** REL02 (OA-2, the owner's npm account) before the release PR; branch protection
 (OA-1) once PR01 is green. RouteLab's steps are not in 0.1 at all.
@@ -1062,6 +1145,8 @@ Decisions: DR-20 to DR-25, DR-27 and DR-40 (moved from 0.4). The milestone is sy
 | SEC02 | Admission on the hub: authoring classes, author, standing, budgets | SEC01, I05, T12, SEC04; DR-26 | M |
 | V11 | Convergence and rules under merge through the real sync path | V07, T12, SEC02 | M |
 | PF02 | Benchmarks: sync throughput and device start-up on the key-value store | PF01, T13, T31 | S |
+| AE12 | A handler reads the answers its requirements were checked against (`handle(input, chain, { answers })`) | AE05; DR-73 | S |
+| AE13 | Design note, then build: a backlink required of new events and absent on old ones, with `rev` and the skew rules | AE02, EV01; DR-04, DR-20, DR-73 | L |
 
 ### Dependencies inside the milestone
 
@@ -1250,6 +1335,16 @@ flowchart LR
 
 - **Milestone** 0.2 · **size** S · **depends on** PF01, T13, T31 · **detail** [`architecture/operations.md`](../architecture/operations.md) §4
 - **Review round 2:** New: the 0.2 rows split from PF01 (R2C-19).
+
+#### AE12. A handler reads the answers its requirements were checked against (`handle(input, chain, { answers })`)
+
+- **Milestone** 0.2 · **size** S · **depends on** AE05; DR-73 · **detail** [`architecture/api-ergonomics.md`](../architecture/api-ergonomics.md) §4, §6 row 3
+- **API ergonomics (owner, 2026-12-12):** AE12 (P11). After 0.1 by DR-73; additive (the answers are already computed to check the requirements).
+
+#### AE13. Design note, then build: a backlink required of new events and absent on old ones, with `rev` and the skew rules
+
+- **Milestone** 0.2 · **size** L · **depends on** AE02, EV01; DR-04, DR-20, DR-73 · **detail** [`architecture/api-ergonomics.md`](../architecture/api-ergonomics.md) §4.4
+- **API ergonomics (owner, 2026-12-12):** AE13 (P12). The design note comes first (DR-73): how the store tells an old event from a malformed new one (the recorded payload revision `rev`, DR-04, bumped by such a backlink) and what a device on the older build sends meanwhile (DR-20). Then the build.
 
 ## Milestone 0.3: materialisation and serverless
 
@@ -1761,6 +1856,7 @@ Each family starts only on evidence named in its study (placement §12.2 experim
 | L10 | Host-neutral units on `ObjectHost` (absorbs C17) | T31, L09, P16a | L |
 | C07a | The unit router (under P11) | C06, P11, P16a | L |
 | C07b | The unit outbox as a `FeedTransport` sink | C07a, P08 | L |
+| AE14 | `Verify`: named budgets (`Verify.budget.small`, …) and each check callable on its own (`Verify.rules`, `underMerge`, `orderIndependent`, `stores`) | AE08, V08 | M |
 
 ### Todos
 
@@ -2018,6 +2114,11 @@ Each family starts only on evidence named in its study (placement §12.2 experim
 
 - **Milestone** later · **size** L · **depends on** C07a, P08 · **detail** [`plans/2026-12-10-rebuild-todos.md`](2026-12-10-rebuild-todos.md) (C07)
 - **Review round 2:** C07 split (R2A-22). The outbox drains into a `FeedTransport`; the Queue binding is `Cloudflare.Queues.QueueSink`, the retry a `Callbacks` job.
+
+#### AE14. `Verify`: named budgets (`Verify.budget.small`, …) and each check callable on its own (`Verify.rules`, `underMerge`, `orderIndependent`, `stores`)
+
+- **Milestone** later · **size** M · **depends on** AE08, V08 · **detail** [`architecture/api-ergonomics.md`](../architecture/api-ergonomics.md) §5.4
+- **API ergonomics (owner, 2026-12-12):** AE14 (P13). Additive; `Verify.model` stays their sum. Also prints `Model.make`'s warnings at the top of the report (study §6 row 11).
 
 ## RouteLab migration
 
