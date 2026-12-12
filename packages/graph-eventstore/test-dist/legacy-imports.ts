@@ -14,7 +14,7 @@ import { OptimisticLockError, Registry } from "graph-eventstore"
 import { InMemoryStoreLayer } from "graph-eventstore/memory"
 import { hashDdl } from "graph-eventstore/internal"
 
-export const resolved = [Registry.define, OptimisticLockError, InMemoryStoreLayer, hashDdl]
+export const resolved = [Registry.fingerprint, OptimisticLockError, InMemoryStoreLayer, hashDdl]
 
 // @ts-expect-error -- entry removed: the Postgres store is graph-eventstore-postgres (T44a)
 import { PostgresStoreLayer as _PostgresStoreLayer } from "graph-eventstore/postgres"
