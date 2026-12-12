@@ -6,25 +6,22 @@
  * the `LibraryActor`.
  */
 import { Effect, Schema as S } from "effect"
-import {
-	Actor,
-	CommandRegistry,
-	EventRegistry,
-	Model,
-	queryKit,
-	Requirement,
-} from "graph-eventstore"
+import { Actor, CommandRegistry, Model, queryKit, Requirement, Registry } from "graph-eventstore"
 
 import type { EventIdBrand } from "graph-eventstore"
 
-export const libraryRegistry = new EventRegistry()
-	.add("BookAdded", { payload: S.Struct({ title: S.String }), backlinks: {} })
-	.add("MemberRegistered", { payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("BookLoaned", {
-		payload: S.Struct({}),
-		backlinks: { book: "BookAdded", member: "MemberRegistered" },
-	})
-	.add("BookReturned", { payload: S.Struct({}), backlinks: { loan: "BookLoaned" } })
+export const libraryRegistry = Registry.define({
+	Test: {
+		BookAdded: { payload: { title: S.String }, oneFactPer: ["title"] },
+		MemberRegistered: { payload: { name: S.String }, oneFactPer: ["name"] },
+		BookLoaned: {
+			payload: {},
+			backlinks: { book: "BookAdded", member: "MemberRegistered" },
+			oneFactPer: ["book", "member"],
+		},
+		BookReturned: { payload: {}, backlinks: { loan: "BookLoaned" }, oneFactPer: ["loan"] },
+	},
+})
 
 const empty = new CommandRegistry(libraryRegistry)
 

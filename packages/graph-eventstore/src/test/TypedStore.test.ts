@@ -8,7 +8,7 @@ import { describe, expect, expectTypeOf, it } from "@effect/vitest"
 import { Cause, Effect, Exit, Schema as S, Stream } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { EventStore, EventStoreReader, EventStoreWriter } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
@@ -16,11 +16,18 @@ import { StoreRegistryMismatch } from "../StoreErrors.js"
 
 import type { EventIdBrand } from "../GraphNode.js"
 
-const registry = new EventRegistry()
-	.add("BookAdded", { payload: S.Struct({ title: S.String }), backlinks: {}, identity: { key: ["title"] } })
-	.add("BookLoaned", { payload: S.Struct({ days: S.Number }), backlinks: { book: "BookAdded" }, identity: "occurrence" })
+const registry = Registry.define({
+	Test: {
+		BookAdded: { payload: { title: S.String }, oneFactPer: ["title"] },
+		BookLoaned: { payload: { days: S.Number }, backlinks: { book: "BookAdded" }, oneFactPer: "occurrence" },
+	},
+})
 
-const other = new EventRegistry().add("BookAdded", { payload: S.Struct({ title: S.String }), backlinks: {} })
+const other = Registry.define({
+	Test: {
+		BookAdded: { payload: { title: S.String }, oneFactPer: ["title"] },
+	},
+})
 
 const seed = DraftEventChain.create(registry)
 	.add("book", { tag: "BookAdded", payload: { title: "Seeing Like a State" }, backlinks: {} })
@@ -87,9 +94,9 @@ describe("EventStore.for(registry)", () => {
 		}).pipe(Effect.provide(InMemoryStoreLayer(registry)))
 	)
 
-	it.effect("accepts the registry's `.seal()` and a store opened with the sealed one", () =>
+	it.effect("accepts an `{ events }` view of the registry and a store opened with the view", () =>
 		Effect.gen(function* () {
-			const sealed = registry.seal()
+			const sealed = { events: registry.events }
 			const a = yield* EventStore.for(sealed).pipe(Effect.provide(InMemoryStoreLayer(registry)))
 			const b = yield* EventStore.for(registry).pipe(Effect.provide(InMemoryStoreLayer(sealed)))
 			expect(a.registry).toBe(registry)

@@ -148,7 +148,7 @@ const refuseReservedMembers = (method: string, tag: string, payload: unknown): v
 	const reserved = RESERVED_PAYLOAD_MEMBERS.filter((name) => Object.hasOwn(fields, name))
 	if (reserved.length > 0) {
 		throw new Error(
-			`EventRegistry.${method}: "${tag}" declares ${reserved.map((name) => `"${name}"`).join(", ")}, a payload member the id format reserves`
+			`${method === "add" ? "Registry.define" : method}: "${tag}" declares ${reserved.map((name) => `"${name}"`).join(", ")}, a payload member the id format reserves`
 		)
 	}
 }
@@ -214,10 +214,10 @@ const checkIdentityKey = (
 	const personal = new Set(personalFieldsOf(payload).map((pointer) => pointer.split("/")[1]))
 	for (const name of identity.key) {
 		if (!Object.hasOwn(payload.fields, name) && !Object.hasOwn(backlinks, name)) {
-			throw new Error(`EventRegistry: "${tag}"'s identity key names "${name}", which is neither a payload field nor a backlink`)
+			throw new Error(`Registry.define: "${tag}"'s oneFactPer key names "${name}", which is neither a payload field nor a backlink`)
 		}
 		if (personal.has(name)) {
-			throw new Error(`EventRegistry: "${tag}"'s identity key names "${name}", a personal field; a key names non-personal fields`)
+			throw new Error(`Registry.define: "${tag}"'s oneFactPer key names "${name}", a personal field; a key names non-personal fields`)
 		}
 	}
 }
@@ -242,43 +242,19 @@ export const identityOf = (registry: SealedEventRegistry, tag: string): Identity
 	registry.events[tag]?.identity ?? "content"
 
 /**
- * The `seal()` lint (`docs/spec/event-id.md` §4.1, §5; DR-05), one message per
- * broken rule, each naming the tag and the fix:
+ * A tag with a personal field and plain `"content"` identity (`docs/spec/event-id.md` §4.1, §5): its salts
+ * differ per command run, so content identity holds per run only. `Registry.define` refuses it, naming the
+ * fix; what the `seal()` lint refused besides (`"content"` with no actor) is refused by `oneFactPer`'s type
+ * (DR-66).
  *
- * 1. a tag with no actor backlink declares `"occurrence"` or a key, since
- *    equal content recorded twice would otherwise be one event;
- * 2. a tag with a personal field declares a key or `"content-per-run"` (or
- *    `"occurrence"`), since its salts make content identity hold per run only.
- *
- * Deprecated tags are skipped: nothing appends them any more.
+ * @internal
  */
-const identityLint = (definition: {
-	readonly tag: string
-	readonly payload: unknown
-	readonly currentPayload?: unknown
-	readonly identity?: IdentityMode
-	readonly actorBacklinks?: ReadonlyArray<string>
-	readonly deprecation?: DeprecationInfo
-}): ReadonlyArray<string> => {
-	if (definition.deprecation !== undefined) return []
-	const identity = definition.identity ?? "content"
-	const tag = definition.tag
-	const refusals: Array<string> = []
-	if ((definition.actorBacklinks ?? []).length === 0 && (identity === "content" || identity === "content-per-run")) {
-		refusals.push(
-			`"${tag}" has no actor backlink, so two recordings of equal content would be one event: ` +
-				`declare identity: "occurrence" (each recording is its own event) or identity: { key: [...] } ` +
-				`(the fields that make it one fact), or name its actor backlink in actorBacklinks`
-		)
-	}
-	const personal = personalFieldsOf(definition.currentPayload ?? definition.payload)
-	if (personal.length > 0 && identity === "content") {
-		refusals.push(
-			`"${tag}" has a personal field (${personal.join(", ")}), whose salts differ per command run: ` +
-				`declare identity: { key: [...] } over non-personal fields, or acknowledge identity: "content-per-run"`
-		)
-	}
-	return refusals
+export const personalUnderContent = (tag: string, payload: unknown, identity: IdentityMode): string | undefined => {
+	const personal = personalFieldsOf(payload)
+	return personal.length > 0 && identity === "content"
+		? `"${tag}" has a personal field (${personal.join(", ")}), whose salts differ per command run: ` +
+				`declare oneFactPer: [...] over non-personal fields, or "content-per-run"`
+		: undefined
 }
 
 /**
@@ -332,7 +308,7 @@ export type RegistryEvents = Record<
 		revision?: number
 		/** How the tag's id is formed (`docs/spec/event-id.md` §5); absent means `"content"`. */
 		identity?: IdentityMode
-		/** The backlinks that name the act's actor; read by the `seal()` identity lint. */
+		/** The backlinks that name the act's actor (`Registry.define`'s `actor`). */
 		actorBacklinks?: ReadonlyArray<string>
 	}
 >
@@ -417,6 +393,13 @@ export type WithDeprecation<Events extends RegistryEvents, Tag extends string, S
 	}
 }
 
+/**
+ * The builder behind `Registry.define` (DR-65): not exported by any entry point, so a model author has one way
+ * to write a registry. `define` adds each tag through `.add` and returns `sealRegistry`'s surface with the
+ * evolution methods (`revisePayload`, `addBacklink`, `addRules`, `deprecate`) wrapped.
+ *
+ * @internal
+ */
 export class EventRegistry<
 	// `{}`, so `new EventRegistry()` starts with no tags (and `.add` narrows
 	// from there); `SealedEventRegistry`'s default is the wide record.
@@ -444,13 +427,12 @@ export class EventRegistry<
 			 * How the tag's id is formed (`docs/spec/event-id.md` §5, DR-05); `"content"` when absent.
 			 * `"occurrence"` adds a `$nonce` derived from the command run's seed, so two recordings
 			 * of equal content are two events; `{ key: [...] }` names the payload fields (and
-			 * backlinks) that make two recordings one fact. `seal()` lints the choice.
+			 * backlinks) that make two recordings one fact (`Registry.define`'s `oneFactPer`).
 			 */
 			identity?: IdentityMode
 			/**
-			 * The backlinks that name the act's actor (identity decision 4): a tag with one may keep
-			 * `"content"` identity. Until actor-marked backlinks land (I02), this is how the
-			 * `seal()` lint knows a backlink is an actor's.
+			 * The backlinks that name the act's actor (identity decision 4; `Registry.define`'s `actor`):
+			 * a tag with one may keep `"content"` identity.
 			 */
 			actorBacklinks?: ReadonlyArray<keyof Links & string>
 			// The plain form forbids optional markers (they come from `opt`): its
@@ -489,7 +471,7 @@ export class EventRegistry<
 		}
 	> {
 		if (Object.hasOwn(this.events, tag)) {
-			throw new Error(`EventRegistry.add: "${tag}" is already registered`)
+			throw new Error(`Registry.define: "${tag}" is already registered`)
 		}
 		refuseReservedMembers("add", tag, options.payload)
 		// Resolve backlinks — plain record or callback
@@ -500,7 +482,7 @@ export class EventRegistry<
 		const actorBacklinks = [...(options.actorBacklinks ?? [])]
 		for (const key of actorBacklinks) {
 			if (!Object.hasOwn(resolvedBacklinks, key)) {
-				throw new Error(`EventRegistry.add: "${tag}" names "${key}" as an actor backlink, but declares no backlink "${key}"`)
+				throw new Error(`Registry.define: "${tag}" names "${key}" as an actor backlink, but declares no backlink "${key}"`)
 			}
 		}
 		checkIdentityKey(tag, identity, options.payload, resolvedBacklinks)
@@ -777,54 +759,33 @@ export class EventRegistry<
 		)
 	}
 
-	/**
-	 * Seals the registry: returns its read-only surface.
-	 *
-	 * The result is a new, frozen object holding `events` and nothing else: `.add()`, `.revisePayload()`,
-	 * `.addBacklink()`, `.addRules()`, `.deprecate()` and `.seal()` are absent
-	 * at run time as well as in the type. The `events` record, each definition and its `backlinks`, `commutes`,
-	 * `backlinkMigrations` and `deprecation` are frozen. The registry `seal` is
-	 * called on is left usable (it never mutates what it holds).
-	 *
-	 * It refuses (throws, listing every refusal) a registry whose identity modes
-	 * break the lint of `docs/spec/event-id.md` §5: a tag with no actor backlink
-	 * (`actorBacklinks`) needs `identity: "occurrence"` or `{ key: [...] }`; a tag
-	 * with a personal field needs a key or `"content-per-run"`.
-	 *
-	 * @example
-	 * ```typescript
-	 * const sealed = registry
-	 *   .add("ProjectCreated", { ... })
-	 *   .add("TaskAdded", { ... })
-	 *   .seal()
-	 *
-	 * sealed.add(...)           // Type error, and `add` is undefined at run time
-	 * sealed.events.TaskAdded  // OK
-	 * ```
-	 */
-	seal(): SealedEventRegistry<RegisteredEvents> {
-		const refusals = Object.values(this.events).flatMap(identityLint)
-		if (refusals.length > 0) {
-			throw new Error(`EventRegistry.seal: identity lint (docs/spec/event-id.md §5):\n${refusals.map((r) => `  - ${r}`).join("\n")}`)
-		}
-		for (const definition of Object.values(this.events)) {
-			Object.freeze(definition.backlinks)
-			if (definition.actorBacklinks !== undefined) Object.freeze(definition.actorBacklinks)
-			if (typeof definition.identity === "object") Object.freeze(definition.identity.key)
-			if (definition.commutes !== undefined) Object.freeze(definition.commutes)
-			if (definition.backlinkMigrations !== undefined) Object.freeze(definition.backlinkMigrations)
-			if (definition.deprecation !== undefined) {
-				Object.freeze(definition.deprecation.supersededBy)
-				Object.freeze(definition.deprecation)
-			}
-			Object.freeze(definition)
-		}
-		const sealed: SealedEventRegistry<RegisteredEvents> = {
-			events: Object.freeze(this.events),
-		}
-		return Object.freeze(sealed)
-	}
+}
 
+/**
+ * The read-only surface of `registry`: a new, frozen object holding `events` and nothing else. The `events`
+ * record, each definition and its `backlinks`, `actorBacklinks`, identity key, `commutes`, `backlinkMigrations`
+ * and `deprecation` are frozen. `Registry.define` and its evolution methods return this; the registry it is
+ * given is left usable (it never mutates what it holds).
+ *
+ * @internal
+ */
+export const sealRegistry = <RegisteredEvents extends RegistryEvents>(
+	registry: EventRegistry<RegisteredEvents>
+): SealedEventRegistry<RegisteredEvents> => {
+	for (const definition of Object.values(registry.events)) {
+		Object.freeze(definition.backlinks)
+		if (definition.actorBacklinks !== undefined) Object.freeze(definition.actorBacklinks)
+		if (typeof definition.identity === "object") Object.freeze(definition.identity.key)
+		if (definition.commutes !== undefined) Object.freeze(definition.commutes)
+		if (definition.backlinkMigrations !== undefined) Object.freeze(definition.backlinkMigrations)
+		if (definition.deprecation !== undefined) {
+			Object.freeze(definition.deprecation.supersededBy)
+			Object.freeze(definition.deprecation)
+		}
+		Object.freeze(definition)
+	}
+	const sealed: SealedEventRegistry<RegisteredEvents> = { events: Object.freeze(registry.events) }
+	return Object.freeze(sealed)
 }
 
 /** The tags `from` reaches through backlinks, as a path from `from` to `to` (both included), or none. */
@@ -872,23 +833,23 @@ export function addBacklinkTo<
 	const position = tags.indexOf(tag)
 	for (const target of targets) {
 		if (target === tag) {
-			throw new Error(`EventRegistry.addBacklink: "${tag}" cannot backlink to itself`)
+			throw new Error(`addBacklink: "${tag}" cannot backlink to itself`)
 		}
 		const targetPosition = tags.indexOf(target)
 		if (targetPosition === -1) {
 			throw new Error(
-				`EventRegistry.addBacklink: "${tag}" cannot backlink to "${target}": "${target}" is not registered`
+				`addBacklink: "${tag}" cannot backlink to "${target}": "${target}" is not registered`
 			)
 		}
 		if (order === "registration" && targetPosition > position) {
 			throw new Error(
-				`EventRegistry.addBacklink: "${tag}" cannot backlink to "${target}": "${target}" is registered after it`
+				`addBacklink: "${tag}" cannot backlink to "${target}": "${target}" is registered after it`
 			)
 		}
 		const cycle = order === "acyclic" ? backlinkPath(events, target, tag) : undefined
 		if (cycle !== undefined) {
 			throw new Error(
-				`EventRegistry.addBacklink: "${tag}" cannot backlink to "${target}": backlink cycle ${[tag, ...cycle].join(" → ")}`
+				`addBacklink: "${tag}" cannot backlink to "${target}": backlink cycle ${[tag, ...cycle].join(" → ")}`
 			)
 		}
 	}
@@ -919,17 +880,12 @@ export const optionalBacklink = <const T extends string>(target: T | ReadonlyArr
 	mkOptional(target)
 
 /**
- * A sealed EventRegistry — the read-only surface after `.seal()`.
- *
- * Retains `events` and nothing else: no add, revisePayload, addBacklink, addRules, deprecate or
- * seal, in the type or (for a `.seal()` result) at
- * run time.
+ * A registry's read-only surface: its `events` and nothing else.
  *
  * All downstream consumers (CommandRegistry, DraftEventChain, store clients,
- * GraphNode) use `EReg extends SealedEventRegistry` as their constraint.
- * This ensures they accept both sealed and unsealed registries (since
- * `EventRegistry` structurally satisfies `SealedEventRegistry`), while
- * `.seal()` genuinely prevents further mutation at the call site.
+ * GraphNode) use `EReg extends SealedEventRegistry` as their constraint, so
+ * they accept what `Registry.define` returns (and a plain `{ events }` object,
+ * such as a domain's slice of a model's registry).
  */
 export type SealedEventRegistry<
 	RegisteredEvents extends RegistryEvents = RegistryEvents,

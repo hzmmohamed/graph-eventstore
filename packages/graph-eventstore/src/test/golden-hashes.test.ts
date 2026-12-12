@@ -20,7 +20,7 @@ import { DateTime, Effect, HashSet, Schema as S, SchemaTransformation } from "ef
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { hashEvent } from "../EventHash.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { EventStore } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 
@@ -44,35 +44,37 @@ const Kind = S.Union([
 	S.Struct({ type: S.Literal("named"), name: S.Trimmed.check(S.isNonEmpty()) }),
 ])
 
-const registry = new EventRegistry()
-	.add("Root", { identity: { key: ["name"] }, payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("Stamped", {
-		identity: { key: ["root", "thing"] },
-		payload: S.Struct({
-			at: S.DateTimeUtcFromString,
-			thing: ThingId,
-			note: S.optional(S.String),
-			count: S.optional(S.Int),
-			kind: Kind,
-			nested: S.Struct({
-				n: S.Number,
-				tags: S.Array(S.String),
-				inner: S.Struct({ flag: S.Boolean, maybe: S.optional(S.NullOr(S.Number)) }),
-			}),
-			days: DaySet,
-		}),
-		backlinks: { root: "Root" },
-	})
-	.add("Other", { identity: { key: ["root"] }, payload: S.Struct({}), backlinks: { root: "Root" } })
-	.add("Linked", {
-		identity: { key: ["parent"] },
-		payload: S.Struct({ n: S.Int, kind: Kind }),
-		backlinks: (opt) => ({
-			parent: ["Stamped", "Other"],
-			successor: opt("Other"),
-		}),
-	})
-	.seal()
+const registry = Registry.define({
+	Test: {
+		Root: { payload: { name: S.String }, oneFactPer: ["name"] },
+		Stamped: {
+			payload: {
+				at: S.DateTimeUtcFromString,
+				thing: ThingId,
+				note: S.optional(S.String),
+				count: S.optional(S.Int),
+				kind: Kind,
+				nested: S.Struct({
+					n: S.Number,
+					tags: S.Array(S.String),
+					inner: S.Struct({ flag: S.Boolean, maybe: S.optional(S.NullOr(S.Number)) }),
+				}),
+				days: DaySet,
+			},
+			backlinks: { root: "Root" },
+			oneFactPer: ["root", "thing"],
+		},
+		Other: { payload: {}, backlinks: { root: "Root" }, oneFactPer: ["root"] },
+		Linked: {
+			payload: { n: S.Int, kind: Kind },
+			backlinks: {
+				parent: ["Stamped", "Other"],
+				successor: Registry.optional("Other"),
+			},
+			oneFactPer: ["parent"],
+		},
+	},
+})
 
 // Fixed instants; the second one carries a fraction (truncated to the millisecond).
 const T0 = DateTime.makeUnsafe("2026-01-02T03:04:05.678Z")

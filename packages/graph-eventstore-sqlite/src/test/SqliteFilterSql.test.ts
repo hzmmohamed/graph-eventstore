@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient"
 import * as fc from "fast-check"
 
 import { DraftEventChain } from "../../../graph-eventstore/src/DraftEventChain.js"
-import { EventRegistry } from "../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../graph-eventstore/src/Registry.js"
 import { and, or } from "../../../graph-eventstore/src/Filter.js"
 import { filterMatcher } from "../../../graph-eventstore/src/FilterMatch.js"
 import { EventStore } from "../../../graph-eventstore/src/EventStore.js"
@@ -30,17 +30,19 @@ const Item = S.Struct({ name: S.String, n: S.Number })
  * An account reaches a shift as its courier and as its actor; a task reaches
  * an account through its shift (two ways) and as its owner, a union with teams.
  */
-const registry = new EventRegistry()
-	.add("Account", { identity: { key: ["name"] }, domain: "Test", payload: Item, backlinks: {} })
-	.add("Team", { identity: { key: ["name"] }, domain: "Test", payload: Item, backlinks: {} })
-	.add("Shift", { actorBacklinks: ["actor"], domain: "Test", payload: Item, backlinks: { courier: "Account", actor: "Account" } })
-	.add("Task", {
-		identity: { key: ["shift"] },
-		domain: "Test",
-		payload: Item,
-		backlinks: { shift: "Shift", owner: ["Account", "Team"] },
-	})
-	.seal()
+const registry = Registry.define({
+	Test: {
+		Account: { payload: Item.fields, oneFactPer: ["name"] },
+		Team: { payload: Item.fields, oneFactPer: ["name"] },
+		Shift: {
+			payload: Item.fields,
+			backlinks: { courier: "Account", actor: "Account" },
+			actor: ["actor"],
+			oneFactPer: "content",
+		},
+		Task: { payload: Item.fields, backlinks: { shift: "Shift", owner: ["Account", "Team"] }, oneFactPer: ["shift"] },
+	},
+})
 
 type Reg = typeof registry
 type Tag = keyof Reg["events"] & string

@@ -7,7 +7,7 @@ import { Effect, Result, Schema as S, Stream } from "effect"
 
 import { CommandRegistry } from "../CommandRegistry.js"
 import * as Requirement from "../Requirement.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { stressRegistry } from "./fixtures.js"
@@ -51,19 +51,31 @@ describe("CommandRegistry (T35)", () => {
 describe("A requirement of another registry (R04)", () => {
 	// Assets owns DeviceReturned and the rule over it; Shipping shares
 	// DeviceIssued (the same entry) and does not hold DeviceReturned.
-	const assets = new EventRegistry()
-		.add("DeviceRegistered", { payload: S.Struct({ serial: S.String }), backlinks: {} })
-		.add("DeviceIssued", { payload: S.Struct({}), backlinks: { device: "DeviceRegistered" } })
-		.add("DeviceReturned", { payload: S.Struct({}), backlinks: { issue: "DeviceIssued" } })
-	const shipping = new EventRegistry({
-		DeviceRegistered: assets.events.DeviceRegistered,
-		DeviceIssued: assets.events.DeviceIssued,
-	}).add("PackageScanned", {
-		payload: S.Struct({ at: S.String }),
-		backlinks: { deviceIssue: "DeviceIssued" },
-	})
 	// The store's registry holds every tag.
-	const company = new EventRegistry({ ...assets.events, ...shipping.events })
+	const company = Registry.define({
+		Assets: {
+			DeviceRegistered: { payload: { serial: S.String }, oneFactPer: ["serial"] },
+			DeviceIssued: { payload: {}, backlinks: { device: "DeviceRegistered" }, oneFactPer: ["device"] },
+			DeviceReturned: { payload: {}, backlinks: { issue: "DeviceIssued" }, oneFactPer: ["issue"] },
+		},
+		Shipping: {
+			PackageScanned: { payload: { at: S.String }, backlinks: { deviceIssue: "DeviceIssued" }, oneFactPer: ["at", "deviceIssue"] },
+		},
+	})
+	const assets = {
+		events: {
+			DeviceRegistered: company.events.DeviceRegistered,
+			DeviceIssued: company.events.DeviceIssued,
+			DeviceReturned: company.events.DeviceReturned,
+		},
+	}
+	const shipping = {
+		events: {
+			DeviceRegistered: company.events.DeviceRegistered,
+			DeviceIssued: company.events.DeviceIssued,
+			PackageScanned: company.events.PackageScanned,
+		},
+	}
 
 	const assetCommands = new CommandRegistry(assets)
 	const DeviceStillHeld = Requirement.make(assetCommands, {

@@ -13,7 +13,7 @@ import { Effect, Layer, Option, Schema as S, Stream } from "effect"
 
 import { CommandRegistry } from "../../../graph-eventstore/src/CommandRegistry.js"
 import { DraftEventChain } from "../../../graph-eventstore/src/DraftEventChain.js"
-import { EventRegistry } from "../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../graph-eventstore/src/Registry.js"
 import { hashEvent } from "../../../graph-eventstore/src/EventHash.js"
 import { EventStoreReader } from "../../../graph-eventstore/src/EventStore.js"
 import { InMemoryStoreLayer } from "../../../graph-eventstore/src/EventStoreMemory.js"
@@ -198,7 +198,6 @@ describe("addBacklink: read-time migration", () => {
 				required: true,
 				migrate: () => Effect.succeed(brand<"NetworkCreated">(otherNetwork.id)),
 			})
-			.seal()
 		return Effect.gen(function* () {
 			const store = yield* seed
 			const result = yield* store.getById(oldTrip.id).pipe(Effect.flip)
@@ -218,7 +217,6 @@ describe("addBacklink: read-time migration", () => {
 						event.parents.route as unknown as EventIdBrand<"NetworkCreated">
 					),
 			})
-			.seal()
 		return Effect.gen(function* () {
 			const store = yield* seed
 			const result = yield* store.getById(oldTrip.id).pipe(Effect.flip)
@@ -353,21 +351,36 @@ describe("deprecate", () => {
 })
 
 // ============================================================================
-// Refusals and seal (T11)
+// Refusals, and what Registry.define returns (T11, DR-65)
 // ============================================================================
 
 const twoTags = () =>
-	new EventRegistry()
-		.add("A", { payload: S.Struct({}), backlinks: {}, identity: "occurrence" })
-		.add("B", { payload: S.Struct({}), backlinks: { a: "A" }, identity: { key: ["a"] } })
+	Registry.define({
+		Test: {
+			A: { payload: {}, oneFactPer: "occurrence" },
+			B: { payload: {}, backlinks: { a: "A" }, oneFactPer: ["a"] },
+		},
+	})
+
+const threeTags = () =>
+	Registry.define({
+		Test: {
+			A: { payload: {}, oneFactPer: "occurrence" },
+			B: { payload: {}, backlinks: { a: "A" }, oneFactPer: ["a"] },
+			C: { payload: {}, oneFactPer: "occurrence" },
+		},
+	})
 
 const noMigrate = () => Effect.succeed(Option.none())
 
 describe("registry refusals", () => {
-	it("add refuses a tag already registered", () => {
-		expect(() => twoTags().add("A", { payload: S.Struct({}), backlinks: {} })).toThrow(
-			/"A" is already registered/
-		)
+	it("define refuses a tag defined in two domains", () => {
+		expect(() =>
+			Registry.define({
+				One: { A: { payload: {}, oneFactPer: "occurrence" } },
+				Two: { A: { payload: {}, oneFactPer: "occurrence" } },
+			} as never)
+		).toThrow(/"A" is defined in "One" and in "Two"/)
 	})
 
 	it("addBacklink refuses a backlink from a tag to itself", () => {
@@ -376,32 +389,29 @@ describe("registry refusals", () => {
 		)
 	})
 
-	it("addBacklink refuses a backlink to a tag registered later", () => {
+	it("addBacklink refuses a backlink that closes a cycle", () => {
 		expect(() => twoTags().addBacklink("A", { key: "later", target: "B", migrate: noMigrate })).toThrow(
-			/"A" cannot backlink to "B": "B" is registered after it/
+			/"A" cannot backlink to "B": backlink cycle A → B → A/
 		)
 	})
 
-	it("addBacklink refuses a union with a later member", () => {
-		const reg = twoTags().add("C", { payload: S.Struct({}), backlinks: {} })
+	it("addBacklink refuses a union with a member that closes a cycle", () => {
 		expect(() =>
-			reg.addBacklink("B", { key: "either", target: ["A", "C"], migrate: noMigrate })
-		).toThrow(/"B" cannot backlink to "C"/)
+			threeTags().addBacklink("A", { key: "either", target: ["C", "B"], migrate: noMigrate })
+		).toThrow(/"A" cannot backlink to "B"/)
 	})
 
-	it("addBacklink still accepts an earlier target", () => {
-		const reg = twoTags()
-			.add("C", { payload: S.Struct({}), backlinks: {} })
-			.addBacklink("C", { key: "b", target: "B", migrate: noMigrate })
+	it("addBacklink accepts a target with no path back", () => {
+		const reg = threeTags().addBacklink("C", { key: "b", target: "B", migrate: noMigrate })
 		expect(Object.keys(reg.events.C.backlinks)).toEqual(["b"])
 	})
 })
 
-describe("seal", () => {
-	const sealed = twoTags().seal()
+describe("a defined registry", () => {
+	const sealed = twoTags()
 
-	it("has no mutation methods at run time", () => {
-		for (const method of ["add", "revisePayload", "addBacklink", "addRules", "deprecate", "seal"]) {
+	it("has no add and no seal at run time", () => {
+		for (const method of ["add", "seal"]) {
 			expect(method in sealed, method).toBe(false)
 		}
 	})
@@ -424,10 +434,10 @@ describe("seal", () => {
 		}).toThrow(TypeError)
 	})
 
-	it("leaves the unsealed registry usable", () => {
-		const unsealed = twoTags()
-		unsealed.seal()
-		const wider = unsealed.add("C", { payload: S.Struct({}), backlinks: { b: "B" } })
-		expect(Object.keys(wider.events)).toEqual(["A", "B", "C"])
+	it("leaves the registry an evolution is called on unchanged", () => {
+		const registry = twoTags()
+		const deprecated = registry.deprecate("B", { reason: "gone" })
+		expect((registry.events.B as { readonly deprecation?: unknown }).deprecation).toBeUndefined()
+		expect(deprecated.events.B.deprecation).toEqual({ reason: "gone", supersededBy: [] })
 	})
 })

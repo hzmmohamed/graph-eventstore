@@ -31,7 +31,7 @@ import {
 import * as Arr from "effect/Array"
 import { TestClock } from "effect/testing"
 
-import { EventRegistry } from "../../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../../graph-eventstore/src/Registry.js"
 import { SqliteStoreLayerWith } from "../../Layers.js"
 import { ApplyFailed, StepFailed, StepOutcome } from "../../../../graph-eventstore/src/projector/CatchUp.js"
 import type { CatchUpUnit } from "../../../../graph-eventstore/src/projector/CatchUp.js"
@@ -146,9 +146,11 @@ describe("retryConflicts", () => {
 // The owner's run
 // ============================================================================
 
-const registry = new EventRegistry()
-	.add("Thing", { identity: { key: ["name"] }, domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
-	.seal()
+const registry = Registry.define({
+	Test: {
+		Thing: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+})
 
 /** A store and a SQL client with no projector tables: every unit's row reads as absent. */
 const StoreLayer = SqliteStoreLayerWith(registry).pipe(

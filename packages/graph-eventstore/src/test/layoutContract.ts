@@ -3,7 +3,7 @@ import { Effect, Exit, Schema as S } from "effect"
 import { SqlClient } from "effect/sql"
 
 import { DraftEventChain } from "../DraftEventChain.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { EventStore } from "../EventStore.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { runMigrations, StoreLayoutTooNew } from "../Migrations.js"
@@ -18,9 +18,11 @@ import type { Layer } from "effect"
  * transaction of its own.
  */
 
-export const layoutRegistry = new EventRegistry()
-	.add("Thing", { identity: { key: ["name"] }, domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
-	.seal()
+export const layoutRegistry = Registry.define({
+	Test: {
+		Thing: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+})
 
 export interface LayoutContractOptions {
 	/** The events table the tests use. */

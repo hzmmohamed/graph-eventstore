@@ -6,7 +6,7 @@
 
 import { Effect, Layer, Schema as S } from "effect"
 
-import { EventRegistry } from "../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../graph-eventstore/src/Registry.js"
 import { InMemoryStoreLayer } from "../../../graph-eventstore/src/EventStoreMemory.js"
 import { EventStore } from "../../../graph-eventstore/src/EventStore.js"
 import { PostgresReaderLayer, PostgresStoreLayer } from "../Layers.js"
@@ -16,10 +16,10 @@ import { SyncInbox, SyncQueue, SyncStatus } from "../../../graph-eventstore/src/
 import type { PgClient } from "@effect/sql-pg"
 import type { CapabilitiesOf, Capability } from "graph-eventstore-testing"
 
-const registry = new EventRegistry().add("Thing", {
-	domain: "Test",
-	payload: S.Struct({ name: S.String }),
-	backlinks: {},
+const registry = Registry.define({
+	Test: {
+		Thing: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
 })
 
 /** Needs the core and `Prunable`. */

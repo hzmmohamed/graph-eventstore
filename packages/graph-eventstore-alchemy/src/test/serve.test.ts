@@ -9,20 +9,18 @@ import { Context, Effect, Layer, Schema as S } from "effect"
 import { McpClient, McpProtocol, McpSchema } from "effect/ai"
 import { FetchHttpClient } from "effect/http"
 import * as HttpEffect from "effect/http/HttpEffect"
-import { Actor, CommandRegistry, EventRegistry, Model, queryKit } from "graph-eventstore"
+import { Actor, CommandRegistry, Model, queryKit, Registry } from "graph-eventstore"
 import { InMemoryStoreLayer } from "graph-eventstore/memory"
 import { Api } from "graph-eventstore-api"
 
 import { commitTokenHeader, serve } from "../Cloudflare.js"
 import type { ServeOptions, WorkerRequestContext } from "../Cloudflare.js"
 
-const registry = new EventRegistry()
-	.add("PackageRegistered", {
-		identity: { key: ["ref"] },
-		payload: S.Struct({ ref: S.String, by: S.String }),
-		backlinks: {},
-	})
-	.seal()
+const registry = Registry.define({
+	Test: {
+		PackageRegistered: { payload: { ref: S.String, by: S.String }, oneFactPer: ["ref"] },
+	},
+})
 
 const Courier = Actor.Service<{ readonly name: string }>()
 

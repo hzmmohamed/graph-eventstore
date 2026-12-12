@@ -105,7 +105,7 @@ Consequences, which are the point:
 
 **Several subjects in one field.** A personal field inside an array names its subject per element
 (`Personal.field(schema, { subject: (element) => element.person })`); its commitment and sidecar path carry the
-element's index. A `seal()` lint refuses `Personal.field` as a record key (commitments replace values, not keys)
+element's index. The registry refuses `Personal.field` as a record key (commitments replace values, not keys)
 and a personal field nested inside another. An optional personal field that is absent has no commitment, so a
 receiver learns that it is absent: presence is not hidden, and the documentation says so.
 
@@ -137,9 +137,9 @@ which it could already do.
 
 **Content identity and personal fields.** Two independent writers that record the same content with different
 seeds produce different salts, so two events. For a tag with a personal field, content identity therefore holds
-per command run, not across writers. A `seal()` lint requires such a tag either to declare a natural key over
-non-personal fields (`identity: { key: [...] }`, section 5), or to acknowledge per-run identity
-(`identity: "content-per-run"`).
+per command run, not across writers. `Registry.define` requires such a tag either to declare a natural key over
+non-personal fields (`oneFactPer: [...]`, section 5), or to acknowledge per-run identity
+(`oneFactPer: "content-per-run"`).
 
 The commitment form is reserved in version 1 from the first publication, even though `Personal.field` itself
 ships in milestone 0.4 (todo PD02). Tags published before then with plain personal fields stay un-erasable
@@ -163,7 +163,7 @@ In `Registry.define` the slot is named `oneFactPer` and is required on every tag
 |---|---|---|
 | `content` | as above | tags with an actor backlink and no personal field (decision 4 puts an actor backlink on every act) |
 | `content-per-run` | as above; the derived salts make equal content from two runs two events (section 4.1) | the acknowledgement a tag with a personal field and no natural key must give |
-| `occurrence` | the payload gains `"$nonce": <16 bytes, base32>`, derived as section 4.1 says and kept in the stored payload | required, by a `seal()` lint, for tags with neither an actor backlink nor a declared natural key |
+| `occurrence` | the payload gains `"$nonce": <16 bytes, base32>`, derived as section 4.1 says and kept in the stored payload | required, by the type of `Registry.define`'s `oneFactPer` (DR-66), for tags with neither an actor backlink nor a declared natural key |
 | `{ key: [...] }` | as `content`; the named non-personal fields (and backlinks) are what make two recordings one fact | tags whose identity is a natural key, such as a time bucket (`{ key: ["bucket"] }`) |
 
 An `occurrence` tag recorded twice is two events; a retry of the same chain derives the same nonce, so idempotent

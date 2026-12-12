@@ -8,7 +8,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema as S, Stream } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, Filter, makeLineageEventFilter } from "graph-eventstore"
+import { DraftEventChain, EventStore, Filter, makeLineageEventFilter, Registry } from "graph-eventstore"
 import type { EventIdBrand, FilterExpr } from "graph-eventstore"
 import { itEffectUnless, itLiveSubscribingUnless } from "./store.js"
 
@@ -18,17 +18,19 @@ const { and, or } = Filter
 
 const Named = S.Struct({ name: S.String })
 
-const multiRegistry = new EventRegistry()
-	.add("Network", { domain: "Test", payload: Named, backlinks: {} })
-	.add("Item", { domain: "Test", payload: Named, backlinks: { network: "Network" } })
-	.add("Note", { domain: "Test", payload: Named, backlinks: {} })
-	.add("Account", { domain: "Test", payload: Named, backlinks: {} })
-	// An account reaches a shift two ways: as its courier and as its actor.
-	.add("Shift", {
-		domain: "Test",
-		payload: Named,
-		backlinks: { courier: "Account", actor: "Account" },
-	})
+const multiRegistry = Registry.define({
+	Test: {
+		Network: { payload: Named.fields, oneFactPer: [] },
+		Item: { payload: Named.fields, backlinks: { network: "Network" }, oneFactPer: ["network"] },
+		Note: { payload: Named.fields, oneFactPer: [] },
+		Account: { payload: Named.fields, oneFactPer: [] },
+		Shift: {
+			payload: Named.fields,
+			backlinks: { courier: "Account", actor: "Account" },
+			oneFactPer: ["courier", "actor"],
+		},
+	},
+})
 
 type Reg = typeof multiRegistry
 

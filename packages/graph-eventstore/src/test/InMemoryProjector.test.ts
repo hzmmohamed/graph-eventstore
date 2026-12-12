@@ -2,18 +2,17 @@ import { describe, expect, it } from "@effect/vitest"
 import { Effect, Layer, Schema as S, SubscriptionRef } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { EventStore } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { InMemoryProjector } from "../InMemoryProjector.js"
 import { SyncQueue } from "../SyncPorts.js"
 
-const registry = new EventRegistry()
-	.add("PersonHired", {
-		domain: "Identity",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
+const registry = Registry.define({
+	Identity: {
+		PersonHired: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+})
 
 const nameProjector = InMemoryProjector.for(registry)
 	.events(["PersonHired"])

@@ -5,26 +5,25 @@
  */
 import { Effect, Option, Schema as S } from "effect"
 
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { Position } from "../Position.js"
 
 import type { StoredEvent, StoredEventSingle } from "../Event.js"
 import type { EncodedEventNode } from "../EventStore.js"
 import type { EventIdBrand } from "../GraphNode.js"
 
-const registry = new EventRegistry()
-	.add("BookAdded", { payload: S.Struct({ title: S.String }), backlinks: {} })
-	.add("MemberRegistered", { payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("BookLoaned", {
-		payload: S.Struct({ days: S.Number }),
-		backlinks: { book: "BookAdded" },
-	})
+const registry = Registry.define({
+	Test: {
+		BookAdded: { payload: { title: S.String }, oneFactPer: ["title"] },
+		MemberRegistered: { payload: { name: S.String }, oneFactPer: ["name"] },
+		BookLoaned: { payload: { days: S.Number }, backlinks: { book: "BookAdded" }, oneFactPer: ["days", "book"] },
+	},
+})
 	.addBacklink("BookLoaned", {
 		key: "member",
 		target: "MemberRegistered",
 		migrate: () => Effect.succeed(Option.none()),
 	})
-	.seal()
 
 /** A struct any Schema can encode: plain fields, no effects, no proxies. */
 const Loan = S.Struct({

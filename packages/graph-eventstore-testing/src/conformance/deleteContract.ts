@@ -1,4 +1,4 @@
-import { DraftEventChain, EventRegistry, EventStore, makeLineageEventFilter, Prunable } from "graph-eventstore"
+import { DraftEventChain, EventStore, makeLineageEventFilter, Prunable, Registry } from "graph-eventstore"
 import { SyncQueue, SyncStatus } from "../internal/coreSource.js"
 import type { EventIdBrand } from "graph-eventstore"
 import { describe, expect, it } from "@effect/vitest"
@@ -13,23 +13,14 @@ import type { ConformanceStore } from "./store.js"
  * a pending one or one with such a descendant refuses the whole call.
  */
 
-const deleteRegistry = new EventRegistry()
-	.add("Network", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("Item", {
-		domain: "Test",
-		payload: S.Struct({ name: S.String }),
-		backlinks: { network: "Network" },
-	})
-	.add("Fix", {
-		domain: "Test",
-		payload: S.Struct({ at: S.Number }),
-		backlinks: { network: "Network" },
-	})
-	.add("Draft", {
-		domain: "Test",
-		payload: S.Struct({ answer: S.String }),
-		backlinks: { item: "Item" },
-	})
+const deleteRegistry = Registry.define({
+	Test: {
+		Network: { payload: { name: S.String }, oneFactPer: ["name"] },
+		Item: { payload: { name: S.String }, backlinks: { network: "Network" }, oneFactPer: ["name", "network"] },
+		Fix: { payload: { at: S.Number }, backlinks: { network: "Network" }, oneFactPer: ["at", "network"] },
+		Draft: { payload: { answer: S.String }, backlinks: { item: "Item" }, oneFactPer: ["answer", "item"] },
+	},
+})
 
 const LOCAL_ONLY = { localOnlyTags: ["Draft"] } as const
 

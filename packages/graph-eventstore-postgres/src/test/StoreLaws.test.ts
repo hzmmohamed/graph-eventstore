@@ -37,7 +37,7 @@ const HISTORIES = 200
  * The evolution law's registry revisions: n, and n+1 adding backlinks to
  * `TripObserved` (derived at read time) and deprecating `OldThing`.
  */
-const evolution = { before: Evolution.base.seal(), after: Evolution.registry }
+const evolution = { before: Evolution.base, after: Evolution.registry }
 
 type Law =
 	| "idempotence"

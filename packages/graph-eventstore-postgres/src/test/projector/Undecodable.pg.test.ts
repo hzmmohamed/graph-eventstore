@@ -42,7 +42,7 @@ import * as Arr from "effect/Array"
 import { or } from "../../../../graph-eventstore/src/Filter.js"
 import { describePg } from "../postgresFixtures.js"
 import { DraftEventChain } from "../../../../graph-eventstore/src/DraftEventChain.js"
-import { EventRegistry } from "../../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../../graph-eventstore/src/Registry.js"
 import { EventStore, EventStoreReader } from "../../../../graph-eventstore/src/EventStore.js"
 import type { UndecodableEvent } from "../../../../graph-eventstore/src/EventStore.js"
 import { PostgresStoreLayer } from "../../Layers.js"
@@ -59,19 +59,21 @@ import * as Undecodable from "../../../../graph-eventstore/src/projector/Undecod
 const group = { U: { label: "U", description: "" } }
 
 /** The registry the events were written with. */
-const writer = new EventRegistry()
-	.add("Org", { domain: "U", payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("Note", { domain: "U", payload: S.Struct({ text: S.String }), backlinks: { org: "Org" } })
-	.add("Gone", { domain: "U", payload: S.Struct({}), backlinks: { org: "Org" } })
+const writer = Registry.define({
+	U: {
+		Org: { payload: { name: S.String }, oneFactPer: ["name"] },
+		Note: { payload: { text: S.String }, backlinks: { org: "Org" }, oneFactPer: ["text", "org"] },
+		Gone: { payload: {}, backlinks: { org: "Org" }, oneFactPer: ["org"] },
+	},
+})
 
 /** The registry they are read with: `Note` narrowed in place, `Gone` removed. */
-const reader = new EventRegistry()
-	.add("Org", { domain: "U", payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("Note", {
-		domain: "U",
-		payload: S.Struct({ text: S.Literal("ok") }),
-		backlinks: { org: "Org" },
-	})
+const reader = Registry.define({
+	U: {
+		Org: { payload: { name: S.String }, oneFactPer: ["name"] },
+		Note: { payload: { text: S.Literal("ok") }, backlinks: { org: "Org" }, oneFactPer: ["text", "org"] },
+	},
+})
 
 const base = DateTime.makeUnsafe("2026-10-01T00:00:00Z")
 const at = (seconds: number) => DateTime.add(base, { seconds })

@@ -23,7 +23,7 @@ import { Effect, Layer, Schema as S, Stream } from "effect"
 import { matchesJsonLogic } from "json-logic-effect"
 
 import { DraftEventChain } from "../../../graph-eventstore/src/DraftEventChain.js"
-import { EventRegistry } from "../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../graph-eventstore/src/Registry.js"
 import { InMemoryStoreLayer } from "../../../graph-eventstore/src/EventStoreMemory.js"
 import { EventStore } from "../../../graph-eventstore/src/EventStore.js"
 import { PostgresStoreLayer } from "../Layers.js"
@@ -45,7 +45,11 @@ const Row = S.Struct({
 	arr: S.optionalKey(S.Array(S.Union([S.String, S.Number, S.Boolean]))),
 })
 
-const registry = new EventRegistry().add("Row", { domain: "Test", payload: Row, backlinks: {} })
+const registry = Registry.define({
+	Test: {
+		Row: { payload: Row.fields, oneFactPer: [] },
+	},
+})
 
 const date = (iso: string) => new Date(iso)
 

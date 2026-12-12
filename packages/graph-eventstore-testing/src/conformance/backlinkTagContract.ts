@@ -9,7 +9,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Result, Schema as S } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, EventStoreReader } from "graph-eventstore"
+import { DraftEventChain, EventStore, EventStoreReader, Registry } from "graph-eventstore"
 import { stored, SyncInbox, toWireEventId } from "../internal/coreSource.js"
 import type { EventIdBrand } from "graph-eventstore"
 
@@ -18,17 +18,19 @@ import type { Capability } from "./capabilities.js"
 
 const Named = S.Struct({ name: S.optional(S.String) })
 
-export const registry = new EventRegistry()
-	.add("Org", { identity: { key: ["name"] }, payload: Named, backlinks: {} })
-	.add("Assignment", { identity: { key: ["org"] }, payload: Named, backlinks: { org: "Org" } })
-	.add("Scheduled", { identity: { key: ["org"] }, payload: Named, backlinks: { org: "Org" } })
-	.add("Refused", { identity: { key: ["assignment"] }, payload: Named, backlinks: { assignment: "Assignment" } })
-	.add("UnionRefused", {
-		identity: { key: ["assignment"] },
-		payload: Named,
-		backlinks: { assignment: ["Assignment", "Scheduled"] },
-	})
-	.seal()
+export const registry = Registry.define({
+	Test: {
+		Org: { payload: Named.fields, oneFactPer: ["name"] },
+		Assignment: { payload: Named.fields, backlinks: { org: "Org" }, oneFactPer: ["org"] },
+		Scheduled: { payload: Named.fields, backlinks: { org: "Org" }, oneFactPer: ["org"] },
+		Refused: { payload: Named.fields, backlinks: { assignment: "Assignment" }, oneFactPer: ["assignment"] },
+		UnionRefused: {
+			payload: Named.fields,
+			backlinks: { assignment: ["Assignment", "Scheduled"] },
+			oneFactPer: ["assignment"],
+		},
+	},
+})
 
 const network = DraftEventChain.create(registry)
 	.add("org", { tag: "Org", payload: {}, backlinks: {} })

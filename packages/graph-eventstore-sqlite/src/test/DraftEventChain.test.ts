@@ -3,27 +3,26 @@ import { SqliteClient } from "@effect/sql-sqlite-node"
 import { DateTime, Effect, Layer, Schema as S } from "effect"
 
 import { DraftEventChain } from "../../../graph-eventstore/src/DraftEventChain.js"
-import { EventRegistry } from "../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../graph-eventstore/src/Registry.js"
 import { EventStore } from "../../../graph-eventstore/src/EventStore.js"
 import { InMemoryStoreLayer } from "../../../graph-eventstore/src/EventStoreMemory.js"
 import { SqliteStoreLayerWith } from "../Layers.js"
 
-const testRegistry = new EventRegistry()
-	.add("PersonHired", {
-		domain: "Identity",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
-	.add("OrganizationCreated", {
-		domain: "Identity",
-		payload: S.Struct({ name: S.String }),
-		backlinks: { creator: "PersonHired" },
-	})
-	.add("TeamCreated", {
-		domain: "Identity",
-		payload: S.Struct({ name: S.String }),
-		backlinks: { organization: "OrganizationCreated" },
-	})
+const testRegistry = Registry.define({
+	Identity: {
+		PersonHired: { payload: { name: S.String }, oneFactPer: ["name"] },
+		OrganizationCreated: {
+			payload: { name: S.String },
+			backlinks: { creator: "PersonHired" },
+			oneFactPer: ["name", "creator"],
+		},
+		TeamCreated: {
+			payload: { name: S.String },
+			backlinks: { organization: "OrganizationCreated" },
+			oneFactPer: ["name", "organization"],
+		},
+	},
+})
 
 const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, minute))
 
@@ -334,12 +333,11 @@ describe("DraftEventChain fixes (B23, B29, decode failures)", () => {
 	)
 
 	it("concat rejects chains built on different registries", () => {
-		const otherRegistry = new EventRegistry()
-			.add("PersonHired", {
-				domain: "Identity",
-				payload: S.Struct({ name: S.String }),
-				backlinks: {},
-			})
+		const otherRegistry = Registry.define({
+			Identity: {
+				PersonHired: { payload: { name: S.String }, oneFactPer: ["name"] },
+			},
+		})
 		const foreign = DraftEventChain.create(otherRegistry).add("bob", {
 			tag: "PersonHired",
 			payload: { name: "bob" },

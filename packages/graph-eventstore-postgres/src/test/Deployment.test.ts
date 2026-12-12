@@ -5,10 +5,10 @@ import { Schema as S } from "effect"
 
 import { CommandRegistry } from "../../../graph-eventstore/src/CommandRegistry.js"
 import * as Deployment from "../../../graph-eventstore/src/Deployment.js"
-import { EventRegistry } from "../../../graph-eventstore/src/EventRegistry.js"
 import { postgresStoreSchema } from "../Schema.js"
 import * as Model from "../../../graph-eventstore/src/Model.js"
-import { assets, assetsKit, company, shipping, shippingKit } from "../../../graph-eventstore/src/test/modelFixtures.js"
+import * as Registry from "../../../graph-eventstore/src/Registry.js"
+import { assets, assetsKit, company, companyDomains, shipping, shippingKit } from "../../../graph-eventstore/src/test/modelFixtures.js"
 
 // The shipping company of `target-api.md`, at the size of `modelFixtures.ts`:
 // two domains, three queries over them.
@@ -41,7 +41,7 @@ const ScansAt = shippingKit.Query.make("ScansAt", {
 const commands = new CommandRegistry(company)
 const store = postgresStoreSchema({ tableName: "company_events" })
 
-const companyOf = (registry: typeof company, queries: ReadonlyArray<Model.Model["queries"][number]>) =>
+const companyOf = (registry: Pick<typeof company, "events">, queries: ReadonlyArray<Model.Model["queries"][number]>) =>
 	Model.make("Company", { registry, commands, queries })
 
 const Company = companyOf(company, [DeviceHolder, PackageTimeline, ScansAt])
@@ -87,7 +87,7 @@ describe("Deployment.manifest (L02)", () => {
 	})
 
 	it("gives one manifest for two module orders and two query orders", () => {
-		const reversed = new EventRegistry({ ...shipping.events, ...assets.events }).seal()
+		const reversed = { events: { ...shipping.events, ...assets.events } }
 		const a = Deployment.manifest(Company, { store })
 		const b = Deployment.manifest(companyOf(reversed, [ScansAt, PackageTimeline, DeviceHolder]), { store })
 		expect(b).toEqual(a)
@@ -149,9 +149,13 @@ describe("Deployment.diff (L02)", () => {
 	const base = Deployment.manifest(Company, { store })
 
 	it("names a registry change, each store field and each query added or removed", () => {
-		const grown = new EventRegistry({ ...company.events })
-			.add("PackageDelivered", { domain: "Shipping", payload: S.Struct({}), backlinks: { pkg: "PackageRegistered" }, identity: { key: ["pkg"] } })
-			.seal()
+		const grown = Registry.define({
+			...companyDomains,
+			Shipping: {
+				...companyDomains.Shipping,
+				PackageDelivered: { payload: {}, backlinks: { pkg: "PackageRegistered" }, oneFactPer: ["pkg"] },
+			},
+		})
 		const next = Deployment.manifest(
 			Model.make("Company", { registry: grown, commands, queries: [DeviceHolder, ScansAt] }),
 			{ store: postgresStoreSchema({ tableName: "company_events", trackPending: true }) }

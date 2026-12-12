@@ -43,7 +43,7 @@ import type { Scope } from "effect"
 import { describePg, pgLayer } from "../postgresFixtures.js"
 import { DraftEventChain } from "../../../../graph-eventstore/src/DraftEventChain.js"
 import { hashEvent } from "../../../../graph-eventstore/src/EventHash.js"
-import { EventRegistry } from "../../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../../graph-eventstore/src/Registry.js"
 import { EventStore, EventStoreReader } from "../../../../graph-eventstore/src/EventStore.js"
 import { PostgresStoreLayer } from "../../Layers.js"
 import * as LeaseSession from "../../../../graph-eventstore/src/LeaseSession.js"
@@ -78,16 +78,19 @@ const admin = (statement: string) =>
 // Registry and writers
 // ============================================================================
 
-const registry = new EventRegistry()
-	.add("User", { domain: "T", payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("Ping", {
-		domain: "T",
-		payload: S.Struct({ n: S.Number, lat: S.Number, lng: S.Number, accuracy: S.Number }),
-		backlinks: { user: "User" },
-	})
-	.add("Note", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
-	.add("Other", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
-	.add("Fenced", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
+const registry = Registry.define({
+	T: {
+		User: { payload: { name: S.String }, oneFactPer: ["name"] },
+		Ping: {
+			payload: { n: S.Number, lat: S.Number, lng: S.Number, accuracy: S.Number },
+			backlinks: { user: "User" },
+			oneFactPer: ["n", "lat", "lng", "accuracy", "user"],
+		},
+		Note: { payload: { n: S.Number }, oneFactPer: ["n"] },
+		Other: { payload: { n: S.Number }, oneFactPer: ["n"] },
+		Fenced: { payload: { n: S.Number }, oneFactPer: ["n"] },
+	},
+})
 
 const base = DateTime.makeUnsafe("2026-10-15T00:00:00Z")
 const counter = { n: 0 }

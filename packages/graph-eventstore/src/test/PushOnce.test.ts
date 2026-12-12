@@ -7,7 +7,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { Effect, Layer, Schema as S } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { EventStore } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { PushSchedulerLive } from "../PushScheduler.js"
@@ -15,10 +15,10 @@ import { Sender, pushOnce } from "../SyncClient.js"
 import { ChainValidationError } from "../SyncPorts.js"
 import { pendingEvents } from "./pendingEvents.js"
 
-const registry = new EventRegistry().add("Noted", {
-	domain: "Notes",
-	payload: S.Struct({ text: S.String }),
-	backlinks: {},
+const registry = Registry.define({
+	Notes: {
+		Noted: { payload: { text: S.String }, oneFactPer: ["text"] },
+	},
 })
 
 const rejectingSender = Layer.succeed(Sender, {

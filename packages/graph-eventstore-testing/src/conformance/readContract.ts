@@ -7,7 +7,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Cause, DateTime, Effect, Exit, Schema as S, Stream } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, Filter, makeLineageEventFilter, StoredPayloadUndecodable } from "graph-eventstore"
+import { DraftEventChain, EventStore, Filter, makeLineageEventFilter, StoredPayloadUndecodable, Registry } from "graph-eventstore"
 import { stored, SyncInbox } from "../internal/coreSource.js"
 import type { UndecodableEvent } from "graph-eventstore"
 import { BOOK, libraryRegistry, MARY } from "../libraryRegistry.js"
@@ -21,12 +21,11 @@ const T0 = 1_700_000_000_000
 const at = (ms: number) => DateTime.makeUnsafe(ms)
 
 /** A thing whose payload gained `area` after things were stored; old ones upcast. */
-const revisedRegistry = new EventRegistry()
-	.add("Thing", {
-		domain: "Test",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
+const revisedRegistry = Registry.define({
+	Test: {
+		Thing: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+})
 	.revisePayload("Thing", {
 		payload: S.Struct({ name: S.String, area: S.String }),
 		upcast: (old) => ({ ...old, area: "unknown" }),

@@ -109,7 +109,7 @@ describePg("Postgres: addBacklink migrations", () => {
 		Effect.gen(function* () {
 			yield* clean
 			// An older build: no migrations, so nothing is materialised.
-			yield* seed.pipe(Effect.provide(storeLayer(base.seal())))
+			yield* seed.pipe(Effect.provide(storeLayer(base)))
 			expect(yield* sideRows.pipe(Effect.provide(TestSqlLayer))).toEqual([])
 
 			// The new build's store backfills in the background, without a read.
@@ -160,7 +160,7 @@ describePg("Postgres: addBacklink migrations", () => {
 				yield* Effect.forEach([network, route, ...trips], (e) => inbox.insertReplicatedEvent(e), {
 					discard: true,
 				})
-			}).pipe(Effect.provide(storeLayer(base.seal())))
+			}).pipe(Effect.provide(storeLayer(base)))
 
 			/** Side-table reads `effect` makes, counted as its statements compile. */
 			const sideTableReads = <A, E, R>(effect: Effect.Effect<A, E, R>) =>

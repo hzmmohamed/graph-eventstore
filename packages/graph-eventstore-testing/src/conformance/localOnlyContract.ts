@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Cause, Effect, Exit, Schema as S, Stream } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, makeLineageEventFilter } from "graph-eventstore"
+import { DraftEventChain, EventStore, makeLineageEventFilter, Registry } from "graph-eventstore"
 import { pendingIds, SyncQueue, SyncStatus } from "../internal/coreSource.js"
 import type { EventIdBrand } from "graph-eventstore"
 
@@ -13,32 +13,22 @@ import type { ConformanceStore } from "./store.js"
  * pending, never in a chain, never marked synced and never counted as waiting.
  */
 
-export const localOnlyRegistry = new EventRegistry()
-	.add("Network", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("Item", {
-		domain: "Test",
-		payload: S.Struct({ name: S.String }),
-		backlinks: { network: "Network" },
-	})
-	.add("Draft", {
-		domain: "Test",
-		payload: S.Struct({ answer: S.String }),
-		backlinks: { item: "Item" },
-	})
+export const localOnlyRegistry = Registry.define({
+	Test: {
+		Network: { payload: { name: S.String }, oneFactPer: ["name"] },
+		Item: { payload: { name: S.String }, backlinks: { network: "Network" }, oneFactPer: ["name", "network"] },
+		Draft: { payload: { answer: S.String }, backlinks: { item: "Item" }, oneFactPer: ["answer", "item"] },
+	},
+})
 
 /** A registry where a normal event backlinks the local-only one: refused. */
-const backlinkedRegistry = new EventRegistry()
-	.add("Network", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("Draft", {
-		domain: "Test",
-		payload: S.Struct({ answer: S.String }),
-		backlinks: { network: "Network" },
-	})
-	.add("Submitted", {
-		domain: "Test",
-		payload: S.Struct({ answer: S.String }),
-		backlinks: { draft: "Draft" },
-	})
+const backlinkedRegistry = Registry.define({
+	Test: {
+		Network: { payload: { name: S.String }, oneFactPer: ["name"] },
+		Draft: { payload: { answer: S.String }, backlinks: { network: "Network" }, oneFactPer: ["answer", "network"] },
+		Submitted: { payload: { answer: S.String }, backlinks: { draft: "Draft" }, oneFactPer: ["answer", "draft"] },
+	},
+})
 
 const LOCAL_ONLY = { localOnlyTags: ["Draft"] } as const
 

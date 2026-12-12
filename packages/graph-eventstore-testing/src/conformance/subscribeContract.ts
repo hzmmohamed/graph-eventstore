@@ -1,4 +1,4 @@
-import { DraftEventChain, EventRegistry, EventStore, Filter, hashEvent, makeLineageEventFilter, Prunable } from "graph-eventstore"
+import { DraftEventChain, EventStore, Filter, hashEvent, makeLineageEventFilter, Prunable, Registry } from "graph-eventstore"
 import { SyncQueue } from "../internal/coreSource.js"
 import type { Position } from "graph-eventstore"
 import { describe, expect, it } from "@effect/vitest"
@@ -12,17 +12,12 @@ import type { Capability } from "./capabilities.js"
 const { or } = Filter
 
 /** A login and the location fixes under it: siblings, the widest shape in the real DAG. */
-export const subscribeRegistry = new EventRegistry()
-	.add("Login", {
-		domain: "Test",
-		payload: S.Struct({ device: S.String }),
-		backlinks: {},
-	})
-	.add("Fix", {
-		domain: "Test",
-		payload: S.Struct({ n: S.Number }),
-		backlinks: { login: "Login" },
-	})
+export const subscribeRegistry = Registry.define({
+	Test: {
+		Login: { payload: { device: S.String }, oneFactPer: ["device"] },
+		Fix: { payload: { n: S.Number }, backlinks: { login: "Login" }, oneFactPer: ["n", "login"] },
+	},
+})
 
 const T0 = 1_700_000_000_000
 const at = (ms: number) => DateTime.makeUnsafe(ms)

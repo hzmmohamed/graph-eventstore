@@ -5,7 +5,7 @@ import { Effect, Schema as S } from "effect"
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventStore } from "../EventStore.js"
 import { type CommutativityViolationError } from "../StoreErrors.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { stored } from "./registryEvolutionFixtures.js"
 import { SyncInbox } from "../SyncPorts.js"
@@ -18,54 +18,53 @@ import type { EventIdBrand } from "../GraphNode.js"
 // SAME event (convergence). To model genuinely-distinct branches — e.g. two
 // networks that must NOT share an ancestor — the branches must differ in
 // content. `name` provides that distinguishing content.
-const commutativityRegistry = new EventRegistry()
-	.add("Org", {
-		payload: S.Struct({ name: S.optional(S.String) }),
-		backlinks: {},
-	})
-	.add("Network", {
-		payload: S.Struct({ name: S.optional(S.String) }),
-		backlinks: { org: "Org" },
-	})
-	.add("Terminal", {
-		payload: S.Struct({ name: S.optional(S.String) }),
-		backlinks: { network: "Network" },
-	})
-	.add("Agency", {
-		payload: S.Struct({ name: S.optional(S.String) }),
-		backlinks: { network: "Network" },
-	})
-	.add("Trip", {
-		payload: S.Struct({}),
-		backlinks: {
-			origin: "Terminal",
-			destination: "Terminal",
-			agency: "Agency",
+const commutativityRegistry = Registry.define({
+	Test: {
+		Org: { payload: { name: S.optional(S.String) }, oneFactPer: ["name"] },
+		Network: { payload: { name: S.optional(S.String) }, backlinks: { org: "Org" }, oneFactPer: ["name", "org"] },
+		Terminal: {
+			payload: { name: S.optional(S.String) },
+			backlinks: { network: "Network" },
+			oneFactPer: ["name", "network"],
 		},
-		commutes: [
-			{ pathA: ["origin", "network"], pathB: ["destination", "network"] },
-			{ pathA: ["origin", "network"], pathB: ["agency", "network"] },
-		],
-	})
-	.add("UnionEvent", {
-		payload: S.Struct({}),
-		backlinks: { ref: ["Terminal", "Agency"], network: "Network" },
-		commutes: [
-			{
-				pathA: [{ key: "ref", narrow: "Terminal" }, "network"],
-				pathB: ["network"],
+		Agency: {
+			payload: { name: S.optional(S.String) },
+			backlinks: { network: "Network" },
+			oneFactPer: ["name", "network"],
+		},
+		Trip: {
+			payload: {},
+			backlinks: {
+				origin: "Terminal",
+				destination: "Terminal",
+				agency: "Agency",
 			},
-		],
-	})
-	.add("NoRulesEvent", {
-		payload: S.Struct({}),
-		backlinks: { org: "Org" },
-	})
-	.add("ConvergesToEvent", {
-		payload: S.Struct({}),
-		backlinks: { origin: "Terminal", destination: "Terminal" },
-		commutes: [{ convergesTo: "Org", via: ["origin", "destination"] as const }],
-	})
+			oneFactPer: ["origin", "destination", "agency"],
+		},
+		UnionEvent: {
+			payload: {},
+			backlinks: { ref: ["Terminal", "Agency"], network: "Network" },
+			oneFactPer: ["ref", "network"],
+		},
+		NoRulesEvent: { payload: {}, backlinks: { org: "Org" }, oneFactPer: ["org"] },
+		ConvergesToEvent: {
+			payload: {},
+			backlinks: { origin: "Terminal", destination: "Terminal" },
+			oneFactPer: ["origin", "destination"],
+		},
+	},
+})
+	.addRules("Trip", [
+		{ pathA: ["origin", "network"], pathB: ["destination", "network"] },
+		{ pathA: ["origin", "network"], pathB: ["agency", "network"] },
+	])
+	.addRules("UnionEvent", [
+		{
+			pathA: [{ key: "ref", narrow: "Terminal" }, "network"],
+			pathB: ["network"],
+		},
+	])
+	.addRules("ConvergesToEvent", [{ convergesTo: "Org", via: ["origin", "destination"] as const }])
 
 // --- Test Layer ---
 // Runs each test against a FRESH in-memory store — isolation replaces the
@@ -505,29 +504,27 @@ describe("Commutativity Enforcement", () => {
 
 describe("typed commutativity paths", () => {
 	it("valid builder paths compile and produce correct steps", () => {
-		const typedRegistry = new EventRegistry()
-			.add("Org", { payload: S.Struct({}), backlinks: {} })
-			.add("Network", { payload: S.Struct({}), backlinks: { org: "Org" } })
-			.add("Terminal", {
-				payload: S.Struct({}),
-				backlinks: { network: "Network" },
-			})
-			.add("Agency", {
-				payload: S.Struct({}),
-				backlinks: { network: "Network" },
-			})
-			.add("Trip", {
-				payload: S.Struct({}),
-				backlinks: {
-					origin: "Terminal",
-					destination: "Terminal",
-					agency: "Agency",
+		const typedRegistry = Registry.define({
+			Test: {
+				Org: { payload: {}, oneFactPer: [] },
+				Network: { payload: {}, backlinks: { org: "Org" }, oneFactPer: ["org"] },
+				Terminal: { payload: {}, backlinks: { network: "Network" }, oneFactPer: ["network"] },
+				Agency: { payload: {}, backlinks: { network: "Network" }, oneFactPer: ["network"] },
+				Trip: {
+					payload: {},
+					backlinks: {
+						origin: "Terminal",
+						destination: "Terminal",
+						agency: "Agency",
+					},
+					oneFactPer: ["origin", "destination", "agency"],
 				},
-				commutes: (path, rule) => [
-					rule(path.origin.network, path.destination.network),
-					rule(path.origin.network, path.agency.network),
-				],
-			})
+			},
+		})
+			.addRules("Trip", (path, rule) => [
+				rule(path.origin.network, path.destination.network),
+				rule(path.origin.network, path.agency.network),
+			])
 
 		const rules = (typedRegistry.events.Trip as any).commutes
 		expect(rules).toEqual([
@@ -537,25 +534,23 @@ describe("typed commutativity paths", () => {
 	})
 
 	it("union backlinks require .narrow() and produce { key, narrow } steps", () => {
-		const typedRegistry = new EventRegistry()
-			.add("Org", { payload: S.Struct({}), backlinks: {} })
-			.add("Network", { payload: S.Struct({}), backlinks: { org: "Org" } })
-			.add("Terminal", {
-				payload: S.Struct({}),
-				backlinks: { network: "Network" },
-			})
-			.add("Agency", {
-				payload: S.Struct({}),
-				backlinks: { network: "Network" },
-			})
-			.add("UnionEvent", {
-				payload: S.Struct({}),
-				backlinks: {
-					ref: ["Terminal", "Agency"] as const,
-					network: "Network",
+		const typedRegistry = Registry.define({
+			Test: {
+				Org: { payload: {}, oneFactPer: [] },
+				Network: { payload: {}, backlinks: { org: "Org" }, oneFactPer: ["org"] },
+				Terminal: { payload: {}, backlinks: { network: "Network" }, oneFactPer: ["network"] },
+				Agency: { payload: {}, backlinks: { network: "Network" }, oneFactPer: ["network"] },
+				UnionEvent: {
+					payload: {},
+					backlinks: {
+						ref: ["Terminal", "Agency"] as const,
+						network: "Network",
+					},
+					oneFactPer: ["ref", "network"],
 				},
-				commutes: (path, rule) => [rule(path.ref.narrow("Terminal").network, path.network)],
-			})
+			},
+		})
+			.addRules("UnionEvent", (path, rule) => [rule(path.ref.narrow("Terminal").network, path.network)])
 
 		const rules = (typedRegistry.events.UnionEvent as any).commutes
 		expect(rules).toEqual([
@@ -567,44 +562,46 @@ describe("typed commutativity paths", () => {
 	})
 
 	it("backward compat: raw arrays still work", () => {
-		const registry = new EventRegistry()
-			.add("Org", { payload: S.Struct({}), backlinks: {} })
-			.add("Network", { payload: S.Struct({}), backlinks: { org: "Org" } })
-			.add("Terminal", {
-				payload: S.Struct({}),
-				backlinks: { network: "Network" },
-			})
-			.add("Trip", {
-				payload: S.Struct({}),
-				backlinks: { origin: "Terminal", destination: "Terminal" },
-				commutes: [
-					{
-						pathA: ["origin", "network"],
-						pathB: ["destination", "network"],
-					},
-				],
-			})
+		const registry = Registry.define({
+			Test: {
+				Org: { payload: {}, oneFactPer: [] },
+				Network: { payload: {}, backlinks: { org: "Org" }, oneFactPer: ["org"] },
+				Terminal: { payload: {}, backlinks: { network: "Network" }, oneFactPer: ["network"] },
+				Trip: {
+					payload: {},
+					backlinks: { origin: "Terminal", destination: "Terminal" },
+					oneFactPer: ["origin", "destination"],
+				},
+			},
+		})
+			.addRules("Trip", [
+				{
+					pathA: ["origin", "network"],
+					pathB: ["destination", "network"],
+				},
+			])
 
 		const rules = (registry.events.Trip as any).commutes
 		expect(rules).toEqual([{ pathA: ["origin", "network"], pathB: ["destination", "network"] }])
 	})
 
 	it("convergesTo rules pass through unchanged in builder callback", () => {
-		const registry = new EventRegistry()
-			.add("Org", { payload: S.Struct({}), backlinks: {} })
-			.add("Network", { payload: S.Struct({}), backlinks: { org: "Org" } })
-			.add("Terminal", {
-				payload: S.Struct({}),
-				backlinks: { network: "Network" },
-			})
-			.add("Trip", {
-				payload: S.Struct({}),
-				backlinks: { origin: "Terminal", destination: "Terminal" },
-				commutes: (path, rule) => [
-					rule(path.origin.network, path.destination.network),
-					{ convergesTo: "Org", via: ["origin", "destination"] as const },
-				],
-			})
+		const registry = Registry.define({
+			Test: {
+				Org: { payload: {}, oneFactPer: [] },
+				Network: { payload: {}, backlinks: { org: "Org" }, oneFactPer: ["org"] },
+				Terminal: { payload: {}, backlinks: { network: "Network" }, oneFactPer: ["network"] },
+				Trip: {
+					payload: {},
+					backlinks: { origin: "Terminal", destination: "Terminal" },
+					oneFactPer: ["origin", "destination"],
+				},
+			},
+		})
+			.addRules("Trip", (path, rule) => [
+				rule(path.origin.network, path.destination.network),
+				{ convergesTo: "Org", via: ["origin", "destination"] as const },
+			])
 
 		const rules = (registry.events.Trip as any).commutes
 		expect(rules).toHaveLength(2)

@@ -30,7 +30,7 @@ import type { PlannedEvent, StoredParent } from "../AppendPlan.js"
 import { decodeFailureOf } from "../ChainDecodeFailure.js"
 import { ChainExecutionError, DraftEventChain, isInputSlot, isNodeRef } from "../DraftEventChain.js"
 import { hashEvent, isCanonicalValue } from "../EventHash.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { EventStore } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 
@@ -60,15 +60,17 @@ const ChildPayload = S.Struct({
 })
 const LinkPayload = S.Struct({ n: S.Int, tags: S.Array(S.String) })
 
-const registry = new EventRegistry()
-	.add("Root", { identity: { key: ["name"] }, payload: RootPayload, backlinks: {} })
-	.add("Child", { identity: { key: ["root"] }, payload: ChildPayload, backlinks: { root: "Root" } })
-	.add("Link", {
-		identity: { key: ["parent"] },
-		payload: LinkPayload,
-		backlinks: (opt) => ({ parent: ["Root", "Child"], other: opt("Child") }),
-	})
-	.seal()
+const registry = Registry.define({
+	Test: {
+		Root: { payload: RootPayload.fields, oneFactPer: ["name"] },
+		Child: { payload: ChildPayload.fields, backlinks: { root: "Root" }, oneFactPer: ["root"] },
+		Link: {
+			payload: LinkPayload.fields,
+			backlinks: { parent: ["Root", "Child"], other: Registry.optional("Child") },
+			oneFactPer: ["parent"],
+		},
+	},
+})
 
 // --- the old path (memory store's append before T18), test-only --------------
 

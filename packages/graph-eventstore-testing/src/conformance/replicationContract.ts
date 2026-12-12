@@ -5,7 +5,7 @@
  * tags, all before the "already held" shortcut; `replicateFromRemote` fetches
  * parents first and derives each closure locally.
  */
-import { EventRegistry, EventStore, EventStoreReader, hashEvent } from "graph-eventstore"
+import { EventStore, EventStoreReader, hashEvent, Registry } from "graph-eventstore"
 import { sequenceOf } from "graph-eventstore/internal"
 import { EventNotFoundInRemoteError, Fetcher, SyncInbox, toWireEventId } from "../internal/coreSource.js"
 import type { EventId } from "graph-eventstore"
@@ -19,11 +19,13 @@ import type { Capability } from "./capabilities.js"
 
 const Named = S.Struct({ name: S.String })
 
-const registry = new EventRegistry()
-	.add("Root", { identity: { key: ["name"] }, payload: Named, backlinks: {} })
-	.add("Child", { identity: { key: ["root"] }, payload: Named, backlinks: { root: "Root" } })
-	.add("Grand", { identity: { key: ["child"] }, payload: Named, backlinks: { child: "Child" } })
-	.seal()
+const registry = Registry.define({
+	Test: {
+		Root: { payload: Named.fields, oneFactPer: ["name"] },
+		Child: { payload: Named.fields, backlinks: { root: "Root" }, oneFactPer: ["root"] },
+		Grand: { payload: Named.fields, backlinks: { child: "Child" }, oneFactPer: ["child"] },
+	},
+})
 
 const at = DateTime.makeUnsafe("2026-01-01T00:00:00Z")
 

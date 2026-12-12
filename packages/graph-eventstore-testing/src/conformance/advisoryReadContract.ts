@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema as S, Stream } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, makeLineageEventFilter } from "graph-eventstore"
+import { DraftEventChain, EventStore, makeLineageEventFilter, Registry } from "graph-eventstore"
 import type { EventIdBrand } from "graph-eventstore"
 
 import type { ConformanceStore } from "./store.js"
@@ -13,18 +13,13 @@ import type { ConformanceStore } from "./store.js"
  * snapshot doesn't fail the append; a pinned read still does. Whether a read
  * is advisory is the command's declaration, never the filter's.
  */
-export const advisoryRegistry = new EventRegistry()
-	.add("Account", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("Report", {
-		domain: "Test",
-		payload: S.Struct({ level: S.Number }),
-		backlinks: { account: "Account" },
-	})
-	.add("Work", {
-		domain: "Test",
-		payload: S.Struct({ name: S.String }),
-		backlinks: { assignee: "Account" },
-	})
+export const advisoryRegistry = Registry.define({
+	Test: {
+		Account: { payload: { name: S.String }, oneFactPer: ["name"] },
+		Report: { payload: { level: S.Number }, backlinks: { account: "Account" }, oneFactPer: ["level", "account"] },
+		Work: { payload: { name: S.String }, backlinks: { assignee: "Account" }, oneFactPer: ["name", "assignee"] },
+	},
+})
 
 type Reg = typeof advisoryRegistry
 

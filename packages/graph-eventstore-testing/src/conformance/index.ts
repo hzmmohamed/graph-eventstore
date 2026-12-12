@@ -8,7 +8,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Context, Effect, Layer, Option, Schema as S } from "effect"
 
-import { EventRegistry, EventStore, Prunable, Sequenced } from "graph-eventstore"
+import { EventStore, Prunable, Sequenced, Registry } from "graph-eventstore"
 import { SyncInbox, SyncQueue, SyncStatus } from "../internal/coreSource.js"
 import type { EventStoreReader, LocalOnlyOptions, SealedEventRegistry } from "graph-eventstore"
 import { describeAdvisoryReadContract } from "./advisoryReadContract.js"
@@ -47,8 +47,11 @@ export type {
 } from "./store.js"
 export { describeUnionCommutativityContract } from "./unionCommutativityContract.js"
 
-const capabilityRegistry = new EventRegistry()
-	.add("Thing", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
+const capabilityRegistry = Registry.define({
+	Test: {
+		Thing: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+})
 
 /**
  * The capabilities a store declares are the ones its layer provides (the type

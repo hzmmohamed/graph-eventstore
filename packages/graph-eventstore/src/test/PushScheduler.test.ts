@@ -15,7 +15,8 @@ import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Duration, Effect, Layer, Option, Schema as S } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
-import { EventRegistry, tagsReaching } from "../EventRegistry.js"
+import { tagsReaching } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { EventStore } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
@@ -29,22 +30,23 @@ import type { EventIdBrand } from "../GraphNode.js"
 // Registry — a survey shaped like the real one
 // ============================================================================
 
-const registry = new EventRegistry()
-	.add("PersonHired", {
-		domain: "Identity",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
-	.add("SurveyStarted", {
-		domain: "Surveys",
-		payload: S.Struct({ label: S.String }),
-		backlinks: { startedBy: "PersonHired" },
-	})
-	.add("ObservationRecorded", {
-		domain: "Surveys",
-		payload: S.Struct({ note: S.String }),
-		backlinks: { survey: "SurveyStarted", recordedBy: "PersonHired" },
-	})
+const registry = Registry.define({
+	Identity: {
+		PersonHired: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+	Surveys: {
+		SurveyStarted: {
+			payload: { label: S.String },
+			backlinks: { startedBy: "PersonHired" },
+			oneFactPer: ["label", "startedBy"],
+		},
+		ObservationRecorded: {
+			payload: { note: S.String },
+			backlinks: { survey: "SurveyStarted", recordedBy: "PersonHired" },
+			oneFactPer: ["note", "survey", "recordedBy"],
+		},
+	},
+})
 
 const surveyScope = define("surveyScope", (p: { survey: EventIdBrand<"SurveyStarted"> }) => [
 	makeLineageEventFilter(registry, "ObservationRecorded", {

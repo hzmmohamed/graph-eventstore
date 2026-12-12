@@ -15,7 +15,7 @@ import * as Arr from "effect/Array"
 
 import { describePg } from "../postgresFixtures.js"
 import { DraftEventChain } from "../../../../graph-eventstore/src/DraftEventChain.js"
-import { EventRegistry } from "../../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../../graph-eventstore/src/Registry.js"
 import { EventStore, EventStoreReader } from "../../../../graph-eventstore/src/EventStore.js"
 import { ProjectorLeaseLostError } from "../../../../graph-eventstore/src/ProjectorLease.js"
 import { ddl } from "../../../../graph-eventstore/src/projector/Ddl.js"
@@ -34,38 +34,17 @@ import type { StoredEvent } from "../../../../graph-eventstore/src/Event.js"
 // The toy projector
 // ============================================================================
 
-const registry = new EventRegistry()
-	.add("ThingDefined", {
-		domain: "Toy",
-		payload: S.Struct({ name: S.String, size: S.Number }),
-		backlinks: {},
-	})
-	.add("ThingRenamed", {
-		domain: "Toy",
-		payload: S.Struct({ name: S.String }),
-		backlinks: { thing: "ThingDefined" },
-	})
-	.add("ThingCounted", {
-		domain: "Toy",
-		payload: S.Struct({ n: S.Number }),
-		backlinks: { thing: "ThingDefined" },
-	})
-	.add("CountRetracted", {
-		domain: "Toy",
-		payload: S.Struct({}),
-		backlinks: { count: "ThingCounted" },
-	})
-	.add("ThingAudited", {
-		domain: "Toy",
-		payload: S.Struct({ note: S.String }),
-		backlinks: { thing: "ThingDefined" },
-	})
-	.add("ThingRemoved", {
-		domain: "Toy",
-		payload: S.Struct({}),
-		backlinks: { thing: "ThingDefined" },
-	})
-	.add("Unrelated", { domain: "Toy", payload: S.Struct({ x: S.Number }), backlinks: {} })
+const registry = Registry.define({
+	Toy: {
+		ThingDefined: { payload: { name: S.String, size: S.Number }, oneFactPer: ["name", "size"] },
+		ThingRenamed: { payload: { name: S.String }, backlinks: { thing: "ThingDefined" }, oneFactPer: ["name", "thing"] },
+		ThingCounted: { payload: { n: S.Number }, backlinks: { thing: "ThingDefined" }, oneFactPer: ["n", "thing"] },
+		CountRetracted: { payload: {}, backlinks: { count: "ThingCounted" }, oneFactPer: ["count"] },
+		ThingAudited: { payload: { note: S.String }, backlinks: { thing: "ThingDefined" }, oneFactPer: ["note", "thing"] },
+		ThingRemoved: { payload: {}, backlinks: { thing: "ThingDefined" }, oneFactPer: ["thing"] },
+		Unrelated: { payload: { x: S.Number }, oneFactPer: ["x"] },
+	},
+})
 
 const declaration = [
 	Declaration.table(

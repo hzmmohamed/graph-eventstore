@@ -8,29 +8,22 @@
  */
 import { Effect, Schema as S, Stream } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, Filter, makeLineageEventFilter } from "graph-eventstore"
+import { DraftEventChain, EventStore, Filter, makeLineageEventFilter, Registry } from "graph-eventstore"
 
-export const registry = new EventRegistry()
-	.add("BookAdded", {
-		domain: "Catalog",
-		payload: S.Struct({ title: S.String, isbn: S.String }),
-		backlinks: {},
-	})
-	.add("MemberRegistered", {
-		domain: "Catalog",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
-	.add("BookLoaned", {
-		domain: "Lending",
-		payload: S.Struct({ day: S.Number }),
-		backlinks: { book: "BookAdded", member: "MemberRegistered" },
-	})
-	.add("BookReturned", {
-		domain: "Lending",
-		payload: S.Struct({}),
-		backlinks: { loan: "BookLoaned" },
-	})
+export const registry = Registry.define({
+	Catalog: {
+		BookAdded: { payload: { title: S.String, isbn: S.String }, oneFactPer: ["title", "isbn"] },
+		MemberRegistered: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+	Lending: {
+		BookLoaned: {
+			payload: { day: S.Number },
+			backlinks: { book: "BookAdded", member: "MemberRegistered" },
+			oneFactPer: ["day", "book", "member"],
+		},
+		BookReturned: { payload: {}, backlinks: { loan: "BookLoaned" }, oneFactPer: ["loan"] },
+	},
+})
 
 export type Registry = typeof registry
 

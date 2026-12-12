@@ -394,7 +394,7 @@ export type EventStoreWriterShape<Reg extends SealedEventRegistry = SealedEventR
  * Whether a store opened with `opened` may be typed by `registry`: every
  * event `registry` declares, the store declares with the same definition (so
  * it decodes those tags as `registry` would). `registry` may be the store's
- * own, its `.seal()` result, or a module the store's registry merges.
+ * own, an `{ events }` view of it, or a module the store's registry merges.
  */
 const declaresAll = (opened: SealedEventRegistry, registry: SealedEventRegistry): boolean =>
 	opened === registry ||

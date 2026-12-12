@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Schema as S, SchemaTransformation, Stream } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, Filter, makeLineageEventFilter } from "graph-eventstore"
+import { DraftEventChain, EventStore, Filter, makeLineageEventFilter, Registry } from "graph-eventstore"
 import { sequenceOf } from "graph-eventstore/internal"
 import { sequenceRange } from "../internal/coreSource.js"
 import type { EventIdBrand, LineageEventFilter, QueryBounds } from "graph-eventstore"
@@ -34,14 +34,17 @@ const CountedNumber = S.String.pipe(
 	)
 )
 
-export const encodedRegistry = new EventRegistry()
-	.add("Network", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("Item", {
-		domain: "Test",
-		payload: S.Struct({ name: S.String, count: CountedNumber }),
-		backlinks: { network: "Network" },
-	})
-	.add("Note", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
+export const encodedRegistry = Registry.define({
+	Test: {
+		Network: { payload: { name: S.String }, oneFactPer: ["name"] },
+		Item: {
+			payload: { name: S.String, count: CountedNumber },
+			backlinks: { network: "Network" },
+			oneFactPer: ["name", "count", "network"],
+		},
+		Note: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+})
 
 type Reg = typeof encodedRegistry
 

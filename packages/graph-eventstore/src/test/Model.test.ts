@@ -7,10 +7,10 @@ import { describe, expect, it } from "@effect/vitest"
 import { Effect, Result, Schema as S } from "effect"
 
 import { CommandRegistry } from "../CommandRegistry.js"
-import { EventRegistry } from "../EventRegistry.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import * as Model from "../Model.js"
 import * as Queries from "../Queries.js"
+import * as Registry from "../Registry.js"
 import * as Rule from "../Rule.js"
 import { assets, assetsKit, company, shipping, shippingKit } from "./modelFixtures.js"
 
@@ -103,10 +103,12 @@ describe("Model.make (MD01)", () => {
 
 	it("refuses a command whose emitted tag is not in the registry", () => {
 		// The same command definition, from a registry with a tag the model lacks.
-		const fleet = new EventRegistry({ ...assets.events }).add("VehicleRegistered", {
-			payload: S.Struct({}),
-			backlinks: {},
-		})
+		const fleet = {
+			events: {
+				...assets.events,
+				...Registry.define({ Fleet: { VehicleRegistered: { payload: {}, oneFactPer: "occurrence" } } }).events,
+			},
+		}
 		const RegisterVehicle = Model.kit(fleet)
 			.Command.make("RegisterVehicle", {})
 			.withInput(S.Struct({}))

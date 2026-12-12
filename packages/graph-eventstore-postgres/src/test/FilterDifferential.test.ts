@@ -16,7 +16,7 @@ import { DateTime, Effect, Layer, Schema as S, Stream } from "effect"
 
 import { backlinkPathEntry } from "../../../graph-eventstore/src/AppendChecks.js"
 import { DraftEventChain } from "../../../graph-eventstore/src/DraftEventChain.js"
-import { EventRegistry } from "../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../graph-eventstore/src/Registry.js"
 import { and, or } from "../../../graph-eventstore/src/Filter.js"
 import { filterMatcher } from "../../../graph-eventstore/src/FilterMatch.js"
 import { EventStore } from "../../../graph-eventstore/src/EventStore.js"
@@ -34,22 +34,23 @@ const SEEDS = Number(process.env["GES_DIFF_SEEDS"] ?? 5)
 const EXPRESSIONS = Number(process.env["GES_DIFF_EXPRESSIONS"] ?? 40)
 
 const N = S.Struct({ n: S.Number })
-const registry = new EventRegistry()
-	.add("Org", { domain: "Test", payload: N, backlinks: {} })
-	.add("Account", { domain: "Test", payload: N, backlinks: {} })
-	.add("Post", {
-		domain: "Test",
-		payload: S.Struct({ n: S.Number, title: S.String, score: S.Number }),
-		backlinks: { org: "Org" },
-	})
-	// An account reaches a shift two ways.
-	.add("Shift", { domain: "Test", payload: N, backlinks: { courier: "Account", actor: "Account" } })
-	// A union backlink: `backlink_paths` keys the parent `[Post]` or `[Shift]`.
-	.add("Comment", {
-		domain: "Test",
-		payload: S.Struct({ n: S.Number, text: S.String }),
-		backlinks: { parent: ["Post", "Shift"] },
-	})
+const registry = Registry.define({
+	Test: {
+		Org: { payload: N.fields, oneFactPer: [] },
+		Account: { payload: N.fields, oneFactPer: [] },
+		Post: {
+			payload: { n: S.Number, title: S.String, score: S.Number },
+			backlinks: { org: "Org" },
+			oneFactPer: ["n", "title", "score", "org"],
+		},
+		Shift: { payload: N.fields, backlinks: { courier: "Account", actor: "Account" }, oneFactPer: ["courier", "actor"] },
+		Comment: {
+			payload: { n: S.Number, text: S.String },
+			backlinks: { parent: ["Post", "Shift"] },
+			oneFactPer: ["n", "text", "parent"],
+		},
+	},
+})
 
 type Reg = typeof registry
 type Tag = keyof Reg["events"] & string

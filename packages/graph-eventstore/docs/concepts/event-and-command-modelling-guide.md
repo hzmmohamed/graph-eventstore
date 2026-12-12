@@ -373,7 +373,7 @@ qualifiers.
 
 ### 2. Making backlinks optional
 
-❌ Backlinks cannot be optional in our EventRegistry
+❌ Backlinks cannot be optional in our registry
 
 ✅ Use union types for polymorphic backlinks: `agencyDesignation: ["AgencyDocumented", "IndependentDriversDesignated"]`
 
@@ -643,5 +643,5 @@ The third argument maps command input to requirement input.
 
 - Event definitions: `events.ts`
 - Command definitions: `commands.ts`
-- EventRegistry implementation: `packages/graph-eventstore/src/EventRegistry.ts`
+- Registry: `Registry.define` in `packages/graph-eventstore/src/RegistryDefine.ts`
 - CommandRegistry implementation: `packages/graph-eventstore/src/CommandRegistry.ts`

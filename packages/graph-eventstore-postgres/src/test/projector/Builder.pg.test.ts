@@ -15,7 +15,7 @@ import * as Arr from "effect/Array"
 
 import { describePg } from "../postgresFixtures.js"
 import { DraftEventChain } from "../../../../graph-eventstore/src/DraftEventChain.js"
-import { EventRegistry } from "../../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../../graph-eventstore/src/Registry.js"
 import { EventStore } from "../../../../graph-eventstore/src/EventStore.js"
 import { Projector } from "../../../../graph-eventstore/src/projector/Builder.js"
 import { Freshness } from "../../../../graph-eventstore/src/projector/Freshness.js"
@@ -31,17 +31,12 @@ import * as Setup from "../../../../graph-eventstore/src/projector/Setup.js"
 import { RelationalProjector } from "../../../../graph-eventstore/src/RelationalProjector.js"
 import * as ProjectorTesting from "../../../../graph-eventstore/src/projector/testing.js"
 
-const registry = new EventRegistry()
-	.add("ThingDefined", {
-		domain: "Toy",
-		payload: S.Struct({ name: S.String, size: S.Number }),
-		backlinks: {},
-	})
-	.add("ThingRenamed", {
-		domain: "Toy",
-		payload: S.Struct({ name: S.String }),
-		backlinks: { thing: "ThingDefined" },
-	})
+const registry = Registry.define({
+	Toy: {
+		ThingDefined: { payload: { name: S.String, size: S.Number }, oneFactPer: ["name", "size"] },
+		ThingRenamed: { payload: { name: S.String }, backlinks: { thing: "ThingDefined" }, oneFactPer: ["name", "thing"] },
+	},
+})
 
 const backlink = (e: AnyEvent, key: string) => (e.parents as Readonly<Record<string, string>>)[key] ?? ""
 
