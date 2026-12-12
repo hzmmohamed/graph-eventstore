@@ -5,49 +5,43 @@
  */
 import { Schema as S } from "effect"
 
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { queryKit } from "../Query.js"
 
-export const shipping = new EventRegistry()
-	.add("AccountOpened", { identity: "occurrence", domain: "Org", payload: S.Struct({ email: S.String }), backlinks: {} })
-	.add("DepotOpened", { identity: "occurrence", domain: "Org", payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("CourierOnboarded", {
-		identity: "occurrence",
-		domain: "Org",
-		payload: S.Struct({ name: S.String }),
-		backlinks: { depot: "DepotOpened", account: "AccountOpened" },
-	})
-	.add("PackageRegistered", {
-		identity: "occurrence",
-		domain: "Shipping",
-		payload: S.Struct({ ref: S.String, weight: S.Number }),
-		backlinks: {},
-	})
-	.add("ShiftStarted", {
-		identity: "occurrence",
-		domain: "Shipping",
-		payload: S.Struct({ day: S.String }),
-		backlinks: { courier: "CourierOnboarded", supervisor: "AccountOpened" },
-	})
-	.add("PackageAssigned", {
-		identity: "occurrence",
-		domain: "Shipping",
-		payload: S.Struct({}),
-		backlinks: { package: "PackageRegistered", courier: "CourierOnboarded" },
-	})
-	.add("PackageScanned", {
-		identity: "occurrence",
-		domain: "Shipping",
-		payload: S.Struct({ at: S.String, by: S.String }),
-		backlinks: { assignment: "PackageAssigned", shift: "ShiftStarted" },
-	})
-	// A note on a package or a depot: its subject is a union.
-	.add("NoteAdded", {
-		identity: "occurrence",
-		domain: "Shipping",
-		payload: S.Struct({ text: S.String }),
-		backlinks: { subject: ["PackageRegistered", "DepotOpened"] },
-	})
-	.seal()
+export const shipping = Registry.define({
+	Org: {
+		AccountOpened: { payload: { email: S.String }, oneFactPer: "occurrence" },
+		DepotOpened: { payload: { name: S.String }, oneFactPer: "occurrence" },
+		CourierOnboarded: {
+			payload: { name: S.String },
+			backlinks: { depot: "DepotOpened", account: "AccountOpened" },
+			oneFactPer: "occurrence",
+		},
+	},
+	Shipping: {
+		PackageRegistered: { payload: { ref: S.String, weight: S.Number }, oneFactPer: "occurrence" },
+		ShiftStarted: {
+			payload: { day: S.String },
+			backlinks: { courier: "CourierOnboarded", supervisor: "AccountOpened" },
+			oneFactPer: "occurrence",
+		},
+		PackageAssigned: {
+			payload: {},
+			backlinks: { package: "PackageRegistered", courier: "CourierOnboarded" },
+			oneFactPer: "occurrence",
+		},
+		PackageScanned: {
+			payload: { at: S.String, by: S.String },
+			backlinks: { assignment: "PackageAssigned", shift: "ShiftStarted" },
+			oneFactPer: "occurrence",
+		},
+		// A note on a package or a depot: its subject is a union.
+		NoteAdded: {
+			payload: { text: S.String },
+			backlinks: { subject: ["PackageRegistered", "DepotOpened"] },
+			oneFactPer: "occurrence",
+		},
+	},
+})
 
 export const { Filter, Id } = queryKit(shipping)

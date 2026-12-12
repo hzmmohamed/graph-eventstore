@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Schema as S, Stream } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, Filter } from "graph-eventstore"
+import { DraftEventChain, EventStore, Filter, Registry } from "graph-eventstore"
 import type { EventIdBrand, FilterExpr } from "graph-eventstore"
 
 import type { ConformanceStore } from "./store.js"
@@ -14,18 +14,13 @@ import type { ConformanceStore } from "./store.js"
  * refused). Two packages, each assigned and scanned: a filter traced to the
  * first reads only the first's events.
  */
-export const fluentRegistry = new EventRegistry()
-	.add("Package", { domain: "Test", payload: S.Struct({ ref: S.String }), backlinks: {} })
-	.add("Assignment", {
-		domain: "Test",
-		payload: S.Struct({ ref: S.String }),
-		backlinks: { package: "Package" },
-	})
-	.add("Scan", {
-		domain: "Test",
-		payload: S.Struct({ ref: S.String }),
-		backlinks: { assignment: "Assignment" },
-	})
+export const fluentRegistry = Registry.define({
+	Test: {
+		Package: { payload: { ref: S.String }, oneFactPer: ["ref"] },
+		Assignment: { payload: { ref: S.String }, backlinks: { package: "Package" }, oneFactPer: ["ref", "package"] },
+		Scan: { payload: { ref: S.String }, backlinks: { assignment: "Assignment" }, oneFactPer: ["ref", "assignment"] },
+	},
+})
 
 type Reg = typeof fluentRegistry
 
