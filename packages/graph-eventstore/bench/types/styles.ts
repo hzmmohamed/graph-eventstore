@@ -3,10 +3,10 @@
 // Runtime halves are minimal: the types are what is measured. Nothing here is library code.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Schema } from "effect"
-import { createPathBuilder, EventRegistry } from "../../src/EventRegistry.js"
-import type { PathTerminal, RuleFn, TypedCommutativityRule } from "../../src/EventRegistry.js"
+import type { EventRegistry } from "../../src/EventRegistry.js"
+import type { TypedCommutativityRule } from "../../src/CommutativityPath.js"
 import { EventModule, rebuild } from "./compose.js"
-import type { AnyReg, GroupMetadata, Cast, EventsC, EventsOf, OrEmpty, U2I } from "./compose.js"
+import type { AnyReg, GroupMetadata, Cast, EventsC, EventsOf, OrEmpty, PathTerminal, RuleFn, U2I } from "./compose.js"
 
 type Struct = Schema.Struct<Schema.Struct.Fields>
 
@@ -113,8 +113,6 @@ export type ClassPath<C extends { tag: string; backlinks: ClassLinks }, D extend
 					: never
 		} & PathTerminal<C["tag"]>
 
-const rule: RuleFn = (pathA, pathB) => ({ pathA, pathB })
-
 export const Event = <
 	const Tag extends string,
 	P extends Struct | Revised<Struct>,
@@ -133,13 +131,14 @@ export const Event = <
 		) => ReadonlyArray<TypedCommutativityRule<any>>
 	}
 ) => {
-	const commutes = def.commutes === undefined ? [] : def.commutes(createPathBuilder() as any, rule)
+	// Kept as the callback: the core does not export its path builder, and the benchmark never runs this.
+	const commutes = def.commutes
 	return class {
 		static readonly tag: Tag = tag
 		static readonly payload: P = def.payload
 		static readonly backlinks: B = def.backlinks
 		static readonly domain: Domain = def.domain as Domain
-		static readonly commutes = commutes
+		static readonly commutes: unknown = commutes
 	}
 }
 

@@ -66,7 +66,22 @@ export const own = <R extends AnyReg, const K extends keyof EventsOf<R> & string
 // The recommended shape: a module tracks what it owns apart from what it imports.
 // ---------------------------------------------------------------------------
 import type { Schema } from "effect"
-import type { CommutesOption, OptionalBacklink } from "../../src/EventRegistry.js"
+import type { OptionalBacklink } from "../../src/EventRegistry.js"
+import type {
+	AnyTypedCommutativityRule,
+	CommutativityRule,
+	PathBuilder,
+	TypedCommutativityRule,
+} from "../../src/CommutativityPath.js"
+
+// The path-agreement option of `EventRegistry.add`, from what the core exports (its own `CommutesOption`,
+// `PathTerminal` and `RuleFn` are the registry's internals).
+export type PathTerminal<T extends string> = TypedCommutativityRule<T>["pathA"]
+export type RuleFn = <T extends string>(pathA: PathTerminal<T>, pathB: PathTerminal<NoInfer<T>>) => TypedCommutativityRule<T>
+type PathEvents = Record<string, { backlinks: Record<string, string | readonly string[] | OptionalBacklink<string>> }>
+export type CommutesOption<Events extends PathEvents, Tag extends string> =
+	| ReadonlyArray<CommutativityRule>
+	| ((path: PathBuilder<Events, Tag>, rule: RuleFn) => ReadonlyArray<AnyTypedCommutativityRule | CommutativityRule>)
 
 type Visible<Own, Imports> = keyof (Own & Imports) & string
 

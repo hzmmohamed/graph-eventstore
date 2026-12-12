@@ -2,18 +2,21 @@
 // docs/architecture/target-api.md, scaled to N tags in D domains with RouteLab's shape (DR-17: RouteLab's
 // registry stays out; only its counts are used), written in one definition style and one composition form.
 //
-//   node gen.mjs <style> <form> <N> <D> <outDir> [feature ...]
+//   node gen.mjs <style> <form> <N> <D> <outDir> [cmd=<commands>] [feature ...]
 //
-//   style:   chained (today's `.add` chain) | literal (`defineEvents({...})`) | classes (a class per event)
-//   form:    one (one registry; commands typed by all of it) | modules (a module per domain, per-tag imports)
-//   feature: leaf5 | relation | pathref | ghosts | foldkit | curried | kit | free | store | norev | seam | param
+//   style:    chained (today's `.add` chain) | literal (`defineEvents({...})`) | classes (a class per event)
+//   form:     one (one registry; commands typed by all of it) | modules (a module per domain, per-tag imports)
+//   commands: builder (today's API, the default) | fluent | list | object | record (the shapes of
+//             docs/architecture/api-ergonomics.md, from ergonomics.ts; see `commandsFile`)
+//   feature:  leaf5 | relation | pathref | ghosts | foldkit | curried | kit | free | store | rev | seam | param
 //
-// Files written: events.ts (the registry), commands<d>.ts (one per domain), all.ts and consumer.ts (the
-// whole-program scope), feature.ts (the feature's uses, typed like the last domain's commands) and, for
-// modules, events<d>.ts per module and modulesonly.ts (every module without the merge).
+// Files written: events.ts (the registry), commands<d>.ts (one per domain: its queries, requirements, commands
+// and model, in today's public API or a command style), all.ts and consumer.ts (the whole-program scope),
+// feature.ts (the feature's uses, typed like the last domain's commands) and, for modules, events<d>.ts per module
+// and modulesonly.ts (every module without the merge).
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 
-export function generate({ style, form, N, D, out, features = [] }) {
+export function generate({ style, form, N, D, out, features = [], cmd = "builder" }) {
 	const has = (f) => features.includes(f)
 	const LIB = "../../../../src"
 	const BENCH = "../.."
@@ -92,8 +95,9 @@ export function generate({ style, form, N, D, out, features = [] }) {
 			}
 			const nFields = 3 + Math.floor(rnd() * 6)
 			const fields = [...PALETTE].sort(() => rnd() - 0.5).slice(0, nFields)
-			// RouteLab: 5 of 324 tags have a payload revision; here one in 50.
-			const revised = !has("norev") && serial++ % 50 === 25
+			// RouteLab: 5 of 324 tags have a payload revision; here one in 50, with the `rev` feature only: a
+			// registry with a revised payload makes no requirement over a query compile today (RESULTS.md).
+			const revised = has("rev") && serial++ % 50 === 25
 			const e = { tag, d: dom.d, i, links, fields, revised, group: dom.name, horizon: i === 0 || i % 10 === 5 }
 			dom.events.push(e)
 			byTag.set(tag, e)
@@ -162,39 +166,84 @@ export function generate({ style, form, N, D, out, features = [] }) {
 	const classDecl = (e) =>
 		`export class ${e.tag} extends Event("${e.tag}", {\n\tdomain: "${e.group}",\n\tpayload: ${literalPayload(e)},\n\tbacklinks: { ${Object.entries(e.links).map(([k, v]) => `${k}: ${classRef(v)}`).join(", ")} },${e.commutes ? `\n\tcommutes: ${commutesSrc(e)},` : ""}\n}) {}`
 
+	// A command decides (a requirement over a query: no other event of its tag under the same parent) on every
+	// fifth tag with a backlink (RouteLab: 114 of 243 commands); the others record a plain fact, their input the
+	// event's payload fields and backlinks.
+	const decides = (e) => e.i % 5 === 1 && Object.keys(e.links).length > 0
+	const factInput = (e, id) => [...currentFields(e).map(([n, sch]) => `${n}: ${sch}`), ...Object.entries(e.links).map(([k, v]) => `${k}: ${id(first(v))}`)].join(", ")
+	const factPayload = (e, v) => `{ ${currentFields(e).map(([n]) => `${n}: ${v}.${n}`).join(", ")} }`
+	const linksFrom = (e, v) => `{ ${Object.keys(e.links).map((k) => `${k}: ${v}.${k}`).join(", ")} }`
+	// The command and model styles (AE01): `builder` is today's API; the others use the shapes of
+	// docs/architecture/api-ergonomics.md from `ergonomics.ts` until the library has them.
+	//   fluent  today's commands and model; the queries' filters as `Filter.tag(…).tracesTo(id, { via })`
+	//   list    today's commands and queries; the model from lists, `Model.make(name, { events, commands: [...] })`
+	//   object  every command as `Command.make(name, { … })`, with the fluent filter and the list-built model
+	//   record  as object, each plain fact as `Command.record(tag, { offline })`
 	const commandsFile = (dom, regImport, regName) => {
+		const next = cmd !== "builder"
+		const kitOf = (k) => `const { Command, Requirement, Query, Filter, Id } = ${k}.kit(${regName})`
 		const lines = [
-			`import { Effect, Schema as S, Stream } from "effect"`,
-			`import { CommandRegistry } from "${LIB}/CommandRegistry.js"`,
-			`import * as Requirement from "${LIB}/Requirement.js"`,
-			`import type { EventIdBrand } from "${LIB}/GraphNode.js"`,
-			`import { makeLineageEventFilter } from "${LIB}/LineageEventFilter.js"`,
+			`import { Schema as S } from "effect"`,
+			...(cmd === "object" || cmd === "record"
+				? [`import { Model as Next, refuse } from "${BENCH}/ergonomics.js"`]
+				: [
+						`import { ${cmd === "list" ? "" : "CommandRegistry, "}eventIdSchema, Model } from "${LIB}/index.js"`,
+						...(next ? [`import { Model as Next } from "${BENCH}/ergonomics.js"`] : []),
+					]),
 			regImport,
 			``,
-			`export const cmd${dom.d} = new CommandRegistry(${regName})`,
+			cmd === "object" || cmd === "record" ? kitOf("Next") : kitOf("Model"),
+			...(cmd === "fluent" ? [`const Fluent = Next.kit(${regName}).Filter`] : []),
 			``,
 		]
 		const names = []
+		const queries = []
 		dom.events.forEach((e, i) => {
 			if (i % 4 === 3) return // RouteLab: 243 commands for 324 tags
+			const id = `${dom.d}_${i}`
 			const keys = Object.keys(e.links)
-			let req = ""
-			if (i % 5 === 1 && keys.length > 0) {
-				// A lineage requirement on every fifth command (RouteLab: 114 for 243). Its key is the parent's
-				// tag, or an imported tag when the parent crosses a domain.
-				const k = keys[0]
-				const parent = first(e.links[k])
-				lines.push(
-					`const pre${dom.d}_${i} = Requirement.make(cmd${dom.d}, { name: "unique ${e.tag}", description: "no other ${e.tag} under the same parent", errorTypeName: "Duplicate${e.tag}", defaultMessage: "exists" })\n\t.input(S.Struct({ parent: S.String, name: S.String }))\n\t.filters(({ parent }) => ({ siblings: makeLineageEventFilter(${regName}, "${e.tag}", { tracesTo: { ${parent}: [parent as EventIdBrand<"${parent}">] } }) }))\n\t.validate((input, context) => Effect.map(Stream.runCollect(context.siblings), (rows) => rows.every((row) => row.payload !== undefined && input.name !== "")))`
-				)
-				req = `\n\t.require("unique", pre${dom.d}_${i}, (p) => ({ parent: p.${k}, name: p.name }))`
+			if (!decides(e)) {
+				if (cmd === "record") lines.push(`export const c${id} = Command.record("${e.tag}", { offline: true })`)
+				else if (cmd === "object")
+					lines.push(`export const c${id} = Command.make("Record${e.tag}", {\n\tdescription: "Records ${e.tag}.",\n\toffline: true,\n\tinput: { ${factInput(e, (t) => `Id.existing("${t}")`)} },\n\temits: ["${e.tag}"],\n\thandle: (input, chain) => chain.add("made", { tag: "${e.tag}", payload: ${factPayload(e, "input")}, backlinks: ${linksFrom(e, "input")} }),\n})`)
+				else
+					lines.push(`export const c${id} = Command.make("Record${e.tag}", { offline: true })\n\t.withInput(S.Struct({ ${factInput(e, (t) => `eventIdSchema(${regName}, "${t}")`)} }).annotate({ description: "Records ${e.tag}." }))\n\t.emits(["${e.tag}"])\n\t.handler(({ payload }, chain) => chain.add("made", { tag: "${e.tag}", payload: ${factPayload(e, "payload")}, backlinks: ${linksFrom(e, "payload")} }))\n\t.build()`)
+				names.push(`c${id}`)
+				return
 			}
-			lines.push(
-				`export const c${dom.d}_${i} = cmd${dom.d}\n\t.defineCommand("Do${e.tag}", { version: "1.0.0" })\n\t.withInput(S.Struct({ name: S.String${keys.map((k) => `, ${k}: S.String`).join("")} }))\n\t.emits(["${e.tag}"])${req}\n\t.handler(({ payload }, chain) =>\n\t\tchain.addWithRef("made", { tag: "${e.tag}", payload: ${payloadValue(e)}, backlinks: { ${keys.map((k) => `${k}: payload.${k} as EventIdBrand<"${first(e.links[k])}">`).join(", ")} } })\n\t)\n\t.build()`
-			)
-			names.push(`c${dom.d}_${i}`)
+			// The parent is the first backlink's tag (its first member, for a union), reached by that key.
+			const k = keys[0]
+			const parent = first(e.links[k])
+			const fluent = `.tracesTo(parent, { via: "${k}" })`
+			const sources =
+				cmd === "object" || cmd === "record"
+					? `Filter.tag("${e.tag}")${fluent}`
+					: cmd === "fluent"
+						? `Fluent.tag("${e.tag}")${fluent}.filter`
+						: `Filter.tag("${e.tag}", { tracesTo: { ${parent}: { ids: [parent], via: "${k}" } } })`
+			const input = `name: S.String${keys.map((x) => `, ${x}: ${cmd === "object" || cmd === "record" ? `Id.existing("${first(e.links[x])}")` : `eventIdSchema(${regName}, "${first(e.links[x])}")`}`).join("")}`
+			const made = (v) => `chain.add("made", { tag: "${e.tag}", payload: ${payloadValue(e)}, backlinks: ${linksFrom(e, v)} })`
+			if (cmd === "object" || cmd === "record") {
+				lines.push(
+					`export const q${id} = Query.make("Q${e.tag}", {\n\tdescription: "The ${e.tag} events under a parent.",\n\tparams: { parent: Id("${parent}") },\n\tsources: ({ parent }) => ${sources},\n\tfold: (f) => f.list((event) => ({ id: event.id })),\n\tbound: { events: 100 },\n})`,
+					`export const r${id} = Requirement.make("Unique${e.tag}", { over: q${id}, holds: (list) => list.length === 0, otherwise: refuse("Duplicate${e.tag}", "exists") })`,
+					`export const c${id} = Command.make("Do${e.tag}", {\n\tdescription: "Does ${e.tag}.",\n\toffline: true,\n\tinput: { ${input} },\n\trequires: (input) => [r${id}.for({ parent: input.${k} })],\n\temits: ["${e.tag}"],\n\thandle: (input, chain) => ${made("input")},\n})`
+				)
+			} else
+				lines.push(
+					`export const q${id} = Query.make("Q${e.tag}", {\n\tparams: S.Struct({ parent: Id("${parent}") }).annotate({ description: "The ${e.tag} events under a parent." }),\n\tsources: ({ parent }) => ${sources},\n\tfold: (f) => f.list((event) => ({ id: event.id })),\n\tbound: { events: 100 },\n})`,
+					`export const r${id} = Requirement.make(\n\t{ name: "Unique${e.tag}", description: "no other ${e.tag} under the same parent", errorTypeName: "Duplicate${e.tag}", defaultMessage: "exists" },\n\t{ over: q${id}, holds: (list) => list.length === 0 }\n)`,
+					`export const c${id} = Command.make("Do${e.tag}", { offline: true })\n\t.withInput(S.Struct({ ${input} }).annotate({ description: "Does ${e.tag}." }))\n\t.emits(["${e.tag}"])\n\t.require("unique", r${id}, (input) => ({ parent: input.${k} }))\n\t.handler(({ payload }, chain) => ${made("payload")})\n\t.build()`
+				)
+			names.push(`c${id}`)
+			queries.push(`q${id}`)
 		})
-		lines.push(`export const commands${dom.d} = [${names.join(", ")}]`)
+		if (cmd === "builder" || cmd === "fluent")
+			lines.push(
+				`export const commands${dom.d} = new CommandRegistry(${regName})\n${names.map((n) => `\t.add(${n})`).join("\n")}`,
+				`export const model${dom.d} = Model.make("${dom.name}", { registry: ${regName}, commands: commands${dom.d}, queries: [${queries.join(", ")}] })`
+			)
+		else lines.push(`export const model${dom.d} = Next.make("${dom.name}", { events: ${regName}, commands: [${names.join(", ")}], queries: [${queries.join(", ")}] })`)
 		return lines.join("\n") + "\n"
 	}
 
@@ -387,14 +436,21 @@ export function generate({ style, form, N, D, out, features = [] }) {
 			`export const q1 = K.Query.make("Q", { params: S.Struct({}), sources: () => K.Filter.tag("${e0.tag}"), fold: (f) => f.reduce(0, (s, e) => (e._tag === "${anc}" ? 1 : s)) })`,
 			`// @ts-expect-error the same, curried`,
 			`export const q2 = K.Query.curried("Q", { params: S.Struct({}), sources: () => K.Filter.tag("${e0.tag}") }).fold(0, (s, e) => (e._tag === "${anc}" ? 1 : s))`,
-			`// A command typed by the domain's registry is accepted by the merged one.`,
-			`export const merged = new CommandRegistry(registry).add(c${last.d}_0)`
+			...(form === "one"
+				? [`export const merged = new CommandRegistry(registry).add(c${last.d}_0)`]
+				: [
+						// A command typed by a module's registry should be accepted by the merged one; since the
+						// command's success carries `ids` branded by its registry's tags (T09), it is not. Today's gap:
+						// when this line compiles again, the expect-error fails and the probe is turned back.
+						`// @ts-expect-error today's gap: a module's command is not accepted by the merged registry (RESULTS.md)`,
+						`export const merged = new CommandRegistry(registry).add(c${last.d}_0)`,
+					])
 		)
 		if (form === "modules" && notImported)
 			P.push(`// @ts-expect-error a tag of another module that this module does not import`, `export const hidden = makeLineageEventFilter(${reg}, "${notImported}", {})`, `export const visibleOnMerged = makeLineageEventFilter(registry, "${notImported}", {})`)
 		w("probe.ts", P.join("\n") + "\n")
 	}
-	w("all.ts", doms.map((x) => `import { commands${x.d} } from "./commands${x.d}.js"`).join("\n") + `\nexport const all = [${doms.map((x) => `...commands${x.d}`).join(", ")}].map((c) => c.name)\n`)
+	w("all.ts", doms.map((x) => `import { model${x.d} } from "./commands${x.d}.js"`).join("\n") + `\nexport const all = [${doms.map((x) => `model${x.d}`).join(", ")}].map((m) => m.name)\n`)
 	return {
 		sizes,
 		backlinks: all.reduce((a, e) => a + Object.keys(e.links).length, 0),
@@ -406,6 +462,7 @@ export function generate({ style, form, N, D, out, features = [] }) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-	const [style, form, Ns, Ds, out, ...features] = process.argv.slice(2)
-	console.log(JSON.stringify(generate({ style, form, N: +Ns, D: +Ds, out, features })))
+	const [style, form, Ns, Ds, out, ...rest] = process.argv.slice(2)
+	const cmd = rest.find((x) => x.startsWith("cmd="))?.slice(4) ?? "builder"
+	console.log(JSON.stringify(generate({ style, form, N: +Ns, D: +Ds, out, cmd, features: rest.filter((x) => !x.startsWith("cmd=")) })))
 }
