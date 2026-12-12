@@ -3,7 +3,7 @@
 	"private": true,
 	"version": "0.0.0",
 	"type": "module",
-	"description": "The shipping company on Cloudflare (docs/architecture/alchemy-integration.md §3.4): a Worker over the Postgres store through Hyperdrive, wired by Alchemy.",
+	"description": "The shipping company on Cloudflare (docs/architecture/alchemy-integration.md \u00a73.4): a Worker over the Postgres store through Hyperdrive, wired by Alchemy.",
 	"license": "MIT",
 	"scripts": {
 		"dev": "alchemy dev",
@@ -18,6 +18,7 @@
 		"graph-eventstore-alchemy": "workspace:*",
 		"graph-eventstore-api": "workspace:*",
 		"graph-eventstore-postgres": "workspace:*",
+		"graph-eventstore-testing": "workspace:*",
 		"pg": "^8.16.3"
 	},
 	"devDependencies": {
@@ -27,6 +28,7 @@
 		"@types/node": "^24.0.0",
 		"alchemy": "2.0.0-beta.88",
 		"typescript": "^5.9.3",
+		"vite": "8.4.1",
 		"vitest": "^5.0.5"
 	}
 }
