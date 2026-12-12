@@ -195,7 +195,7 @@ export function generate({ style, form, N, D, out, features = [], cmd = "builder
 		const lines = [
 			`import { Schema as S } from "effect"`,
 			...(cmd === "object" || cmd === "record"
-				? [`import { Model as Next, refuse } from "${BENCH}/ergonomics.js"`]
+				? [`import { Model as Next } from "${BENCH}/ergonomics.js"`]
 				: [
 						`import { ${cmd === "list" ? "" : "CommandRegistry, "}eventIdSchema, Model } from "${LIB}/index.js"`,
 						...(cmd === "list" ? [`import { Model as Next } from "${BENCH}/ergonomics.js"`] : []),
