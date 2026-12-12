@@ -95,8 +95,8 @@ const t0 = Date.now()
 const log = (s) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${s}`)
 
 // 0. The floor: a file that only imports the library's entry and effect (and one that also imports the sketch copy).
-writeFileSync(join(OUT, "floor.ts"), `import { CommandRegistry, EventRegistry, Model } from "../../../src/index.js"\nexport const r = [new CommandRegistry(new EventRegistry()), Model.kit]\n`)
-writeFileSync(join(OUT, "floor-next.ts"), `import { CommandRegistry, EventRegistry, Model } from "../../../src/index.js"\nimport { Model as Next } from "../ergonomics.js"\nexport const r = [new CommandRegistry(new EventRegistry()), Model.kit, Next.kit]\n`)
+writeFileSync(join(OUT, "floor.ts"), `import { CommandRegistry, Model, Registry } from "../../../src/index.js"\nexport const r = [new CommandRegistry(Registry.define({})), Model.kit]\n`)
+writeFileSync(join(OUT, "floor-next.ts"), `import { CommandRegistry, Model, Registry } from "../../../src/index.js"\nimport { Model as Next } from "../ergonomics.js"\nexport const r = [new CommandRegistry(Registry.define({})), Model.kit, Next.kit]\n`)
 for (const f of ["floor", "floor-next"]) compiles(f, [`bench/types/out/${f}.ts`])
 results.floor = measure(["bench/types/out/floor.ts"])
 results.floorNext = measure(["bench/types/out/floor-next.ts"])
