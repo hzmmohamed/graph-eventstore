@@ -23,8 +23,9 @@
  * failure 503. A defect answers 500 with no detail; its cause is logged on
  * the server.
  *
- * A `description` annotation on a command's input schema, or on a query's
- * parameters schema, is its operation's description in the document:
+ * A query's `description` (`Query.make(name, { description, … })`), or a
+ * `description` annotation on a command's input schema, is its operation's
+ * description in the document:
  *
  *     .withInput(S.Struct({ book: S.String, member: S.String }).annotate({ description: "Loan a book to a member." }))
  *
@@ -86,13 +87,11 @@ const queryErrors = [
 	withCatalogueStatus("PersistedStorageError", PersistedStorageError),
 ] as const
 
-/** The operation's description: the `description` annotation of `schema`, if it has one. */
-const describe = <E extends HttpApiEndpoint.Top>(endpoint: E, schema: S.Top): E => {
-	const description = SchemaAST.resolveDescription(schema.ast)
-	return description === undefined
+/** The operation's description, if there is one. */
+const describe = <E extends HttpApiEndpoint.Top>(endpoint: E, description: string | undefined): E =>
+	description === undefined
 		? endpoint
 		: (endpoint.annotateMerge(OpenApi.annotations({ description })) as E)
-}
 
 const commandEndpoint = (definition: AnyCommandDefinition): HttpApiEndpoint.Top =>
 	describe(
@@ -101,7 +100,7 @@ const commandEndpoint = (definition: AnyCommandDefinition): HttpApiEndpoint.Top 
 			success: commandSuccess(definition),
 			error: commandErrors,
 		}) as unknown as HttpApiEndpoint.Top,
-		definition.inputSchema
+		SchemaAST.resolveDescription(definition.inputSchema.ast)
 	)
 
 const queryEndpoint = (query: AnyQuery): HttpApiEndpoint.Top =>
@@ -111,7 +110,7 @@ const queryEndpoint = (query: AnyQuery): HttpApiEndpoint.Top =>
 			success: querySuccess,
 			error: queryErrors,
 		}) as unknown as HttpApiEndpoint.Top,
-		query.params
+		query.description
 	)
 
 const definitionsOf = (api: Any) => ({

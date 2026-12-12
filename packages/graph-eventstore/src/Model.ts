@@ -5,10 +5,11 @@
  * Definitions come from a kit typed by the registry they belong to, never from
  * free functions that would need one global registry (finding R2B-10):
  *
- *     const { Query, Command, Requirement, Filter, Id } = Model.kit(library)
+ *     const { Query, Command, Requirement, Filter, Id, refuse } = Model.kit(library)
  *
  *     export const OpenLoans = Query.make("OpenLoans", {
- *       params: S.Struct({ book: Id("BookAdded") }),
+ *       description: "The book's open loans.",
+ *       params: { book: Id("BookAdded") },
  *       sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
  *       fold: (f) => f.count(),
  *       bound: { events: 10_000 },
@@ -77,17 +78,35 @@ export interface Kit<Reg extends SealedEventRegistry> extends QueryKit<Reg> {
 		/**
 		 * A requirement typed by the registry, as `Requirement.make`: a
 		 * condition on a query's answer,
-		 * `Requirement.make(metadata, { over, holds, fails })` (Q04), or the
-		 * builder, `Requirement.make(metadata).input(schema).filters(…).validate(…)`.
+		 * `Requirement.make("Name", { over, holds, otherwise })` (Q04), or the
+		 * builder, `Requirement.make("Name", { otherwise }).input(schema).filters(…).validate(…)`.
 		 */
 		readonly make: {
-			<const M extends RequirementMetadata>(metadata: M): Requirement.Builder<unknown, Reg, {}, M>
-			<const M extends RequirementMetadata, const Name extends string, P, A>(
-				metadata: M,
-				condition: Requirement.Over<Name, P, A, Reg>
-			): RequirementDescription<P, Reg, Requirement.OverFilters<Name, Reg>, M>
+			<
+				const Name extends string,
+				const QueryName extends string,
+				P,
+				A,
+				const E extends string,
+				const Also extends string = never,
+			>(
+				name: Name,
+				condition: Requirement.Over<QueryName, P, A, Reg, E, Also>
+			): Requirement.Definition<
+				P,
+				Reg,
+				Requirement.OverFilters<QueryName, Reg>,
+				Requirement.MetadataOf<Name, E, Also>,
+				A
+			>
+			<const Name extends string, const E extends string, const Also extends string = never>(
+				name: Name,
+				refuses: Requirement.Refuses<E, Also>
+			): Requirement.Builder<unknown, Reg, {}, Requirement.MetadataOf<Name, E, Also>>
 		}
 	}
+	/** A requirement's refusal (`Requirement.refuse`): `otherwise: refuse("BookOnLoan", "The book is on loan.")`. */
+	readonly refuse: typeof Requirement.refuse
 }
 
 /** The kit of `registry`: every definition made from it is typed by it. */
@@ -100,11 +119,10 @@ export const kit = <Reg extends SealedEventRegistry>(registry: Reg): Kit<Reg> =>
 				commands.defineCommand(name, metadata),
 		},
 		Requirement: {
-			make: ((metadata: RequirementMetadata, condition?: Requirement.Over<string, unknown, unknown, Reg>) =>
-				condition === undefined
-					? Requirement.make(commands, metadata)
-					: Requirement.make(commands, metadata, condition)) as Kit<Reg>["Requirement"]["make"],
+			make: ((name: string, definition: Requirement.Refuses<string, string>) =>
+				Requirement.make(commands, name, definition as never)) as never,
 		},
+		refuse: Requirement.refuse,
 	}
 }
 

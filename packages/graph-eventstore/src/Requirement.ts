@@ -1,25 +1,38 @@
 /**
  * Requirements: the domain rules a command checks when it decides, whoever
- * the actor is (`.require`). `make` makes one typed by a command registry;
- * a command of another registry may `.require` it (R04). A command whose
- * requirements refuse it fails with `RequirementFailed`.
+ * the actor is (`.require`). `make` makes one typed by a command registry
+ * (from a kit, `Model.kit(registry).Requirement.make`, without the registry
+ * argument); a command of another registry may `.require` it (R04). A
+ * command whose requirements refuse it fails with `RequirementFailed`.
  *
- * A requirement is a condition on a query's answer (Q04, `queries.md` §5):
+ * A requirement is named once and is a condition on a query's answer (Q04,
+ * `queries.md` §5), with the refusal it gives when the condition does not
+ * hold:
  *
- *     export const BookNotOnLoan = Requirement.make(commands, metadata, {
+ *     export const BookNotOnLoan = Requirement.make("BookNotOnLoan", {
  *       over: OpenLoans,
  *       holds: (loans) => loans.length === 0,
+ *       otherwise: refuse("BookOnLoan", "The book is on loan."),
  *     })
  *
- * Its input is the query's parameters, so `.require(key, BookNotOnLoan,
- * (payload) => params)`; its pinned read is the query's sources, so a
- * command's consistency boundary is exactly what its requirements read; and
- * the command answers the query from the context it captured, never the live
- * store. The same query runs on its own with `Queries.run`.
+ * It reads: BookNotOnLoan, over OpenLoans, holds when there are no loans;
+ * otherwise refuse with BookOnLoan. **Required:** `over`, `holds`,
+ * `otherwise`. **Optional:** `description` (default: the name). The error
+ * name `refuse` is given stays a literal in the type, so it reaches the
+ * command's error union.
  *
- * Without a query argument `make` starts the builder
- * (`.input(…).filters(…).validate(…)`), for a check of the payload alone or
- * over filters that are not a query.
+ * Its input is the query's parameters: `BookNotOnLoan.for({ book })` is the
+ * requirement bound to these parameters (a {@link Bound}), what a command's
+ * `requires` lists (AE05); `.require(key, BookNotOnLoan, (payload) => params)`
+ * binds it from a command's payload until then. Its pinned read is the
+ * query's sources, so a command's consistency boundary is exactly what its
+ * requirements read; and the command answers the query from the context it
+ * captured, never the live store. The same query runs on its own with
+ * `Queries.run`.
+ *
+ * Without `over`, `make` starts the builder (`.input(…).filters(…).validate(…)`),
+ * for a check of the payload alone or over filters that are not a query:
+ * `Requirement.make("Name", { otherwise: refuse(…) }).input(schema)…`.
  *
  * @module
  */
@@ -53,6 +66,125 @@ export class Refused extends Data.TaggedClass("RequirementRefused")<{
 
 /** `true` passes; `false` or a `Refused` rejects. */
 export type Outcome = boolean | Refused
+
+/**
+ * The refusal a requirement gives when it does not hold: the error name a
+ * client matches on (a literal in the type, so it reaches the command's error
+ * union) and the message it is told.
+ */
+export interface Refusal<E extends string = string> {
+	readonly error: E
+	readonly message: string
+}
+
+/** A refusal: `otherwise: refuse("PackageAlreadyAssigned", "This package is already assigned.")`. */
+export const refuse = <const E extends string>(error: E, message: string): Refusal<E> => ({
+	error,
+	message,
+})
+
+/**
+ * What every requirement is given beside its condition: the refusal, and an
+ * optional description (default: the name).
+ */
+export interface Refuses<E extends string, Also extends string = never> {
+	/** Required: what the caller is told when the requirement does not hold. */
+	readonly otherwise: Refusal<E>
+	/** Optional: one sentence on the rule; default, the requirement's name. */
+	readonly description?: string
+	/**
+	 * Optional: more refusals, for a requirement that checks several rules over
+	 * one read. A `Refused` names one by its error (`errorTypeName`); unnamed,
+	 * the refusal is `otherwise`.
+	 */
+	readonly alsoRefusesWith?: ReadonlyArray<Refusal<Also>>
+}
+
+/** The metadata `make` records for a requirement named `Name` refusing with `E` (and `Also`). */
+export type MetadataOf<Name extends string, E extends string, Also extends string = never> = {
+	readonly name: Name
+	readonly description: string
+	readonly errorTypeName: E
+	readonly defaultMessage: string
+} & ([Also] extends [never]
+	? {}
+	: {
+			readonly alsoRefusesWith: ReadonlyArray<{
+				readonly errorTypeName: Also
+				readonly defaultMessage: string
+			}>
+		})
+
+const metadataOf = (name: string, refuses: Refuses<string, string>): RequirementMetadata => ({
+	name,
+	description: refuses.description ?? name,
+	errorTypeName: refuses.otherwise.error,
+	defaultMessage: refuses.otherwise.message,
+	...(refuses.alsoRefusesWith === undefined
+		? {}
+		: {
+				alsoRefusesWith: refuses.alsoRefusesWith.map((refusal) => ({
+					errorTypeName: refusal.error,
+					defaultMessage: refusal.message,
+				})),
+			}),
+})
+
+/**
+ * A requirement: its description for the layer below (what `.require`
+ * takes), its name, and `.for(params)`. `A` is the answer of the query it is
+ * over (`unknown` for one made with the builder).
+ */
+export interface Definition<
+	I,
+	EReg extends SealedEventRegistry,
+	F extends Record<string, FilterExpr<EReg>>,
+	M extends RequirementMetadata,
+	A = unknown,
+> extends RequirementDescription<I, EReg, F, M> {
+	readonly name: M["name"]
+	readonly over?: Query<string, I, A, EReg>
+	/**
+	 * The requirement for these parameters (its query's, for a requirement
+	 * over one): what a command's `requires` lists. A parameter of the wrong
+	 * type, such as an id of another tag, does not compile.
+	 */
+	for(params: I): Bound<I, EReg, F, M, A>
+}
+
+/** A requirement with its parameters filled in: `Requirement.for(params)`. */
+export interface Bound<
+	I,
+	EReg extends SealedEventRegistry,
+	F extends Record<string, FilterExpr<EReg>>,
+	M extends RequirementMetadata,
+	A = unknown,
+> {
+	readonly _tag: "BoundRequirement"
+	readonly requirement: Definition<I, EReg, F, M, A>
+	readonly params: I
+}
+
+/** A bound requirement of any requirement. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the parameters, registry and answer vary per requirement
+export type AnyBound = Bound<any, any, any, RequirementMetadata, any>
+
+const named = <
+	I,
+	EReg extends SealedEventRegistry,
+	F extends Record<string, FilterExpr<EReg>>,
+	M extends RequirementMetadata,
+	A,
+>(
+	description: RequirementDescription<I, EReg, F, M>
+): Definition<I, EReg, F, M, A> => {
+	const definition: Definition<I, EReg, F, M, A> = {
+		...description,
+		name: description.metadata.name,
+		for: (params) => ({ _tag: "BoundRequirement", requirement: definition, params }),
+	}
+	return definition
+}
 
 export class Builder<
 	I = unknown,
@@ -114,7 +246,7 @@ export class Builder<
 			input: I,
 			context: MaterializedContext<EReg, F>
 		) => Effect.Effect<Outcome, never, never>
-	): RequirementDescription<I, EReg, F, M> {
+	): Definition<I, EReg, F, M> {
 		// A requirement may omit `.filters()` entirely (payload-only checks that
 		// validate purely from `input`). In that case there are no lineage filters
 		// to materialize — default to an empty filter set instead of crashing.
@@ -127,26 +259,33 @@ export class Builder<
 				`Requirement "${this.metadata.name}": .input() must be called before .validate()`
 			)
 
-		return {
+		return named({
 			_tag: "Global",
 			metadata: this.metadata,
 			inputSchema,
 			definition,
-		}
+		})
 	}
 }
 
 /**
  * A requirement as a condition on a query's answer (Q04, `queries.md` §5).
  */
-export interface Over<Name extends string, P, A, EReg extends SealedEventRegistry> {
-	/** The query whose answer the condition is on; its parameters are the requirement's input. */
+export interface Over<
+	Name extends string,
+	P,
+	A,
+	EReg extends SealedEventRegistry,
+	E extends string = string,
+	Also extends string = never,
+> extends Refuses<E, Also> {
+	/** Required: the query whose answer the condition is on; its parameters are the requirement's input. */
 	readonly over: Query<Name, P, A, EReg>
-	/** Whether the command may go ahead, given the answer as of the command's context. */
+	/** Required: whether the command may go ahead, given the answer as of the command's context. */
 	readonly holds: (answer: A, params: P) => boolean
 	/**
-	 * The refusal when it does not hold: the subject it ran into, a message,
-	 * or which declared error (`alsoRefusesWith`). Absent: the metadata's own.
+	 * Optional: the refusal's detail when it does not hold: the subject it ran
+	 * into, a message, or which of `alsoRefusesWith`. Absent: `otherwise`.
 	 */
 	readonly fails?: (params: P, answer: A) => Refused
 }
@@ -164,8 +303,8 @@ const overQuery = <
 	M extends RequirementMetadata,
 >(
 	metadata: M,
-	{ over: query, holds, fails }: Over<Name, P, A, EReg>
-): RequirementDescription<P, EReg, OverFilters<Name, EReg>, M> => {
+	{ over: query, holds, fails }: Over<Name, P, A, EReg, string, string>
+): Definition<P, EReg, OverFilters<Name, EReg>, M, A> => {
 	const validate = (params: P, context: MaterializedContext<EReg, OverFilters<Name, EReg>>) =>
 		Effect.map(Stream.runCollect(context[query.name]), (events): Outcome => {
 			// The context's rows are the sources' events as of the captured
@@ -173,46 +312,56 @@ const overQuery = <
 			const answer = runInOrder(query.fold as never, events) as A
 			return holds(answer, params) || (fails === undefined ? false : fails(params, answer))
 		})
-	return {
+	return named({
 		_tag: "Global",
 		metadata,
 		inputSchema: query.params,
 		over: query,
-		definition: (params) =>
+		definition: (params: P) =>
 			Effect.succeed({
 				filters: { [query.name]: query.sources(params) } as OverFilters<Name, EReg>,
 				validate,
 			}),
-	}
+	})
 }
 
 /**
- * A requirement typed by `registry`'s event registry. With a query, the
- * condition on its answer (Q04):
- * `Requirement.make(commands, metadata, { over, holds, fails })`. Without
- * one, the builder: `Requirement.make(commands, metadata).input(schema).filters(…).validate(…)`.
+ * A requirement named `name`, typed by `registry`'s event registry. With a
+ * query, the condition on its answer (Q04):
+ * `Requirement.make(commands, "Name", { over, holds, otherwise })`. Without
+ * one, the builder:
+ * `Requirement.make(commands, "Name", { otherwise }).input(schema).filters(…).validate(…)`.
  */
-export function make<EReg extends SealedEventRegistry, const M extends RequirementMetadata>(
-	registry: CommandRegistry<EReg, any>,
-	metadata: M
-): Builder<unknown, EReg, {}, M>
 export function make<
 	EReg extends SealedEventRegistry,
-	const M extends RequirementMetadata,
 	const Name extends string,
+	const QueryName extends string,
 	P,
 	A,
+	const E extends string,
+	const Also extends string = never,
 >(
 	registry: CommandRegistry<EReg, any>,
-	metadata: M,
-	condition: Over<Name, P, A, EReg>
-): RequirementDescription<P, EReg, OverFilters<Name, EReg>, M>
-export function make<EReg extends SealedEventRegistry, M extends RequirementMetadata>(
+	name: Name,
+	condition: Over<QueryName, P, A, EReg, E, Also>
+): Definition<P, EReg, OverFilters<QueryName, EReg>, MetadataOf<Name, E, Also>, A>
+export function make<
+	EReg extends SealedEventRegistry,
+	const Name extends string,
+	const E extends string,
+	const Also extends string = never,
+>(
+	registry: CommandRegistry<EReg, any>,
+	name: Name,
+	refuses: Refuses<E, Also>
+): Builder<unknown, EReg, {}, MetadataOf<Name, E, Also>>
+export function make<EReg extends SealedEventRegistry>(
 	_registry: CommandRegistry<EReg, any>,
-	metadata: M,
-	condition?: Over<string, unknown, unknown, EReg>
-): Builder<unknown, EReg, {}, M> | RequirementDescription<unknown, EReg, OverFilters<string, EReg>, M> {
-	return condition === undefined
-		? new Builder<unknown, EReg, {}, M>(metadata)
-		: overQuery(metadata, condition)
+	name: string,
+	definition: Refuses<string, string> & { readonly over?: unknown }
+): Builder<unknown, EReg, {}, RequirementMetadata> | Definition<unknown, EReg, OverFilters<string, EReg>, RequirementMetadata> {
+	const metadata = metadataOf(name, definition)
+	return definition.over === undefined
+		? new Builder<unknown, EReg, {}, RequirementMetadata>(metadata)
+		: overQuery(metadata, definition as Over<string, unknown, unknown, EReg, string, string>)
 }
