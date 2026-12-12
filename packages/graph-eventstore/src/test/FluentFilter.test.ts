@@ -87,6 +87,24 @@ describe("Filter.tag(…).tracesTo", () => {
 		)
 	})
 
+	it("names the ancestor under each member when the path ends at a union", () => {
+		const notes = Filter.tag("NoteAdded").tracesTo(pkg1, { via: "subject" })
+		expect(leafOf(notes).lineage).toEqual({
+			PackageRegistered: { ids: [pkg1], via: "subject" },
+			DepotOpened: { ids: [pkg1], via: "subject" },
+		})
+		const note = (subject: string): MatchableEvent => ({
+			id: `note-${subject}`,
+			tag: "NoteAdded",
+			occurredAt: 0,
+			payload: { text: "t" },
+			ancestors: [subject],
+			backlinkPaths: { subject: { _id: subject } },
+		})
+		expect(filterMatcher(notes)(note(pkg1))).toBe(true)
+		expect(filterMatcher(notes)(note(pkg2))).toBe(false)
+	})
+
 	it("narrows each leaf of a filter over several tags", () => {
 		const filter = Filter.tag(["ShiftStarted", "CourierOnboarded"]).tracesTo(ann, { anyRole: "AccountOpened" })
 		expect(filter._tag).toBe("FilterOr")

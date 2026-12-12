@@ -45,9 +45,7 @@ const bookIsAvailable =
 	})
 		.input(S.Struct({ book: S.String }))
 		.filters(({ book }) => ({
-			loans: Filter.tag("BookLoaned", {
-				tracesTo: { BookAdded: [book as never] },
-			}),
+			loans: Filter.tag("BookLoaned").tracesTo(book as never, { via: "book" }),
 		}))
 		.validate((_input, context) => isEmpty(context.loans))
 
@@ -59,7 +57,7 @@ const loanIsOpen = Requirement.make({
 })
 	.input(S.Struct({ loan: S.String }))
 	.filters(({ loan }) => ({
-		returns: Filter.tag("BookReturned", { tracesTo: { BookLoaned: [loan as never] } }),
+		returns: Filter.tag("BookReturned").tracesTo(loan as never, { via: "loan" }),
 	}))
 	.validate((_input, context) => isEmpty(context.returns))
 
@@ -128,8 +126,8 @@ const OpenLoans = Query.make("OpenLoans", {
 	params: S.Struct({ book: Id("BookAdded") }),
 	sources: ({ book }) =>
 		Filter.or(
-			Filter.tag("BookLoaned", { tracesTo: { BookAdded: [book] } }),
-			Filter.tag("BookReturned", { tracesTo: { BookAdded: [book] } })
+			Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
+			Filter.tag("BookReturned").tracesTo(book, { via: "loan.book" })
 		),
 	fold: (f) =>
 		f.reduce(0, (open, event) => (event.tag === "BookLoaned" ? open + 1 : open - 1)),
@@ -139,7 +137,7 @@ const OpenLoans = Query.make("OpenLoans", {
 /** A loan's status. */
 const LoanStatus = Query.make("LoanStatus", {
 	params: S.Struct({ loan: Id("BookLoaned") }),
-	sources: ({ loan }) => Filter.tag("BookReturned", { tracesTo: { BookLoaned: [loan] } }),
+	sources: ({ loan }) => Filter.tag("BookReturned").tracesTo(loan, { via: "loan" }),
 	fold: (f) => f.reduce<"Open" | "Returned">("Open", () => "Returned"),
 	bound: { events: 10 },
 })

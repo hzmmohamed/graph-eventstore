@@ -214,7 +214,7 @@ const describeExpr = (expr: FilterExpr<Reg>): unknown =>
 		? {
 				tag: expr.eventTag,
 				payload: expr.payloadPredicate,
-				tracesTo: expr.tracesTo,
+				lineage: expr.lineage,
 				ids: expr.ids,
 				occurredAt: expr.occurredAt && {
 					from: expr.occurredAt.from && DateTime.formatIso(expr.occurredAt.from),

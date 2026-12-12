@@ -107,20 +107,20 @@ const rolePathReads = (ids: ReadonlyArray<string>) =>
 			({ Account: { ids: [ids[index]], via } }) as never
 		return {
 			shiftsCouriered: yield* namesOf(
-				makeLineageEventFilter(registry, "Shift", { tracesTo: account("courier", 0) })
+				makeLineageEventFilter(registry, "Shift", { lineage: account("courier", 0) })
 			),
 			tasksByShiftCourier: yield* namesOf(
-				makeLineageEventFilter(registry, "Task", { tracesTo: account("shift.courier", 1) })
+				makeLineageEventFilter(registry, "Task", { lineage: account("shift.courier", 1) })
 			),
 			tasksByShiftActor: yield* namesOf(
-				makeLineageEventFilter(registry, "Task", { tracesTo: account("shift.actor", 0) })
+				makeLineageEventFilter(registry, "Task", { lineage: account("shift.actor", 0) })
 			),
 			tasksOwned: yield* namesOf(
-				makeLineageEventFilter(registry, "Task", { tracesTo: account("owner", 1) })
+				makeLineageEventFilter(registry, "Task", { lineage: account("owner", 1) })
 			),
 			tasksOfTeam: yield* namesOf(
 				makeLineageEventFilter(registry, "Task", {
-					tracesTo: { Team: { ids: [ids[2]], via: "owner" } } as never,
+					lineage: { Team: { ids: [ids[2]], via: "owner" } } as never,
 				})
 			),
 		}
@@ -329,7 +329,7 @@ const toFilter = (
 	})()
 	return makeLineageEventFilter(registry, tag, {
 		...(predicate === null ? {} : { payload: { [predicate.op]: [{ var: "n" }, predicate.k] } as never }),
-		...(tracesTo === undefined ? {} : { tracesTo: tracesTo as never }),
+		...(tracesTo === undefined ? {} : { lineage: tracesTo as never }),
 		...(window === null
 			? {}
 			: {

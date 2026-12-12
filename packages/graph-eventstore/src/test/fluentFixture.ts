@@ -41,6 +41,13 @@ export const shipping = new EventRegistry()
 		payload: S.Struct({ at: S.String, by: S.String }),
 		backlinks: { assignment: "PackageAssigned", shift: "ShiftStarted" },
 	})
+	// A note on a package or a depot: its subject is a union.
+	.add("NoteAdded", {
+		identity: "occurrence",
+		domain: "Shipping",
+		payload: S.Struct({ text: S.String }),
+		backlinks: { subject: ["PackageRegistered", "DepotOpened"] },
+	})
 	.seal()
 
 export const { Filter, Id } = queryKit(shipping)

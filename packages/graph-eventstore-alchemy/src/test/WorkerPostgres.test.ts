@@ -111,7 +111,7 @@ describePg("GraphCloudflare.postgres", () => {
 				)
 				const head = yield* sequenced.head.current
 				expect(head).toBeGreaterThan(0)
-				const subscribed = yield* Effect.exit(store.subscribe(makeLineageEventFilter(stressRegistry, "Organization", { tracesTo: {} })))
+				const subscribed = yield* Effect.exit(store.subscribe(makeLineageEventFilter(stressRegistry, "Organization", { lineage: {} })))
 				expect(Exit.hasDies(subscribed)).toBe(true)
 			}).pipe(Effect.scoped)
 		)

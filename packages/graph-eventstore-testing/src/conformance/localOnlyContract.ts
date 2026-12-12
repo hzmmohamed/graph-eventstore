@@ -99,7 +99,7 @@ export const describeLocalOnlyContract = (subject: ConformanceStore) =>
 				expect(read.tag).toBe("Draft")
 				const queried = Array.from(
 					yield* store
-						.query(makeLineageEventFilter(localOnlyRegistry, "Draft", { tracesTo: { Item: [item] } }))
+						.query(makeLineageEventFilter(localOnlyRegistry, "Draft", { lineage: { Item: [item] } }))
 						.pipe(Effect.flatMap(Stream.runCollect))
 				)
 				expect(queried.map((e) => e.id)).toEqual([draft])

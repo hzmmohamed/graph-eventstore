@@ -18,6 +18,7 @@ import { describeCanonicalFormContract } from "./canonicalFormContract.js"
 import { describeDeleteContract } from "./deleteContract.js"
 import { describeDeliveryContract } from "./deliveryContract.js"
 import { describeEncodedReadContract } from "./encodedReadContract.js"
+import { describeFluentFilterContract } from "./fluentFilterContract.js"
 import { describeIdsReadContract } from "./idsReadContract.js"
 import { describeLocalOnlyContract } from "./localOnlyContract.js"
 import { describeMultiFilterContract } from "./multiFilterContract.js"
@@ -141,6 +142,7 @@ export const runConformance = <Caps extends Capability>(
 		describeBacklinkTagContract(subject)
 		describeAppendContract(subject)
 		describeMultiFilterContract(subject)
+		describeFluentFilterContract(subject)
 		describeReadContract(subject)
 		if (live) describeDeliveryContract(subject)
 		else describe.skip(`${name}: delivery ${notLive}`, () => {})

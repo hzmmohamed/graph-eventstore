@@ -136,7 +136,7 @@ describe("addBacklink: read-time migration", () => {
 				const count = (ids: ReadonlyArray<string>) =>
 					store.count(
 						makeLineageEventFilter(registry, "TripObserved", {
-							tracesTo: {
+							lineage: {
 								// Reachable directly and through the route (DR-06): any role.
 								NetworkCreated: {
 									ids: ids as ReadonlyArray<EventIdBrand<"NetworkCreated">>,

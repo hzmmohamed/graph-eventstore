@@ -78,7 +78,7 @@ export const describeIdsReadContract = (subject: ConformanceStore) =>
 					yield* names([
 						makeLineageEventFilter(idsRegistry, "Item", {
 							ids: [a, b],
-							tracesTo: { Network: [network] },
+							lineage: { Network: [network] },
 							payload: { "==": [{ var: "name" }, "b"] },
 						}),
 					])

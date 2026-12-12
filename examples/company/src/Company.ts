@@ -89,7 +89,7 @@ const { Command, Requirement, Query, Filter, Id } = Model.kit(company)
 /** A package's assignments: more than one would break `OneAssignmentPerPackage`. */
 export const CurrentAssignment = Query.make("CurrentAssignment", {
 	params: S.Struct({ pkg: Id("PackageRegistered") }).annotate({ description: "Who a package is assigned to." }),
-	sources: ({ pkg }) => Filter.tag("PackageAssigned", { tracesTo: { PackageRegistered: { ids: [pkg], via: "package" } } }),
+	sources: ({ pkg }) => Filter.tag("PackageAssigned").tracesTo(pkg, { via: "package" }),
 	fold: (f) => f.list((assignment) => ({ id: assignment.id, courier: assignment.parents.courier })),
 	bound: { events: 100 },
 })
@@ -98,7 +98,7 @@ export const CurrentAssignment = Query.make("CurrentAssignment", {
 export const Scans = Query.make("Scans", {
 	params: S.Struct({ pkg: Id("PackageRegistered") }).annotate({ description: "A package's scans, in order." }),
 	sources: ({ pkg }) =>
-		Filter.tag("PackageScanned", { tracesTo: { PackageRegistered: { ids: [pkg], via: "assignment.package" } } }),
+		Filter.tag("PackageScanned").tracesTo(pkg, { via: "assignment.package" }),
 	fold: (f) => f.list((scan) => ({ id: scan.id, at: scan.payload.at, by: scan.payload.by })),
 	bound: { events: 10_000 },
 })
@@ -116,13 +116,11 @@ export const PackageTimeline = Query.make("PackageTimeline", {
 	params: S.Struct({ pkg: Id("PackageRegistered") }).annotate({ description: "Everything that happened to a package." }),
 	sources: ({ pkg }) =>
 		Filter.or(
-			Filter.tag("PackageRegistered", { ids: [pkg] }),
-			Filter.tag("PackageAssigned", { tracesTo: { PackageRegistered: { ids: [pkg], via: "package" } } }),
-			Filter.tag("PackageScanned", { tracesTo: { PackageRegistered: { ids: [pkg], via: "assignment.package" } } }),
-			Filter.tag("CaseOpened", { tracesTo: { PackageRegistered: { ids: [pkg], via: "about.assignment.package" } } }),
-			Filter.tag("CaseResolved", {
-				tracesTo: { PackageRegistered: { ids: [pkg], via: "case.about.assignment.package" } },
-			})
+			Filter.tag("PackageRegistered").only(pkg),
+			Filter.tag("PackageAssigned").tracesTo(pkg, { via: "package" }),
+			Filter.tag("PackageScanned").tracesTo(pkg, { via: "assignment.package" }),
+			Filter.tag("CaseOpened").tracesTo(pkg, { via: "about.assignment.package" }),
+			Filter.tag("CaseResolved").tracesTo(pkg, { via: "case.about.assignment.package" })
 		),
 	fold: (f) =>
 		f.list((event): { readonly occurredAt: string } & TimelineEntry => {
@@ -163,8 +161,8 @@ export const CasesAboutScan = Query.make("CasesAboutScan", {
 	params: S.Struct({ scan: Id("PackageScanned") }).annotate({ description: "The cases opened about a scan." }),
 	sources: ({ scan }) =>
 		Filter.or(
-			Filter.tag("CaseOpened", { tracesTo: { PackageScanned: { ids: [scan], via: "about" } } }),
-			Filter.tag("CaseResolved", { tracesTo: { PackageScanned: { ids: [scan], via: "case.about" } } })
+			Filter.tag("CaseOpened").tracesTo(scan, { via: "about" }),
+			Filter.tag("CaseResolved").tracesTo(scan, { via: "case.about" })
 		),
 	fold: (f) =>
 		f.list((event): CaseEntry => (event.tag === "CaseOpened" ? { opened: event.id } : { resolved: event.parents.case })),
@@ -176,10 +174,8 @@ export const CasesByDepot = Query.make("CasesByDepot", {
 	params: S.Struct({ depot: Id("DepotOpened") }).annotate({ description: "The cases about a depot's scans." }),
 	sources: ({ depot }) =>
 		Filter.or(
-			Filter.tag("CaseOpened", { tracesTo: { DepotOpened: { ids: [depot], via: "about.shift.courier.depot" } } }),
-			Filter.tag("CaseResolved", {
-				tracesTo: { DepotOpened: { ids: [depot], via: "case.about.shift.courier.depot" } },
-			})
+			Filter.tag("CaseOpened").tracesTo(depot, { via: "about.shift.courier.depot" }),
+			Filter.tag("CaseResolved").tracesTo(depot, { via: "case.about.shift.courier.depot" })
 		),
 	fold: (f) =>
 		f.list((event): CaseEntry => (event.tag === "CaseOpened" ? { opened: event.id } : { resolved: event.parents.case })),
@@ -189,7 +185,7 @@ export const CasesByDepot = Query.make("CasesByDepot", {
 /** Whether a case was resolved. */
 export const CaseResolution = Query.make("CaseResolution", {
 	params: S.Struct({ case: Id("CaseOpened") }).annotate({ description: "Whether a case was resolved." }),
-	sources: (params) => Filter.tag("CaseResolved", { tracesTo: { CaseOpened: { ids: [params.case], via: "case" } } }),
+	sources: (params) => Filter.tag("CaseResolved").tracesTo(params.case, { via: "case" }),
 	fold: (f) => f.exists(),
 	bound: { events: 100 },
 })

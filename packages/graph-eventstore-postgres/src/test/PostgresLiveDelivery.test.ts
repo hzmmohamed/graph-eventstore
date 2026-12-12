@@ -20,7 +20,7 @@ const subscribeRegistry = new EventRegistry()
 	.add("Fix", { domain: "Test", payload: S.Struct({ n: S.Number }), backlinks: { login: "Login" } })
 const T0 = 1_700_000_000_000
 const logins = makeLineageEventFilter(subscribeRegistry, "Login", {
-	tracesTo: {},
+	lineage: {},
 })
 
 const storeLayer = (options: {

@@ -62,7 +62,7 @@ export const describePositionContract = (subject: ConformanceStore) =>
 			})
 
 		const entries = (ledgerId: EventIdBrand<"Ledger">) =>
-			makeLineageEventFilter(positionRegistry, "Entry", { tracesTo: { Ledger: [ledgerId] } })
+			makeLineageEventFilter(positionRegistry, "Entry", { lineage: { Ledger: [ledgerId] } })
 
 		const amounts = (
 			stream: Stream.Stream<{ readonly payload: unknown }, PersistedStorageError>

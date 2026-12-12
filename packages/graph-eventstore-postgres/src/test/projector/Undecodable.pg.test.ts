@@ -160,8 +160,8 @@ const withHistory = <A, E, R>(body: (written: Written) => Effect.Effect<A, E, R>
 	)
 
 const filters = [
-	makeLineageEventFilter(reader, "Org", { tracesTo: {} }),
-	makeLineageEventFilter(reader, "Note", { tracesTo: {} }),
+	makeLineageEventFilter(reader, "Org", { lineage: {} }),
+	makeLineageEventFilter(reader, "Note", { lineage: {} }),
 ]
 
 const collector = Effect.map(Ref.make<ReadonlyArray<UndecodableEvent>>([]), (ref) => ({

@@ -183,8 +183,9 @@ export function generate({ style, form, N, D, out, features = [], cmd = "builder
 	const factPayload = (e, v) => `{ ${currentFields(e).map(([n]) => `${n}: ${v}.${n}`).join(", ")} }`
 	const linksFrom = (e, v) => `{ ${Object.keys(e.links).map((k) => `${k}: ${v}.${k}`).join(", ")} }`
 	// The command and model styles (AE01): `builder` is today's API; the others use the shapes of
-	// docs/architecture/api-ergonomics.md from `ergonomics.ts` until the library has them.
-	//   fluent  today's commands and model; the queries' filters as `Filter.tag(…).tracesTo(id, { via })`
+	// docs/architecture/api-ergonomics.md from `ergonomics.ts` until the library has them. Every style writes the
+	// queries' filters as the library's `Filter.tag(…).tracesTo(id, { via })` (AE03, PR103).
+	//   fluent  today's commands, filters and model (since PR103 the same program as builder)
 	//   list    today's commands and queries; the model from lists, `Model.make(name, { events, commands: [...] })`
 	//   object  every command as `Command.make(name, { … })`, with the fluent filter and the list-built model
 	//   record  as object, each plain fact as `Command.record(tag, { offline })`
@@ -197,12 +198,11 @@ export function generate({ style, form, N, D, out, features = [], cmd = "builder
 				? [`import { Model as Next, refuse } from "${BENCH}/ergonomics.js"`]
 				: [
 						`import { ${cmd === "list" ? "" : "CommandRegistry, "}eventIdSchema, Model } from "${LIB}/index.js"`,
-						...(next ? [`import { Model as Next } from "${BENCH}/ergonomics.js"`] : []),
+						...(cmd === "list" ? [`import { Model as Next } from "${BENCH}/ergonomics.js"`] : []),
 					]),
 			regImport,
 			``,
 			cmd === "object" || cmd === "record" ? kitOf("Next") : kitOf("Model"),
-			...(cmd === "fluent" ? [`const Fluent = Next.kit(${regName}).Filter`] : []),
 			``,
 		]
 		const names = []
@@ -223,13 +223,7 @@ export function generate({ style, form, N, D, out, features = [], cmd = "builder
 			// The parent is the first backlink's tag (its first member, for a union), reached by that key.
 			const k = keys[0]
 			const parent = first(e.links[k])
-			const fluent = `.tracesTo(parent, { via: "${k}" })`
-			const sources =
-				cmd === "object" || cmd === "record"
-					? `Filter.tag("${e.tag}")${fluent}`
-					: cmd === "fluent"
-						? `Fluent.tag("${e.tag}")${fluent}.filter`
-						: `Filter.tag("${e.tag}", { tracesTo: { ${parent}: { ids: [parent], via: "${k}" } } })`
+			const sources = `Filter.tag("${e.tag}").tracesTo(parent, { via: "${k}" })`
 			const input = `name: S.String${keys.map((x) => `, ${x}: ${cmd === "object" || cmd === "record" ? `Id.existing("${first(e.links[x])}")` : `eventIdSchema(${regName}, "${first(e.links[x])}")`}`).join("")}`
 			const made = (v) => `chain.add("made", { tag: "${e.tag}", payload: ${payloadValue(e)}, backlinks: ${linksFrom(e, v)} })`
 			if (cmd === "object" || cmd === "record") {
@@ -325,7 +319,7 @@ export function generate({ style, form, N, D, out, features = [], cmd = "builder
 		// One lineage filter keyed by an imported tag (an import, in the module form), on the last domain.
 		const e = last.events.findLast((x) => [...lineage.get(x.tag)].some((t) => byTag.get(t).d !== last.d)) ?? last.events.at(-1)
 		const key = [...lineage.get(e.tag)].find((t) => byTag.get(t).d !== last.d && [...last.imports.values()].some((s) => s.has(t)))
-		return `import { makeLineageEventFilter } from "${LIB}/LineageEventFilter.js"\n${regImport}\nexport const f = makeLineageEventFilter(${regName}, "${e.tag}", { tracesTo: { ${key ?? tagName(0, 0)}: [] } })\n`
+		return `import { makeLineageEventFilter } from "${LIB}/LineageEventFilter.js"\n${regImport}\nexport const f = makeLineageEventFilter(${regName}, "${e.tag}", { lineage: { ${key ?? tagName(0, 0)}: [] } })\n`
 	}
 	const seamEvents = has("seam")
 		? // A domain graph with cycles: event j of domain d also links a tag of domain d+1 (a later domain).
@@ -397,7 +391,7 @@ export function generate({ style, form, N, D, out, features = [], cmd = "builder
 			// As sketched in §3.3 (expected to fail with TS2322; measured for the record, not merged).
 			w("sketch.ts", HEAD + `import { defineModule, use } from "${BENCH}/compose.js"\nimport type { AnyModule, OwnOf } from "${BENCH}/compose.js"\nimport { m${last.d} } from "./events${last.d}.js"\n\nexport const commentsOver = <M extends AnyModule, const K extends keyof OwnOf<M> & string>(m: M, subjects: readonly [K, ...K[]]) =>\n\tdefineModule({ Comments: { label: "Comments", description: "comments on anything" } }, use(m, subjects))\n\t\t.add("CommentPosted", { domain: "Comments", payload: S.Struct({ text: S.String }), backlinks: { subject: subjects } })\n\nexport const comments = commentsOver(m${last.d}, [${subjects}])\n`)
 			// The form that compiles: `moduleOver` types the imports as a plain Pick.
-			w("comments.ts", HEAD + `import { moduleOver } from "${BENCH}/compose.js"\nimport type { AnyModule, OwnOf } from "${BENCH}/compose.js"\nimport { makeLineageEventFilter } from "${LIB}/LineageEventFilter.js"\nimport { m${last.d} } from "./events${last.d}.js"\n\nexport const commentsOver = <M extends AnyModule, const K extends keyof OwnOf<M> & string>(m: M, subjects: readonly [K, ...K[]]) =>\n\tmoduleOver({ Comments: { label: "Comments", description: "comments on anything" } }, m, subjects)\n\t\t.add("CommentPosted", { domain: "Comments", payload: S.Struct({ text: S.String }), backlinks: { subject: subjects } })\n\nexport const comments = commentsOver(m${last.d}, [${subjects}])\nexport const onSubject = makeLineageEventFilter(comments.registry, "CommentPosted", { tracesTo: { ${last.events[1].tag}: [] } })\n// @ts-expect-error not one of the subjects\nexport const notSubject = makeLineageEventFilter(comments.registry, "CommentPosted", { tracesTo: { ${last.events[3].tag}: [] } })\n`)
+			w("comments.ts", HEAD + `import { moduleOver } from "${BENCH}/compose.js"\nimport type { AnyModule, OwnOf } from "${BENCH}/compose.js"\nimport { makeLineageEventFilter } from "${LIB}/LineageEventFilter.js"\nimport { m${last.d} } from "./events${last.d}.js"\n\nexport const commentsOver = <M extends AnyModule, const K extends keyof OwnOf<M> & string>(m: M, subjects: readonly [K, ...K[]]) =>\n\tmoduleOver({ Comments: { label: "Comments", description: "comments on anything" } }, m, subjects)\n\t\t.add("CommentPosted", { domain: "Comments", payload: S.Struct({ text: S.String }), backlinks: { subject: subjects } })\n\nexport const comments = commentsOver(m${last.d}, [${subjects}])\nexport const onSubject = makeLineageEventFilter(comments.registry, "CommentPosted", { lineage: { ${last.events[1].tag}: [] } })\n// @ts-expect-error not one of the subjects\nexport const notSubject = makeLineageEventFilter(comments.registry, "CommentPosted", { lineage: { ${last.events[3].tag}: [] } })\n`)
 		}
 		const everything = [...mods.map((x) => `m${x.d}`), ...seamMods, ...(param.length ? ["comments"] : [])]
 		const importsAll = [...mods.map((x) => `import { m${x.d} } from "./events${x.d}.js"`), ...seamMods.map((s) => `import { ${s} } from "./${s}.js"`), ...(param.length ? [`import { comments } from "./comments.js"`] : [])].join("\n")
@@ -429,10 +423,10 @@ export function generate({ style, form, N, D, out, features = [], cmd = "builder
 		const outside = last.events.find((x) => x !== e0 && !lineage.get(e0.tag).has(x.tag)).tag
 		P.push(
 			`// @ts-expect-error a lineage key outside the lineage`,
-			`export const l1 = makeLineageEventFilter(${reg}, "${e0.tag}", { tracesTo: { ${outside}: [] } })`,
+			`export const l1 = makeLineageEventFilter(${reg}, "${e0.tag}", { lineage: { ${outside}: [] } })`,
 			`// Today's gap, not an expected error: a tag with no backlinks accepts any lineage key (its record type is {}).`,
-			`export const gap = makeLineageEventFilter(${reg}, "${tagName(0, 0)}", { tracesTo: { ${e0.tag}: [] } })`,
-			`export const l2 = makeLineageEventFilter(${reg}, "${e0.tag}", { tracesTo: { ${anc}: [] } })`,
+			`export const gap = makeLineageEventFilter(${reg}, "${tagName(0, 0)}", { lineage: { ${e0.tag}: [] } })`,
+			`export const l2 = makeLineageEventFilter(${reg}, "${e0.tag}", { lineage: { ${anc}: [] } })`,
 			`// @ts-expect-error a multi-tag leaf narrowed by a tag one of them does not trace to`,
 			`export const f1 = (id: Id<"${e0.tag}">) => K.Filter.tag("${e0.tag}", "${anc}").tracesTo(id)`,
 			`// @ts-expect-error a relation leg through a key that is not a backlink`,

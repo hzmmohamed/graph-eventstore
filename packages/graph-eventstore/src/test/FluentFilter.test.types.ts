@@ -44,6 +44,9 @@ Filter.tag(["PackageAssigned", "ShiftStarted"]).tracesTo(depot, { via: "courier.
 // A path from each, but not the same one: anyRole.
 Filter.tag(["PackageScanned", "PackageAssigned"]).tracesTo(pkg, { anyRole: "PackageRegistered" })
 Filter.tag("PackageRegistered").only(pkg)
+// A path through a union backlink, to either member.
+Filter.tag("NoteAdded").tracesTo(pkg, { via: "subject" })
+Filter.tag("NoteAdded").tracesTo(depot, { via: "subject" })
 Filter.tag("PackageRegistered").where({ ref: "P-1", weight: 2 })
 
 // @ts-expect-error a misspelt path

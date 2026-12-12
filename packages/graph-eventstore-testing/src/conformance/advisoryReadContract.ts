@@ -59,7 +59,7 @@ export const describeAdvisoryReadContract = (subject: ConformanceStore) =>
 			})
 
 		const reportFilter = (account: EventIdBrand<"Account">) =>
-			makeLineageEventFilter(advisoryRegistry, "Report", { tracesTo: { Account: [account] } })
+			makeLineageEventFilter(advisoryRegistry, "Report", { lineage: { Account: [account] } })
 
 		const work = (account: EventIdBrand<"Account">, name: string) =>
 			DraftEventChain.create(advisoryRegistry).add({
@@ -113,7 +113,7 @@ export const describeAdvisoryReadContract = (subject: ConformanceStore) =>
 				const filters = {
 					reports: reportFilter(account),
 					works: makeLineageEventFilter(advisoryRegistry, "Work", {
-						tracesTo: { Account: [account] },
+						lineage: { Account: [account] },
 					}),
 				}
 				// A new report only: the pinned works filter matches nothing new.

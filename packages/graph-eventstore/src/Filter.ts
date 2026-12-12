@@ -140,8 +140,11 @@ const recipeOf = (filter: object): Recipe => {
 	return recipe
 }
 
-/** The tag a role path from `tag` ends at; throws when it ends nowhere or at a union. */
-const pathEnd = (registry: SealedEventRegistry, tag: string, via: string): string => {
+/**
+ * The tags a role path from `tag` ends at: one, or a union's members (the
+ * ancestor is whichever the backlink names). Throws when it ends nowhere.
+ */
+const pathEnds = (registry: SealedEventRegistry, tag: string, via: string): ReadonlyArray<string> => {
 	let current: ReadonlyArray<string> = [tag]
 	for (const key of via.split(".")) {
 		current = [
@@ -150,11 +153,7 @@ const pathEnd = (registry: SealedEventRegistry, tag: string, via: string): strin
 		if (current.length === 0)
 			throw new Error(`Filter on ${tag}: the backlink path "${via}" does not lead anywhere ("${key}")`)
 	}
-	if (current.length > 1)
-		throw new Error(
-			`Filter on ${tag}: the backlink path "${via}" ends at a union (${current.join(" | ")}), so the ancestor's tag can't be told from it`
-		)
-	return current[0]!
+	return current
 }
 
 /** A leaf's lineage record from the steps: keyed by the ancestor's tag, ids of one path merged. */
@@ -166,16 +165,21 @@ const lineageFor = (
 	const record: Record<string, LineageIds> = {}
 	const pathOf: Record<string, string> = {}
 	for (const step of steps) {
-		const [target, path] =
-			"via" in step ? [pathEnd(registry, tag, step.via), step.via] : [step.anyRole, "(any role)"]
-		const before = record[target]
-		if (before !== undefined && pathOf[target] !== path)
-			throw new Error(
-				`Filter on ${tag}: ${target} is named through two different paths; write Filter.and of two filters, one per path`
-			)
-		const ids = [...(before === undefined ? [] : (before as { readonly ids: ReadonlyArray<string> }).ids), ...step.ids]
-		record[target] = "via" in step ? { ids, via: step.via } : { ids, anyRole: true }
-		pathOf[target] = path
+		// A path that ends at a union names the ancestor under each member: the
+		// same condition each time, so the read is the same; the footprint
+		// pins every member.
+		const [targets, path] =
+			"via" in step ? [pathEnds(registry, tag, step.via), step.via] : [[step.anyRole], "(any role)"]
+		for (const target of targets) {
+			const before = record[target]
+			if (before !== undefined && pathOf[target] !== path)
+				throw new Error(
+					`Filter on ${tag}: ${target} is named through two different paths; write Filter.and of two filters, one per path`
+				)
+			const ids = [...(before === undefined ? [] : (before as { readonly ids: ReadonlyArray<string> }).ids), ...step.ids]
+			record[target] = "via" in step ? { ids, via: step.via } : { ids, anyRole: true }
+			pathOf[target] = path
+		}
 	}
 	return record
 }

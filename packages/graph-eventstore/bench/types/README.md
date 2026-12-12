@@ -24,7 +24,7 @@ takes about forty minutes on a 12th Gen i7-12700H (`tsgo` runs single-threaded; 
 ## Every fixture compiles (AE01)
 
 The generated files are written in today's public API, as `examples/company` writes it: `Model.kit(registry)`,
-queries with `Filter.tag(tag, { tracesTo })`, requirements over queries, commands from `Command.make(…)…build()`
+queries with `Filter.tag(tag).tracesTo(id, { via })`, requirements over queries, commands from `Command.make(…)…build()`
 with `chain.add`, a command registry and `Model.make` per domain; `compose.ts` and `styles.ts` import only names
 the core exports. Before timing a fixture, `run.mjs` checks it with `tsgo --noEmit`; one that does not compile is
 not timed, and the run ends by naming every such fixture with its first errors and exits 1 without writing
@@ -41,8 +41,8 @@ and literal registries in both forms:
 
 | Style | Commands | Filters | Model |
 |---|---|---|---|
-| `builder` | `Command.make(name, { offline })….build()` | `Filter.tag(tag, { tracesTo })` | `new CommandRegistry(reg).add(…)`, `Model.make({ registry, commands })` |
-| `fluent` | builder | `Filter.tag(tag).tracesTo(id, { via })` | as today |
+| `builder` | `Command.make(name, { offline })….build()` | `Filter.tag(tag).tracesTo(id, { via })` | `new CommandRegistry(reg).add(…)`, `Model.make({ registry, commands })` |
+| `fluent` | builder | as today (the same program as `builder` since PR103) | as today |
 | `list` | builder | as today | `Model.make(name, { events, commands: [...], queries })` |
 | `object` | `Command.make(name, { description, offline, input, requires, emits, handle })` | fluent | from lists |
 | `record` | as `object`, each plain fact `Command.record(tag, { offline })` | fluent | from lists |
@@ -54,7 +54,7 @@ part of the copy:
 
 | Todo (PR) | What it removes from `ergonomics.ts` | Style switched to the library |
 |---|---|---|
-| AE03 (PR103) | P3: `PathsTo`, `Leaf`, `Source`, the kit's `Filter` | `fluent` |
+| AE03 (PR103), done | P3: `PathsTo`, `Leaf`, `Source`, the kit's `Filter` | `fluent` (every style's filters are the library's) |
 | AE04 (PR104) | P4: `Refusal`, `refuse`, `Requirement`, `Required`, `Answers`; the kit's `Query` and `Requirement` | the queries and requirements of `object` and `record` |
 | AE05 (PR105) | P2: the object form of `Command.make`, `Id.existing` | `object` |
 | AE06 (PR107) | P5: `Command.record`, `FactInput`, `FactInputEncoded` | `record` |

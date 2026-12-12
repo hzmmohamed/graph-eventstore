@@ -21,7 +21,7 @@ const show = (history: ReadonlyArray<Explore.Step>) => history.map(Explore.forma
 /** Every loan of a book, returned or not. */
 const LoansEver = Query.make("LoansEver", {
 	params: S.Struct({ book: Id("BookAdded") }),
-	sources: ({ book }) => Filter.tag("BookLoaned", { tracesTo: { BookAdded: [book] } }),
+	sources: ({ book }) => Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
 	fold: (f) => f.count(),
 	bound: { events: 1_000 },
 })

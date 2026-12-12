@@ -91,7 +91,7 @@ describePg("Postgres: addBacklink migrations", () => {
 				expect(
 					yield* store.count(
 						makeLineageEventFilter(registry, "TripObserved", {
-							tracesTo: {
+							lineage: {
 								// Reachable directly and through the route (DR-06): any role.
 								NetworkCreated: {
 									ids: [network.id as unknown as EventIdBrand<"NetworkCreated">],
