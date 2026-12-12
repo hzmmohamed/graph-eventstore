@@ -13,12 +13,13 @@ import { libraryRegistry } from "./registry.js"
 
 // Definitions come from the registry's kit, so they are typed by it: a tag
 // the registry does not hold does not compile.
-const { Command, Requirement, Query, Filter, Id } = Model.kit(libraryRegistry)
+const { Command, Requirement, Query, Filter, Id, refuse } = Model.kit(libraryRegistry)
 
 // A query: sources computed from its parameters, and a fold over them in
 // `(occurredAt, id)` order. A loan is open until a return backlinks it.
 export const OpenLoans = Query.make("OpenLoans", {
-	params: S.Struct({ book: Id("BookAdded") }),
+	description: "A book's open loans: its loans not yet returned.",
+	params: { book: Id("BookAdded") },
 	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
 	fold: (f) =>
 		f.reduce<ReadonlyArray<EventIdBrand<"BookLoaned">>>([], (open, event) =>
@@ -32,15 +33,11 @@ export const OpenLoans = Query.make("OpenLoans", {
 // A requirement is a condition on a query's answer. Its input is the query's
 // parameters; the read it pins (what a concurrent command conflicts on) is
 // the query's sources; a command answers it from the context it captured.
-export const BookIsAvailable = Requirement.make(
-	{
-		name: "Book is available",
-		description: "The book has no open loan (a BookLoaned with no BookReturned of it).",
-		errorTypeName: "BookAlreadyLoaned",
-		defaultMessage: "This book is already on loan.",
-	},
-	{ over: OpenLoans, holds: (loans) => loans.length === 0 }
-)
+export const BookIsAvailable = Requirement.make("BookIsAvailable", {
+	over: OpenLoans,
+	holds: (loans) => loans.length === 0,
+	otherwise: refuse("BookAlreadyLoaned", "This book is already on loan."),
+})
 
 export const LoanBook = Command.make("LoanBook", { version: "1.0.0" })
 	.withInput(S.Struct({ book: Id("BookAdded"), member: Id("MemberRegistered") }))

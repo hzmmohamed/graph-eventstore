@@ -79,7 +79,7 @@ export const tableName = "company_events"
 /** Who scans a package: the courier, from the request (`src/Api.ts` reads it from a header). */
 export const Courier = Actor.Service<{ readonly name: string }>()
 
-const { Command, Requirement, Query, Filter, Id } = Model.kit(company)
+const { Command, Requirement, Query, Filter, Id, refuse } = Model.kit(company)
 
 // ============================================================================
 // Queries: sources computed from parameters, and a fold. Every one is a `list` or an `exists`, so each is
@@ -88,7 +88,8 @@ const { Command, Requirement, Query, Filter, Id } = Model.kit(company)
 
 /** A package's assignments: more than one would break `OneAssignmentPerPackage`. */
 export const CurrentAssignment = Query.make("CurrentAssignment", {
-	params: S.Struct({ pkg: Id("PackageRegistered") }).annotate({ description: "Who a package is assigned to." }),
+	description: "Who a package is assigned to.",
+	params: { pkg: Id("PackageRegistered") },
 	sources: ({ pkg }) => Filter.tag("PackageAssigned").tracesTo(pkg, { via: "package" }),
 	fold: (f) => f.list((assignment) => ({ id: assignment.id, courier: assignment.parents.courier })),
 	bound: { events: 100 },
@@ -96,7 +97,8 @@ export const CurrentAssignment = Query.make("CurrentAssignment", {
 
 /** A package's scans, in order. */
 export const Scans = Query.make("Scans", {
-	params: S.Struct({ pkg: Id("PackageRegistered") }).annotate({ description: "A package's scans, in order." }),
+	description: "A package's scans, in order.",
+	params: { pkg: Id("PackageRegistered") },
 	sources: ({ pkg }) =>
 		Filter.tag("PackageScanned").tracesTo(pkg, { via: "assignment.package" }),
 	fold: (f) => f.list((scan) => ({ id: scan.id, at: scan.payload.at, by: scan.payload.by })),
@@ -113,7 +115,8 @@ export type TimelineEntry =
 
 /** Everything that happened to a package, from its registration on: no aggregate holds it. */
 export const PackageTimeline = Query.make("PackageTimeline", {
-	params: S.Struct({ pkg: Id("PackageRegistered") }).annotate({ description: "Everything that happened to a package." }),
+	description: "Everything that happened to a package.",
+	params: { pkg: Id("PackageRegistered") },
 	sources: ({ pkg }) =>
 		Filter.or(
 			Filter.tag("PackageRegistered").only(pkg),
@@ -158,7 +161,8 @@ export const openCases = (entries: ReadonlyArray<CaseEntry>): ReadonlyArray<stri
 
 /** The cases about a scan, opened and resolved (`openCases` gives the open ones). */
 export const CasesAboutScan = Query.make("CasesAboutScan", {
-	params: S.Struct({ scan: Id("PackageScanned") }).annotate({ description: "The cases opened about a scan." }),
+	description: "The cases opened about a scan.",
+	params: { scan: Id("PackageScanned") },
 	sources: ({ scan }) =>
 		Filter.or(
 			Filter.tag("CaseOpened").tracesTo(scan, { via: "about" }),
@@ -171,7 +175,8 @@ export const CasesAboutScan = Query.make("CasesAboutScan", {
 
 /** The cases about packages scanned on the shifts of a depot's couriers (`openCases` gives the open ones). */
 export const CasesByDepot = Query.make("CasesByDepot", {
-	params: S.Struct({ depot: Id("DepotOpened") }).annotate({ description: "The cases about a depot's scans." }),
+	description: "The cases about a depot's scans.",
+	params: { depot: Id("DepotOpened") },
 	sources: ({ depot }) =>
 		Filter.or(
 			Filter.tag("CaseOpened").tracesTo(depot, { via: "about.shift.courier.depot" }),
@@ -184,7 +189,8 @@ export const CasesByDepot = Query.make("CasesByDepot", {
 
 /** Whether a case was resolved. */
 export const CaseResolution = Query.make("CaseResolution", {
-	params: S.Struct({ case: Id("CaseOpened") }).annotate({ description: "Whether a case was resolved." }),
+	description: "Whether a case was resolved.",
+	params: { case: Id("CaseOpened") },
 	sources: (params) => Filter.tag("CaseResolved").tracesTo(params.case, { via: "case" }),
 	fold: (f) => f.exists(),
 	bound: { events: 100 },
@@ -194,35 +200,23 @@ export const CaseResolution = Query.make("CaseResolution", {
 // Requirements: a condition on a query's answer, checked where a command runs
 // ============================================================================
 
-export const PackageIsUnassigned = Requirement.make(
-	{
-		name: "Package is unassigned",
-		description: "The package has no assignment yet.",
-		errorTypeName: "PackageAlreadyAssigned",
-		defaultMessage: "This package is already assigned to a courier.",
-	},
-	{ over: CurrentAssignment, holds: (assignments) => assignments.length === 0 }
-)
+export const PackageIsUnassigned = Requirement.make("PackageIsUnassigned", {
+	over: CurrentAssignment,
+	holds: (assignments) => assignments.length === 0,
+	otherwise: refuse("PackageAlreadyAssigned", "This package is already assigned to a courier."),
+})
 
-export const NoOpenCase = Requirement.make(
-	{
-		name: "No open case",
-		description: "The scan has no open case.",
-		errorTypeName: "CaseAlreadyOpen",
-		defaultMessage: "This scan already has an open case.",
-	},
-	{ over: CasesAboutScan, holds: (entries) => openCases(entries).length === 0 }
-)
+export const NoOpenCase = Requirement.make("NoOpenCase", {
+	over: CasesAboutScan,
+	holds: (entries) => openCases(entries).length === 0,
+	otherwise: refuse("CaseAlreadyOpen", "This scan already has an open case."),
+})
 
-export const CaseIsOpen = Requirement.make(
-	{
-		name: "Case is open",
-		description: "The case has not been resolved.",
-		errorTypeName: "CaseAlreadyResolved",
-		defaultMessage: "This case was already resolved.",
-	},
-	{ over: CaseResolution, holds: (resolved) => !resolved }
-)
+export const CaseIsOpen = Requirement.make("CaseIsOpen", {
+	over: CaseResolution,
+	holds: (resolved) => !resolved,
+	otherwise: refuse("CaseAlreadyResolved", "This case was already resolved."),
+})
 
 // ============================================================================
 // Commands: an input naming an event decodes only if the store holds it (`eventIdSchema`)

@@ -10,7 +10,8 @@ import { assetsKit, company, shippingKit } from "./modelFixtures.js"
 
 // A query from the shipping kit selects shipping's tags and the one it imports.
 const Scans = shippingKit.Query.make("Scans", {
-	params: S.Struct({ issue: shippingKit.Id("DeviceIssued") }),
+	description: "The Scans query.",
+	params: { issue: shippingKit.Id("DeviceIssued") },
 	sources: ({ issue }) =>
 		shippingKit.Filter.tag("PackageScanned").tracesTo(issue, { via: "deviceIssue" }),
 	fold: (f) => f.count(),
@@ -18,7 +19,8 @@ const Scans = shippingKit.Query.make("Scans", {
 
 // …but cannot name the assets domain's tag.
 shippingKit.Query.make("Returns", {
-	params: S.Struct({}),
+	description: "The Returns query.",
+	params: {},
 	// @ts-expect-error -- "DeviceReturned" is the assets domain's, not shipping's
 	sources: () => shippingKit.Filter.tag("DeviceReturned"),
 	fold: (f) => f.count(),

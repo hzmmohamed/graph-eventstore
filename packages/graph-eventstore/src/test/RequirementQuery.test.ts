@@ -26,7 +26,8 @@ type LoanId = EventIdBrand<"BookLoaned">
 
 /** A book's loans that have not been returned. */
 const OpenLoans = Query.make("OpenLoans", {
-	params: S.Struct({ book: Id("BookAdded") }),
+	description: "A book's loans that have not been returned.",
+	params: { book: Id("BookAdded") },
 	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
 	fold: (f) =>
 		f.reduce<ReadonlyArray<LoanId>>([], (open, event) =>
@@ -37,19 +38,13 @@ const OpenLoans = Query.make("OpenLoans", {
 })
 
 /** One open loan per book: a predicate over `OpenLoans`. */
-const BookNotOnLoan = Requirements.make(
-	{
-		name: "BookNotOnLoan",
-		description: "A book has at most one open loan.",
-		errorTypeName: "BookAlreadyLoaned",
-		defaultMessage: "This book is already on loan.",
-	},
-	{
-		over: OpenLoans,
-		holds: (loans) => loans.length === 0,
-		fails: (_params, loans) => new Requirement.Refused({ subjectId: loans[0]! }),
-	}
-)
+const BookNotOnLoan = Requirements.make("BookNotOnLoan", {
+	over: OpenLoans,
+	holds: (loans) => loans.length === 0,
+	otherwise: Requirement.refuse("BookAlreadyLoaned", "This book is already on loan."),
+	description: "A book has at most one open loan.",
+	fails: (_params, loans) => new Requirement.Refused({ subjectId: loans[0]! }),
+})
 
 const LoanBook = Command.make("LoanBook", {})
 	.withInput(S.Struct({ book: Id("BookAdded"), member: Id("MemberRegistered") }))
@@ -162,11 +157,9 @@ describe("Requirements are queries (Q04)", () => {
 
 	it.effect("a payload-only requirement is still the builder form", () =>
 		Effect.gen(function* () {
-			const NonEmptyTitle = Requirements.make({
-				name: "NonEmptyTitle",
+			const NonEmptyTitle = Requirements.make("NonEmptyTitle", {
+				otherwise: Requirement.refuse("TitleMissing", "A book needs a title."),
 				description: "A book has a title.",
-				errorTypeName: "TitleMissing",
-				defaultMessage: "A book needs a title.",
 			})
 				.input(S.Struct({ title: S.String }))
 				.validate(({ title }) => Effect.succeed(title.length > 0))

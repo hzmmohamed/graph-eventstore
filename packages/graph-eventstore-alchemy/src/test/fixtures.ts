@@ -17,7 +17,8 @@ const { Query, Filter, Id } = Model.kit(libraryRegistry)
 
 /** The open loans of a book: its loans less those returned. */
 export const OpenLoans = Query.make("OpenLoans", {
-	params: S.Struct({ book: Id("BookAdded") }),
+	description: "The open loans of a book: its loans less those returned.",
+	params: { book: Id("BookAdded") },
 	sources: ({ book }) =>
 		Filter.or(
 			Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),

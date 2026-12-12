@@ -15,7 +15,8 @@ import * as Rule from "../Rule.js"
 import { assets, assetsKit, company, shipping, shippingKit } from "./modelFixtures.js"
 
 const DeviceHolder = assetsKit.Query.make("DeviceHolder", {
-	params: S.Struct({ issue: assetsKit.Id("DeviceIssued") }),
+	description: "The DeviceHolder query.",
+	params: { issue: assetsKit.Id("DeviceIssued") },
 	sources: ({ issue }) =>
 		assetsKit.Filter.tag("DeviceReturned").tracesTo(issue, { via: "issue" }),
 	fold: (f) => f.exists(),
@@ -23,7 +24,8 @@ const DeviceHolder = assetsKit.Query.make("DeviceHolder", {
 })
 
 const PackageTimeline = shippingKit.Query.make("PackageTimeline", {
-	params: S.Struct({ pkg: shippingKit.Id("PackageRegistered") }),
+	description: "The PackageTimeline query.",
+	params: { pkg: shippingKit.Id("PackageRegistered") },
 	sources: ({ pkg }) =>
 		shippingKit.Filter.or(
 			shippingKit.Filter.tag("PackageRegistered").only(pkg),
@@ -33,7 +35,8 @@ const PackageTimeline = shippingKit.Query.make("PackageTimeline", {
 })
 
 const ScanTags = shippingKit.Query.make("ScanTags", {
-	params: S.Struct({}),
+	description: "The ScanTags query.",
+	params: {},
 	sources: () => shippingKit.Filter.tag("PackageScanned"),
 	fold: (f) => f.count(),
 	bound: { events: 1_000 },
@@ -59,11 +62,9 @@ describe("Model.kit (MD01)", () => {
 		expect(DeviceHolder.bound).toEqual({ events: 100 })
 		expect(PackageTimeline.bound).toBeUndefined()
 		expect(RegisterDevice.emits).toEqual(["DeviceRegistered"])
-		const requirement = assetsKit.Requirement.make({
-			name: "Always",
+		const requirement = assetsKit.Requirement.make("Always", {
+			otherwise: assetsKit.refuse("Never", "Never refused."),
 			description: "Passes.",
-			errorTypeName: "Never",
-			defaultMessage: "Never refused.",
 		})
 			.input(S.Struct({}))
 			.validate(() => Effect.succeed(true))
@@ -163,7 +164,8 @@ describe("Model.make (MD01)", () => {
 
 	it("warns about unbounded queries, queries beyond the horizon and unprobed sources", () => {
 		const Unprobed = shippingKit.Query.make("Unprobed", {
-			params: S.Struct({}),
+			description: "The Unprobed query.",
+			params: {},
 			sources: (): never => {
 				throw new Error("needs a real parameter")
 			},
@@ -210,7 +212,8 @@ describe("Model.make (MD01)", () => {
 
 	it("refuses a rule whose query selects, or whose forEach names, a tag not in the registry, or whose forEach fills no parameter (V06)", () => {
 		const Pair = assetsKit.Query.make("Pair", {
-			params: S.Struct({ a: assetsKit.Id("DeviceIssued"), b: assetsKit.Id("DeviceIssued") }),
+			description: "The Pair query.",
+			params: { a: assetsKit.Id("DeviceIssued"), b: assetsKit.Id("DeviceIssued") },
 			sources: () => assetsKit.Filter.tag("DeviceIssued"),
 			fold: (f) => f.count(),
 			bound: { events: 10 },
@@ -256,7 +259,8 @@ describe("Model.make (MD01)", () => {
 
 	it("warns about a rule whose query's sources could not be probed (V06)", () => {
 		const Unprobed = shippingKit.Query.make("Unprobed", {
-			params: S.Struct({}),
+			description: "The Unprobed query.",
+			params: {},
 			sources: (): never => {
 				throw new Error("needs a real parameter")
 			},

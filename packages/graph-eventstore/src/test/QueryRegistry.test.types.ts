@@ -24,13 +24,15 @@ type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 const { Query, Filter, Id } = queryKit(libraryRegistry)
 
 const OpenCount = Query.make("OpenCount", {
-	params: S.Struct({ book: Id("BookAdded") }),
+	description: "The OpenCount query.",
+	params: { book: Id("BookAdded") },
 	sources: ({ book }) => Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
 	fold: (f) => f.count(),
 })
 
 const Titles = Query.make("Titles", {
-	params: S.Struct({}),
+	description: "The Titles query.",
+	params: {},
 	sources: () => Filter.tag("BookAdded"),
 	fold: (f) => f.list((event) => event.payload.title),
 })
@@ -78,7 +80,8 @@ type NotAnAnswer = AnswerOf<typeof queries, "Unknown">
 
 // A duplicate name does not compile, even for a different query of that name.
 const AnotherOpenCount = Query.make("OpenCount", {
-	params: S.Struct({}),
+	description: "The OpenCount query.",
+	params: {},
 	sources: () => Filter.tag("BookLoaned"),
 	fold: (f) => f.exists(),
 })
@@ -95,7 +98,8 @@ queries.add(unnamed)
 // A query of another event registry does not compile.
 const other = queryKit(stressRegistry)
 const Orgs = other.Query.make("Orgs", {
-	params: S.Struct({}),
+	description: "The Orgs query.",
+	params: {},
 	sources: () => other.Filter.tag("Organization"),
 	fold: (f) => f.count(),
 })

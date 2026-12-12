@@ -345,12 +345,10 @@ describe("readContext", () => {
 const cmdRegistry = new CommandRegistry(stressRegistry)
 
 const PostsCounted = (label: string, seen: Array<string>) =>
-	Requirement.make(cmdRegistry, {
-			name: `Posts counted ${label}`,
-			description: "Reads the organization's posts twice.",
-			errorTypeName: "NoPostsError",
-			defaultMessage: "No posts.",
-		})
+	Requirement.make(cmdRegistry, `Posts counted ${label}`, {
+		otherwise: Requirement.refuse("NoPostsError", "No posts."),
+		description: "Reads the organization's posts twice.",
+	})
 		.input(S.Struct({ org: S.String }))
 		.filters(({ org }) => ({ posts: posts(org as EventIdBrand<"Organization">) }))
 		.validate((_input, context) =>

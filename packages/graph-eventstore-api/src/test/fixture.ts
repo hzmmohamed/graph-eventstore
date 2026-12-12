@@ -32,7 +32,8 @@ const { Query, Filter, Id } = queryKit(libraryRegistry)
 
 /** A book's loans that have not been returned. */
 export const OpenLoans = Query.make("OpenLoans", {
-	params: S.Struct({ book: Id("BookAdded") }),
+	description: "A book's loans that have not been returned.",
+	params: { book: Id("BookAdded") },
 	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
 	fold: (f) =>
 		f.reduce<ReadonlyArray<EventIdBrand<"BookLoaned">>>([], (open, event) =>
@@ -43,16 +44,12 @@ export const OpenLoans = Query.make("OpenLoans", {
 })
 
 /** One open loan per book: a condition on `OpenLoans` (Q04). */
-const BookOnShelf = Requirement.make(
-	empty,
-	{
-		name: "Book on the shelf",
-		description: "The book has no open loan.",
-		errorTypeName: "BookAlreadyLoaned",
-		defaultMessage: "This book is on loan.",
-	},
-	{ over: OpenLoans, holds: (loans) => loans.length === 0 }
-)
+const BookOnShelf = Requirement.make(empty, "Book on the shelf", {
+	over: OpenLoans,
+	holds: (loans) => loans.length === 0,
+	otherwise: Requirement.refuse("BookAlreadyLoaned", "This book is on loan."),
+	description: "The book has no open loan.",
+})
 
 const AddBook = empty
 	.defineCommand("AddBook", {})
@@ -112,13 +109,15 @@ const JoinLibrary = empty
 export const commands = empty.add(AddBook).add(LoanBook).add(ReturnBook).add(JoinLibrary)
 
 const LoansOf = Query.make("LoansOf", {
-	params: S.Struct({ book: Id("BookAdded") }).annotate({ description: "How many times a book was loaned." }),
+	description: "How many times a book was loaned.",
+	params: { book: Id("BookAdded") },
 	sources: ({ book }) => Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
 	fold: (f) => f.count(),
 })
 
 const Titles = Query.make("Titles", {
-	params: S.Struct({}),
+	description: "Every book's title, in the order they were added.",
+	params: {},
 	sources: () => Filter.tag("BookAdded"),
 	fold: (f) => f.list((event) => event.payload.title),
 })

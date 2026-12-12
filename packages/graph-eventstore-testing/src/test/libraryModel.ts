@@ -10,7 +10,7 @@ import { libraryRegistry } from "../libraryRegistry.js"
 import type * as Verify from "../Verify.js"
 
 export const registry = libraryRegistry
-const { Command, Requirement, Query, Filter, Id } = Model.kit(registry)
+const { Command, Requirement, Query, Filter, Id, refuse } = Model.kit(registry)
 
 const isEmpty = <A>(stream: Stream.Stream<A>) => Effect.map(Stream.runCollect(stream), (rows) => rows.length === 0)
 
@@ -18,21 +18,15 @@ const isEmpty = <A>(stream: Stream.Stream<A>) => Effect.map(Stream.runCollect(st
 // The fixture: one book, two members; loans and returns
 // ============================================================================
 
-const bookIsAvailable = Requirement.make({
-	name: "Book is available",
-	description: "The book has no loan.",
-	errorTypeName: "BookAlreadyLoaned",
-	defaultMessage: "This book is already on loan.",
+const bookIsAvailable = Requirement.make("BookIsAvailable", {
+	otherwise: refuse("BookAlreadyLoaned", "This book is already on loan."),
 })
 	.input(S.Struct({ book: S.String }))
 	.filters(({ book }) => ({ loans: Filter.tag("BookLoaned").tracesTo(book as never, { via: "book" }) }))
 	.validate((_input, context) => isEmpty(context.loans))
 
-const loanIsOpen = Requirement.make({
-	name: "Loan is open",
-	description: "The loan has not been returned.",
-	errorTypeName: "LoanAlreadyReturned",
-	defaultMessage: "This loan was already returned.",
+const loanIsOpen = Requirement.make("LoanIsOpen", {
+	otherwise: refuse("LoanAlreadyReturned", "This loan was already returned."),
 })
 	.input(S.Struct({ loan: S.String }))
 	.filters(({ loan }) => ({ returns: Filter.tag("BookReturned").tracesTo(loan as never, { via: "loan" }) }))
@@ -89,7 +83,8 @@ export const probeSetup = Effect.gen(function* () {
 
 /** The open loans of a book: its loans less those returned. */
 export const OpenLoans = Query.make("OpenLoans", {
-	params: S.Struct({ book: Id("BookAdded") }),
+	description: "The open loans of a book: its loans less those returned.",
+	params: { book: Id("BookAdded") },
 	sources: ({ book }) =>
 		Filter.or(
 			Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
@@ -101,7 +96,8 @@ export const OpenLoans = Query.make("OpenLoans", {
 
 /** A loan's status. */
 export const LoanStatus = Query.make("LoanStatus", {
-	params: S.Struct({ loan: Id("BookLoaned") }),
+	description: "A loan's status.",
+	params: { loan: Id("BookLoaned") },
 	sources: ({ loan }) => Filter.tag("BookReturned").tracesTo(loan, { via: "loan" }),
 	fold: (f) => f.reduce<"Open" | "Returned">("Open", () => "Returned"),
 	bound: { events: 10 },
@@ -109,7 +105,8 @@ export const LoanStatus = Query.make("LoanStatus", {
 
 /** Every member: no rule reads it. */
 export const MemberCount = Query.make("MemberCount", {
-	params: S.Struct({}),
+	description: "Every member: no rule reads it.",
+	params: {},
 	sources: () => Filter.tag("MemberRegistered"),
 	fold: (f) => f.count(),
 	bound: { events: 10_000 },

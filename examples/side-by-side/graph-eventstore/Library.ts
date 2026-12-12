@@ -44,7 +44,7 @@ export const registry = Registry.define({
 // #endregion events
 
 // #region commands
-const { Command, Requirement, Query, Filter, Id } = Model.kit(registry)
+const { Command, Requirement, Query, Filter, Id, refuse } = Model.kit(registry)
 
 // ============================================================================
 // Queries: sources computed from parameters, and a fold over them
@@ -52,7 +52,8 @@ const { Command, Requirement, Query, Filter, Id } = Model.kit(registry)
 
 /** How many loans of a book are open: its loans less its returns. */
 export const OpenLoans = Query.make("OpenLoans", {
-	params: S.Struct({ book: Id("BookAdded") }),
+	description: "How many loans of a book are open: its loans less its returns.",
+	params: { book: Id("BookAdded") },
 	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
 	fold: (f) => f.reduce(0, (open, event) => (event.tag === "BookLoaned" ? open + 1 : open - 1)),
 	bound: { events: 1_000 },
@@ -60,7 +61,8 @@ export const OpenLoans = Query.make("OpenLoans", {
 
 /** Whether a loan was returned. */
 export const LoanStatus = Query.make("LoanStatus", {
-	params: S.Struct({ loan: Id("BookLoaned") }),
+	description: "Whether a loan was returned.",
+	params: { loan: Id("BookLoaned") },
 	sources: ({ loan }) => Filter.tag("BookReturned").tracesTo(loan, { via: "loan" }),
 	fold: (f) => f.reduce<"Open" | "Returned">("Open", () => "Returned"),
 	bound: { events: 10 },
@@ -70,25 +72,17 @@ export const LoanStatus = Query.make("LoanStatus", {
 // Requirements: a condition on a query's answer, checked where a command runs
 // ============================================================================
 
-const BookIsAvailable = Requirement.make(
-	{
-		name: "Book is available",
-		description: "The book has no open loan.",
-		errorTypeName: "BookAlreadyLoaned",
-		defaultMessage: "This book is already on loan.",
-	},
-	{ over: OpenLoans, holds: (open) => open === 0 }
-)
+const BookIsAvailable = Requirement.make("BookIsAvailable", {
+	over: OpenLoans,
+	holds: (open) => open === 0,
+	otherwise: refuse("BookAlreadyLoaned", "This book is already on loan."),
+})
 
-const LoanIsOpen = Requirement.make(
-	{
-		name: "Loan is open",
-		description: "The loan has not been returned.",
-		errorTypeName: "LoanAlreadyReturned",
-		defaultMessage: "This loan was already returned.",
-	},
-	{ over: LoanStatus, holds: (status) => status === "Open" }
-)
+const LoanIsOpen = Requirement.make("LoanIsOpen", {
+	over: LoanStatus,
+	holds: (status) => status === "Open",
+	otherwise: refuse("LoanAlreadyReturned", "This loan was already returned."),
+})
 
 // ============================================================================
 // Commands: an input that names an event is decoded only if the store holds it (`eventIdSchema`)

@@ -54,12 +54,10 @@ describe("CommandBuilder - services and the Actor (T33)", () => {
 		it.effect("the handler reads the Actor with yield*; a requirement does not see it", () =>
 			Effect.gen(function* () {
 				const seenByRequirement: Array<boolean> = []
-				const noActorRule = Requirement.make(cmdRegistry, {
-						name: "Actor-free",
-						description: "Records whether the Actor is in its context.",
-						errorTypeName: "ActorSeenError",
-						defaultMessage: "A requirement saw the Actor.",
-					})
+				const noActorRule = Requirement.make(cmdRegistry, "Actor-free", {
+					otherwise: Requirement.refuse("ActorSeenError", "A requirement saw the Actor."),
+					description: "Records whether the Actor is in its context.",
+				})
 					.input(S.Struct({}))
 					.validate(() =>
 						// `serviceOption` needs nothing in the environment, so its type
@@ -263,14 +261,12 @@ describe("CommandBuilder - execution (T34)", () => {
 		options?: {
 			readonly yields?: number
 			readonly seen?: Array<string>
-			readonly alsoRefusesWith?: ReadonlyArray<{ errorTypeName: string; defaultMessage: string }>
+			readonly alsoRefusesWith?: ReadonlyArray<Requirement.Refusal>
 		}
 	) =>
-		Requirement.make(registry, {
-				name,
+		Requirement.make(registry, name, {
+				otherwise: Requirement.refuse(`${name}Error`, `${name} refused.`),
 				description: `Returns ${String(outcome)}.`,
-				errorTypeName: `${name}Error`,
-				defaultMessage: `${name} refused.`,
 				...(options?.alsoRefusesWith === undefined
 					? {}
 					: { alsoRefusesWith: options.alsoRefusesWith }),
@@ -377,7 +373,7 @@ describe("CommandBuilder - execution (T34)", () => {
 
 		it.effect("a refusal names one of alsoRefusesWith; an undeclared one is a defect", () =>
 			Effect.gen(function* () {
-				const alsoRefusesWith = [{ errorTypeName: "Overbooked", defaultMessage: "Too many." }]
+				const alsoRefusesWith = [Requirement.refuse("Overbooked", "Too many.")]
 				const command = (outcome: Requirement.Outcome) =>
 					registry
 						.defineCommand("AlsoRefuses", {})
@@ -397,7 +393,7 @@ describe("CommandBuilder - execution (T34)", () => {
 				})
 				expect(command(false).requirementErrors).toEqual([
 					{ errorTypeName: "CapacityError", defaultMessage: "Capacity refused." },
-					...alsoRefusesWith,
+					{ errorTypeName: "Overbooked", defaultMessage: "Too many." },
 				])
 
 				const exit = yield* Effect.exit(
@@ -416,12 +412,10 @@ describe("CommandBuilder - execution (T34)", () => {
 					Effect.gen(function* () {
 						let running = 0
 						let max = 0
-						const counted = Requirement.make(registry, {
-								name: "Counted",
-								description: "Counts the requirements in flight.",
-								errorTypeName: "CountedError",
-								defaultMessage: "never",
-							})
+						const counted = Requirement.make(registry, "Counted", {
+							otherwise: Requirement.refuse("CountedError", "never"),
+							description: "Counts the requirements in flight.",
+						})
 							.input(S.Struct({}))
 							.validate(() =>
 								Effect.gen(function* () {
@@ -699,12 +693,10 @@ describe("CommandBuilder - execution (T34)", () => {
 						.add("post", { tag: "Post", payload: { title: "p" }, backlinks: { org } })
 				)
 				const resolvedOrgs: Array<string> = []
-				const OrgHasPosts = Requirement.make(registry, {
-						name: "OrgHasPosts",
-						description: "The project's organization has a post.",
-						errorTypeName: "NoPostsError",
-						defaultMessage: "No posts.",
-					})
+				const OrgHasPosts = Requirement.make(registry, "OrgHasPosts", {
+					otherwise: Requirement.refuse("NoPostsError", "No posts."),
+					description: "The project's organization has a post.",
+				})
 					.input(S.Struct({ project: S.String }))
 					.resolvedFilters(
 						({ project }, facts) =>

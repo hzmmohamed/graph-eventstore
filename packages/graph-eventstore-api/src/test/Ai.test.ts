@@ -72,7 +72,7 @@ const expected = (joinedAs: string) => ({
 		{ name: "LoanBook", description: "Loan a book to a member.", readOnly: false, destructive: false },
 		{ name: "JoinLibrary", description: "Runs the command JoinLibrary.", readOnly: false, destructive: false },
 		{ name: "LoansOf", description: "How many times a book was loaned.", readOnly: true, destructive: false },
-		{ name: "Titles", description: "Answers the query Titles.", readOnly: true, destructive: false },
+		{ name: "Titles", description: "Every book's title, in the order they were added.", readOnly: true, destructive: false },
 	],
 	loanBookInput: expect.objectContaining({
 		type: "object",

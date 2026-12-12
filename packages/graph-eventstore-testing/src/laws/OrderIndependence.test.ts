@@ -195,21 +195,24 @@ describe("check (V04)", () => {
 
 /** The title of the book added last: deliberately order-dependent. */
 const LatestTitle = Query.make("LatestTitle", {
-	params: S.Struct({}),
+	description: "The title of the book added last: deliberately order-dependent.",
+	params: {},
 	sources: () => Filter.tag("BookAdded"),
 	fold: (f) => f.reduce<string | undefined>(undefined, (_, event) => event.payload.title),
 })
 
 /** A book's open loans, as a count: order-independent. */
 const OpenLoanCount = Query.make("OpenLoanCount", {
-	params: S.Struct({ book: Id("BookAdded") }),
+	description: "A book's open loans, as a count: order-independent.",
+	params: { book: Id("BookAdded") },
 	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
 	fold: (f) => f.reduce(0, (open, event) => (event.tag === "BookLoaned" ? open + 1 : open - 1)),
 })
 
 /** Every open loan, of every book, as a sorted list of ids: order-independent. */
 const AllOpenLoans = Query.make("AllOpenLoans", {
-	params: S.Struct({}),
+	description: "Every open loan, of every book, as a sorted list of ids: order-independent.",
+	params: {},
 	sources: () => Filter.tag(["BookLoaned", "BookReturned"]),
 	fold: (f) =>
 		f.reduce<ReadonlyArray<string>>([], (open, event) =>
@@ -220,13 +223,15 @@ const AllOpenLoans = Query.make("AllOpenLoans", {
 })
 
 const Titles = Query.make("Titles", {
-	params: S.Struct({}),
+	description: "The Titles query.",
+	params: {},
 	sources: () => Filter.tag("BookAdded"),
 	fold: (f) => f.list((event) => event.payload.title),
 })
 
 const LoanCount = Query.make("LoanCount", {
-	params: S.Struct({}),
+	description: "The LoanCount query.",
+	params: {},
 	sources: () => Filter.tag("BookLoaned"),
 	fold: (f) => f.count(),
 })

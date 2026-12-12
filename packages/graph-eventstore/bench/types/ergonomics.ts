@@ -7,7 +7,8 @@
  *
  * Each later PR of the batch switches its style to the library and deletes its part here (README.md):
  *   AE03  P3: `PathsTo`, `Leaf`, `Source`, the kit's `Filter` (done in PR103: the kit's `Filter` is the library's)
- *   AE04  P4: `Refusal`, `refuse`, `Requirement`, `Required`, `Answers`; the kit's `Query` and `Requirement`
+ *   AE04  P4: `Refusal`, `refuse`, `Requirement`, `Required`; the kit's `Query` and `Requirement` (done in PR104:
+ *         they are the library's; `Answers` stays, over the library's bound requirement, until AE05)
  *   AE05  P2: `Command.make` (the object form), `Id.existing`
  *   AE06  P5: `Command.record`, `FactInput`, `FactInputEncoded`
  *   AE07  P6: `Model.make` from lists
@@ -20,8 +21,10 @@ import {
 	eventIdSchema,
 	isOptionalBacklink,
 	Model as CoreModel,
+	Requirement as CoreRequirement,
 	Rule as CoreRule,
 } from "../../src/index.js"
+import type { ErrorTypeNamesOf } from "../../src/CommandRegistry.js"
 import type {
 	AnyCommandDefinition,
 	CommandDefinition,
@@ -48,41 +51,23 @@ type TargetsOf<B> = B extends { readonly target: infer T } ? (T extends Readonly
 type TagsFrom<Reg extends SealedEventRegistry, F> = Extract<TagsOfFilter<F>, Tags<Reg>>
 
 // =====================================================================================================================
-// P4. Requirements named once: `Requirement.make("PackageIsUnassigned", { over, holds, otherwise })`
+// P4 is the library's since PR104: `Requirement.make(name, { over, holds, otherwise })`, `refuse`, `.for(params)`
 // =====================================================================================================================
 
-/** The refusal a requirement gives when it does not hold: an error name clients match on, and a message. */
-export interface Refusal<E extends string = string> {
-	readonly error: E
-	readonly message: string
-}
-export const refuse = <const E extends string>(error: E, message: string): Refusal<E> => ({ error, message })
+/** A bound requirement (`R.for(params)`): what `requires` lists. */
+type Required = CoreRequirement.AnyBound
 
-export interface Requirement<Name extends string, P, E extends string, Reg extends SealedEventRegistry, A = unknown> {
-	readonly name: Name
-	readonly error: E
-	/** The requirement for these parameters of its query: what a command's `requires` lists. */
-	readonly for: (params: P) => Required<Name, E, A>
-	/** Today's description, for the layer below. */
-	readonly description: unknown
-	readonly registry?: Reg
-}
-
-/** A requirement with its query's parameters filled in. */
-export interface Required<Name extends string = string, E extends string = string, A = unknown> {
-	readonly name: Name
-	readonly error: E
-	readonly description: unknown
-	readonly params: unknown
-	readonly answer?: A
-}
+/** The errors a bound requirement refuses with. */
+type ErrorsOfBound<R> = R extends CoreRequirement.Bound<any, any, any, infer M, any> ? ErrorTypeNamesOf<M> : never
 
 /**
  * P9. The answers the command's requirements read, by requirement name: the same answers they were checked
  * against, from the snapshot the command decides on. A handler uses them to fill backlinks it was not given.
  */
-export type Answers<Rs extends ReadonlyArray<Required<string, string, any>>> = {
-	readonly [R in Rs[number] as R["name"]]: R extends Required<string, string, infer A> ? A : never
+export type Answers<Rs extends ReadonlyArray<Required>> = {
+	readonly [R in Rs[number] as R["requirement"]["name"]]: R extends CoreRequirement.Bound<any, any, any, any, infer A>
+		? A
+		: never
 }
 
 /**
@@ -144,47 +129,16 @@ type IdFn<Reg extends SealedEventRegistry> = {
 export interface Kit<Reg extends SealedEventRegistry> {
 	readonly Id: IdFn<Reg>
 	readonly Filter: CoreModel.Kit<Reg>["Filter"]
-	readonly Query: {
-		readonly make: <const Name extends string, P extends Fields, F extends FilterExpr<Reg, Tags<Reg>>, A>(
-			name: Name,
-			definition: {
-				/** REQUIRED: one sentence; the OpenAPI operation's and the MCP tool's description. */
-				readonly description: string
-				/** REQUIRED: the parameters, as plain fields (`{}` for none). */
-				readonly params: P
-				/** REQUIRED: the events the answer is folded from. */
-				readonly sources: (params: S.Struct<P>["Type"]) => F
-				/** REQUIRED: how they become the answer. */
-				readonly fold: (
-					f: FoldKit<StoredEvent<Reg, TagsFrom<Reg, F>>>
-				) => Fold<A, StoredEvent<Reg, TagsFrom<Reg, F>>>
-				/** optional, but `Model.make` warns without it: the most events it may fold. */
-				readonly bound?: { readonly events: number }
-			}
-		) => CoreQuery<Name, S.Struct<P>["Type"], A, Reg>
-	}
-	readonly Requirement: {
-		readonly make: <const Name extends string, P, A, const E extends string>(
-			name: Name,
-			definition: {
-				/** REQUIRED: the query whose answer the condition is on. */
-				readonly over: CoreQuery<string, P, A, Reg>
-				/** REQUIRED: whether the command may go ahead. */
-				readonly holds: (answer: A, params: P) => boolean
-				/** REQUIRED: what the caller is told when it does not. */
-				readonly otherwise: Refusal<E>
-				/** optional: default, the name. */
-				readonly description?: string
-			}
-		) => Requirement<Name, P, E, Reg, A>
-	}
+	readonly Query: CoreModel.Kit<Reg>["Query"]
+	readonly Requirement: CoreModel.Kit<Reg>["Requirement"]
+	readonly refuse: CoreModel.Kit<Reg>["refuse"]
 	readonly Command: {
 		readonly make: <
 			const Name extends string,
 			In extends Fields,
 			const Emits extends EmittableTag<Reg> & Tags<Reg>,
 			C extends Satisfied<Reg>,
-			const Requires extends ReadonlyArray<Required<string, string, any>> = readonly [],
+			const Requires extends ReadonlyArray<Required> = readonly [],
 			R = never,
 		>(
 			name: Name,
@@ -209,7 +163,7 @@ export interface Kit<Reg extends SealedEventRegistry> {
 					read: { readonly answers: Answers<Requires> }
 				) => (C & EmitsWithin<C, Emits>) | Effect.Effect<C & EmitsWithin<C, Emits>, never, R>
 			}
-		) => Command<Reg, Name, S.Struct<In>, C, Emits, Requires[number]["error"], R>
+		) => Command<Reg, Name, S.Struct<In>, C, Emits, ErrorsOfBound<Requires[number]>, R>
 		/**
 		 * The command derived from a fact: its name is the tag, its input is {@link FactInput}, and it appends that
 		 * one event. For facts recorded from elsewhere, which have nothing to decide.
@@ -225,7 +179,9 @@ export interface Kit<Reg extends SealedEventRegistry> {
 				/** optional: default, the event's description. */
 				readonly description?: string
 				/** optional: default, none. The first step of the upgrade to a full command. */
-				readonly requires?: (input: FactInput<Reg, Tag>) => ReadonlyArray<Required<string, Errors>>
+				readonly requires?: (
+					input: FactInput<Reg, Tag>
+				) => ReadonlyArray<CoreRequirement.Bound<any, any, any, CoreRequirement.MetadataOf<string, Errors>, any>>
 			}
 		) => CommandDefinition<
 			Reg,
@@ -269,9 +225,9 @@ export const kit = <Reg extends SealedEventRegistry>(registry: Reg): Kit<Reg> =>
 			.emits(definition.emits as never)
 		const requires = definition.requires
 		for (const [index, required] of (requires?.(anyInput) ?? []).entries())
-			builder = builder.require(required.name, required.description, (input: unknown) => {
+			builder = builder.require(required.requirement.name, required.requirement, (input: unknown) => {
 				const now = requires!(input)[index]
-				if (now?.name !== required.name)
+				if (now?.requirement.name !== required.requirement.name)
 					throw new Error(`Command "${name}": requires returned a different list for this input`)
 				return now.params
 			})
@@ -284,12 +240,13 @@ export const kit = <Reg extends SealedEventRegistry>(registry: Reg): Kit<Reg> =>
 						// `Queries.run` folds them (in `(occurredAt, id)` order).
 						const answers: Record<string, unknown> = {}
 						for (const required of listed) {
-							const over = (required.description as { readonly over?: CoreQuery }).over
+							const over = required.requirement.over as CoreQuery | undefined
 							if (over === undefined) continue
+							const name = required.requirement.name
 							const events = yield* Stream.runCollect(
-								filterResults.requirements[required.name][over.name] as Stream.Stream<StoredEvent<any, string>>
+								filterResults.requirements[name][over.name] as Stream.Stream<StoredEvent<any, string>>
 							)
-							answers[required.name] = over.fold.run(Array.from(events).sort(byOccurredAtThenId))
+							answers[name] = over.fold.run(Array.from(events).sort(byOccurredAtThenId))
 						}
 						const made = definition.handle(payload, chain, { answers })
 						return yield* Effect.isEffect(made) ? made : Effect.succeed(made)
@@ -303,34 +260,9 @@ export const kit = <Reg extends SealedEventRegistry>(registry: Reg): Kit<Reg> =>
 			existing: (tag: string) => eventIdSchema(registry, tag as never),
 		}) as never,
 		Filter: core.Filter,
-		Query: {
-			make: (name, definition) =>
-				core.Query.make(name, {
-					params: S.Struct(definition.params).annotate({ description: definition.description }),
-					sources: definition.sources as never,
-					fold: definition.fold as never,
-					...(definition.bound === undefined ? {} : { bound: definition.bound }),
-				}) as never,
-		},
-		Requirement: {
-			make: (name, definition) => {
-				const description = core.Requirement.make(
-					{
-						name,
-						description: definition.description ?? name,
-						errorTypeName: definition.otherwise.error,
-						defaultMessage: definition.otherwise.message,
-					},
-					{ over: definition.over as never, holds: definition.holds as never }
-				)
-				return {
-					name,
-					error: definition.otherwise.error,
-					description,
-					for: (params) => ({ name, error: definition.otherwise.error, description, params }),
-				}
-			},
-		},
+		Query: core.Query,
+		Requirement: core.Requirement,
+		refuse: core.refuse,
 		Command: {
 			make: (name, definition) => build(name, { ...definition, input: S.Struct(definition.input) }),
 			record: (tag, options) => {

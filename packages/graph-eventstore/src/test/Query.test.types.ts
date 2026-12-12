@@ -18,10 +18,11 @@ import type { AnswerOf, ParamsOf } from "../Query.js"
 
 const { Query, Filter, Id } = queryKit(libraryRegistry)
 
-const params = S.Struct({ book: Id("BookAdded") })
+const params = { book: Id("BookAdded") }
 
 // The step's event is exactly the sources' events.
 Query.make("Tags", {
+	description: "Counts a book's loans and returns.",
 	params,
 	sources: ({ book }) =>
 		Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
@@ -47,7 +48,8 @@ Query.make("Tags", {
 
 // A payload is the tag's payload type: a fold over books sees `title`.
 Query.make("Titles", {
-	params: S.Struct({}),
+	description: "The Titles query.",
+	params: {},
 	sources: () => Filter.tag("BookAdded"),
 	fold: (f) =>
 		f.list((event) => {
@@ -60,7 +62,8 @@ Query.make("Titles", {
 
 // `Match.exhaustive` checks inside the fold: both tags handled.
 Query.make("Exhaustive", {
-	params: S.Struct({}),
+	description: "The Exhaustive query.",
+	params: {},
 	sources: () => Filter.or(Filter.tag("BookLoaned"), Filter.tag("BookReturned")),
 	fold: (f) =>
 		f.reduce(0, (n, event) =>
@@ -81,6 +84,7 @@ Id("Unknown")
 
 // The answer and the parameters are typed.
 const OpenCount = Query.make("OpenCount", {
+	description: "How many times a book was loaned.",
 	params,
 	sources: ({ book }) => Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
 	fold: (f) => f.count(),
@@ -119,3 +123,29 @@ Queries.run(OpenCount, { book }, { after: token, upTo: frontier })
 Queries.run(OpenCount, { book: null as unknown as EventIdBrand<"BookLoaned"> })
 
 void Effect.void
+
+// A query says what it is: `description` is required.
+// @ts-expect-error -- a query without a description does not compile
+Query.make("Undescribed", {
+	params: {},
+	sources: () => Filter.tag("BookAdded"),
+	fold: (f) => f.count(),
+})
+
+// Plain fields are the parameters; `{}` is none.
+const NoParams = Query.make("BooksAdded", {
+	description: "How many books were added.",
+	params: {},
+	sources: () => Filter.tag("BookAdded"),
+	fold: (f) => f.count(),
+})
+export const noParams: {} = null as unknown as ParamsOf<typeof NoParams>
+
+// A schema is accepted too (the escape hatch for parameters that are not plain fields).
+const ViaSchema = Query.make("ViaSchema", {
+	description: "How many times a book was loaned, with a schema for parameters.",
+	params: S.Struct({ book: Id("BookAdded") }),
+	sources: ({ book }) => Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
+	fold: (f) => f.count(),
+})
+export const viaSchema: { readonly book: EventIdBrand<"BookAdded"> } = null as unknown as ParamsOf<typeof ViaSchema>
