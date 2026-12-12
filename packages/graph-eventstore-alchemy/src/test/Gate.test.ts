@@ -9,7 +9,8 @@ import * as Graph from "../index.js"
 import { bare, library, revised, Weakened, withGateFiles, withReviews } from "./fixtures.js"
 import { testStack } from "./harness.js"
 
-import { libraryRegistry } from "graph-eventstore-testing"
+import { Registry } from "graph-eventstore"
+import { libraryDomains, libraryRegistry } from "graph-eventstore-testing"
 
 const findingsOf = (error: unknown): ReadonlyArray<string> => {
 	expect(error).toBeInstanceOf(Graph.GateFailed)
@@ -64,7 +65,13 @@ describe("Graph.gate", () => {
 				"registry evolution: BookAdded is at payload revision 0, below the deployed 1; events written at revision 1 could no longer be decoded",
 			])
 			// A compatible change (a tag added) plans an update.
-			const archived = revised.add("BookArchived", { identity: { key: ["book"] }, payload: S.Struct({}), backlinks: { book: "BookAdded" } })
+			const archived = Registry.define({
+				...libraryDomains,
+				Archive: { BookArchived: { payload: {}, backlinks: { book: "BookAdded" }, oneFactPer: ["book"] } },
+			}).revisePayload("BookAdded", {
+				payload: S.Struct({ title: S.String, isbn: S.String, year: S.Number }),
+				upcast: (old) => ({ ...old, year: 0 }),
+			})
 			expect(yield* stack.plan(Graph.gate(bare(archived)))).toEqual({ LibraryGate: "update" })
 		})
 	)

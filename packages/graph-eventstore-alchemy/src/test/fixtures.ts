@@ -7,8 +7,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { CommandRegistry, DomainLint, DomainMap, Model, Rule } from "graph-eventstore"
-import { libraryRegistry } from "graph-eventstore-testing"
+import { CommandRegistry, DomainLint, DomainMap, Model, Registry, Rule } from "graph-eventstore"
+import { libraryDomains, libraryRegistry } from "graph-eventstore-testing"
 import { Lock } from "graph-eventstore-testing/laws"
 
 import type { SealedEventRegistry } from "graph-eventstore"
@@ -53,11 +53,9 @@ export const bare = (registry: SealedEventRegistry) =>
 	Model.make("Library", { registry, commands: new CommandRegistry(registry), queries: [], rules: [] })
 
 /** The library's registry and a Reviews domain linking the Catalog: a cross-domain link the baseline lacks. */
-export const withReviews = libraryRegistry.add("BookReviewed", {
-	identity: { key: ["book"] },
-	domain: "Reviews",
-	payload: S.Struct({}),
-	backlinks: { book: "BookAdded" },
+export const withReviews = Registry.define({
+	...libraryDomains,
+	Reviews: { BookReviewed: { payload: {}, backlinks: { book: "BookAdded" }, oneFactPer: ["book"] } },
 })
 
 /** The library's registry with BookAdded at payload revision 1. */

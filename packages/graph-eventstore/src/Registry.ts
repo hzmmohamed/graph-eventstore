@@ -181,9 +181,7 @@ export {
 	define,
 	optional,
 	type BacklinkDefinition,
-	type DefinedRegistry,
 	type DomainsDefinition,
 	type EventDefinition,
-	type EventsOf,
 	type OneFactPer,
 } from "./RegistryDefine.js"

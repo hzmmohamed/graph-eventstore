@@ -35,6 +35,6 @@ export {
 	type DifferentialLayer,
 	type DifferentialOptions,
 } from "./differential.js"
-export { BOOK, libraryRegistry, MARY, seedLibrary, type LibraryRegistry } from "./libraryRegistry.js"
+export { BOOK, libraryDomains, libraryRegistry, MARY, seedLibrary, type LibraryRegistry } from "./libraryRegistry.js"
 export * as Story from "./Story.js"
 export * as Verify from "./Verify.js"
