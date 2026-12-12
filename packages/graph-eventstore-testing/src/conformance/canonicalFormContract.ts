@@ -8,21 +8,23 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Result, Schema as S, Stream } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, EventStoreReader, hashEvent, makeLineageEventFilter } from "graph-eventstore"
+import { DraftEventChain, EventStore, EventStoreReader, hashEvent, makeLineageEventFilter, Registry } from "graph-eventstore"
 import { Fetcher, storedFormOf, SyncInbox, toWireEventId } from "../internal/coreSource.js"
 import type { FetchEventResponse } from "../internal/coreSource.js"
 
 import type { ConformanceStore } from "./store.js"
 import type { Capability } from "./capabilities.js"
 
-const registry = new EventRegistry()
-	.add("Named", { identity: { key: ["name"] }, payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("Revised", { identity: { key: ["name"] }, payload: S.Struct({ name: S.String }), backlinks: {} })
+const registry = Registry.define({
+	Test: {
+		Named: { payload: { name: S.String }, oneFactPer: ["name"] },
+		Revised: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+})
 	.revisePayload("Revised", {
 		payload: S.Struct({ name: S.String, city: S.String }),
 		upcast: (old) => ({ ...old, city: "" }),
 	})
-	.seal()
 
 const at = DateTime.makeUnsafe("2026-01-01T00:00:00Z")
 const NFD = "René"

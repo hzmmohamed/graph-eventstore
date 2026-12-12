@@ -1,16 +1,15 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Schema as S, Stream } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, makeLineageEventFilter } from "graph-eventstore"
+import { DraftEventChain, EventStore, makeLineageEventFilter, Registry } from "graph-eventstore"
 
 import type { ConformanceStore } from "./store.js"
 
-export const windowRegistry = new EventRegistry()
-	.add("Tick", {
-		domain: "Test",
-		payload: S.Struct({ n: S.Number }),
-		backlinks: {},
-	})
+export const windowRegistry = Registry.define({
+	Test: {
+		Tick: { payload: { n: S.Number }, oneFactPer: ["n"] },
+	},
+})
 
 const at = (ms: number) => DateTime.makeUnsafe(ms)
 const T0 = 1_700_000_000_000

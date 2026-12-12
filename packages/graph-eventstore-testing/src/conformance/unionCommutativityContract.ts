@@ -8,7 +8,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Option, Schema as S } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, EventStoreReader, withAncestors } from "graph-eventstore"
+import { DraftEventChain, EventStore, EventStoreReader, withAncestors, Registry } from "graph-eventstore"
 import { stored, storedFormOf, SyncInbox, toWireEventId } from "../internal/coreSource.js"
 import type { CommutativityViolationError, DistributedEventIdBrand, EventIdBrand, StoredEventSingle } from "graph-eventstore"
 
@@ -22,16 +22,38 @@ import type { Capability } from "./capabilities.js"
 const Named = S.Struct({ name: S.optional(S.String) })
 const DIRECTION = ["RouteDocumented", "RouteReturnDirectionDocumented"] as const
 
-const base = new EventRegistry()
-	.add("Org", { identity: { key: ["name"] }, payload: Named, backlinks: {} })
-	.add("RouteDocumented", { identity: { key: ["org", "name"] }, payload: Named, backlinks: { org: "Org" } })
-	.add("RouteReturnDirectionDocumented", {
-		identity: { key: ["route"] },
-		payload: Named,
-		backlinks: { route: "RouteDocumented" },
-	})
-	.add("Elsewhere", { identity: { key: ["org"] }, payload: Named, backlinks: { org: "Org" } })
-	.add("Scheduled", { identity: { key: ["route"] }, payload: Named, backlinks: { route: "RouteDocumented" } })
+const base = Registry.define({
+	Test: {
+		Org: { payload: Named.fields, oneFactPer: ["name"] },
+		RouteDocumented: { payload: Named.fields, backlinks: { org: "Org" }, oneFactPer: ["org", "name"] },
+		RouteReturnDirectionDocumented: {
+			payload: Named.fields,
+			backlinks: { route: "RouteDocumented" },
+			oneFactPer: ["route"],
+		},
+		Elsewhere: { payload: Named.fields, backlinks: { org: "Org" }, oneFactPer: ["org"] },
+		Scheduled: { payload: Named.fields, backlinks: { route: "RouteDocumented" }, oneFactPer: ["route"] },
+		Reassigned: {
+			payload: Named.fields,
+			backlinks: {
+				scheduling: "Scheduled",
+				direction: DIRECTION,
+				earlierScheduling: Registry.optional("Scheduled"),
+			},
+			oneFactPer: ["scheduling"],
+		},
+		Followed: {
+			payload: Named.fields,
+			backlinks: { scheduling: "Scheduled", direction: DIRECTION },
+			oneFactPer: ["scheduling"],
+		},
+		Evidence: {
+			payload: Named.fields,
+			backlinks: { subject: DIRECTION, elsewhere: "Elsewhere" },
+			oneFactPer: ["subject", "elsewhere"],
+		},
+	},
+})
 
 export const registry = base
 	.addBacklink("Scheduled", {
@@ -51,34 +73,15 @@ export const registry = base
 		rule(path.direction.narrow("RouteDocumented"), path.route),
 		rule(path.direction.narrow("RouteReturnDirectionDocumented").route, path.route),
 	])
-	.add("Reassigned", {
-		identity: { key: ["scheduling"] },
-		payload: Named,
-		backlinks: (opt) => ({
-			scheduling: "Scheduled",
-			direction: DIRECTION,
-			earlierScheduling: opt("Scheduled"),
-		}),
-		commutes: (path, rule) => [
-			rule(path.scheduling.direction, path.direction),
-			rule(path.earlierScheduling.direction, path.direction),
-		],
-	})
+	// Rules over the added keys, on tags that point at Scheduled.
+	.addRules("Reassigned", (path, rule) => [
+		rule(path.scheduling.direction, path.direction),
+		rule(path.earlierScheduling.direction, path.direction),
+	])
 	// A rule over an optional ADDED key: a writer may omit it, and the rule
 	// must still see the value readers derive.
-	.add("Followed", {
-		identity: { key: ["scheduling"] },
-		payload: Named,
-		backlinks: { scheduling: "Scheduled", direction: DIRECTION },
-		commutes: (path, rule) => [rule(path.scheduling.previousDirection, path.direction)],
-	})
-	.add("Evidence", {
-		identity: { key: ["subject", "elsewhere"] },
-		payload: Named,
-		backlinks: { subject: DIRECTION, elsewhere: "Elsewhere" },
-		commutes: [{ convergesTo: "Org", via: ["subject", "elsewhere"] }],
-	})
-	.seal()
+	.addRules("Followed", (path, rule) => [rule(path.scheduling.previousDirection, path.direction)])
+	.addRules("Evidence", [{ convergesTo: "Org", via: ["subject", "elsewhere"] }])
 
 type Scheduled = StoredEventSingle<typeof registry, "Scheduled">
 

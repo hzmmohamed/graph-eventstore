@@ -9,7 +9,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Schema as S } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, hashEvent } from "graph-eventstore"
+import { DraftEventChain, EventStore, hashEvent, Registry } from "graph-eventstore"
 import { SyncInbox, SyncQueue, toWireEventId } from "../internal/coreSource.js"
 import type { EventId, EventIdBrand } from "graph-eventstore"
 import type { EventChain } from "graph-eventstore/internal"
@@ -20,10 +20,13 @@ import type { Capability } from "./capabilities.js"
 
 const Named = S.Struct({ name: S.String })
 
-const registry = new EventRegistry()
-	.add("Root", { domain: "Test", payload: Named, backlinks: {} })
-	.add("Child", { domain: "Test", payload: Named, backlinks: { root: "Root" } })
-	.add("Grand", { domain: "Test", payload: Named, backlinks: { child: "Child" } })
+const registry = Registry.define({
+	Test: {
+		Root: { payload: Named.fields, oneFactPer: [] },
+		Child: { payload: Named.fields, backlinks: { root: "Root" }, oneFactPer: ["root"] },
+		Grand: { payload: Named.fields, backlinks: { child: "Child" }, oneFactPer: ["child"] },
+	},
+})
 
 const at = (iso: string) => DateTime.makeUnsafe(iso)
 const T0 = at("2026-01-01T00:00:00Z")

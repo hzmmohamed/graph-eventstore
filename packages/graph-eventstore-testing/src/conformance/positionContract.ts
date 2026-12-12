@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Option, Schema as S, Stream } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, makeLineageEventFilter } from "graph-eventstore"
+import { DraftEventChain, EventStore, makeLineageEventFilter, Registry } from "graph-eventstore"
 import { decodePosition, encodePosition } from "../internal/coreSource.js"
 import type { EventIdBrand, PersistedStorageError, Position } from "graph-eventstore"
 
@@ -17,13 +17,12 @@ import type { ConformanceStore } from "./store.js"
  * PR67); Postgres and SQLite check conflicts by `at` and refuse another
  * instance's context since T27b (PR69) and T27c (PR72).
  */
-export const positionRegistry = new EventRegistry()
-	.add("Ledger", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("Entry", {
-		domain: "Test",
-		payload: S.Struct({ amount: S.Number }),
-		backlinks: { ledger: "Ledger" },
-	})
+export const positionRegistry = Registry.define({
+	Test: {
+		Ledger: { payload: { name: S.String }, oneFactPer: ["name"] },
+		Entry: { payload: { amount: S.Number }, backlinks: { ledger: "Ledger" }, oneFactPer: ["amount", "ledger"] },
+	},
+})
 
 type Reg = typeof positionRegistry
 

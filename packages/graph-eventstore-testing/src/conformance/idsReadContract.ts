@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Schema as S, Stream } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, Filter, hashEvent, makeLineageEventFilter } from "graph-eventstore"
+import { DraftEventChain, EventStore, Filter, hashEvent, makeLineageEventFilter, Registry } from "graph-eventstore"
 import type { EventIdBrand, LineageEventFilter } from "graph-eventstore"
 
 import type { ConformanceStore } from "./store.js"
@@ -15,14 +15,13 @@ const { or } = Filter
  * restrict only that filter. In a context, an `ids` filter conflicts only
  * when one of its ids is appended after the snapshot.
  */
-export const idsRegistry = new EventRegistry()
-	.add("Network", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("Item", {
-		domain: "Test",
-		payload: S.Struct({ name: S.String }),
-		backlinks: { network: "Network" },
-	})
-	.add("Note", { domain: "Test", payload: S.Struct({ name: S.String }), backlinks: {} })
+export const idsRegistry = Registry.define({
+	Test: {
+		Network: { payload: { name: S.String }, oneFactPer: ["name"] },
+		Item: { payload: { name: S.String }, backlinks: { network: "Network" }, oneFactPer: ["name", "network"] },
+		Note: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+})
 
 type Reg = typeof idsRegistry
 

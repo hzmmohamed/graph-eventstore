@@ -9,7 +9,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Result, Scheduler, Schema as S, Stream } from "effect"
 
-import { DraftEventChain, EventRegistry, EventStore, hashEvent, makeLineageEventFilter } from "graph-eventstore"
+import { DraftEventChain, EventStore, hashEvent, makeLineageEventFilter, Registry } from "graph-eventstore"
 import type { EventIdBrand } from "graph-eventstore"
 import { BOOK, libraryRegistry, MARY, seedLibrary } from "../libraryRegistry.js"
 import { itEffectUnless } from "./store.js"
@@ -19,8 +19,11 @@ import type { ConformanceStore } from "./store.js"
 const T0 = 1_700_000_000_000
 const at = (ms: number) => DateTime.makeUnsafe(ms)
 
-const tickRegistry = new EventRegistry()
-	.add("Tick", { domain: "Test", payload: S.Struct({ n: S.Number }), backlinks: {} })
+const tickRegistry = Registry.define({
+	Test: {
+		Tick: { payload: { n: S.Number }, oneFactPer: ["n"] },
+	},
+})
 
 const tick = (n: number, occurredAtMs = T0 + n * 1_000) =>
 	DraftEventChain.create(tickRegistry).add("t", {
