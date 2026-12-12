@@ -3,8 +3,8 @@
 **PR title:** `docs: getting started — one tested page per step, Deploying included (DOC03, first half)`  
 **Branch:** `pr/98-getting-started`  
 **Todos:** DOC03 (first half)  
-**Depends on:** [PR22](PR22-docs-site.md), [PR61](PR61-http-openapi.md), [PR90](PR90-publishable-packages.md), [PR91](PR91-shrinking-stories.md), [PR97](PR97-deploy-smoke.md)  
-**Wave:** 28 · **Size:** M (1 d)  
+**Depends on:** [PR22](PR22-docs-site.md), [PR61](PR61-http-openapi.md), [PR90](PR90-publishable-packages.md), [PR91](PR91-shrinking-stories.md), [PR97](PR97-deploy-smoke.md), [PR111](PR111-entry-points.md), [PR112](PR112-example-docs-rewrite.md)  
+**Wave:** 30 · **Size:** M (1 d)  
 **Unblocks:** [PR99](PR99-create-template.md)
 
 This file is a complete brief for one pull request of milestone 0.1 of graph-eventstore. It assumes nothing but the repository.
@@ -23,6 +23,8 @@ A stranger goes from `npm install` to a deployed Worker following the guide, and
 - **PR61** (U02 (first half)): HTTP with OpenAPI.
 - **PR90** (T47): Publishable packages (core, -postgres, -sqlite, -api, -testing, -alchemy, json-logic-effect).
 - **PR91** (V08 (second half)): Shrinking, Story, Mermaid counterexample.
+- **PR111** (AE10): Entry points: the root for model authors, `graph-eventstore/store` for the contract.
+- **PR112** (AE11): The example, the side-by-side, the docs site and the README in the new shape.
 - **PR97** (DEP01): Confirm the driver by measurement (DR-19), deploy the 0.1 stack once to Cloudflare and Neon, smoke-test over HTTP and MCP, destroy.
 
 ## Todos covered
@@ -81,6 +83,7 @@ target (L05b, L06).
 
 - **DR-11** — 0.x semantics, changesets, npm provenance, supported runtimes, peer ranges as written in `release.md`. (`docs/decisions/README.md` DR-11 (decided 2026-12-11); `docs/architecture/release.md`)
 - Vocabulary: `docs/decisions/2026-12-domains-and-vocabulary.md` (domain, requirement and every other word used here).
+- **DR-72** — The API ergonomics batch (PR100–PR112) lands before this guide, so every page teaches the shape that stays: `Registry.define` with `oneFactPer`, `Command.make(name, { … })` and `Command.record`, `Requirement.make(name, { over, holds, otherwise })`, `Model.make({ events, commands: [...] })`, `Commands.run`, `Memory.layer`, imports from the root entry. Start from `examples/company` as PR112 left it. (`docs/decisions/2026-12-api-ergonomics.md`)
 - No compatibility aliases are kept (round-2 decision 1, DR-15); the key-value store is out of 0.1 (KV00).
 
 ## Scope

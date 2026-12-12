@@ -5,7 +5,7 @@
 **Todos:** T30  
 **Depends on:** [PR10](PR10-type-cost-bench.md), [PR81](PR81-ghosts-opt-in.md)  
 **Wave:** 21 · **Size:** L (2 d)  
-**Unblocks:** nothing in 0.1
+**Unblocks:** [PR100](PR100-type-bench-repaired.md)
 
 This file is a complete brief for one pull request of milestone 0.1 of graph-eventstore. It assumes nothing but the repository.
 

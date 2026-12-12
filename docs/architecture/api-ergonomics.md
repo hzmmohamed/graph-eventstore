@@ -1,6 +1,6 @@
 # API ergonomics: a public API that reads like the domain
 
-**Status:** a design study (2026-12-12), for the owner to decide. It changes no library source. Every "after" in
+**Status:** accepted (2026-12-12): the owner took all nine recommendations of section 9, recorded as DR-65 to DR-73 in [`../decisions/2026-12-api-ergonomics.md`](../decisions/2026-12-api-ergonomics.md) and carried out by the todos AE01–AE11 (pull requests PR100–PR112, [`../plans/threads/0.1/`](../plans/threads/0.1/README.md)) before 0.1, AE12–AE14 after. A design study (2026-12-12). It changes no library source. Every "after" in
 it is implemented as a thin layer over today's public API in [`api-ergonomics/`](api-ergonomics/README.md), where
 it type-checks with tsgo 7.0.0-dev.20260707.2 and tsc 5.9.3 against Effect 4.2.1 and runs: the company example,
 rewritten, runs the demo's day to the same event ids as today's, and passes `Verify.model`.
