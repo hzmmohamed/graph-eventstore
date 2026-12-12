@@ -42,6 +42,10 @@ export {
 	type UnwrapBacklinkTarget,
 	type WritePayloadEncoded,
 } from "./EventRegistry.js"
+// The type of a registry `Registry.define` returns, named at the root so a
+// package that exports one can name its type in its declarations (an
+// interface is never inlined there; the type aliases it is built from are).
+export type { DefinedRegistry } from "./RegistryDefine.js"
 export {
 	type AnyTypedCommutativityRule,
 	type CommutativityRule,

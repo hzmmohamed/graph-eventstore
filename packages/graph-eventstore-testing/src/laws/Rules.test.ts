@@ -10,17 +10,19 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Exit, Schema as S, Stream } from "effect"
 
-import { CommandRegistry, DraftEventChain, eventIdSchema, EventStore, Model, Rule } from "graph-eventstore"
+import { CommandRegistry, DraftEventChain, eventIdSchema, EventStore, Model, Registry, Rule } from "graph-eventstore"
 import { Footprint } from "../internal/coreSource.js"
-import { libraryRegistry } from "../libraryRegistry.js"
+import { libraryDomains } from "../libraryRegistry.js"
 import * as Explore from "./Explore.js"
 import * as Rules from "./Rules.js"
 
 /** The library, and reviews of a book: a tag no rule reads. */
-const registry = libraryRegistry.add("BookReviewed", {
-	domain: "Catalog",
-	payload: S.Struct({}),
-	backlinks: { book: "BookAdded" },
+const registry = Registry.define({
+	...libraryDomains,
+	Catalog: {
+		...libraryDomains.Catalog,
+		BookReviewed: { payload: {}, backlinks: { book: "BookAdded" }, oneFactPer: "occurrence" },
+	},
 })
 const { Command, Requirement, Query, Filter, Id } = Model.kit(registry)
 

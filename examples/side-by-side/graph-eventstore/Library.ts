@@ -8,39 +8,38 @@
  * condition on a query's answer, checked by `Verify.model`.
  */
 import { Effect, Schema as S } from "effect"
-import { CommandRegistry, DraftEventChain, EventRegistry, eventIdSchema, EventStore, Model, Rule } from "graph-eventstore"
+import { CommandRegistry, DraftEventChain, eventIdSchema, EventStore, Model, Registry, Rule } from "graph-eventstore"
 import { Api } from "graph-eventstore-api"
 
 // #region events
 // ============================================================================
-// Events: a tag, its domain, its payload, its backlinks, and what makes two recordings one fact
+// Events: one literal grouped by domain; per tag, its payload, its backlinks, and what makes two recordings one fact
 // ============================================================================
 
-export const registry = new EventRegistry()
-	.add("BookAdded", {
-		identity: { key: ["isbn"] },
-		domain: "Catalog",
-		payload: S.Struct({ title: S.String, isbn: S.String }),
-		backlinks: {},
-	})
-	.add("MemberRegistered", {
-		identity: { key: ["name"] },
-		domain: "Catalog",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
-	.add("BookLoaned", {
-		identity: { key: ["book", "member"] },
-		domain: "Lending",
-		payload: S.Struct({}),
-		backlinks: { book: "BookAdded", member: "MemberRegistered" },
-	})
-	.add("BookReturned", {
-		identity: { key: ["loan"] },
-		domain: "Lending",
-		payload: S.Struct({}),
-		backlinks: { loan: "BookLoaned" },
-	})
+export const registry = Registry.define({
+	Catalog: {
+		BookAdded: {
+			payload: { title: S.String, isbn: S.String },
+			oneFactPer: ["isbn"],
+		},
+		MemberRegistered: {
+			payload: { name: S.String },
+			oneFactPer: ["name"],
+		},
+	},
+	Lending: {
+		BookLoaned: {
+			payload: {},
+			backlinks: { book: "BookAdded", member: "MemberRegistered" },
+			oneFactPer: ["book", "member"],
+		},
+		BookReturned: {
+			payload: {},
+			backlinks: { loan: "BookLoaned" },
+			oneFactPer: ["loan"],
+		},
+	},
+})
 
 // #endregion events
 

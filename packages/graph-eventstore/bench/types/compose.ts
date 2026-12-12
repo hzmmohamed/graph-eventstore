@@ -13,7 +13,8 @@ export type GroupMetadata = { readonly label: string; readonly description: stri
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyReg = EventRegistry<any>
-export type EventsOf<R> = R extends EventRegistry<infer E> ? E : never
+// A registry from `Registry.define` (the `literal` style, AE02) is not an `EventRegistry`: its events are read off it.
+export type EventsOf<R> = R extends EventRegistry<infer E> ? E : R extends { readonly events: infer E } ? E : never
 export type U2I<U> = (U extends unknown ? (k: U) => void : never) extends (k: infer I) => void ? I : never
 export type Flatten<T> = { [K in keyof T]: T[K] } & {}
 export type OrEmpty<T> = [T] extends [never] ? {} : unknown extends T ? {} : T

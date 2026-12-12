@@ -14,7 +14,7 @@ import { libraryRegistry } from "../../examples/library/registry.js"
 import { DraftEventChain } from "../DraftEventChain.js"
 import { EventStore } from "../EventStore.js"
 
-export { libraryRegistry, type LibraryRegistry } from "../../examples/library/registry.js"
+export { libraryDomains, libraryRegistry, type LibraryRegistry } from "../../examples/library/registry.js"
 
 export const MARY = { name: "Mary" }
 export const BOOK = { title: "Seeing Like a State", isbn: "978-0300078152" }

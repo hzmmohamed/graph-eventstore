@@ -50,7 +50,9 @@ Every per-tag option lives in one documented slot on `.add`: `domain`, `horizon`
 `identity`, `timeless`, `storage`, actor backlinks (`actor("Tag")`), and `agree` (path agreements). Nothing else is
 declared per tag; terminal tags and free tags are derived. Two slots have one syntax everywhere:
 
-- `identity: "content" | "content-per-run" | "occurrence" | { key: [...] }` (`spec/event-id.md` §5, DR-05).
+- `identity: "content" | "content-per-run" | "occurrence" | { key: [...] }` (`spec/event-id.md` §5, DR-05). In
+  `Registry.define` (0.1) the slot is named `oneFactPer` and is required on every tag: `oneFactPer: ["ref"]` for a
+  key, the other modes by their names (DR-66); "identity mode" stays the term for what it declares.
 - `authoring: "hub"` (the default) or `{ device: { relation, at } }` for an act or request a device may author:
   the one relation admission looks up at the named backlink, as of the device's last acknowledged sync; or
   `{ device: { episode: "<backlink>" } }` for an observation, whose anchor must trace to an episode the same

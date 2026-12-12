@@ -231,12 +231,12 @@ describe("DomainMap renderers (R01)", () => {
 	})
 })
 
-describe("rule 9.2.2: the domain label is read only by EventRegistry.ts and DomainMap.ts", () => {
+describe("rule 9.2.2: the domain label is read only by the registry (EventRegistry.ts, RegistryDefine.ts) and DomainMap.ts", () => {
 	// Tests may read the label to test it; the rule is about library code.
 	it("no other library file under src/ (tests aside) reads `.domain`", () => {
 		const src = join(import.meta.dirname, "..")
 		const files = (readdirSync(src, { recursive: true }) as Array<string>).filter((f) => f.endsWith(".ts"))
-		const allowed = new Set(["EventRegistry.ts", "DomainMap.ts"])
+		const allowed = new Set(["EventRegistry.ts", "RegistryDefine.ts", "DomainMap.ts"])
 		// Built so this file's own text does not match.
 		const read = new RegExp("[.]" + "domain\\b")
 		const offenders = files

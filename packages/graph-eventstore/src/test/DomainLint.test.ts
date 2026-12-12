@@ -9,16 +9,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import * as DomainLint from "../DomainLint.js"
 import * as DomainMap from "../DomainMap.js"
 import { EventRegistry } from "../EventRegistry.js"
-import { libraryRegistry } from "./libraryFixture.js"
+import * as Registry from "../Registry.js"
+import { libraryDomains, libraryRegistry } from "./libraryFixture.js"
 
 const library = DomainMap.domainMap(libraryRegistry)
 const libraryBaseline = DomainLint.baselineOf(library)
 
 // The library plus a Fines domain: a fine links a loan (Fines -> Lending).
-const withFines = libraryRegistry.add("FineIssued", {
-	domain: "Fines",
-	payload: S.Struct({}),
-	backlinks: { loan: "BookLoaned" },
+const withFines = Registry.define({
+	...libraryDomains,
+	Fines: { FineIssued: { payload: {}, backlinks: { loan: "BookLoaned" }, oneFactPer: ["loan"] } },
 })
 
 describe("DomainLint.baselineOf", () => {
@@ -68,10 +68,12 @@ describe("DomainLint.checkDomainMap findings", () => {
 	})
 
 	it("NewCycle: a link that closes a cycle between domains, beside its NewLink", () => {
-		const cyclic = libraryRegistry.add("BookRecalled", {
-			domain: "Catalog",
-			payload: S.Struct({}),
-			backlinks: { loan: "BookLoaned" },
+		const cyclic = Registry.define({
+			...libraryDomains,
+			Catalog: {
+				...libraryDomains.Catalog,
+				BookRecalled: { payload: {}, backlinks: { loan: "BookLoaned" }, oneFactPer: ["loan"] },
+			},
 		})
 		const findings = DomainLint.checkDomainMap(DomainMap.domainMap(cyclic), libraryBaseline)
 		expect(findings.map((f) => f._tag)).toEqual(["NewLink", "NewCycle"])

@@ -7,7 +7,11 @@ import { Schema } from "effect"
 import type { OptionalBacklink } from "../../src/EventRegistry.js"
 import type { GetLineageRecord } from "../../src/LineageEventFilter.js"
 import type { EventIdBrand } from "../../src/GraphNode.js"
-import type { AnyReg, EventsOf, U2I } from "./compose.js"
+import type { AnyReg as ChainedReg, EventsOf, U2I } from "./compose.js"
+
+/** A registry of any style: the chain's `EventRegistry`, or what `Registry.define` returns (AE02). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyReg = ChainedReg | { readonly events: Record<string, any> }
 
 type Events = Record<
 	string,

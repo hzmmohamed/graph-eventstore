@@ -6,8 +6,10 @@ Cases, then Fleet, Depots, Billing, Customs, Routing…) scaled to N tags in D d
 tags in a root domain, 80% of events with an `actor` backlink to it, 2.1 backlinks a tag, a quarter of the rest
 crossing domains, one union in ten, 3–8 payload fields of ten kinds, commutativity rules on about 17% of tags,
 three commands per four tags, one in five deciding (a requirement over a query) and the rest recording a plain fact; RouteLab's registry
-itself stays out, DR-17), in one of three definition styles (`chained`: today's `.add`; `literal`:
-`defineEvents({...})`; `classes`: a class per event, prototypes in `styles.ts`) and two forms (`one` registry, or
+itself stays out, DR-17), in one of three definition styles (`chained`: today's `.add`; `literal`: the library's
+`Registry.define({...})` (AE02), every tag with its `oneFactPer` — `"content"` with its `actor` backlink, else
+`"occurrence"` — and its revisions and rules as methods on the result, its `modules` form a prototype in `styles.ts`;
+`classes`: a class per event, prototypes in `styles.ts`) and two forms (`one` registry, or
 `modules` per domain with per-tag imports, `compose.ts` from
 [`type-cost-harness.md`](../../../../docs/architecture/composable-registries/type-cost-harness.md)), optionally with a
 feature file that uses one target-API type per command of the last domain (`shapes.ts`: a 5-tag filter leaf, a

@@ -1,7 +1,6 @@
 /**
  * The Catalog domain: the books the library holds and the people who may
- * borrow them. It is first in the chain because it links nothing outside
- * itself (its tags are roots).
+ * borrow them. Its tags are roots: it links nothing outside itself.
  *
  * One file per domain is described in `docs/guides/registry-by-domain.md`.
  */
@@ -9,21 +8,17 @@
 // core by its package name only (T47); keep the two in step.
 import { Schema as S } from "effect"
 
-import { EventRegistry } from "graph-eventstore"
-
-// Each tag declares its identity mode (`identity: { key: [...] }`): with no
-// actor backlink, the key says what makes two recordings one fact, and
-// `seal()` refuses a registry that leaves it out (docs/spec/event-id.md §5).
-export const withCatalog = new EventRegistry()
-	.add("BookAdded", {
-		identity: { key: ["isbn"] },
-		domain: "Catalog",
-		payload: S.Struct({ title: S.String, isbn: S.String }),
-		backlinks: {},
-	})
-	.add("MemberRegistered", {
-		identity: { key: ["name"] },
-		domain: "Catalog",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
+// A domain's block: its events by tag, `as const` so `Registry.define` (in
+// `./registry.js`) checks it with every other domain's. No tag has an actor
+// backlink, so each says what makes two recordings one fact (`oneFactPer`,
+// docs/spec/event-id.md §5): a book by its ISBN, a member by name.
+export const catalog = {
+	BookAdded: {
+		payload: { title: S.String, isbn: S.String },
+		oneFactPer: ["isbn"],
+	},
+	MemberRegistered: {
+		payload: { name: S.String },
+		oneFactPer: ["name"],
+	},
+} as const

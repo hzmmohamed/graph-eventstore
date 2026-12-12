@@ -20,28 +20,26 @@ built with [Effect](https://effect.website) and ships memory, SQLite and Postgre
 
 ## A domain in a few lines
 
-Events are declared in a registry: a tag, its domain, its payload schema and its backlinks.
+Events are declared in a registry, one literal grouped by domain: per tag, its payload fields, its backlinks and
+what makes two recordings one fact (`oneFactPer`).
 
 ```ts example
 import { Schema as S } from "effect"
-import { EventRegistry } from "graph-eventstore"
+import { Registry } from "graph-eventstore"
 
-export const registry = new EventRegistry()
-	.add("BookAdded", {
-		domain: "Catalog",
-		payload: S.Struct({ title: S.String, isbn: S.String }),
-		backlinks: {},
-	})
-	.add("MemberRegistered", {
-		domain: "Catalog",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
-	.add("BookLoaned", {
-		domain: "Lending",
-		payload: S.Struct({}),
-		backlinks: { book: "BookAdded", member: "MemberRegistered" },
-	})
+export const registry = Registry.define({
+	Catalog: {
+		BookAdded: { payload: { title: S.String, isbn: S.String }, oneFactPer: ["isbn"] },
+		MemberRegistered: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+	Lending: {
+		BookLoaned: {
+			payload: {},
+			backlinks: { book: "BookAdded", member: "MemberRegistered" },
+			oneFactPer: ["book", "member"],
+		},
+	},
+})
 ```
 
 ## Where to go

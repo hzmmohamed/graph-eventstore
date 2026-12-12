@@ -212,26 +212,22 @@ The rule, as the company model writes it (trimmed to the three events it needs; 
 
 ```ts example
 import { Schema as S } from "effect"
-import { CommandRegistry, eventIdSchema, EventRegistry, Model } from "graph-eventstore"
+import { CommandRegistry, eventIdSchema, Model, Registry } from "graph-eventstore"
 
-export const shipping = new EventRegistry()
-	.add("CourierOnboarded", {
-		domain: "Org",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
-	.add("PackageRegistered", {
-		domain: "Shipping",
-		payload: S.Struct({ ref: S.String }),
-		backlinks: {},
-	})
-	.add("PackageAssigned", {
-		domain: "Shipping",
-		payload: S.Struct({}),
-		// The package and the courier are the events that created them.
-		backlinks: { package: "PackageRegistered", courier: "CourierOnboarded" },
-	})
-	.seal()
+export const shipping = Registry.define({
+	Org: {
+		CourierOnboarded: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+	Shipping: {
+		PackageRegistered: { payload: { ref: S.String }, oneFactPer: ["ref"] },
+		PackageAssigned: {
+			payload: {},
+			// The package and the courier are the events that created them.
+			backlinks: { package: "PackageRegistered", courier: "CourierOnboarded" },
+			oneFactPer: ["package", "courier"],
+		},
+	},
+})
 
 const { Command, Requirement, Query, Filter, Id } = Model.kit(shipping)
 
@@ -309,7 +305,7 @@ The difference shows when a later requirement needs a boundary nobody planned fo
 | **A command moves offline:** cases opened on a phone, without a network | The stream needs one writer; offline appends need a merge rule per aggregate | The specification describes one store whose positions have one order; it says nothing about replicas or offline writers | Mark the command `offline: true`. `Verify` (0.1) then checks every rule under merge and fails if one declared to survive merges can break. Running it on a phone is 0.2 |
 
 None of the three can recover a link that was never recorded: if `PackageAssigned` had no `courier` backlink, the
-first row would need new events in every approach. Here, `EventRegistry.addBacklink` can add a backlink to an
+first row would need new events in every approach. Here, a registry's `addBacklink` can add a backlink to an
 event type after the fact, derived at read time, but only one that points into each old event's existing ancestry
 (stored bytes are never rewritten: the id is their hash).
 
