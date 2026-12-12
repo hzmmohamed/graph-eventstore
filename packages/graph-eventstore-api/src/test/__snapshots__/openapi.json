@@ -451,8 +451,7 @@
 								"required": [
 									"book"
 								],
-								"additionalProperties": false,
-								"description": "How many times a book was loaned."
+								"additionalProperties": false
 							}
 						}
 					},
@@ -511,6 +510,7 @@
 						}
 					}
 				},
+				"description": "Every book's title, in the order they were added.",
 				"requestBody": {
 					"content": {
 						"application/json": {

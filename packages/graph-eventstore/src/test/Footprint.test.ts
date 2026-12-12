@@ -20,11 +20,9 @@ const commands = new CommandRegistry(registry)
 const isEmpty = <A>(stream: Stream.Stream<A>) =>
 	Effect.map(Stream.runCollect(stream), (rows) => rows.length === 0)
 
-const IsbnIsNew = Requirement.make(commands, {
-	name: "ISBN is new",
+const IsbnIsNew = Requirement.make(commands, "ISBN is new", {
+	otherwise: Requirement.refuse("IsbnTaken", "A book with this ISBN is already in the catalogue."),
 	description: "No book with this ISBN was added.",
-	errorTypeName: "IsbnTaken",
-	defaultMessage: "A book with this ISBN is already in the catalogue.",
 })
 	.input(S.Struct({ isbn: S.String }))
 	.filters(({ isbn }) => ({
@@ -32,11 +30,9 @@ const IsbnIsNew = Requirement.make(commands, {
 	}))
 	.validate((_input, context) => isEmpty(context.books))
 
-const BookIsAvailable = Requirement.make(commands, {
-	name: "Book is available",
+const BookIsAvailable = Requirement.make(commands, "Book is available", {
+	otherwise: Requirement.refuse("BookAlreadyLoaned", "This book is already on loan."),
 	description: "The book has no loan.",
-	errorTypeName: "BookAlreadyLoaned",
-	defaultMessage: "This book is already on loan.",
 })
 	.input(S.Struct({ book: S.String }))
 	.filters(({ book }) => ({
@@ -46,11 +42,9 @@ const BookIsAvailable = Requirement.make(commands, {
 	}))
 	.validate((_input, context) => isEmpty(context.loans))
 
-const LoanIsOpen = Requirement.make(commands, {
-	name: "Loan is open",
+const LoanIsOpen = Requirement.make(commands, "Loan is open", {
+	otherwise: Requirement.refuse("LoanAlreadyReturned", "This loan was already returned."),
 	description: "The loan has not been returned.",
-	errorTypeName: "LoanAlreadyReturned",
-	defaultMessage: "This loan was already returned.",
 })
 	.input(S.Struct({ loan: S.String }))
 	.filters(({ loan }) => ({
@@ -167,11 +161,9 @@ describe("Footprint (P03)", () => {
 		Effect.gen(function* () {
 			expect(yield* Footprint.freeTags(library)).toEqual(["MemberRegistered"])
 
-			const NameIsNew = Requirement.make(commands, {
-				name: "Name is new",
+			const NameIsNew = Requirement.make(commands, "Name is new", {
+				otherwise: Requirement.refuse("NameTaken", "A member with this name is already registered."),
 				description: "No member with this name is registered.",
-				errorTypeName: "NameTaken",
-				defaultMessage: "A member with this name is already registered.",
 			})
 				.input(S.Struct({ name: S.String }))
 				.filters(({ name }) => ({

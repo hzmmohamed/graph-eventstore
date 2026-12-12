@@ -78,12 +78,10 @@ describe("A requirement of another registry (R04)", () => {
 	}
 
 	const assetCommands = new CommandRegistry(assets)
-	const DeviceStillHeld = Requirement.make(assetCommands, {
-			name: "Device still held",
-			description: "The issue has no return.",
-			errorTypeName: "DeviceReturned",
-			defaultMessage: "This device was returned.",
-		})
+	const DeviceStillHeld = Requirement.make(assetCommands, "Device still held", {
+		otherwise: Requirement.refuse("DeviceReturned", "This device was returned."),
+		description: "The issue has no return.",
+	})
 		.input(S.Struct({ issue: S.String }))
 		.filters(({ issue }) => ({
 			returns: makeLineageEventFilter(assets, "DeviceReturned", {

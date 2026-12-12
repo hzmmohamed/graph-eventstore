@@ -55,7 +55,7 @@ part of the copy:
 | Todo (PR) | What it removes from `ergonomics.ts` | Style switched to the library |
 |---|---|---|
 | AE03 (PR103), done | P3: `PathsTo`, `Leaf`, `Source`, the kit's `Filter` | `fluent` (every style's filters are the library's) |
-| AE04 (PR104) | P4: `Refusal`, `refuse`, `Requirement`, `Required`, `Answers`; the kit's `Query` and `Requirement` | the queries and requirements of `object` and `record` |
+| AE04 (PR104), done | P4: `Refusal`, `refuse`, `Requirement`, `Required`; the kit's `Query` and `Requirement` (`Answers` stays, over the library's bound requirement, until AE05 gives the handler its answers) | the queries and requirements of every style |
 | AE05 (PR105) | P2: the object form of `Command.make`, `Id.existing` | `object` |
 | AE06 (PR107) | P5: `Command.record`, `FactInput`, `FactInputEncoded` | `record` |
 | AE07 (PR108) | P6: `Model.make` from lists | `list` |

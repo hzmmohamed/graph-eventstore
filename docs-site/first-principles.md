@@ -229,25 +229,23 @@ export const shipping = Registry.define({
 	},
 })
 
-const { Command, Requirement, Query, Filter, Id } = Model.kit(shipping)
+const { Command, Requirement, Query, Filter, Id, refuse } = Model.kit(shipping)
 
 // The scope: every assignment whose `package` backlink reaches this package. No tag was written for it.
 export const CurrentAssignment = Query.make("CurrentAssignment", {
-	params: S.Struct({ pkg: Id("PackageRegistered") }),
+	description: "Who a package is assigned to.",
+	params: { pkg: Id("PackageRegistered") },
 	sources: ({ pkg }) => Filter.tag("PackageAssigned").tracesTo(pkg, { via: "package" }),
 	fold: (f) => f.list((assignment) => ({ id: assignment.id, courier: assignment.parents.courier })),
 	bound: { events: 100 },
 })
 
-export const PackageIsUnassigned = Requirement.make(
-	{
-		name: "Package is unassigned",
-		description: "The package has no assignment yet.",
-		errorTypeName: "PackageAlreadyAssigned",
-		defaultMessage: "This package is already assigned to a courier.",
-	},
-	{ over: CurrentAssignment, holds: (assignments) => assignments.length === 0 }
-)
+// The rule, named once: it holds when there are no assignments; otherwise the command is refused with this error.
+export const PackageIsUnassigned = Requirement.make("PackageIsUnassigned", {
+	over: CurrentAssignment,
+	holds: (assignments) => assignments.length === 0,
+	otherwise: refuse("PackageAlreadyAssigned", "This package is already assigned to a courier."),
+})
 
 // `eventIdSchema` decodes an id only if the store holds an event of that tag: "the courier exists" needs no query.
 export const AssignPackage = Command.make("AssignPackage", { offline: false })

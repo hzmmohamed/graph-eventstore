@@ -13,7 +13,8 @@ import { assets, assetsKit, company, companyDomains, shipping, shippingKit } fro
 // The shipping company of `target-api.md`, at the size of `modelFixtures.ts`:
 // two domains, three queries over them.
 const DeviceHolder = assetsKit.Query.make("DeviceHolder", {
-	params: S.Struct({ issue: assetsKit.Id("DeviceIssued") }),
+	description: "The DeviceHolder query.",
+	params: { issue: assetsKit.Id("DeviceIssued") },
 	sources: ({ issue }) =>
 		assetsKit.Filter.tag("DeviceReturned").tracesTo(issue, { via: "issue" }),
 	fold: (f) => f.exists(),
@@ -21,7 +22,8 @@ const DeviceHolder = assetsKit.Query.make("DeviceHolder", {
 })
 
 const PackageTimeline = shippingKit.Query.make("PackageTimeline", {
-	params: S.Struct({ pkg: shippingKit.Id("PackageRegistered") }),
+	description: "The PackageTimeline query.",
+	params: { pkg: shippingKit.Id("PackageRegistered") },
 	sources: ({ pkg }) =>
 		shippingKit.Filter.or(
 			shippingKit.Filter.tag("PackageRegistered").only(pkg),
@@ -32,7 +34,8 @@ const PackageTimeline = shippingKit.Query.make("PackageTimeline", {
 })
 
 const ScansAt = shippingKit.Query.make("ScansAt", {
-	params: S.Struct({ at: S.String }),
+	description: "The ScansAt query.",
+	params: { at: S.String },
 	sources: ({ at }) => shippingKit.Filter.tag("PackageScanned", { payload: { "==": [{ var: "at" }, at] } }),
 	fold: (f) => f.count(),
 	bound: { events: 1_000 },
@@ -100,7 +103,8 @@ describe("Deployment.manifest (L02)", () => {
 
 	it("changing a query's sources changes only its fingerprint", () => {
 		const ReturnsOnly = assetsKit.Query.make("DeviceHolder", {
-			params: S.Struct({ issue: assetsKit.Id("DeviceIssued") }),
+			description: "The DeviceHolder query.",
+			params: { issue: assetsKit.Id("DeviceIssued") },
 			sources: ({ issue }) =>
 				assetsKit.Filter.or(
 					assetsKit.Filter.tag("DeviceIssued").only(issue),
@@ -124,7 +128,8 @@ describe("Deployment.manifest (L02)", () => {
 	it("a constant in the sources counts; a parameter's value does not", () => {
 		const scansOf = (constant: string) =>
 			shippingKit.Query.make("Scans", {
-				params: S.Struct({ at: S.String }),
+				description: "The Scans query.",
+				params: { at: S.String },
 				sources: ({ at }) =>
 					shippingKit.Filter.tag("PackageScanned", {
 						payload: { and: [{ "==": [{ var: "at" }, at] }, { "!=": [{ var: "at" }, constant] }] },
@@ -137,7 +142,8 @@ describe("Deployment.manifest (L02)", () => {
 
 	it("changing the parameters schema changes the fingerprint", () => {
 		const Wider = shippingKit.Query.make("ScansAt", {
-			params: S.Struct({ at: S.String, limit: S.optional(S.Number) }),
+			description: "The ScansAt query.",
+			params: { at: S.String, limit: S.optional(S.Number) },
 			sources: ({ at }) => shippingKit.Filter.tag("PackageScanned", { payload: { "==": [{ var: "at" }, at] } }),
 			fold: (f) => f.count(),
 		})

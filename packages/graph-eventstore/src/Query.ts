@@ -7,10 +7,18 @@
  *     const { Query, Filter, Id } = queryKit(libraryRegistry)
  *
  *     export const OpenLoans = Query.make("OpenLoans", {
- *       params: S.Struct({ book: Id("BookAdded") }),
+ *       description: "The book's open loans.",
+ *       params: { book: Id("BookAdded") },
  *       sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
  *       fold: (f) => f.reduce(Loans.empty, Loans.apply),
  *     })
+ *
+ * `description` (one sentence) is required: the Api shows it as the query's
+ * OpenAPI operation and MCP tool description. `params` are plain fields
+ * (`{}` for none), from which the query makes its parameters' struct; a
+ * schema (`S.Struct(…)`, or any schema whose type is the parameters) is
+ * accepted too, as the escape hatch for parameters that are not a plain
+ * struct.
  *
  * `Queries.run` answers one. `Model.kit` (MD01) assembles this kit with the
  * command and requirement kits.
@@ -50,8 +58,10 @@ export interface Query<
 > {
 	readonly _tag: "Query"
 	readonly name: Name
+	/** One sentence on what it answers: its OpenAPI operation's and MCP tool's description. */
+	readonly description: string
 	readonly registry: Reg
-	/** The parameters' schema. */
+	/** The parameters' schema (the struct of the plain fields given to `make`). */
 	readonly params: S.Top
 	/** The filter expression the parameters select. */
 	readonly sources: (params: P) => FilterExpr<Reg, keyof Reg["events"] & string>
@@ -104,6 +114,20 @@ export type AnswerOf<Q, N extends QueryNamesIn<Q> = never> =
 
 type Tags<Reg extends SealedEventRegistry> = keyof Reg["events"] & string
 
+/** A query's parameters as `make` takes them: plain fields, or a schema (the escape hatch). */
+export type ParamsDefinition = S.Struct.Fields | S.Top
+
+/** The parameters' type of `P`, plain fields or a schema. */
+export type ParamsType<P extends ParamsDefinition> = P extends S.Top
+	? P["Type"]
+	: P extends S.Struct.Fields
+		? S.Struct<P>["Type"]
+		: never
+
+/** The parameters' schema of `params`: the schema itself, or the struct of the fields. */
+const paramsSchema = (params: ParamsDefinition): S.Top =>
+	S.isSchema(params) ? params : S.Struct(params as S.Struct.Fields)
+
 /** The query kit of one registry: `Query`, `Filter` and `Id` typed by it. */
 export interface QueryKit<Reg extends SealedEventRegistry> {
 	readonly registry: Reg
@@ -134,19 +158,27 @@ export interface QueryKit<Reg extends SealedEventRegistry> {
 		 */
 		readonly make: <
 			const Name extends string,
-			P extends S.Top,
+			P extends ParamsDefinition,
 			F extends FilterExpr<Reg, Tags<Reg>>,
 			A,
 		>(
 			name: Name,
 			definition: {
+				/** Required: one sentence on what it answers; the OpenAPI operation's and the MCP tool's description. */
+				readonly description: string
+				/**
+				 * Required: the parameters, as plain fields (`{}` for none). A schema
+				 * is accepted too, for parameters that are not a plain struct.
+				 */
 				readonly params: P
-				readonly sources: (params: P["Type"]) => F
+				/** Required: the events the answer is folded from, given the parameters. */
+				readonly sources: (params: ParamsType<P>) => F
+				/** Required: how they become the answer. */
 				readonly fold: (f: FoldKit<SourceEvent<Reg, F>>) => Fold<A, SourceEvent<Reg, F>>
 				/** The most events it may fold (`queries.md` §6); `Model.make` warns without one. */
 				readonly bound?: QueryBound
 			}
-		) => Query<Name, P["Type"], A, Reg>
+		) => Query<Name, ParamsType<P>, A, Reg>
 	}
 }
 
@@ -163,8 +195,9 @@ export const queryKit = <Reg extends SealedEventRegistry>(registry: Reg): QueryK
 		make: (name, definition) => ({
 			_tag: "Query",
 			name,
+			description: definition.description,
 			registry,
-			params: definition.params,
+			params: paramsSchema(definition.params),
 			sources: definition.sources,
 			fold: definition.fold(foldKit()),
 			...(definition.bound === undefined ? {} : { bound: definition.bound }),

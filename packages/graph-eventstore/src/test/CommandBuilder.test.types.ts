@@ -150,12 +150,9 @@ registry
 	)
 
 // A requirement cannot read the Actor: its validate runs with no services.
-Requirement.make(registry, {
-		name: "ReadsActor",
-		description: "",
-		errorTypeName: "ReadsActorError",
-		defaultMessage: "",
-	})
+Requirement.make(registry, "ReadsActor", {
+	otherwise: Requirement.refuse("ReadsActorError", ""),
+})
 	.input(S.Struct({}))
 	.validate(() =>
 		// @ts-expect-error -- a requirement's environment has no Actor
@@ -171,7 +168,7 @@ const handled = registry
 	.withInput(S.Struct({ org: S.String }))
 	.emits(["Organization"])
 	.handler((_input, chain) => chain.add("org", { tag: "Organization", payload: {}, backlinks: {} }))
-const anyRule = Requirement.make(registry, { name: "Any", description: "", errorTypeName: "AnyError", defaultMessage: "" })
+const anyRule = Requirement.make(registry, "Any", { otherwise: Requirement.refuse("AnyError", "") })
 	.input(S.Struct({}))
 	.validate(() => Effect.succeed(true))
 // @ts-expect-error -- require after handler
@@ -208,7 +205,7 @@ void withQuery.queryById("org", (p) => p.org, "Organization").query((p) => ({ or
 void withQuery.query((p) => ({ posts: postsOf(p.org) }))
 
 // T34 (B-14): a requirement's `resolve` reads only events by id and their backlinks.
-Requirement.make(registry, { name: "Facts", description: "", errorTypeName: "FactsError", defaultMessage: "" })
+Requirement.make(registry, "Facts", { otherwise: Requirement.refuse("FactsError", "") })
 	.input(S.Struct({ project: S.String }))
 	.resolvedFilters(
 		({ project }, facts) =>
@@ -228,7 +225,7 @@ Requirement.make(registry, { name: "Facts", description: "", errorTypeName: "Fac
 	)
 	.validate(() => Effect.succeed(true))
 
-Requirement.make(registry, { name: "Reader", description: "", errorTypeName: "ReaderError", defaultMessage: "" })
+Requirement.make(registry, "Reader", { otherwise: Requirement.refuse("ReaderError", "") })
 	.input(S.Struct({}))
 	.resolvedFilters(
 		() =>

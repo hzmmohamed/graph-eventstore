@@ -89,7 +89,11 @@ describe("Http (U02)", () => {
 		const loan = document.paths["/commands/LoanBook"].post
 		expect(loan.description).toBe("Loan a book to a member.")
 		expect(Object.keys(loan.responses).sort()).toEqual(["200", "400", "409", "503"])
+		// A query's description is its `description` field.
 		expect(document.paths["/queries/LoansOf"].post.description).toBe("How many times a book was loaned.")
+		expect(document.paths["/queries/Titles"].post.description).toBe(
+			"Every book's title, in the order they were added."
+		)
 		expect(Object.keys(document.paths["/queries/LoansOf"].post.responses).sort()).toEqual(["200", "400", "503"])
 		// The same value every time: a stack can publish it as an Output.
 		expect(Http.openApi(LibraryApi)).toEqual(document)

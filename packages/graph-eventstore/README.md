@@ -272,11 +272,9 @@ import { CommandRegistry, Requirement, type ErrorsOf, type InputOf } from "graph
 
 const cmdRegistry = new CommandRegistry(registry)
 
-const BookIsAvailable = Requirement.make(cmdRegistry, {
-		name: "Book is available",
+const BookIsAvailable = Requirement.make(cmdRegistry, "BookIsAvailable", {
+		otherwise: Requirement.refuse("BookAlreadyLoaned", "This book is already on loan."),
 		description: "The book has no open loan.",
-		errorTypeName: "BookAlreadyLoaned",
-		defaultMessage: "This book is already on loan.",
 	})
 	.input(S.Struct({ book: S.String }))
 	.filters(({ book }) => ({ loans: openLoansForBook(book) }))

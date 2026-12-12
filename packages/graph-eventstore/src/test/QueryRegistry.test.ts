@@ -11,13 +11,15 @@ import { libraryRegistry } from "./libraryFixture.js"
 const { Query, Filter } = queryKit(libraryRegistry)
 
 const Titles = Query.make("Titles", {
-	params: S.Struct({}),
+	description: "The Titles query.",
+	params: {},
 	sources: () => Filter.tag("BookAdded"),
 	fold: (f) => f.list((event) => event.payload.title),
 })
 
 const Loans = Query.make("Loans", {
-	params: S.Struct({}),
+	description: "The Loans query.",
+	params: {},
 	sources: () => Filter.tag("BookLoaned"),
 	fold: (f) => f.count(),
 })
@@ -40,7 +42,8 @@ describe("QueryRegistry (Q05)", () => {
 	it("a duplicate name is a construction error", () => {
 		const one = QueryRegistry.make(libraryRegistry).add(Titles)
 		const again = Query.make("Titles", {
-			params: S.Struct({}),
+			description: "The Titles query.",
+			params: {},
 			sources: () => Filter.tag("BookAdded"),
 			fold: (f) => f.count(),
 		})

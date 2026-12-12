@@ -20,7 +20,8 @@ const show = (history: ReadonlyArray<Explore.Step>) => history.map(Explore.forma
 
 /** Every loan of a book, returned or not. */
 const LoansEver = Query.make("LoansEver", {
-	params: S.Struct({ book: Id("BookAdded") }),
+	description: "Every loan of a book, returned or not.",
+	params: { book: Id("BookAdded") },
 	sources: ({ book }) => Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
 	fold: (f) => f.count(),
 	bound: { events: 1_000 },
@@ -29,7 +30,8 @@ const LoansEver = Query.make("LoansEver", {
 const NeverLoaned = Rule.always("NeverLoaned", { over: LoansEver, forEach: "BookAdded", holds: (n) => n === 0 })
 
 const MemberCount = Query.make("MemberCount", {
-	params: S.Struct({}),
+	description: "The MemberCount query.",
+	params: {},
 	sources: () => Filter.tag("MemberRegistered"),
 	fold: (f) => f.count(),
 	bound: { events: 1_000 },

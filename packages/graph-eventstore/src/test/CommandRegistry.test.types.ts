@@ -32,13 +32,11 @@ type Equals<A, B> =
 
 const library = new CommandRegistry(stressRegistry)
 
-const NotOnLoan = Requirement.make(library, {
-		name: "Not on loan",
-		description: "The copy is on the shelf.",
-		errorTypeName: "BookOnLoan",
-		defaultMessage: "This copy is on loan.",
-		alsoRefusesWith: [{ errorTypeName: "MemberSuspended", defaultMessage: "Suspended." }],
-	})
+const NotOnLoan = Requirement.make(library, "Not on loan", {
+	otherwise: Requirement.refuse("BookOnLoan", "This copy is on loan."),
+	description: "The copy is on the shelf.",
+	alsoRefusesWith: [Requirement.refuse("MemberSuspended", "Suspended.")],
+})
 	.input(S.Struct({ title: S.String }))
 	.validate(() => Effect.succeed(true))
 
@@ -156,12 +154,10 @@ void shared
 makeLineageEventFilter(shipping, "DeviceReturned", {})
 
 // A rule Assets owns and offers to others: typed by Assets' own registry.
-const DeviceStillHeld = Requirement.make(new CommandRegistry(assets), {
-		name: "Device still held",
-		description: "The issue has no return.",
-		errorTypeName: "DeviceReturned",
-		defaultMessage: "This device was returned.",
-	})
+const DeviceStillHeld = Requirement.make(new CommandRegistry(assets), "Device still held", {
+	otherwise: Requirement.refuse("DeviceReturned", "This device was returned."),
+	description: "The issue has no return.",
+})
 	.input(S.Struct({ issue: S.String }))
 	.filters(({ issue }) => ({
 		returns: makeLineageEventFilter(assets, "DeviceReturned", {

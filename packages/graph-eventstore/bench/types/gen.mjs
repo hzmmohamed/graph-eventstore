@@ -191,11 +191,11 @@ export function generate({ style, form, N, D, out, features = [], cmd = "builder
 	//   record  as object, each plain fact as `Command.record(tag, { offline })`
 	const commandsFile = (dom, regImport, regName) => {
 		const next = cmd !== "builder"
-		const kitOf = (k) => `const { Command, Requirement, Query, Filter, Id } = ${k}.kit(${regName})`
+		const kitOf = (k) => `const { Command, Requirement, Query, Filter, Id, refuse } = ${k}.kit(${regName})`
 		const lines = [
 			`import { Schema as S } from "effect"`,
 			...(cmd === "object" || cmd === "record"
-				? [`import { Model as Next, refuse } from "${BENCH}/ergonomics.js"`]
+				? [`import { Model as Next } from "${BENCH}/ergonomics.js"`]
 				: [
 						`import { ${cmd === "list" ? "" : "CommandRegistry, "}eventIdSchema, Model } from "${LIB}/index.js"`,
 						...(cmd === "list" ? [`import { Model as Next } from "${BENCH}/ergonomics.js"`] : []),
@@ -226,16 +226,17 @@ export function generate({ style, form, N, D, out, features = [], cmd = "builder
 			const sources = `Filter.tag("${e.tag}").tracesTo(parent, { via: "${k}" })`
 			const input = `name: S.String${keys.map((x) => `, ${x}: ${cmd === "object" || cmd === "record" ? `Id.existing("${first(e.links[x])}")` : `eventIdSchema(${regName}, "${first(e.links[x])}")`}`).join("")}`
 			const made = (v) => `chain.add("made", { tag: "${e.tag}", payload: ${payloadValue(e)}, backlinks: ${linksFrom(e, v)} })`
-			if (cmd === "object" || cmd === "record") {
+			// Queries and requirements are the library's in every style (AE04, PR104).
+			lines.push(
+				`export const q${id} = Query.make("Q${e.tag}", {\n\tdescription: "The ${e.tag} events under a parent.",\n\tparams: { parent: Id("${parent}") },\n\tsources: ({ parent }) => ${sources},\n\tfold: (f) => f.list((event) => ({ id: event.id })),\n\tbound: { events: 100 },\n})`,
+				`export const r${id} = Requirement.make("Unique${e.tag}", { over: q${id}, holds: (list) => list.length === 0, otherwise: refuse("Duplicate${e.tag}", "exists") })`
+			)
+			if (cmd === "object" || cmd === "record")
 				lines.push(
-					`export const q${id} = Query.make("Q${e.tag}", {\n\tdescription: "The ${e.tag} events under a parent.",\n\tparams: { parent: Id("${parent}") },\n\tsources: ({ parent }) => ${sources},\n\tfold: (f) => f.list((event) => ({ id: event.id })),\n\tbound: { events: 100 },\n})`,
-					`export const r${id} = Requirement.make("Unique${e.tag}", { over: q${id}, holds: (list) => list.length === 0, otherwise: refuse("Duplicate${e.tag}", "exists") })`,
 					`export const c${id} = Command.make("Do${e.tag}", {\n\tdescription: "Does ${e.tag}.",\n\toffline: true,\n\tinput: { ${input} },\n\trequires: (input) => [r${id}.for({ parent: input.${k} })],\n\temits: ["${e.tag}"],\n\thandle: (input, chain) => ${made("input")},\n})`
 				)
-			} else
+			else
 				lines.push(
-					`export const q${id} = Query.make("Q${e.tag}", {\n\tparams: S.Struct({ parent: Id("${parent}") }).annotate({ description: "The ${e.tag} events under a parent." }),\n\tsources: ({ parent }) => ${sources},\n\tfold: (f) => f.list((event) => ({ id: event.id })),\n\tbound: { events: 100 },\n})`,
-					`export const r${id} = Requirement.make(\n\t{ name: "Unique${e.tag}", description: "no other ${e.tag} under the same parent", errorTypeName: "Duplicate${e.tag}", defaultMessage: "exists" },\n\t{ over: q${id}, holds: (list) => list.length === 0 }\n)`,
 					`export const c${id} = Command.make("Do${e.tag}", { offline: true })\n\t.withInput(S.Struct({ ${input} }).annotate({ description: "Does ${e.tag}." }))\n\t.emits(["${e.tag}"])\n\t.require("unique", r${id}, (input) => ({ parent: input.${k} }))\n\t.handler(({ payload }, chain) => ${made("payload")})\n\t.build()`
 				)
 			names.push(`c${id}`)

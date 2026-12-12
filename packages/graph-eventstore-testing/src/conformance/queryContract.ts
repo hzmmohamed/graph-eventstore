@@ -37,7 +37,8 @@ const commands = new CommandRegistry(libraryRegistry).add(LoanBook)
 
 /** A book's loans that have not been returned, in the order they were made. */
 export const OpenLoans = Query.make("OpenLoans", {
-	params: S.Struct({ book: Id("BookAdded") }),
+	description: "A book's loans that have not been returned, in the order they were made.",
+	params: { book: Id("BookAdded") },
 	sources: ({ book }) =>
 		Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
 	fold: (f) =>
@@ -49,19 +50,22 @@ export const OpenLoans = Query.make("OpenLoans", {
 })
 
 const LoanCount = Query.make("LoanCount", {
-	params: S.Struct({ book: Id("BookAdded") }),
+	description: "How many times a book was loaned.",
+	params: { book: Id("BookAdded") },
 	sources: ({ book }) => Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
 	fold: (f) => f.count(),
 })
 
 const EverLoaned = Query.make("EverLoaned", {
-	params: S.Struct({ book: Id("BookAdded") }),
+	description: "Whether a book was ever loaned.",
+	params: { book: Id("BookAdded") },
 	sources: ({ book }) => Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
 	fold: (f) => f.exists(),
 })
 
 const LoanTimes = Query.make("LoanTimes", {
-	params: S.Struct({ book: Id("BookAdded") }),
+	description: "When a book was loaned, in order.",
+	params: { book: Id("BookAdded") },
 	sources: ({ book }) => Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
 	fold: (f) => f.list((event) => DateTime.toEpochMillis(event.occurredAt)),
 })

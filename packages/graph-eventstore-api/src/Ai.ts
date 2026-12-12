@@ -7,9 +7,9 @@
  *     Ai.mcpTools(LibraryApi)                         // the tools registered on an McpServer
  *     Ai.toMcp(LibraryApi)                            // an MCP endpoint on a host's HttpRouter
  *
- * A tool is named as its command or query. Its description is the
- * `description` annotation of the command's input schema or the query's
- * parameters schema (what the OpenAPI document shows too):
+ * A tool is named as its command or query. Its description is the query's
+ * `description`, or the `description` annotation of the command's input
+ * schema (what the OpenAPI document shows too):
  *
  *     .withInput(S.Struct({ book: S.String, member: S.String }).annotate({ description: "Loan a book to a member." }))
  *
@@ -90,7 +90,7 @@ const toolsOf = (api: Any): ReadonlyArray<Tool.Any> => {
 	const queries = api.exposed.queries.map((name) => {
 		const query = api.model.queries.find((candidate) => candidate.name === name)!
 		return Tool.make(name, {
-			description: descriptionOf(query.params, `Answers the query ${name}.`),
+			description: query.description,
 			// The handler takes the decoded parameters, unless they are empty.
 			parameters: parametersOf(query.params) === Tool.EmptyParams ? Tool.EmptyParams : query.params,
 			success: querySuccess,

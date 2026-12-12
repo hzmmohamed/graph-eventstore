@@ -38,7 +38,8 @@ const RegisterPackage = new CommandRegistry(registry)
 
 const { Query, Filter } = queryKit(registry)
 const Packages = Query.make("Packages", {
-	params: S.Struct({}),
+	description: "The Packages query.",
+	params: {},
 	sources: () => Filter.tag("PackageRegistered"),
 	fold: (f) => f.list((event) => `${event.payload.ref} by ${event.payload.by}`),
 })
