@@ -1,0 +1,78 @@
+/* Diagrams on the explanation pages: inline SVG drawn with the theme's variables, so they follow light and dark. */
+.diagram {
+	margin: 1.5rem 0;
+}
+.diagram svg {
+	display: block;
+	width: 100%;
+	height: auto;
+	max-width: 960px;
+}
+.diagram figcaption {
+	margin-top: 0.5rem;
+	font-size: 0.875rem;
+	color: var(--vp-c-text-2);
+}
+.diagram .node {
+	fill: var(--vp-c-bg-soft);
+	stroke: var(--vp-c-divider);
+	stroke-width: 1.5;
+}
+.diagram .node.on {
+	stroke: var(--vp-c-brand-1);
+	stroke-width: 2.5;
+}
+.diagram .node.anchor {
+	stroke: var(--vp-c-brand-1);
+	stroke-dasharray: 5 3;
+	stroke-width: 2;
+}
+.diagram .node.bad {
+	stroke: var(--vp-c-danger-1);
+	stroke-width: 2.5;
+}
+.diagram .node.muted {
+	stroke-dasharray: 3 3;
+}
+.diagram .zone {
+	fill: none;
+	stroke: var(--vp-c-divider);
+	stroke-width: 1.5;
+	stroke-dasharray: 6 4;
+}
+.diagram text {
+	fill: var(--vp-c-text-1);
+	font-family: var(--vp-font-family-mono);
+	font-size: 13px;
+}
+.diagram text.small {
+	fill: var(--vp-c-text-2);
+	font-size: 11px;
+}
+.diagram text.title {
+	font-family: var(--vp-font-family-base);
+	font-weight: 600;
+	font-size: 14px;
+}
+.diagram .edge {
+	stroke: var(--vp-c-text-3);
+	stroke-width: 1.5;
+	fill: none;
+}
+.diagram .edge.on {
+	stroke: var(--vp-c-brand-1);
+	stroke-width: 2;
+}
+.diagram .edge.flow {
+	stroke: var(--vp-c-text-2);
+	stroke-dasharray: 6 4;
+}
+.diagram .head {
+	fill: var(--vp-c-text-3);
+}
+.diagram .head.on {
+	fill: var(--vp-c-brand-1);
+}
+.diagram .head.flow {
+	fill: var(--vp-c-text-2);
+}
