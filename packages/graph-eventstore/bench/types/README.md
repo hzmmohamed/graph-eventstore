@@ -13,7 +13,7 @@ itself stays out, DR-17), in one of three definition styles (`chained`: today's 
 feature file that uses one target-API type per command of the last domain (`shapes.ts`: a 5-tag filter leaf, a
 two-hop relation leg, a depth-4 `PathRef`, horizon-aware ghosts, a fold kit, a curried fold, `Model.kit` against free
 functions), a domain graph with cycles resolved by seam modules, the parametrised module of composable-registries
-§3.3, a revision on one tag in 50 (`rev`), or the type-safety probes. `run.mjs` (`pnpm bench:types` at the root) generates
+§3.3, a revision on one tag in 50 (`rev`), or the type-safety probes. `run.mjs` (`pnpm bench:types` at the root, after `pnpm build`) generates
 every fixture under `out/` (ignored by git), checks that it compiles (`tsgo --noEmit`), then checks each scope with
 `tsgo --extendedDiagnostics --singleThreaded` three times, keeps the median, and rewrites `results.json` and the
 tables of [`RESULTS.md`](RESULTS.md) between its markers; `--quick` makes one run at 100 and 300 events. A full run

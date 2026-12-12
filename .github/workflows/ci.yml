@@ -135,8 +135,9 @@ jobs:
           package-manager-cache: false
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      # One run per case at 100 and 300 events (PR10's smoke mode); the full run stays local (RESULTS.md). The
-      # fixtures import the source tree, so no build is needed.
+      # The fixtures import the core's source tree, which imports the workspace's built json-logic-effect.
+      - run: pnpm build
+      # One run per case at 100 and 300 events (PR10's smoke mode); the full run stays local (RESULTS.md).
       - run: node packages/graph-eventstore/bench/types/run.mjs --quick
 
   plan-graph:
