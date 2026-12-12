@@ -14,7 +14,9 @@ export default defineConfig({
 	description: "Entity-less event sourcing over a DAG of content-addressed events, built with Effect.",
 	cleanUrls: true,
 	lastUpdated: false,
-	// Static output only: no server, no hosting yet (DOC01 builds; hosting is a later todo).
+	// Static output, deployed to GitHub Pages by .github/workflows/pages.yml: a project site, served under the
+	// repository's name.
+	base: "/graph-eventstore/",
 	outDir: ".vitepress/dist",
 	// The demo page's runtime (Effect, the library, the memory store) is one lazy chunk of about 700 kB, loaded
 	// only on /demo; Verify adds one more at its last step. Nothing else comes near the limit.
