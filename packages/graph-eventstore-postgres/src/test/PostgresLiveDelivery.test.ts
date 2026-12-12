@@ -4,7 +4,7 @@ import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Queue, Schema as S, Str
 
 import { DraftEventChain } from "../../../graph-eventstore/src/DraftEventChain.js"
 import { hashEvent } from "../../../graph-eventstore/src/EventHash.js"
-import { EventRegistry } from "../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../graph-eventstore/src/Registry.js"
 import { EventStore } from "../../../graph-eventstore/src/EventStore.js"
 import { PostgresStoreLayer } from "../Layers.js"
 import { makeLineageEventFilter } from "../../../graph-eventstore/src/LineageEventFilter.js"
@@ -15,9 +15,12 @@ import type { Duration, Scope } from "effect"
 const table = "live_delivery_events"
 
 /** A login and the location fixes under it (the conformance suite's subscription registry). */
-const subscribeRegistry = new EventRegistry()
-	.add("Login", { domain: "Test", payload: S.Struct({ device: S.String }), backlinks: {} })
-	.add("Fix", { domain: "Test", payload: S.Struct({ n: S.Number }), backlinks: { login: "Login" } })
+const subscribeRegistry = Registry.define({
+	Test: {
+		Login: { payload: { device: S.String }, oneFactPer: ["device"] },
+		Fix: { payload: { n: S.Number }, backlinks: { login: "Login" }, oneFactPer: ["n", "login"] },
+	},
+})
 const T0 = 1_700_000_000_000
 const logins = makeLineageEventFilter(subscribeRegistry, "Login", {
 	lineage: {},

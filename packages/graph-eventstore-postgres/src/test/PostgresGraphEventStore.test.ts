@@ -19,7 +19,7 @@ import {
 } from "effect"
 
 import { DraftEventChain } from "../../../graph-eventstore/src/DraftEventChain.js"
-import { EventRegistry } from "../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../graph-eventstore/src/Registry.js"
 import { EventStore, UndecodableEvent } from "../../../graph-eventstore/src/EventStore.js"
 import { payloadFieldIndexOf, tagLineageIndexOf } from "../Schema.js"
 import { PostgresReaderLayer, PostgresStoreLayer, PostgresWriterLayer } from "../Layers.js"
@@ -330,24 +330,24 @@ describePg("PostgresGraphEventStore concurrency", () => {
 
 // T23: `subscribe` matches what is stored, as `query` does: a payload
 // predicate sees the stored (encoded) payload, not the decoded one.
-const casedRegistry = new EventRegistry()
-	.add("Code", {
-		domain: "Test",
-		identity: { key: ["code"] },
-		payload: S.Struct({
-			code: S.String.pipe(
-				S.decodeTo(
-					S.String,
-					SchemaTransformation.transform({
-						decode: (s) => s.toUpperCase(),
-						encode: (s) => s.toLowerCase(),
-					})
-				)
-			),
-		}),
-		backlinks: {},
-	})
-	.seal()
+const casedRegistry = Registry.define({
+	Test: {
+		Code: {
+			payload: {
+				code: S.String.pipe(
+					S.decodeTo(
+						S.String,
+						SchemaTransformation.transform({
+							decode: (s) => s.toUpperCase(),
+							encode: (s) => s.toLowerCase(),
+						})
+					)
+				),
+			},
+			oneFactPer: ["code"],
+		},
+	},
+})
 
 describePg("subscribe matches the stored payload", () => {
 	it.live("an event selected by query is delivered by subscribe", () =>

@@ -10,7 +10,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Layer, Result, Schema as S, Stream } from "effect"
 
 import { hashEvent, toWireEventId } from "../../../graph-eventstore/src/EventHash.js"
-import { EventRegistry } from "../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../graph-eventstore/src/Registry.js"
 import { EventStore } from "../../../graph-eventstore/src/EventStore.js"
 import { Sequenced } from "../../../graph-eventstore/src/StoreCapabilities.js"
 import { InMemoryStoreLayer } from "../../../graph-eventstore/src/EventStoreMemory.js"
@@ -24,12 +24,11 @@ import { SyncInbox } from "../../../graph-eventstore/src/SyncPorts.js"
 
 import type { SealedEventRegistry } from "../../../graph-eventstore/src/EventRegistry.js"
 
-const registry = new EventRegistry()
-	.add("ThingCreated", {
-		domain: "Things",
-		payload: S.Struct({ name: S.String, city: S.String }),
-		backlinks: {},
-	})
+const registry = Registry.define({
+	Things: {
+		ThingCreated: { payload: { name: S.String, city: S.String }, oneFactPer: ["name", "city"] },
+	},
+})
 	.revisePayload("ThingCreated", {
 		payload: S.Struct({
 			name: S.String,

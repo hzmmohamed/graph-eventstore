@@ -44,7 +44,8 @@ import * as Arr from "effect/Array"
 
 import { pgEnabled, pgLayer } from "../postgresFixtures.js"
 import { hashEvent } from "../../../../graph-eventstore/src/EventHash.js"
-import { EventRegistry } from "../../../../graph-eventstore/src/EventRegistry.js"
+import type { SealedEventRegistry } from "../../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../../graph-eventstore/src/Registry.js"
 import { PostgresStoreLayer } from "../../Layers.js"
 import * as LeaseSession from "../../../../graph-eventstore/src/LeaseSession.js"
 import { readCheckpoint } from "../../../../graph-eventstore/src/projector/Checkpoint.js"
@@ -101,11 +102,10 @@ const payload = S.Struct({
 	at: S.String,
 })
 
-const registry = Arr.reduce(
-	TAGS,
-	new EventRegistry() as EventRegistry<any>,
-	(r, tag) => r.add(tag, { domain: "B", payload, backlinks: {} })
-)
+// Generated tags: the domains are built in code, so the literal's type checks are widened here.
+const registry: SealedEventRegistry = Registry.define({
+	B: Object.fromEntries(TAGS.map((tag) => [tag, { payload: payload.fields, oneFactPer: [] }])),
+} as never)
 
 const tagsOf = (i: number) =>
 	Arr.dedupe([TAGS[i % 20]!, TAGS[(i * 7 + 3) % 20]!, TAGS[(i * 3 + 11) % 20]!])

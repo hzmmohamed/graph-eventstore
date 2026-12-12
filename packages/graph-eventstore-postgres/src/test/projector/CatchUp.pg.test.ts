@@ -34,7 +34,7 @@ import * as Arr from "effect/Array"
 
 import { describePg, pgLayer } from "../postgresFixtures.js"
 import { DraftEventChain } from "../../../../graph-eventstore/src/DraftEventChain.js"
-import { EventRegistry } from "../../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../../graph-eventstore/src/Registry.js"
 import { EventStore, EventStoreReader } from "../../../../graph-eventstore/src/EventStore.js"
 import { RelationalProjector } from "../../../../graph-eventstore/src/RelationalProjector.js"
 import { Projector } from "../../../../graph-eventstore/src/projector/Builder.js"
@@ -49,9 +49,12 @@ import { Freshness } from "../../../../graph-eventstore/src/projector/Freshness.
 import { raw } from "../../../../graph-eventstore/src/projector/Intent.js"
 import * as ProjectorTesting from "../../../../graph-eventstore/src/projector/testing.js"
 
-const registry = new EventRegistry()
-	.add("Counted", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
-	.add("Other", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
+const registry = Registry.define({
+	T: {
+		Counted: { payload: { n: S.Number }, oneFactPer: ["n"] },
+		Other: { payload: { n: S.Number }, oneFactPer: ["n"] },
+	},
+})
 
 type StoreContext = Effect.Success<ReturnType<typeof ProjectorTesting.memoryStore>>
 
