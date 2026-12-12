@@ -140,7 +140,7 @@ export const makePostgresFilterCompiler = (
 		if (leaf.ids !== undefined)
 			parts.push(leaf.ids.length === 0 ? sql`false` : sql`id IN ${sql.in([...leaf.ids])}`)
 		const byTarget = Object.entries(
-			leaf.tracesTo as Readonly<Record<string, Parameters<typeof lineageConditions>[0][string]>>
+			leaf.lineage as Readonly<Record<string, Parameters<typeof lineageConditions>[0][string]>>
 		).map(([target, entry]) => [target, lineageConditions({ [target]: entry })] as const)
 		const ancestors = byTarget.flatMap(([, conditions]) => conditions.map((c) => c.id))
 		if (ancestors.length > 0) parts.push(tagLineageCondition(sql, tag, ancestors))

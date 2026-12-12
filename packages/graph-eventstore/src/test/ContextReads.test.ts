@@ -96,7 +96,7 @@ const seedPosts = (posts: number) =>
 	})
 
 const posts = (org: EventIdBrand<"Organization">) =>
-	makeLineageEventFilter(stressRegistry, "Post", { tracesTo: { Organization: [org] } })
+	makeLineageEventFilter(stressRegistry, "Post", { lineage: { Organization: [org] } })
 
 describe("contextReadKey", () => {
 	const org = "org-1" as EventIdBrand<"Organization">
@@ -106,12 +106,12 @@ describe("contextReadKey", () => {
 		_tag: "LineageEventFilter" as const,
 		eventTag: "Comment",
 		payloadPredicate: { and: [{ "==": [{ var: "text" }, "a"] }] } as unknown,
-		tracesTo: { Organization: [org, other] } as Record<string, ReadonlyArray<string>>,
+		lineage: { Organization: [org, other] } as Record<string, ReadonlyArray<string>>,
 	}
 
 	it("ignores the ancestors' order, grouping and repeats, and the predicate's key order", () => {
-		expect(key({ ...base, tracesTo: { Organization: [other, org, org] } })).toBe(key(base))
-		expect(key({ ...base, tracesTo: { Post: [other], Organization: [org] } })).toBe(key(base))
+		expect(key({ ...base, lineage: { Organization: [other, org, org] } })).toBe(key(base))
+		expect(key({ ...base, lineage: { Post: [other], Organization: [org] } })).toBe(key(base))
 		expect(
 			key({
 				...base,
@@ -134,7 +134,7 @@ describe("contextReadKey", () => {
 	it("tells apart the tag, the predicate, the ancestors and the window", () => {
 		expect(key({ ...base, eventTag: "Post" })).not.toBe(key(base))
 		expect(key({ ...base, payloadPredicate: { "==": [{ var: "text" }, "b"] } })).not.toBe(key(base))
-		expect(key({ ...base, tracesTo: { Organization: [org] } })).not.toBe(key(base))
+		expect(key({ ...base, lineage: { Organization: [org] } })).not.toBe(key(base))
 		const from = at("2026-11-01T00:00:00Z")
 		expect(key({ ...base, occurredAt: { from } })).not.toBe(key(base))
 		expect(key({ ...base, occurredAt: { from } })).not.toBe(
@@ -157,7 +157,7 @@ describe("dedupeContextFilters", () => {
 		const { distinct, readOf } = dedupeContextFilters<AnyFilter>({
 			a: posts(org),
 			b: posts(org),
-			c: makeLineageEventFilter(stressRegistry, "Video", { tracesTo: { Organization: [org] } }),
+			c: makeLineageEventFilter(stressRegistry, "Video", { lineage: { Organization: [org] } }),
 		})
 		expect(Object.keys(distinct)).toEqual(["a", "c"])
 		expect(readOf).toEqual({ a: "a", b: "a", c: "c" })
@@ -244,7 +244,7 @@ describe("readContext", () => {
 						b_posts: posts(org),
 						query: posts(org),
 						videos: makeLineageEventFilter(stressRegistry, "Video", {
-							tracesTo: { Organization: [org] },
+							lineage: { Organization: [org] },
 						}),
 					},
 					{ advisory: { query: REASON } }
@@ -299,7 +299,7 @@ describe("readContext", () => {
 						advisory: posts(org),
 						other: posts(org),
 						unrelated: makeLineageEventFilter(stressRegistry, "Video", {
-							tracesTo: { Organization: [org] },
+							lineage: { Organization: [org] },
 						}),
 					},
 					{ advisory: pinned ? { advisory: REASON } : { advisory: REASON, other: REASON } }

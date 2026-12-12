@@ -12,7 +12,7 @@ import { assetsKit, company, shippingKit } from "./modelFixtures.js"
 const Scans = shippingKit.Query.make("Scans", {
 	params: S.Struct({ issue: shippingKit.Id("DeviceIssued") }),
 	sources: ({ issue }) =>
-		shippingKit.Filter.tag("PackageScanned", { tracesTo: { DeviceIssued: { ids: [issue], via: "deviceIssue" } } }),
+		shippingKit.Filter.tag("PackageScanned").tracesTo(issue, { via: "deviceIssue" }),
 	fold: (f) => f.count(),
 })
 

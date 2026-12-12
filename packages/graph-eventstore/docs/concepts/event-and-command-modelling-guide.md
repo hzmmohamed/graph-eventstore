@@ -540,19 +540,11 @@ export const TerminalNameIsUnique = Requirement.make(cmdRegistry, {
     })
   )
   .filters(({ nameEn, networkModelId }) => ({
-    conflicting: makeLineageEventFilter(
-      cmdRegistry.eventRegistry,
-      "TerminalDocumented",
-      {
-        payload: { "==": [{ var: "nameEn" }, nameEn] },
-        tracesTo: { NetworkModelCreated: [networkModelId] },
-      }
-    ),
-    archivals: makeLineageEventFilter(
-      cmdRegistry.eventRegistry,
-      "TerminalDisproved",
-      { tracesTo: { NetworkModelCreated: [networkModelId] } }
-    ),
+    conflicting: Filter.tag(cmdRegistry.eventRegistry, "TerminalDocumented")
+      .where({ nameEn })
+      .tracesTo(networkModelId, { anyRole: "NetworkModelCreated" }),
+    archivals: Filter.tag(cmdRegistry.eventRegistry, "TerminalDisproved")
+      .tracesTo(networkModelId, { anyRole: "NetworkModelCreated" }),
   }))
   .validate((input, context) =>
     Effect.gen(function* () {

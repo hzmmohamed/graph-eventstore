@@ -134,8 +134,8 @@ export const describeMultiFilterContract = (subject: ConformanceStore) =>
 					expect(
 						yield* read(
 							or(
-								makeLineageEventFilter(multiRegistry, "Item", { tracesTo: { Network: [n1] } }),
-								makeLineageEventFilter(multiRegistry, "Item", { tracesTo: { Network: [n2] } })
+								makeLineageEventFilter(multiRegistry, "Item", { lineage: { Network: [n1] } }),
+								makeLineageEventFilter(multiRegistry, "Item", { lineage: { Network: [n2] } })
 							)
 						)
 					).toEqual({ names: ["a", "b"], count: 2 })
@@ -147,7 +147,7 @@ export const describeMultiFilterContract = (subject: ConformanceStore) =>
 				const { n1 } = yield* seed
 				const items = (name: string) =>
 					and(
-						makeLineageEventFilter(multiRegistry, "Item", { tracesTo: { Network: [n1] } }),
+						makeLineageEventFilter(multiRegistry, "Item", { lineage: { Network: [n1] } }),
 						makeLineageEventFilter(multiRegistry, "Item", {
 							payload: { "==": [{ var: "name" }, name] },
 						})
@@ -165,7 +165,7 @@ export const describeMultiFilterContract = (subject: ConformanceStore) =>
 					expect(
 						yield* read(
 							makeLineageEventFilter(multiRegistry, "Shift", {
-								tracesTo: { Account: { ids: [dispatcher], via: "courier" } },
+								lineage: { Account: { ids: [dispatcher], via: "courier" } },
 							})
 						)
 					).toEqual({ names: ["own"], count: 1 })
@@ -179,7 +179,7 @@ export const describeMultiFilterContract = (subject: ConformanceStore) =>
 					const { dispatcher, courier } = yield* seed
 					const shiftsOf = (account: EventIdBrand<"Account">) =>
 						makeLineageEventFilter(multiRegistry, "Shift", {
-							tracesTo: { Account: { ids: [account], anyRole: true } },
+							lineage: { Account: { ids: [account], anyRole: true } },
 						})
 					expect(yield* read(shiftsOf(dispatcher))).toEqual({
 						names: ["dispatched", "own"],
@@ -199,10 +199,10 @@ export const describeMultiFilterContract = (subject: ConformanceStore) =>
 					const { dispatcher, courier } = yield* seed
 					const filters = {
 						asCourier: makeLineageEventFilter(multiRegistry, "Shift", {
-							tracesTo: { Account: { ids: [dispatcher], via: "courier" } },
+							lineage: { Account: { ids: [dispatcher], via: "courier" } },
 						}),
 						anyRole: makeLineageEventFilter(multiRegistry, "Shift", {
-							tracesTo: { Account: { ids: [courier], anyRole: true } },
+							lineage: { Account: { ids: [courier], anyRole: true } },
 						}),
 					}
 					const context = yield* store.captureContext(filters)
@@ -223,7 +223,7 @@ export const describeMultiFilterContract = (subject: ConformanceStore) =>
 					const { dispatcher } = yield* seed
 					const stream = yield* store.subscribe(
 						makeLineageEventFilter(multiRegistry, "Shift", {
-							tracesTo: { Account: { ids: [dispatcher], via: "courier" } },
+							lineage: { Account: { ids: [dispatcher], via: "courier" } },
 						})
 					)
 					// A shift the dispatcher works themselves, after the backlog.

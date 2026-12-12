@@ -27,9 +27,9 @@ export const subscribeRegistry = new EventRegistry()
 const T0 = 1_700_000_000_000
 const at = (ms: number) => DateTime.makeUnsafe(ms)
 const logins = makeLineageEventFilter(subscribeRegistry, "Login", {
-	tracesTo: {},
+	lineage: {},
 })
-const fixes = makeLineageEventFilter(subscribeRegistry, "Fix", { tracesTo: {} })
+const fixes = makeLineageEventFilter(subscribeRegistry, "Fix", { lineage: {} })
 
 const appendLogin = (occurredAtMs: number, device = "d1") =>
 	Effect.flatMap(EventStore, (store) =>

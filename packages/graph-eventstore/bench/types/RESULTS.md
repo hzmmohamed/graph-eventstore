@@ -136,7 +136,7 @@ cheap to begin with (852k instantiations); in absolute terms they add 80–100k 
 
 ## Found on the way (outside this PR's scope)
 
-- Today's `makeLineageEventFilter` accepts any `tracesTo` key for a tag with no backlinks: its lineage record type
+- Today's `makeLineageEventFilter` accepts any `lineage` key (`tracesTo` before PR103) for a tag with no backlinks: its lineage record type
   is `{}`, which takes any object without an excess-property error. The probes keep this as a compiling line
   (`gap`) so it is visible; T22's filter combinators should close it.
 
@@ -208,7 +208,7 @@ The merge step alone (modules): events with the merge against every module witho
 
 ### Command and model styles
 
-The same registries and the same commands, queries and requirements, written in the shapes of `docs/architecture/api-ergonomics.md` (from `ergonomics.ts` until the library has them): *fluent*, today's commands with the filters as `Filter.tag(…).tracesTo(id, { via })`; *list*, today's commands with the model built from lists; *object*, every command as `Command.make(name, { … })` with the fluent filter and the list-built model; *record*, as *object* with each plain fact as `Command.record(tag, { offline })`. Against the builder row of the same style, form and size.
+The same registries and the same commands, queries and requirements, written in the shapes of `docs/architecture/api-ergonomics.md` (from `ergonomics.ts` until the library has them): *fluent*, today's commands with the filters as `Filter.tag(…).tracesTo(id, { via })` (the library's since PR103, so the same program as *builder*); *list*, today's commands with the model built from lists; *object*, every command as `Command.make(name, { … })` with the fluent filter and the list-built model; *record*, as *object* with each plain fact as `Command.record(tag, { offline })`. Against the builder row of the same style, form and size.
 
 | Style | Form | Events | Commands | Whole (s) | Whole inst. | Whole MB | Domain (s) | Domain inst. | Against the builder, whole (time, inst.) |
 |---|---|---:|---|---:|---:|---:|---:|---:|---|

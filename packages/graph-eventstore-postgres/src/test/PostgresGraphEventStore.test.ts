@@ -111,7 +111,7 @@ describePg("PostgresGraphEventStore Integration Tests", () => {
 				const orgId = result.namedIds.org
 
 				const filter = makeLineageEventFilter(stressRegistry, "Project", {
-					tracesTo: { Organization: [orgId] },
+					lineage: { Organization: [orgId] },
 				})
 				const stream = yield* store.query(filter)
 				const results = yield* stream.pipe(Stream.runCollect)
@@ -154,7 +154,7 @@ describePg("reads run their statement once (T05)", () => {
 							backlinks: { org: ctx.refs.org },
 						}))
 				)
-				const filter = makeLineageEventFilter(stressRegistry, "Project", { tracesTo: {} })
+				const filter = makeLineageEventFilter(stressRegistry, "Project", { lineage: {} })
 
 				const streamed = yield* countingStatements(
 					Effect.flatMap(store.query(filter), Stream.runCollect)
@@ -218,7 +218,7 @@ describePg("PostgresGraphEventStore Performance", () => {
 
 				// Verify final count
 				const filter = makeLineageEventFilter(stressRegistry, "Validation", {
-					tracesTo: {},
+					lineage: {},
 				})
 				const stream = yield* store.query(filter)
 				const allValidations = yield* stream.pipe(Stream.runCollect)
@@ -297,7 +297,7 @@ describePg("PostgresGraphEventStore concurrency", () => {
 					})
 				)
 				const posts = makeLineageEventFilter(stressRegistry, "Post", {
-					tracesTo: { Organization: [namedIds.org] },
+					lineage: { Organization: [namedIds.org] },
 				})
 				const context = yield* store.captureContext(
 					{ posts }
@@ -676,7 +676,7 @@ describePg("live: false", () => {
 
 				const subscribed = yield* Effect.exit(
 					store.subscribe(
-						makeLineageEventFilter(stressRegistry, "Organization", { tracesTo: {} })
+						makeLineageEventFilter(stressRegistry, "Organization", { lineage: {} })
 					)
 				)
 				expect(Exit.hasDies(subscribed)).toBe(true)
@@ -802,7 +802,7 @@ describePg("Postgres smaller defects (T08)", () => {
 				yield* sql.unsafe(`ALTER TABLE "${table}" RENAME TO "${table}_gone"`)
 				const capture = yield* Effect.flip(
 					store.captureContext({
-						orgs: makeLineageEventFilter(stressRegistry, "Organization", { tracesTo: {} }),
+						orgs: makeLineageEventFilter(stressRegistry, "Organization", { lineage: {} }),
 					})
 				)
 				const head = yield* Effect.flip(store.head.current)
@@ -880,7 +880,7 @@ describePg("Postgres smaller defects (T08)", () => {
 				const store = yield* freshStore("t08_conflict_events")
 				const { namedIds } = yield* store.append(orgChain())
 				const posts = makeLineageEventFilter(stressRegistry, "Post", {
-					tracesTo: { Organization: [namedIds.org] },
+					lineage: { Organization: [namedIds.org] },
 				})
 				const context = yield* store.captureContext(
 					{ posts }

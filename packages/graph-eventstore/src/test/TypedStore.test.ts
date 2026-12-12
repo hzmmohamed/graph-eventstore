@@ -40,7 +40,7 @@ describe("EventStore.for(registry)", () => {
 			const any = yield* store.getById(namedIds.book)
 			expectTypeOf(any.tag).toEqualTypeOf<"BookAdded" | "BookLoaned">()
 
-			const loans = makeLineageEventFilter(registry, "BookLoaned", { tracesTo: { BookAdded: [namedIds.book] } })
+			const loans = makeLineageEventFilter(registry, "BookLoaned", { lineage: { BookAdded: [namedIds.book] } })
 			const context = yield* store.captureContext({ loans })
 			const read = yield* Stream.runCollect(context.streams.loans)
 			expectTypeOf(read[0]!.payload).toEqualTypeOf<{ readonly days: number }>()

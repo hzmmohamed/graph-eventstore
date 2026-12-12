@@ -337,7 +337,7 @@ export const make = <const Id extends string = string>(
 	const batchSize = spec.batchSize ?? batchSizeFromEnv()
 	const idleTick = Duration.fromInputUnsafe(spec.idleTick ?? "1 second")
 	const filters = Arr.map(eventTags, (tag) =>
-		makeLineageEventFilter(spec.registry, tag, { tracesTo: {} })
+		makeLineageEventFilter(spec.registry, tag, { lineage: {} })
 	)
 	const isSequential = (e: AnyEvent) => spec.handlers[e.tag]?.sequential === true
 	const runsAlone = (item: LaneItem) => !isEvent(item) || isSequential(item)

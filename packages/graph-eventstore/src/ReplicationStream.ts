@@ -13,7 +13,7 @@
  *   "memberLoans",
  *   (p: { member: EventIdBrand<"MemberRegistered"> }) => [
  *     seed(registry, "BookLoaned", {
- *       tracesTo: { MemberRegistered: [p.member] },
+ *       lineage: { MemberRegistered: [p.member] },
  *     }),
  *   ],
  * )
@@ -151,7 +151,7 @@ export const seedOf = (filter: LineageEventFilter<SealedEventRegistry>): StreamS
 		eventTag: filter.eventTag,
 		payloadPredicate: filter.payloadPredicate ?? true,
 		tracesTo: Object.fromEntries(
-			Object.entries(filter.tracesTo as Record<string, LineageIds | undefined>).map(
+			Object.entries(filter.lineage as Record<string, LineageIds | undefined>).map(
 				([tag, entry]) => [tag, lineageIds({ [tag]: entry })]
 			)
 		),
@@ -171,7 +171,7 @@ export const seedOf = (filter: LineageEventFilter<SealedEventRegistry>): StreamS
  *   "terminalRoutes",
  *   (p: { terminal: EventIdBrand<"TerminalDocumented"> }) => [
  *     makeLineageEventFilter(registry, "RouteDocumented", {
- *       tracesTo: { TerminalDocumented: [p.terminal] },
+ *       lineage: { TerminalDocumented: [p.terminal] },
  *     }),
  *   ],
  * )

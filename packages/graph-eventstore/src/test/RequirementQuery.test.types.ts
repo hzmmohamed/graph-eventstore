@@ -15,7 +15,7 @@ const { Query, Filter, Id, Command, Requirement: Requirements } = Model.kit(libr
 
 const LoanCount = Query.make("LoanCount", {
 	params: S.Struct({ book: Id("BookAdded") }),
-	sources: ({ book }) => Filter.tag("BookLoaned", { tracesTo: { BookAdded: [book] } }),
+	sources: ({ book }) => Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
 	fold: (f) => f.count(),
 })
 

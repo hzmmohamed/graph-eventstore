@@ -253,7 +253,7 @@ describe("CommandBuilder - execution (T34)", () => {
 
 	const postsOf = (org: string) =>
 		makeLineageEventFilter(stressRegistry, "Post", {
-			tracesTo: { Organization: [org as EventIdBrand<"Organization">] },
+			lineage: { Organization: [org as EventIdBrand<"Organization">] },
 		})
 
 	/** A requirement whose outcome is `outcome`, after `yields` turns of the scheduler. */

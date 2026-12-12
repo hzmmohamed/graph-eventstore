@@ -7,6 +7,7 @@ import { Effect, Option, Schema as S } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import type { EmittableTag, OptionalBacklink, SealedEventRegistry } from "../EventRegistry.js"
+import type { EventIdBrand } from "../GraphNode.js"
 import * as Model from "../Model.js"
 import { define, optional } from "../RegistryDefine.js"
 
@@ -71,7 +72,9 @@ DraftEventChain.create(company)
 	// @ts-expect-error a payload field the tag does not have
 	.add("depot", { tag: "AccountOpened", payload: { mail: "a@b" }, backlinks: {} })
 const { Filter } = Model.kit(company)
-Filter.tag("CourierOnboarded", { tracesTo: { DepotOpened: { ids: [], via: "depot" } } })
+Filter.tag("CourierOnboarded").tracesTo(null as unknown as EventIdBrand<"DepotOpened">, { via: "depot" })
+// @ts-expect-error the role paths are typed by the registry (AE03)
+Filter.tag("CourierOnboarded").tracesTo(null as unknown as EventIdBrand<"DepotOpened">, { via: "dpot" })
 
 // Evolution, typed by the finished registry.
 const evolved = company

@@ -139,7 +139,7 @@ export const makeReads = <Reg extends SealedEventRegistry>(
 			sequenceBounds(bounds, instanceId)
 		)
 		const leaves = leavesOf(filter as FilterExpr<SealedEventRegistry, string>)
-		const allAncestors = leaves.flatMap((f) => lineageIds(f.tracesTo as never))
+		const allAncestors = leaves.flatMap((f) => lineageIds(f.lineage as never))
 		const allEventTags = leaves.map((f) => f.eventTag)
 
 		yield* Effect.annotateCurrentSpan({
@@ -230,7 +230,7 @@ export const makeReads = <Reg extends SealedEventRegistry>(
 			sequenceBounds(bounds, instanceId)
 		)
 		const leaves = leavesOf(filter as FilterExpr<SealedEventRegistry, string>)
-		const allAncestors = leaves.flatMap((f) => lineageIds(f.tracesTo as never))
+		const allAncestors = leaves.flatMap((f) => lineageIds(f.lineage as never))
 		const allEventTags = leaves.map((f) => f.eventTag)
 
 		yield* Effect.annotateCurrentSpan({

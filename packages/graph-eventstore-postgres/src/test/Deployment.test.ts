@@ -15,7 +15,7 @@ import { assets, assetsKit, company, shipping, shippingKit } from "../../../grap
 const DeviceHolder = assetsKit.Query.make("DeviceHolder", {
 	params: S.Struct({ issue: assetsKit.Id("DeviceIssued") }),
 	sources: ({ issue }) =>
-		assetsKit.Filter.tag("DeviceReturned", { tracesTo: { DeviceIssued: { ids: [issue], via: "issue" } } }),
+		assetsKit.Filter.tag("DeviceReturned").tracesTo(issue, { via: "issue" }),
 	fold: (f) => f.exists(),
 	bound: { events: 100 },
 })
@@ -23,9 +23,10 @@ const DeviceHolder = assetsKit.Query.make("DeviceHolder", {
 const PackageTimeline = shippingKit.Query.make("PackageTimeline", {
 	params: S.Struct({ pkg: shippingKit.Id("PackageRegistered") }),
 	sources: ({ pkg }) =>
-		shippingKit.Filter.tag(["PackageRegistered", "PackageScanned"], {
-			tracesTo: { PackageRegistered: { ids: [pkg], anyRole: true } },
-		}),
+		shippingKit.Filter.or(
+			shippingKit.Filter.tag("PackageRegistered").only(pkg),
+			shippingKit.Filter.tag("PackageScanned").tracesTo(pkg, { anyRole: "PackageRegistered" })
+		),
 	fold: (f) => f.list((event) => event.tag),
 	bound: { events: 1_000 },
 })
@@ -57,7 +58,7 @@ describe("Deployment.manifest (L02)", () => {
 			      "name": "DeviceHolder",
 			    },
 			    {
-			      "fingerprint": "bciqanjnp4ubews7xqg26xlrza2m57h6igootf5yfo7hhtigz3u5l6zq",
+			      "fingerprint": "bciqdqkd5zi4qnx6e2iy6vavihjbd2ebhtokxu56m3hxmjuym373lfea",
 			      "name": "PackageTimeline",
 			    },
 			    {
@@ -101,9 +102,10 @@ describe("Deployment.manifest (L02)", () => {
 		const ReturnsOnly = assetsKit.Query.make("DeviceHolder", {
 			params: S.Struct({ issue: assetsKit.Id("DeviceIssued") }),
 			sources: ({ issue }) =>
-				assetsKit.Filter.tag(["DeviceIssued", "DeviceReturned"], {
-					tracesTo: { DeviceIssued: { ids: [issue], anyRole: true } },
-				}),
+				assetsKit.Filter.or(
+					assetsKit.Filter.tag("DeviceIssued").only(issue),
+					assetsKit.Filter.tag("DeviceReturned").tracesTo(issue, { via: "issue" })
+				),
 			fold: (f) => f.exists(),
 			bound: { events: 100 },
 		})

@@ -53,7 +53,7 @@ const { Command, Requirement, Query, Filter, Id } = Model.kit(registry)
 /** How many loans of a book are open: its loans less its returns. */
 export const OpenLoans = Query.make("OpenLoans", {
 	params: S.Struct({ book: Id("BookAdded") }),
-	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"], { tracesTo: { BookAdded: [book] } }),
+	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
 	fold: (f) => f.reduce(0, (open, event) => (event.tag === "BookLoaned" ? open + 1 : open - 1)),
 	bound: { events: 1_000 },
 })
@@ -61,7 +61,7 @@ export const OpenLoans = Query.make("OpenLoans", {
 /** Whether a loan was returned. */
 export const LoanStatus = Query.make("LoanStatus", {
 	params: S.Struct({ loan: Id("BookLoaned") }),
-	sources: ({ loan }) => Filter.tag("BookReturned", { tracesTo: { BookLoaned: [loan] } }),
+	sources: ({ loan }) => Filter.tag("BookReturned").tracesTo(loan, { via: "loan" }),
 	fold: (f) => f.reduce<"Open" | "Returned">("Open", () => "Returned"),
 	bound: { events: 10 },
 })

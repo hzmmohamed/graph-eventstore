@@ -36,7 +36,7 @@ const { Query, Filter, Id } = queryKit(libraryRegistry)
 /** A book's loans that have not been returned. */
 export const OpenLoans = Query.make("OpenLoans", {
 	params: S.Struct({ book: Id("BookAdded") }),
-	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"], { tracesTo: { BookAdded: [book] } }),
+	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
 	fold: (f) =>
 		f.reduce<ReadonlyArray<EventIdBrand<"BookLoaned">>>([], (open, event) =>
 			event.tag === "BookLoaned"
@@ -116,7 +116,7 @@ export const commands = empty.add(AddBook).add(LoanBook).add(ReturnBook).add(Joi
 
 const LoansOf = Query.make("LoansOf", {
 	params: S.Struct({ book: Id("BookAdded") }).annotate({ description: "How many times a book was loaned." }),
-	sources: ({ book }) => Filter.tag("BookLoaned", { tracesTo: { BookAdded: [book] } }),
+	sources: ({ book }) => Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
 	fold: (f) => f.count(),
 })
 

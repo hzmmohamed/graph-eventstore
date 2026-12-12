@@ -17,7 +17,7 @@ import { assets, assetsKit, company, shipping, shippingKit } from "./modelFixtur
 const DeviceHolder = assetsKit.Query.make("DeviceHolder", {
 	params: S.Struct({ issue: assetsKit.Id("DeviceIssued") }),
 	sources: ({ issue }) =>
-		assetsKit.Filter.tag("DeviceReturned", { tracesTo: { DeviceIssued: { ids: [issue], via: "issue" } } }),
+		assetsKit.Filter.tag("DeviceReturned").tracesTo(issue, { via: "issue" }),
 	fold: (f) => f.exists(),
 	bound: { events: 100 },
 })
@@ -25,9 +25,10 @@ const DeviceHolder = assetsKit.Query.make("DeviceHolder", {
 const PackageTimeline = shippingKit.Query.make("PackageTimeline", {
 	params: S.Struct({ pkg: shippingKit.Id("PackageRegistered") }),
 	sources: ({ pkg }) =>
-		shippingKit.Filter.tag(["PackageRegistered", "PackageScanned"], {
-			tracesTo: { PackageRegistered: { ids: [pkg], anyRole: true } },
-		}),
+		shippingKit.Filter.or(
+			shippingKit.Filter.tag("PackageRegistered").only(pkg),
+			shippingKit.Filter.tag("PackageScanned").tracesTo(pkg, { anyRole: "PackageRegistered" })
+		),
 	fold: (f) => f.list((event) => event.tag),
 })
 

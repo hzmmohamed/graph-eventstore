@@ -50,7 +50,7 @@ describe("In-Memory Graph Event Store", () => {
 				const store = yield* EventStore
 
 				const filter = makeLineageEventFilter(libraryRegistry, "BookLoaned", {
-					tracesTo: { BookAdded: [ids.book] },
+					lineage: { BookAdded: [ids.book] },
 				})
 				const stream = yield* store.query(filter)
 				const results = yield* stream.pipe(Stream.runCollect)
@@ -129,7 +129,7 @@ describe("In-Memory Graph Event Store", () => {
 
 				// Query returns of the loan — there are none yet
 				const returnFilter = makeLineageEventFilter(libraryRegistry, "BookReturned", {
-					tracesTo: { BookLoaned: [ids.loan] },
+					lineage: { BookLoaned: [ids.loan] },
 				})
 				const returnCount = yield* store.count(returnFilter)
 				expect(returnCount).toBe(0)
@@ -168,7 +168,7 @@ describe("In-Memory Graph Event Store", () => {
 
 				// Query loans that trace to member 1
 				const filter = makeLineageEventFilter(libraryRegistry, "BookLoaned", {
-					tracesTo: {
+					lineage: {
 						MemberRegistered: [ids1.namedIds.member],
 					},
 				})
@@ -417,7 +417,7 @@ describe("In-Memory Graph Event Store: positions across instances", () => {
 			const first = yield* instance
 			const second = yield* instance
 			const filters = {
-				ledgers: makeLineageEventFilter(positionRegistry, "Ledger", { tracesTo: {} }),
+				ledgers: makeLineageEventFilter(positionRegistry, "Ledger", { lineage: {} }),
 			}
 			const context = yield* first.captureContext(filters)
 			const refused = yield* second.append(ledger, { validatedAgainst: context }).pipe(Effect.flip)
@@ -435,7 +435,7 @@ describe("In-Memory Graph Event Store: positions across instances", () => {
 			const second = yield* instance
 			const { position } = yield* first.append(ledger)
 			yield* second.append(ledger)
-			const filter = makeLineageEventFilter(positionRegistry, "Ledger", { tracesTo: {} })
+			const filter = makeLineageEventFilter(positionRegistry, "Ledger", { lineage: {} })
 			expect((yield* second.count(filter, { upTo: position }).pipe(Effect.flip))._tag).toBe(
 				"PositionFromAnotherInstance"
 			)

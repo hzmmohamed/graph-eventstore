@@ -24,7 +24,7 @@ const params = S.Struct({ book: Id("BookAdded") })
 Query.make("Tags", {
 	params,
 	sources: ({ book }) =>
-		Filter.tag(["BookLoaned", "BookReturned"], { tracesTo: { BookAdded: [book] } }),
+		Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
 	fold: (f) =>
 		f.reduce(0, (n, event) => {
 			const tag: "BookLoaned" | "BookReturned" = event.tag
@@ -82,7 +82,7 @@ Id("Unknown")
 // The answer and the parameters are typed.
 const OpenCount = Query.make("OpenCount", {
 	params,
-	sources: ({ book }) => Filter.tag("BookLoaned", { tracesTo: { BookAdded: [book] } }),
+	sources: ({ book }) => Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
 	fold: (f) => f.count(),
 })
 const answer: number = null as unknown as AnswerOf<typeof OpenCount>

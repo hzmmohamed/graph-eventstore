@@ -20,8 +20,8 @@ export const OpenLoans = Query.make("OpenLoans", {
 	params: S.Struct({ book: Id("BookAdded") }),
 	sources: ({ book }) =>
 		Filter.or(
-			Filter.tag("BookLoaned", { tracesTo: { BookAdded: [book] } }),
-			Filter.tag("BookReturned", { tracesTo: { BookAdded: [book] } })
+			Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
+			Filter.tag("BookReturned").tracesTo(book, { via: "loan.book" })
 		),
 	fold: (f) => f.reduce(0, (open, event) => (event.tag === "BookLoaned" ? open + 1 : open - 1)),
 	bound: { events: 1_000 },

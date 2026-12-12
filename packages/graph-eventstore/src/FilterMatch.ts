@@ -105,7 +105,7 @@ const compileLeaf = (f: LineageEventFilter<SealedEventRegistry, string>): Compil
 	tag: f.eventTag,
 	inWindow: windowContains(f.occurredAt),
 	ids: f.ids === undefined ? undefined : new Set(f.ids),
-	lineage: lineageConditions(f.tracesTo as never),
+	lineage: lineageConditions(f.lineage as never),
 	predicate: f.payloadPredicate,
 })
 
@@ -145,7 +145,7 @@ const evaluate = (
  * (contract rule 3).
  *
  * - a leaf matches on its own tag, window, ids, payload predicate and
- *   lineage: every id under `tracesTo` must be an ancestor (several ids
+ *   lineage: every id under `lineage` must be an ancestor (several ids
  *   under one key mean all of them), reached through the leaf's role path
  *   (`via`) when it names one;
  * - `or` matches when any part does, `and` when every part does; lineage is

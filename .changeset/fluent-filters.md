@@ -1,0 +1,6 @@
+---
+"graph-eventstore": minor
+"graph-eventstore-testing": minor
+---
+
+Filters read as a sentence (AE03). `Filter.tag` (the free function and the kit's) returns a filter that narrows: `.tracesTo(id, { via: "assignment.package" })` takes the ancestor's tag from the id and types `via` as the role paths from the leaf's tag to it (`Filter.PathsTo`, depth 6), so a misspelt path or one to another tag does not compile; `.tracesTo(id, { anyRole: "Tag" })` is path-free lineage (DR-06); several ids (`.tracesTo([a, b], { via })`) mean all of them and calls compose. `.only(id, …)` replaces the `ids` option and `.where({ field: value })` is payload equality (JSON Logic `==`); the `payload` option stays for any other predicate. The options form for `tracesTo` and `ids` is removed from `Filter.tag`, with no alias: `Filter.tag("A", { tracesTo: { B: { ids: [b], via: "b" } } })` becomes `Filter.tag("A").tracesTo(b, { via: "b" })`. The leaf's data field `tracesTo` is renamed `lineage`, and so is `makeLineageEventFilter`'s option. The replication seed's wire field and the deployment fingerprints are unchanged. New types `Filter.TagFilter`, `Filter.TagNarrowing`, `Filter.TagOptions`, `Filter.PathsTo`. The testing package's conformance suite gains a `fluent filters` case.

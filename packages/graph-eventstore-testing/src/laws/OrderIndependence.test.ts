@@ -203,7 +203,7 @@ const LatestTitle = Query.make("LatestTitle", {
 /** A book's open loans, as a count: order-independent. */
 const OpenLoanCount = Query.make("OpenLoanCount", {
 	params: S.Struct({ book: Id("BookAdded") }),
-	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"], { tracesTo: { BookAdded: [book] } }),
+	sources: ({ book }) => Filter.tag(["BookLoaned", "BookReturned"]).tracesTo(book, { anyRole: "BookAdded" }),
 	fold: (f) => f.reduce(0, (open, event) => (event.tag === "BookLoaned" ? open + 1 : open - 1)),
 })
 

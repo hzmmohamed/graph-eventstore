@@ -620,7 +620,7 @@ export const describeExpr = (expr: Expr): unknown =>
 		? {
 				tag: expr.eventTag,
 				...(expr.payloadPredicate === true ? {} : { payload: expr.payloadPredicate }),
-				...(Object.keys(expr.tracesTo ?? {}).length === 0 ? {} : { tracesTo: expr.tracesTo }),
+				...(Object.keys(expr.lineage ?? {}).length === 0 ? {} : { lineage: expr.lineage }),
 				...(expr.ids === undefined ? {} : { ids: expr.ids }),
 				...(expr.occurredAt === undefined
 					? {}

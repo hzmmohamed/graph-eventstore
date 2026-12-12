@@ -86,12 +86,12 @@ const normalise = (shapes: Iterable<WatchShape>): ReadonlyArray<WatchShape> => {
 }
 
 /**
- * The shapes one leaf pins: one per `tracesTo` key it names ids under, `self`
+ * The shapes one leaf pins: one per `lineage` key it names ids under, `self`
  * when it names its own ids, ⊤ when it names neither.
  */
 const leafShapes = (leaf: LineageEventFilter<SealedEventRegistry>): ReadonlyArray<WatchShape> => {
-	const tracesTo = leaf.tracesTo as Readonly<Record<string, unknown>>
-	const shapes: Array<WatchShape> = Object.entries(tracesTo)
+	const lineage = leaf.lineage as Readonly<Record<string, unknown>>
+	const shapes: Array<WatchShape> = Object.entries(lineage)
 		.filter(([, entry]) => entry !== undefined)
 		.map(([ancestor]) => ({ tag: leaf.eventTag, anchor: { _tag: "Ancestor", tag: ancestor } }))
 	if (leaf.ids !== undefined) shapes.push({ tag: leaf.eventTag, anchor: { _tag: "Self" } })

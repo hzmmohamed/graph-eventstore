@@ -25,7 +25,7 @@ const bookIsAvailable = Requirement.make({
 	defaultMessage: "This book is already on loan.",
 })
 	.input(S.Struct({ book: S.String }))
-	.filters(({ book }) => ({ loans: Filter.tag("BookLoaned", { tracesTo: { BookAdded: [book as never] } }) }))
+	.filters(({ book }) => ({ loans: Filter.tag("BookLoaned").tracesTo(book as never, { via: "book" }) }))
 	.validate((_input, context) => isEmpty(context.loans))
 
 const loanIsOpen = Requirement.make({
@@ -35,7 +35,7 @@ const loanIsOpen = Requirement.make({
 	defaultMessage: "This loan was already returned.",
 })
 	.input(S.Struct({ loan: S.String }))
-	.filters(({ loan }) => ({ returns: Filter.tag("BookReturned", { tracesTo: { BookLoaned: [loan as never] } }) }))
+	.filters(({ loan }) => ({ returns: Filter.tag("BookReturned").tracesTo(loan as never, { via: "loan" }) }))
 	.validate((_input, context) => isEmpty(context.returns))
 
 /** LoanBook, online only: it reads the book's loans, so two replicas cannot both decide it safely. */
@@ -92,8 +92,8 @@ export const OpenLoans = Query.make("OpenLoans", {
 	params: S.Struct({ book: Id("BookAdded") }),
 	sources: ({ book }) =>
 		Filter.or(
-			Filter.tag("BookLoaned", { tracesTo: { BookAdded: [book] } }),
-			Filter.tag("BookReturned", { tracesTo: { BookAdded: [book] } })
+			Filter.tag("BookLoaned").tracesTo(book, { via: "book" }),
+			Filter.tag("BookReturned").tracesTo(book, { via: "loan.book" })
 		),
 	fold: (f) => f.reduce(0, (open, event) => (event.tag === "BookLoaned" ? open + 1 : open - 1)),
 	bound: { events: 1_000 },
@@ -102,7 +102,7 @@ export const OpenLoans = Query.make("OpenLoans", {
 /** A loan's status. */
 export const LoanStatus = Query.make("LoanStatus", {
 	params: S.Struct({ loan: Id("BookLoaned") }),
-	sources: ({ loan }) => Filter.tag("BookReturned", { tracesTo: { BookLoaned: [loan] } }),
+	sources: ({ loan }) => Filter.tag("BookReturned").tracesTo(loan, { via: "loan" }),
 	fold: (f) => f.reduce<"Open" | "Returned">("Open", () => "Returned"),
 	bound: { events: 10 },
 })

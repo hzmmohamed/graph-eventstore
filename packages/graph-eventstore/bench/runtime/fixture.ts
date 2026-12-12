@@ -149,7 +149,7 @@ export const queries = {
 	tag: (_s: Seeded) => [makeLineageEventFilter(registry, "MemberRegistered")],
 	lineage: (s: Seeded) => [
 		// `any`: a branded id from a dynamic chain
-		makeLineageEventFilter(registry, "BookLoaned", { tracesTo: { BookAdded: [s.targetBook as any] } }),
+		makeLineageEventFilter(registry, "BookLoaned", { lineage: { BookAdded: [s.targetBook as any] } }),
 	],
 	payload: (s: Seeded) => [
 		makeLineageEventFilter(registry, "BookAdded", { payload: { "==": [{ var: "isbn" }, s.targetIsbn] } }),

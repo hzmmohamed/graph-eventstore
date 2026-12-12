@@ -6,7 +6,7 @@
  * P7 `Commands.run`), which are left out.
  *
  * Each later PR of the batch switches its style to the library and deletes its part here (README.md):
- *   AE03  P3: `PathsTo`, `Leaf`, `Source`, the kit's `Filter`
+ *   AE03  P3: `PathsTo`, `Leaf`, `Source`, the kit's `Filter` (done in PR103: the kit's `Filter` is the library's)
  *   AE04  P4: `Refusal`, `refuse`, `Requirement`, `Required`, `Answers`; the kit's `Query` and `Requirement`
  *   AE05  P2: `Command.make` (the object form), `Id.existing`
  *   AE06  P5: `Command.record`, `FactInput`, `FactInputEncoded`
@@ -29,9 +29,7 @@ import type {
 	EmittableTag,
 	EventIdBrand,
 	EventStoreReader,
-	FilterAnd,
 	FilterExpr,
-	FilterOr,
 	Fold,
 	FoldKit,
 	RequiredBacklinkKeys,
@@ -44,68 +42,10 @@ import type {
 type Fields = S.Struct.Fields
 type Simplify<T> = { [K in keyof T]: T[K] } & {}
 
-// =====================================================================================================================
-// P3. Filters that read as a sentence: `Filter.tag("PackageScanned").tracesTo(pkg, { via: "assignment.package" })`
-// =====================================================================================================================
-
-type Events = SealedEventRegistry["events"]
 type Tags<Reg extends SealedEventRegistry> = keyof Reg["events"] & string
 type TargetsOf<B> = B extends { readonly target: infer T } ? (T extends ReadonlyArray<infer M> ? M : T) : B extends ReadonlyArray<infer M> ? M : B
-
-/** The role paths (`"assignment.package"`) from `Tag` to an ancestor tagged `Target`, to depth 6. */
-export type PathsTo<E extends Events, Tag extends keyof E, Target extends string, Depth extends ReadonlyArray<0> = []> =
-	Depth["length"] extends 6
-		? never
-		: {
-				[K in keyof E[Tag]["backlinks"] & string]: TargetsOf<E[Tag]["backlinks"][K]> extends infer Next
-					? Next extends string
-						?
-								| (Next extends Target ? K : never)
-								| (Next extends keyof E ? `${K}.${PathsTo<E, Next, Target, [...Depth, 0]>}` : never)
-						: never
-					: never
-			}[keyof E[Tag]["backlinks"] & string]
-
-/**
- * A leaf that can still be narrowed. `Filter.or`, `Filter.and` and a query's `sources` take it as they take a
- * filter expression; `filter` is the expression itself. (The sketch wraps the expression because today's leaf
- * has a data field named `tracesTo`; in the library the leaf's own type would carry the methods.)
- */
-export interface Leaf<Reg extends SealedEventRegistry, T extends Tags<Reg>> {
-	readonly filter: FilterExpr<Reg, T>
-	/**
-	 * Only the events that trace to `ancestor`. The ancestor's tag is the id's own (its brand), and `via` is
-	 * completed and checked against the registry: a path that does not lead from the leaf's tag to that tag does
-	 * not compile.
-	 */
-	readonly tracesTo: <Target extends Tags<Reg>>(
-		ancestor: EventIdBrand<Target>,
-		path: { readonly via: PathsTo<Reg["events"], T, Target> }
-	) => Leaf<Reg, T>
-	/** Only these events of the tag, by their own ids. */
-	readonly only: (...ids: ReadonlyArray<EventIdBrand<T>>) => Leaf<Reg, T>
-	/** Only the events whose payload has these values (today: a JSON Logic expression under `payload`). */
-	readonly where: (equals: Partial<S.Codec.Encoded<Reg["events"][T]["payload"]>>) => Leaf<Reg, T>
-}
-
-/** What `sources` returns and the combinators take: a filter expression, or a leaf. */
-export type Source<Reg extends SealedEventRegistry> = FilterExpr<Reg, Tags<Reg>> | Leaf<Reg, any>
-type TagsIn<F> = F extends Leaf<any, infer T> ? T : TagsOfFilter<F>
-type TagsFrom<Reg extends SealedEventRegistry, F> = Extract<TagsIn<F>, Tags<Reg>>
-const isLeaf = (source: unknown): source is Leaf<any, any> =>
-	typeof source === "object" && source !== null && "filter" in source && "only" in source
-const filterOf = (source: unknown) => (isLeaf(source) ? source.filter : source)
-
-const targetOf = (registry: SealedEventRegistry, tag: string, via: string): string => {
-	let current = tag
-	for (const key of via.split(".")) {
-		const target = registry.events[current]?.backlinks[key]
-		const tags = typeof target === "string" ? [target] : Array.isArray(target) ? target : [(target as any)?.target].flat()
-		if (tags[0] === undefined) throw new Error(`Filter: "${current}" has no backlink "${key}" (via "${via}")`)
-		current = tags[0]
-	}
-	return current
-}
+/** The tags a query's sources select (P3's filters are the library's since PR103). */
+type TagsFrom<Reg extends SealedEventRegistry, F> = Extract<TagsOfFilter<F>, Tags<Reg>>
 
 // =====================================================================================================================
 // P4. Requirements named once: `Requirement.make("PackageIsUnassigned", { over, holds, otherwise })`
@@ -203,13 +143,9 @@ type IdFn<Reg extends SealedEventRegistry> = {
 
 export interface Kit<Reg extends SealedEventRegistry> {
 	readonly Id: IdFn<Reg>
-	readonly Filter: {
-		readonly tag: <const T extends Tags<Reg>>(tag: T | ReadonlyArray<T>) => Leaf<Reg, T>
-		readonly or: <const Fs extends ReadonlyArray<Source<Reg>>>(...parts: Fs) => FilterOr<Reg, TagsFrom<Reg, Fs[number]>>
-		readonly and: <const Fs extends ReadonlyArray<Source<Reg>>>(...parts: Fs) => FilterAnd<Reg, TagsFrom<Reg, Fs[number]>>
-	}
+	readonly Filter: CoreModel.Kit<Reg>["Filter"]
 	readonly Query: {
-		readonly make: <const Name extends string, P extends Fields, F extends Source<Reg>, A>(
+		readonly make: <const Name extends string, P extends Fields, F extends FilterExpr<Reg, Tags<Reg>>, A>(
 			name: Name,
 			definition: {
 				/** REQUIRED: one sentence; the OpenAPI operation's and the MCP tool's description. */
@@ -317,26 +253,6 @@ const byOccurredAtThenId = (
 export const kit = <Reg extends SealedEventRegistry>(registry: Reg): Kit<Reg> => {
 	const core = CoreModel.kit(registry) as CoreModel.Kit<any>
 
-	const leaf = (tags: string | ReadonlyArray<string>, options: Record<string, unknown>): any => {
-		const first = typeof tags === "string" ? tags : tags[0]!
-		return {
-			filter: core.Filter.tag(tags as never, options as never),
-			tracesTo: (ancestor: string, path: { readonly via: string }) =>
-				leaf(tags, {
-					...options,
-					tracesTo: {
-						...(options["tracesTo"] as object),
-						[targetOf(registry, first, path.via)]: { ids: [ancestor], via: path.via },
-					},
-				}),
-			only: (...ids: ReadonlyArray<string>) => leaf(tags, { ...options, ids }),
-			where: (equals: Record<string, unknown>) => {
-				const tests = Object.entries(equals).map(([field, value]) => ({ "==": [{ var: field }, value] }))
-				return leaf(tags, { ...options, payload: tests.length === 1 ? tests[0] : { and: tests } })
-			},
-		}
-	}
-
 	const build = (
 		name: string,
 		definition: {
@@ -386,16 +302,12 @@ export const kit = <Reg extends SealedEventRegistry>(registry: Reg): Kit<Reg> =>
 		Id: Object.assign((tag: string) => core.Id(tag), {
 			existing: (tag: string) => eventIdSchema(registry, tag as never),
 		}) as never,
-		Filter: {
-			tag: (tags) => leaf(tags, {}),
-			or: (...parts) => core.Filter.or(...(parts.map(filterOf) as never)) as never,
-			and: (...parts) => core.Filter.and(...(parts.map(filterOf) as never)) as never,
-		},
+		Filter: core.Filter,
 		Query: {
 			make: (name, definition) =>
 				core.Query.make(name, {
 					params: S.Struct(definition.params).annotate({ description: definition.description }),
-					sources: ((params: never) => filterOf(definition.sources(params))) as never,
+					sources: definition.sources as never,
 					fold: definition.fold as never,
 					...(definition.bound === undefined ? {} : { bound: definition.bound }),
 				}) as never,

@@ -160,7 +160,7 @@ export const makeSqliteFilterCompiler = (registry: SealedEventRegistry) => {
 			{ sql: "tag = ?", params: [leaf.eventTag] },
 			...windowCondition(leaf),
 			...idsCondition(leaf.ids),
-			...lineageConditions(leaf.tracesTo as never).map((c) => lineageCondition(leaf.eventTag, c)),
+			...lineageConditions(leaf.lineage as never).map((c) => lineageCondition(leaf.eventTag, c)),
 			payloadCondition(leaf),
 		].filter((p) => p !== TRUE))
 

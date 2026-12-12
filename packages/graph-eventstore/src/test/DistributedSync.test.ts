@@ -64,7 +64,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				const store = yield* EventStore
 
 				const filter = makeLineageEventFilter(libraryRegistry, "BookLoaned", {
-					tracesTo: { BookAdded: [ids.book] },
+					lineage: { BookAdded: [ids.book] },
 				})
 				const stream = yield* store.query(filter)
 				const results = yield* stream.pipe(Stream.runCollect)
@@ -261,7 +261,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 
 					// Verify lineage: the return traces to the loan and, through it, the member
 					const filter = makeLineageEventFilter(libraryRegistry, "BookReturned", {
-						tracesTo: {
+						lineage: {
 							MemberRegistered: [remoteResponses.ids.member],
 						},
 					})
@@ -360,7 +360,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 					// Verify lineage works across stores:
 					// the loan traces to the book (local in store A)
 					const filter = makeLineageEventFilter(libraryRegistry, "BookLoaned", {
-						tracesTo: {
+						lineage: {
 							BookAdded: [storeAIds.book],
 						},
 					})
@@ -629,7 +629,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				const ids = yield* seedLibrary
 
 				const filter = makeLineageEventFilter(libraryRegistry, "BookLoaned", {
-					tracesTo: { BookAdded: [ids.book] },
+					lineage: { BookAdded: [ids.book] },
 				})
 				const count = yield* store.count(filter)
 				expect(count).toBe(1)
@@ -643,7 +643,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 				yield* seedLibrary
 
 				const filter = makeLineageEventFilter(libraryRegistry, "BookReturned", {
-					tracesTo: {},
+					lineage: {},
 				})
 				const count = yield* store.count(filter)
 				expect(count).toBe(0)
@@ -748,7 +748,7 @@ describe("Distributed Sync — In-Memory Stores", () => {
 
 				// The replicated member has the seeded one's id, so INSERT OR IGNORE
 				// leaves one member.
-				const filter = makeLineageEventFilter(libraryRegistry, "MemberRegistered", { tracesTo: {} })
+				const filter = makeLineageEventFilter(libraryRegistry, "MemberRegistered", { lineage: {} })
 				const count = yield* store.count(filter)
 				// Original member + replicated attempt (same ID → still 1)
 				expect(count).toBe(1)

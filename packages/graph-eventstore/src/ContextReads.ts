@@ -37,7 +37,7 @@ interface ReadLeaf {
 	readonly _tag: "LineageEventFilter"
 	readonly eventTag: string
 	readonly payloadPredicate: unknown
-	readonly tracesTo: Readonly<Record<string, LineageIds | undefined>>
+	readonly lineage: Readonly<Record<string, LineageIds | undefined>>
 	readonly occurredAt?: OccurredAtWindow
 	readonly ids?: ReadonlyArray<string>
 }
@@ -64,7 +64,7 @@ const leafKey = (filter: ReadLeaf): unknown => [
 	JSON.parse(JSON.stringify(filter.payloadPredicate ?? true)),
 	Arr.sort(
 		Arr.dedupe(
-			lineageConditions(filter.tracesTo).map((c) =>
+			lineageConditions(filter.lineage).map((c) =>
 				c.via === undefined ? c.id : `${c.id} via ${c.via.join(".")}`
 			)
 		),

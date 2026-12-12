@@ -120,7 +120,7 @@ export const describeEncodedReadContract = (subject: ConformanceStore) =>
 				const { n1, items } = yield* seed
 				const cases: ReadonlyArray<ReadonlyArray<LineageEventFilter<Reg>>> = [
 					[makeLineageEventFilter(encodedRegistry, "Item")],
-					[makeLineageEventFilter(encodedRegistry, "Item", { tracesTo: { Network: [n1] } })],
+					[makeLineageEventFilter(encodedRegistry, "Item", { lineage: { Network: [n1] } })],
 					[
 						makeLineageEventFilter(encodedRegistry, "Item", {
 							payload: { "==": [{ var: "name" }, "c"] },
@@ -154,7 +154,7 @@ export const describeEncodedReadContract = (subject: ConformanceStore) =>
 			Effect.gen(function* () {
 				const { n1 } = yield* seed
 				const { live, encoded, decodesDuringEncodedRead } = yield* bothReads([
-					makeLineageEventFilter(encodedRegistry, "Item", { tracesTo: { Network: [n1] } }),
+					makeLineageEventFilter(encodedRegistry, "Item", { lineage: { Network: [n1] } }),
 				])
 				expect(decodesDuringEncodedRead).toBe(0)
 				expect(encoded.map((e) => e.encodedPayload)).toEqual([
