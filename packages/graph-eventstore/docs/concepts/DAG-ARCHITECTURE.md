@@ -6,9 +6,9 @@
 >
 > | Prototype concept (this doc) | Today (`graph-eventstore`) |
 > | --- | --- |
-> | `makeEventDefinition(name, version, payload, backlinks, meta)` + `makeRegistry({...})` | `new EventRegistry().add("Tag", { domain?, description, payload: S.Struct(...), backlinks, commutes?, identity?, actorBacklinks? }) … .seal()` (`EventRegistry.ts`). Tags carry no version suffix (`RouteDocumented`, not `RouteDocumented_v1`). |
+> | `makeEventDefinition(name, version, payload, backlinks, meta)` + `makeRegistry({...})` | `Registry.define({ Domain: { Tag: { payload: { … }, oneFactPer, backlinks?, actor?, description? } } })`, with `addRules` for commutativity (`RegistryDefine.ts`). Tags carry no version suffix (`RouteDocumented`, not `RouteDocumented_v1`). |
 > | `Link.to("X")` (required single) | Plain tag string: `networkModelCreation: "NetworkModelCreated"`. Keys name the parent's creating act (`…Creation`, `…Addition`, `actorAccountCreation`). |
-> | `Link.optionalTo("X")` | Backlinks callback with `opt`: `backlinks: (opt) => ({ formVersion: opt("VehicleFormVersionPublished") })`. |
+> | `Link.optionalTo("X")` | `Registry.optional`: `backlinks: { formVersion: Registry.optional("VehicleFormVersionPublished") }`. |
 > | (none) | Union backlink — an array of tags: `agencyDesignation: ["AgencyDocumented", "IndependentDriversDesignated"]`; read with `.narrow("Tag")` or an exhaustive `.match({...})` on the ghost node (`GraphNode.ts`). |
 > | `Link.manyTo` / `Link.optionalManyTo` | **Not implemented.** Planned as `many("Tag")` / `many.optional("Tag")` in W1 Phase B. |
 > | `PersistedEventId` (UUID) + `sequenceNumber` | Content-addressed id: multibase base32 of the SHA-256 multihash of canonical `(tag, payload, occurredAt, backlinks)` (`EventHash.ts`); identical content on two devices yields the same id (convergence, `ON CONFLICT (id) DO NOTHING`). `sequence_number` is still a per-store identity column. |
