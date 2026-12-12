@@ -24,6 +24,13 @@ export default defineConfig({
 	themeConfig: {
 		nav: [
 			{ text: "Home", link: "/" },
+			{
+				text: "Ideas",
+				items: [
+					{ text: "Event sourcing from first principles", link: "/first-principles" },
+					{ text: "Synchronisation and coordination", link: "/sync" },
+				],
+			},
 			{ text: "The same domain in both", link: "/side-by-side" },
 			{ text: "Demo", link: "/demo" },
 			{ text: "Reference", link: "/reference/" },
@@ -31,6 +38,24 @@ export default defineConfig({
 		],
 		sidebar: {
 			"/reference/": [{ text: "Reference", link: "/reference/" }, ...referenceSidebar],
+			"/": [
+				{
+					text: "Ideas",
+					items: [
+						{ text: "Event sourcing from first principles", link: "/first-principles" },
+						{ text: "Synchronisation and coordination", link: "/sync" },
+					],
+				},
+				{
+					text: "In practice",
+					items: [
+						{ text: "The same domain in both", link: "/side-by-side" },
+						{ text: "Demo", link: "/demo" },
+						{ text: "Reference", link: "/reference/" },
+					],
+				},
+				{ text: "Contributing to the docs", link: "/contributing" },
+			],
 		},
 		socialLinks: [{ icon: "github", link: "https://github.com/hzmmohamed/graph-eventstore" }],
 		search: { provider: "local" },
