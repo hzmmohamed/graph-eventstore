@@ -6,7 +6,7 @@ import { Cause, Effect, Exit, Layer, Schema as S, Stream } from "effect"
 import * as SqlClient from "effect/sql/SqlClient"
 
 import { DraftEventChain } from "../../../graph-eventstore/src/DraftEventChain.js"
-import { EventRegistry } from "../../../graph-eventstore/src/EventRegistry.js"
+import * as Registry from "../../../graph-eventstore/src/Registry.js"
 import { EventStore } from "../../../graph-eventstore/src/EventStore.js"
 import { StoredPayloadUndecodable } from "../../../graph-eventstore/src/StoreErrors.js"
 import { make } from "../Store.js"
@@ -32,12 +32,11 @@ const sqliteTestLayer = (registry: SealedEventRegistry, options?: LocalOnlyOptio
 /** The reader and writer views of the store layer: one instance. */
 const sqliteViews = (registry: SealedEventRegistry) => sqliteTestLayer(registry)
 
-const registry = new EventRegistry()
-	.add("Thing", {
-		domain: "Test",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
+const registry = Registry.define({
+	Test: {
+		Thing: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+})
 
 describe("SQLite store", () => {
 	it.effect("appends and counts", () =>
@@ -152,11 +151,12 @@ describe("SQLite store", () => {
 	// named, as UNKNOWN_TAG (B20).
 	it.effect("a row of an unknown tag: reads of known tags skip it; getById dies named (B20)", () =>
 		Effect.gen(function* () {
-			const withGone = registry.add("Gone", {
-				domain: "Test",
-				payload: S.Struct({}),
-				backlinks: {},
-			})
+			const withGone = {
+				events: {
+					...registry.events,
+					...Registry.define({ Test: { Gone: { payload: {}, oneFactPer: [] } } }).events,
+				},
+			}
 			const writer = yield* make(withGone)
 			const { ids } = yield* writer.append(
 				DraftEventChain.create(withGone).add("g", { tag: "Gone", payload: {}, backlinks: {} })
