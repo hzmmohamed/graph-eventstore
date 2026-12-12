@@ -17,7 +17,7 @@ functions), a domain graph with cycles resolved by seam modules, the parametrise
 every fixture under `out/` (ignored by git), checks that it compiles (`tsgo --noEmit`), then checks each scope with
 `tsgo --extendedDiagnostics --singleThreaded` three times, keeps the median, and rewrites `results.json` and the
 tables of [`RESULTS.md`](RESULTS.md) between its markers; `--quick` makes one run at 100 and 300 events. A full run
-takes about forty minutes on a 12th Gen i7 (it is single-threaded).
+takes about forty minutes on a 12th Gen i7-12700H (`tsgo` runs single-threaded; the quick one about eight).
 
 ## Every fixture compiles (AE01)
 

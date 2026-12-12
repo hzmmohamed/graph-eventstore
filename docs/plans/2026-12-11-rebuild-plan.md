@@ -908,6 +908,7 @@ flowchart LR
 
 - **Milestone** 0.1 · **size** S · **depends on** T04, T30 · **detail** [`architecture/api-ergonomics.md`](../architecture/api-ergonomics.md) §5.6, §5.7
 - **API ergonomics (owner, 2026-12-12):** AE01 (P14). First PR of the batch (DR-72). Split by PR: one row, PR100.
+- **Done in PR100:** `packages/graph-eventstore/bench/types/`: `gen.mjs` emits today's public API (each domain's queries, requirements over them, `Command.make(…)…build()` with `chain.add`, command registry and `Model.make`; `compose.ts` and `styles.ts` import only core exports); `run.mjs` checks every fixture with `tsgo --noEmit` before timing it and exits 1 naming those that do not compile (CI's `type benchmark` job fails on it; timings never do). New command styles `fluent`, `list`, `object`, `record` over a bench-only copy of the study sketch's P2–P6 (`ergonomics.ts`; README says which AE todo deletes each part). `RESULTS.md` regenerated with a full run: the study's §5.6 slope holds on the realistic model (`record` over the chained registry 1.6×, 2.2×, 2.6× faster at 100, 300, 600 events). Found, outside scope: a registry with a revised payload makes no requirement over a query compile (revisions are now the opt-in `rev` extra), and a module's command is not accepted by the merged registry (`CommandSuccess.ids`).
 
 #### AE02. `Registry.define`: the registry as one literal grouped by domain, `oneFactPer` required and typed; `.add`, `.seal()` and the identity lint removed
 

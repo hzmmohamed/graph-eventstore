@@ -55,6 +55,19 @@ const compiles = (name, files) => {
 	console.error(`  ! ${name} does not compile (${r.errors.length} errors):\n    ${r.errors.slice(0, 5).join("\n    ")}`)
 	return false
 }
+// Fixtures known not to compile, with the error that says why; recorded, not timed. If one compiles, or fails
+// with another error, the run says so (and fails, for another error).
+const EXPECTED = {
+	// The class style in one registry: "type instantiation is excessively deep" at 600 tags (PR10's finding).
+	"classes-one-600": "TS2589",
+}
+const expectedFailure = (name, files) => {
+	const r = tsgo(files)
+	const codes = [...new Set(r.errors.map(code))]
+	if (r.ok) console.log(`  note: ${name} compiles now: drop it from EXPECTED in run.mjs`)
+	else if (codes.some((c) => c !== EXPECTED[name])) compiles(name, files)
+	return { ok: r.ok, codes }
+}
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
 const measure = (files, extra) => {
 	const runs = Array.from({ length: RUNS }, () => tsgo(files, extra))
@@ -106,7 +119,14 @@ for (const [N, D] of SIZES)
 		for (const style of cmd === "builder" ? STYLES : CMD_STYLES)
 			for (const form of FORMS) {
 				const fx = fixture(style, form, N, D, [], cmd)
-				if (!compiles(fx.name, [fx.f("all.ts"), fx.f("consumer.ts")])) continue
+				if (fx.name in EXPECTED) {
+					const r = expectedFailure(fx.name, [fx.f("all.ts"), fx.f("consumer.ts")])
+					if (!r.ok) {
+						results.styles.push({ style, form, cmd, N, D, info: fx.info, failsWith: r.codes })
+						log(`${style}/${form}/${cmd}/${N}: does not compile (${r.codes.join(", ")}), as expected`)
+						continue
+					}
+				} else if (!compiles(fx.name, [fx.f("all.ts"), fx.f("consumer.ts")])) continue
 				const eventsLast = form === "one" ? "events.ts" : `events${fx.last}.ts`
 				const row = { style, form, cmd, N, D, info: fx.info }
 				row.whole = measure([fx.f("all.ts"), fx.f("consumer.ts")])
@@ -209,9 +229,10 @@ for (const p of results.probes) md.push(`| ${p.style} | ${p.form} | ${p.ok ? "ye
 const builder = results.styles.filter((r) => r.cmd === "builder")
 md.push("", "### Styles and forms", "", "Today's commands (the builder). Check time in seconds; instantiations in thousands; memory in MB. *Whole* is every domain's command file (its queries, requirements, commands and model) plus one filter on the merged registry; *domain* is the last domain's command file and what it imports; *events* is the registry alone (for modules, with the merge).", "")
 md.push("| Style | Form | Events | Whole (s) | Whole inst. | Whole MB | Domain (s) | Domain inst. | Domain MB | Events (s) | Events inst. |", "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
-for (const r of builder) md.push(`| ${r.style} | ${r.form} | ${r.N} | ${s(r.whole.check)}${flag(r.whole)} | ${k(r.whole.inst)} | ${r.whole.mem} | ${s(r.domain.check)}${flag(r.domain)} | ${k(r.domain.inst)} | ${r.domain.mem} | ${s(r.events.check)}${flag(r.events)} | ${k(r.events.inst)} |`)
+for (const r of builder)
+	md.push(r.failsWith !== undefined ? `| ${r.style} | ${r.form} | ${r.N} | does not compile (${r.failsWith.join(", ")}) | — | — | — | — | — | — | — |` : `| ${r.style} | ${r.form} | ${r.N} | ${s(r.whole.check)}${flag(r.whole)} | ${k(r.whole.inst)} | ${r.whole.mem} | ${s(r.domain.check)}${flag(r.domain)} | ${k(r.domain.inst)} | ${r.domain.mem} | ${s(r.events.check)}${flag(r.events)} | ${k(r.events.inst)} |`)
 md.push("", "The merge step alone (modules): events with the merge against every module without it.", "", "| Style | Events | Modules only (s) | With merge (s) | Merge (s) | Merge inst. |", "|---|---:|---:|---:|---:|---:|")
-for (const r of builder.filter((x) => x.form === "modules")) md.push(`| ${r.style} | ${r.N} | ${s(r.modulesOnly.check)} | ${s(r.events.check)} | ${s(r.events.check - r.modulesOnly.check)} | ${k(r.events.inst - r.modulesOnly.inst)} |`)
+for (const r of builder.filter((x) => x.form === "modules" && x.failsWith === undefined)) md.push(`| ${r.style} | ${r.N} | ${s(r.modulesOnly.check)} | ${s(r.events.check)} | ${s(r.events.check - r.modulesOnly.check)} | ${k(r.events.inst - r.modulesOnly.inst)} |`)
 md.push("", "### Command and model styles", "", "The same registries and the same commands, queries and requirements, written in the shapes of `docs/architecture/api-ergonomics.md` (from `ergonomics.ts` until the library has them): *fluent*, today's commands with the filters as `Filter.tag(…).tracesTo(id, { via })`; *list*, today's commands with the model built from lists; *object*, every command as `Command.make(name, { … })` with the fluent filter and the list-built model; *record*, as *object* with each plain fact as `Command.record(tag, { offline })`. Against the builder row of the same style, form and size.", "")
 md.push("| Style | Form | Events | Commands | Whole (s) | Whole inst. | Whole MB | Domain (s) | Domain inst. | Against the builder, whole (time, inst.) |", "|---|---|---:|---|---:|---:|---:|---:|---:|---|")
 for (const r of results.styles.filter((x) => CMD_STYLES.includes(x.style)).sort((a, b) => a.N - b.N || CMD_STYLES.indexOf(a.style) - CMD_STYLES.indexOf(b.style) || FORMS.indexOf(a.form) - FORMS.indexOf(b.form) || CMDS.indexOf(a.cmd) - CMDS.indexOf(b.cmd))) {
@@ -226,7 +247,7 @@ for (const f of results.features) {
 	md.push(`| ${f.style} | ${f.form} | ${f.feature} | ${f.uses} | ${s(f.m.check)} | ${k(f.m.inst)} | ${ct.toFixed(2)}× | ${ci.toFixed(2)}× | ${f.m.ok ? (ci < 2 ? "yes" : "**no**") : "**does not compile**"} |`)
 }
 md.push("", "Baselines (the command file alone): " + builder.filter((r) => r.N === 300).map((r) => `${r.style}/${r.form} ${s(r.domain.check)} s, ${k(r.domain.inst)}`).join("; ") + ".", "")
-md.push("### Revisions, cycles, the parametrised module", "", "*rev*: one tag in 50 with a payload revision, the registry alone against the same registry without them; its whole program does not compile today (TS2719: on a registry with a revised payload no requirement over a query compiles), so it is not timed. *seam* and *param*: the whole program against the 300-event baseline.", "", "| What | Style | Form | Check (s) | Inst. | Against the 300-event baseline |", "|---|---|---|---:|---:|---|")
+md.push("### Revisions, cycles, the parametrised module", "", "*rev*: one tag in 50 with a payload revision, the registry alone against the same registry without them; its whole program does not compile today (TS2719, or TS2322 in the class style: on a registry with a revised payload no requirement over a query compiles), so it is not timed. *seam* and *param*: the whole program against the 300-event baseline.", "", "| What | Style | Form | Check (s) | Inst. | Against the 300-event baseline |", "|---|---|---|---:|---:|---|")
 for (const x of results.extras.filter((e) => e.what === "rev")) md.push(`| rev (registry) | ${x.style} | ${x.form} | ${s(x.events.check)} | ${k(x.events.inst)} | ${ratio(x.events.check, x.base.events.check)} time, ${ratio(x.events.inst, x.base.events.inst)} inst.; whole program ${x.wholeOk ? "**compiles**" : `does not compile (${x.wholeCodes.join(", ")})`} |`)
 for (const x of results.extras.filter((e) => e.what !== "rev")) md.push(`| ${x.what} | ${x.style} | ${x.form} | ${s(x.whole.check)} | ${k(x.whole.inst)} | ${ratio(x.whole.check, x.base.whole.check)} time, ${ratio(x.whole.inst, x.base.whole.inst)} inst.${x.whole.ok ? "" : "; **errors**: " + x.whole.errors.slice(0, 1).join("").replace(/\|/g, "\\|")}${x.comments ? `; \`comments.ts\` (fallback) alone ${s(x.comments.check)} s, ${x.comments.ok ? "compiles" : "**errors**"}; the §3.3 sketch: ${x.sketch.ok ? "compiles" : x.sketch.errors.map((e) => e.match(/error (TS\d+)/)?.[1]).join(", ")}` : ""} |`)
 md.push("", "### Declaration emit (300 events)", "", "| Style | Form | File | Emit (s) | `.d.ts` size (KB) |", "|---|---|---|---:|---:|")
