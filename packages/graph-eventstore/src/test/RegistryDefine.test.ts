@@ -17,7 +17,9 @@ const noMigrate = () => Effect.succeed(Option.none())
 /** A registry's definitions with the bookkeeping fields (`commutes`, `deprecation`) its per-tag type leaves out. */
 const read = (registry: SealedEventRegistry) => registry.events
 
-// The shipping company of `examples/company`, both ways.
+// The shipping company of `examples/company/src/Company.ts`, both ways: the chain as the example wrote it before
+// `Registry.define`, and the literal it is written as now.
+const CaseReason = S.Literals(["LATE", "DAMAGED", "LOST"])
 const chained = () =>
 	new EventRegistry()
 		.add("DepotOpened", {
@@ -44,32 +46,71 @@ const chained = () =>
 			payload: S.Struct({}),
 			backlinks: { package: "PackageRegistered", courier: "CourierOnboarded" },
 		})
+		.add("ShiftStarted", {
+			identity: { key: ["courier", "day"] },
+			domain: "Shipping",
+			payload: S.Struct({ day: S.String, everySeconds: S.Int }),
+			backlinks: { courier: "CourierOnboarded" },
+		})
+		.add("PackageScanned", {
+			identity: { key: ["assignment", "shift", "at"] },
+			domain: "Shipping",
+			payload: S.Struct({ at: S.String, by: S.String }),
+			backlinks: { assignment: "PackageAssigned", shift: "ShiftStarted" },
+		})
+		.add("CaseOpened", {
+			identity: { key: ["about", "reason"] },
+			domain: "Cases",
+			payload: S.Struct({ reason: CaseReason }),
+			backlinks: { about: "PackageScanned" },
+		})
+		.add("CaseResolved", {
+			identity: { key: ["case"] },
+			domain: "Cases",
+			payload: S.Struct({ outcome: S.String }),
+			backlinks: { case: "CaseOpened" },
+		})
 		.seal()
 
 const defined = () =>
 	Registry.define({
-		// Shipping first: `define` adds parents first whatever the literal's order.
-		Shipping: {
-			PackageAssigned: {
-				payload: {},
-				backlinks: { package: "PackageRegistered", courier: "CourierOnboarded" },
-				oneFactPer: ["package", "courier"],
-			},
-			PackageRegistered: { payload: { ref: S.String }, oneFactPer: ["ref"] },
+		// Cases first: `define` adds parents first whatever the literal's order.
+		Cases: {
+			CaseResolved: { payload: { outcome: S.String }, backlinks: { case: "CaseOpened" }, oneFactPer: ["case"] },
+			CaseOpened: { payload: { reason: CaseReason }, backlinks: { about: "PackageScanned" }, oneFactPer: ["about", "reason"] },
 		},
 		Org: {
 			DepotOpened: { payload: { name: S.String, city: S.String }, oneFactPer: ["name"] },
 			CourierOnboarded: { payload: { name: S.String }, backlinks: { depot: "DepotOpened" }, oneFactPer: ["name"] },
 		},
+		Shipping: {
+			PackageRegistered: { payload: { ref: S.String }, oneFactPer: ["ref"] },
+			PackageAssigned: {
+				payload: {},
+				backlinks: { package: "PackageRegistered", courier: "CourierOnboarded" },
+				oneFactPer: ["package", "courier"],
+			},
+			ShiftStarted: { payload: { day: S.String, everySeconds: S.Int }, backlinks: { courier: "CourierOnboarded" }, oneFactPer: ["courier", "day"] },
+			PackageScanned: {
+				payload: { at: S.String, by: S.String },
+				backlinks: { assignment: "PackageAssigned", shift: "ShiftStarted" },
+				oneFactPer: ["assignment", "shift", "at"],
+			},
+		},
 	})
 
+/** The chain's fingerprint, which `examples/company/test/registry.test.ts` pins for the example's own registry. */
+const companyFingerprint = "bciqjnpxvcsoiecbk77m3nqghux5o6rpkluqebrxjy2kdos7c6oquhca"
+
 describe("Registry.define", () => {
-	it("builds the registry the chain builds: the same fingerprint and identity modes", () => {
+	it("builds the example company's registry as the chain built it: the same fingerprint, domains and identity modes", () => {
 		const today = chained()
 		const next = defined()
 		expect(Registry.fingerprint(next)).toBe(Registry.fingerprint(today))
+		expect(Registry.fingerprint(today)).toBe(companyFingerprint)
 		for (const tag of Object.keys(today.events) as Array<keyof typeof today.events>) {
 			expect(next.events[tag].identity).toEqual(today.events[tag].identity)
+			expect(next.events[tag].domain).toBe(today.events[tag].domain)
 			expect(next.events[tag].backlinks).toEqual(today.events[tag].backlinks)
 			expect(Object.keys(next.events[tag].currentPayload.fields)).toEqual(Object.keys(today.events[tag].currentPayload.fields))
 		}
