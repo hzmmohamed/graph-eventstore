@@ -5,7 +5,7 @@
 import { describe, expect, expectTypeOf, it } from "@effect/vitest"
 import { Effect, Schema as S } from "effect"
 
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import {
 	EventStore,
 	EventStoreReader,
@@ -29,10 +29,10 @@ type WriterMembers =
 	| "registry"
 	| "append"
 
-const registry = new EventRegistry().add("Ping", {
-	domain: "Test",
-	payload: S.Struct({ n: S.Number }),
-	backlinks: {},
+const registry = Registry.define({
+	Test: {
+		Ping: { payload: { n: S.Number }, oneFactPer: ["n"] },
+	},
 })
 
 describe("reader and writer views", () => {

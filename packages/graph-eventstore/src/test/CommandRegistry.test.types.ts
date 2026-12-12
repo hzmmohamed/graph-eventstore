@@ -9,7 +9,7 @@ import { Effect, Schema as S, Stream } from "effect"
 
 import { CommandRegistry } from "../CommandRegistry.js"
 import * as Requirement from "../Requirement.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
 import { stressRegistry } from "./fixtures.js"
 
@@ -113,20 +113,38 @@ library.add(wide)
 // own tags; Shipping's registry shares `DeviceIssued` with it (the same entry,
 // by reference) and does not hold `DeviceReturned`, yet requires the rule.
 
-const assets = new EventRegistry()
-	.add("DeviceRegistered", { payload: S.Struct({ serial: S.String }), backlinks: {} })
-	.add("DeviceIssued", { payload: S.Struct({}), backlinks: { device: "DeviceRegistered" } })
-	.add("DeviceReturned", { payload: S.Struct({}), backlinks: { issue: "DeviceIssued" } })
-
-const shipping = new EventRegistry({
-	DeviceRegistered: assets.events.DeviceRegistered,
-	DeviceIssued: assets.events.DeviceIssued,
+const company = Registry.define({
+	Assets: {
+		DeviceRegistered: { payload: { serial: S.String }, oneFactPer: ["serial"] },
+		DeviceIssued: { payload: {}, backlinks: { device: "DeviceRegistered" }, oneFactPer: ["device"] },
+		DeviceReturned: { payload: {}, backlinks: { issue: "DeviceIssued" }, oneFactPer: ["issue"] },
+	},
+	Shipping: {
+		PackageRegistered: { payload: { code: S.String }, oneFactPer: ["code"] },
+		PackageScanned: {
+			payload: { at: S.String },
+			backlinks: { package: "PackageRegistered", deviceIssue: "DeviceIssued" },
+			oneFactPer: ["at", "package", "deviceIssue"],
+		},
+	},
 })
-	.add("PackageRegistered", { payload: S.Struct({ code: S.String }), backlinks: {} })
-	.add("PackageScanned", {
-		payload: S.Struct({ at: S.String }),
-		backlinks: { package: "PackageRegistered", deviceIssue: "DeviceIssued" },
-	})
+
+const assets = {
+	events: {
+		DeviceRegistered: company.events.DeviceRegistered,
+		DeviceIssued: company.events.DeviceIssued,
+		DeviceReturned: company.events.DeviceReturned,
+	},
+}
+
+const shipping = {
+	events: {
+		DeviceRegistered: company.events.DeviceRegistered,
+		DeviceIssued: company.events.DeviceIssued,
+		PackageRegistered: company.events.PackageRegistered,
+		PackageScanned: company.events.PackageScanned,
+	},
+}
 
 const shared: Equals<
 	(typeof shipping)["events"]["DeviceIssued"],

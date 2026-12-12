@@ -6,14 +6,17 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Duration, Effect, Schema as S } from "effect"
 
-import { EventRegistry } from "../../EventRegistry.js"
+import * as Registry from "../../Registry.js"
 import { Projector } from "../../projector/Builder.js"
 import * as Declaration from "../../projector/Declaration.js"
 import { Freshness, FreshnessRecord, fromRecord, toRecord } from "../../projector/Freshness.js"
 import { setupHash } from "../../projector/Setup.js"
 
-const registry = new EventRegistry()
-	.add("A", { domain: "T", payload: S.Struct({}), backlinks: {} })
+const registry = Registry.define({
+	T: {
+		A: { payload: {}, oneFactPer: [] },
+	},
+})
 
 describe("freshness", () => {
 	it("the tiers carry the decided defaults (D1)", () => {

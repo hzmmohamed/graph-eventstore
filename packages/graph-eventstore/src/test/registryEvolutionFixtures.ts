@@ -6,7 +6,7 @@
 import { DateTime, Effect, Option, Schema as S } from "effect"
 
 import { hashEvent, toWireEventId } from "../EventHash.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { EventStore } from "../EventStore.js"
 import { SyncInbox } from "../SyncPorts.js"
 
@@ -20,43 +20,20 @@ import type { StoredEventSingle } from "../Event.js"
 // (optional, never derivable). OldThing is deprecated in favour of NewThing.
 // ============================================================================
 
-export const base = new EventRegistry()
-	.add("NetworkCreated", {
-		identity: { key: ["name"] },
-		domain: "Net",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
-	.add("RouteAdded", {
-		identity: { key: ["network", "name"] },
-		domain: "Net",
-		payload: S.Struct({ name: S.String }),
-		backlinks: { network: "NetworkCreated" },
-	})
-	.add("NoteWritten", {
-		identity: { key: ["text"] },
-		domain: "Net",
-		payload: S.Struct({ text: S.String }),
-		backlinks: {},
-	})
-	.add("TripObserved", {
-		identity: { key: ["route"] },
-		domain: "Net",
-		payload: S.Struct({ count: S.Number }),
-		backlinks: { route: "RouteAdded" },
-	})
-	.add("OldThing", {
-		domain: "Net",
-		identity: { key: ["name"] },
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
-	.add("NewThing", {
-		identity: { key: ["name"] },
-		domain: "Net",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
+export const base = Registry.define({
+	Net: {
+		NetworkCreated: { payload: { name: S.String }, oneFactPer: ["name"] },
+		RouteAdded: {
+			payload: { name: S.String },
+			backlinks: { network: "NetworkCreated" },
+			oneFactPer: ["network", "name"],
+		},
+		NoteWritten: { payload: { text: S.String }, oneFactPer: ["text"] },
+		TripObserved: { payload: { count: S.Number }, backlinks: { route: "RouteAdded" }, oneFactPer: ["route"] },
+		OldThing: { payload: { name: S.String }, oneFactPer: ["name"] },
+		NewThing: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+})
 
 export const registry = base
 	.addBacklink("TripObserved", {
@@ -89,7 +66,6 @@ export const registry = base
 		reason: "split into finer events",
 		supersededBy: ["NewThing"],
 	})
-	.seal()
 
 // ============================================================================
 // Old events, as an older build stored them

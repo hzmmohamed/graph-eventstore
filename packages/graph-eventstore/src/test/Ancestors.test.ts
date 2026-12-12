@@ -11,7 +11,7 @@ import { Effect, Option, Schema as S } from "effect"
 import { withAncestors } from "../Ancestors.js"
 import type { AncestorError } from "../Ancestors.js"
 import { DraftEventChain } from "../DraftEventChain.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { EventStore, EventStoreReader } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { InMemoryProjector } from "../InMemoryProjector.js"
@@ -19,14 +19,18 @@ import { EventNotFoundError, EventTagMismatchError } from "../StoreErrors.js"
 
 import type { StoredEvent } from "../Event.js"
 
-const registry = new EventRegistry()
-	.add("Organization", { payload: S.Struct({ name: S.String }), backlinks: {} })
-	.add("Post", { payload: S.Struct({ title: S.String }), backlinks: { org: "Organization" } })
-	.add("Video", { payload: S.Struct({ url: S.String }), backlinks: { org: "Organization" } })
-	.add("Comment", {
-		payload: S.Struct({ text: S.String }),
-		backlinks: (opt) => ({ parent: ["Post", "Video"], quotes: opt("Post") }),
-	})
+const registry = Registry.define({
+	Test: {
+		Organization: { payload: { name: S.String }, oneFactPer: ["name"] },
+		Post: { payload: { title: S.String }, backlinks: { org: "Organization" }, oneFactPer: ["title", "org"] },
+		Video: { payload: { url: S.String }, backlinks: { org: "Organization" }, oneFactPer: ["url", "org"] },
+		Comment: {
+			payload: { text: S.String },
+			backlinks: { parent: ["Post", "Video"], quotes: Registry.optional("Post") },
+			oneFactPer: ["text", "parent", "quotes"],
+		},
+	},
+})
 
 type Reg = typeof registry
 

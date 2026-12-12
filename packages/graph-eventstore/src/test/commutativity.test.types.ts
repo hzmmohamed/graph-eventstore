@@ -6,7 +6,7 @@
 import { Effect, Option, Schema as S } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 
 import type { EventIdBrand } from "../GraphNode.js"
 import type { StoredEventSingle } from "../Event.js"
@@ -15,29 +15,41 @@ import { withAncestors } from "../Ancestors.js"
 const P = S.Struct({})
 const DIRECTION = ["RouteDocumented", "RouteReturnDirectionDocumented"] as const
 
-const base = new EventRegistry()
-	.add("Org", { payload: P, backlinks: {} })
-	.add("Stop", { payload: P, backlinks: { org: "Org" } })
-	.add("RouteDocumented", { payload: P, backlinks: { org: "Org" } })
-	.add("RouteReturnDirectionDocumented", { payload: P, backlinks: { route: "RouteDocumented" } })
-	.add("Scheduled", {
-		payload: P,
-		backlinks: { direction: DIRECTION, place: ["Org", "Stop"] as const, stop: "Stop" },
-	})
+const base = Registry.define({
+	Test: {
+		Org: { payload: P.fields, oneFactPer: [] },
+		Stop: { payload: P.fields, backlinks: { org: "Org" }, oneFactPer: ["org"] },
+		RouteDocumented: { payload: P.fields, backlinks: { org: "Org" }, oneFactPer: ["org"] },
+		RouteReturnDirectionDocumented: { payload: P.fields, backlinks: { route: "RouteDocumented" }, oneFactPer: ["route"] },
+		Scheduled: {
+			payload: P.fields,
+			backlinks: { direction: DIRECTION, place: ["Org", "Stop"] as const, stop: "Stop" },
+			oneFactPer: ["direction", "place", "stop"],
+		},
+		Reassigned: {
+			payload: P.fields,
+			backlinks: {
+				scheduling: "Scheduled",
+				direction: DIRECTION,
+				place: ["Org", "Stop"] as const,
+				route: "RouteDocumented",
+			},
+			oneFactPer: ["scheduling"],
+		},
+		Legacy: { payload: P.fields, backlinks: { route: "RouteDocumented" }, oneFactPer: ["route"] },
+		Child: {
+			payload: P.fields,
+			backlinks: { legacy: "Legacy", direction: DIRECTION, org: "Org" },
+			oneFactPer: ["legacy"],
+		},
+	},
+})
 
 // ============================================================================
 // Union-path rules
 // ============================================================================
 
-base.add("Reassigned", {
-	payload: P,
-	backlinks: {
-		scheduling: "Scheduled",
-		direction: DIRECTION,
-		place: ["Org", "Stop"] as const,
-		route: "RouteDocumented",
-	},
-	commutes: (path, rule) => [
+base.addRules("Reassigned", (path, rule) => [
 		// Two paths ending on the same union backlink type compare by id.
 		rule(path.scheduling.direction, path.direction),
 		rule(path.direction, path.scheduling.direction),
@@ -54,14 +66,13 @@ base.add("Reassigned", {
 		rule(path.route, path.direction),
 		// @ts-expect-error -- nothing follows an un-narrowed union: the branch is unknown
 		rule(path.direction.org, path.route.org),
-	],
-})
+])
 
 // ============================================================================
 // Union-target addBacklink
 // ============================================================================
 
-const legacy = base.add("Legacy", { payload: P, backlinks: { route: "RouteDocumented" } })
+const legacy = base
 
 const evolved = legacy
 	.addBacklink("Legacy", {
@@ -76,11 +87,8 @@ const evolved = legacy
 		migrate: (event) => Effect.succeed(Option.some(event.parents.direction)),
 	})
 
-// The added unions flow into path builders like a union declared in `.add`.
-evolved.add("Child", {
-	payload: P,
-	backlinks: { legacy: "Legacy", direction: DIRECTION, org: "Org" },
-	commutes: (path, rule) => [
+// The added unions flow into path builders like a union declared in `define`.
+evolved.addRules("Child", (path, rule) => [
 		rule(path.legacy.direction, path.direction),
 		rule(path.legacy.maybeDirection, path.direction),
 		rule(path.legacy.direction.narrow("RouteDocumented").org, path.org),
@@ -89,8 +97,7 @@ evolved.add("Child", {
 		rule(path.legacy.maybeDirection.org, path.org),
 		// @ts-expect-error -- and it compares only with the same union
 		rule(path.legacy.maybeDirection, path.legacy.route),
-	],
-})
+])
 
 legacy.addBacklink("Legacy", {
 	key: "direction",

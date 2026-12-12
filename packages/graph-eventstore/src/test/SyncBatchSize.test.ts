@@ -4,7 +4,7 @@ import { DateTime, Effect, Layer, Schema as S } from "effect"
 
 import { type EventChain, EventChainSchema } from "../EventChain.js"
 import { hashEvent, toWireEventId } from "../EventHash.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { submitWithinBytes } from "../SyncClient.js"
 import {
@@ -19,12 +19,11 @@ import { CurrentUser, CurrentUserTag, SyncAuthMiddleware } from "../SyncRpcMiddl
 import { EventSyncHandlers, SyncMaxBatchBytes } from "../SyncRpcServer.js"
 import { SyncServerLive } from "../SyncServer.js"
 
-const registry = new EventRegistry()
-	.add("PersonHired", {
-		domain: "Identity",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
-	})
+const registry = Registry.define({
+	Identity: {
+		PersonHired: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
+})
 
 const at = DateTime.makeUnsafe("2026-11-05T10:00:00Z")
 

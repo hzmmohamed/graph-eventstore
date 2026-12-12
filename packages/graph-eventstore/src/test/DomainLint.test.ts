@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import * as DomainLint from "../DomainLint.js"
 import * as DomainMap from "../DomainMap.js"
-import { EventRegistry } from "../EventRegistry.js"
+
 import * as Registry from "../Registry.js"
 import { libraryDomains, libraryRegistry } from "./libraryFixture.js"
 
@@ -170,9 +170,12 @@ describe("DomainLint.expectDomainMap", () => {
 	})
 
 	it("an unlabelled registry has no cross-domain links", () => {
-		const plain = new EventRegistry()
-			.add("A", { payload: S.Struct({}), backlinks: {} })
-			.add("B", { payload: S.Struct({}), backlinks: { a: "A" } })
+		const plain = Registry.define({
+			Test: {
+				A: { payload: {}, oneFactPer: [] },
+				B: { payload: {}, backlinks: { a: "A" }, oneFactPer: ["a"] },
+			},
+		})
 		expect(DomainLint.checkDomainMap(DomainMap.domainMap(plain), "")).toEqual([])
 	})
 })

@@ -8,7 +8,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Exit, Schema as S } from "effect"
 
 import { PersonalCommitmentSchema, OccurrenceNonceSchema, hashEvent, toWireEventId } from "../EventHash.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { EventStore } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { SyncInbox } from "../SyncPorts.js"
@@ -16,9 +16,17 @@ import { SyncInbox } from "../SyncPorts.js"
 describe("reserved payload members", () => {
 	it("a tag's own payload schema may not declare $nonce or $personal", () => {
 		expect(() =>
-			new EventRegistry().add("Counted", { payload: S.Struct({ count: S.Number, $nonce: S.String }), backlinks: {} })
+			Registry.define({
+				Test: {
+					Counted: { payload: { count: S.Number, $nonce: S.String }, oneFactPer: ["count", "$nonce"] },
+				},
+			})
 		).toThrow(/"\$nonce", a payload member the id format reserves/)
-		const registry = new EventRegistry().add("Person", { payload: S.Struct({ name: S.String }), backlinks: {} })
+		const registry = Registry.define({
+			Test: {
+				Person: { payload: { name: S.String }, oneFactPer: ["name"] },
+			},
+		})
 		expect(() =>
 			registry.revisePayload("Person", {
 				payload: S.Struct({ name: S.String, $personal: S.String }),
@@ -50,7 +58,11 @@ describe("strict payload decoding", () => {
 		}).pipe(
 			Effect.provide(
 				InMemoryStoreLayer(
-					new EventRegistry().add("Named", { payload: S.Struct({ name: S.String }), backlinks: {}, identity: { key: ["name"] } }).seal()
+					Registry.define({
+						Test: {
+							Named: { payload: { name: S.String }, oneFactPer: ["name"] },
+						},
+					})
 				)
 			)
 		)

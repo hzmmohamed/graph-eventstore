@@ -12,7 +12,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Fiber, Layer, Logger, Option, Schema as S } from "effect"
 
 import { DraftEventChain } from "../DraftEventChain.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { EventStore } from "../EventStore.js"
 import { InMemoryStoreLayer } from "../EventStoreMemory.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
@@ -42,41 +42,44 @@ import { withAncestors } from "../Ancestors.js"
 // Registry — an assignment graph shaped like the real one
 // ============================================================================
 
-const registry = new EventRegistry()
-	.add("PersonHired", {
-		domain: "Identity",
-		payload: S.Struct({ authSystemId: S.String }),
-		backlinks: {},
-	})
-	.add("NetworkCreated", {
-		domain: "Network",
-		payload: S.Struct({ name: S.String }),
-		backlinks: { createdBy: "PersonHired" },
-	})
-	.add("TerminalDocumented", {
-		domain: "Network",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {
-			networkCreation: "NetworkCreated",
-			documentedBy: "PersonHired",
+const registry = Registry.define({
+	Identity: {
+		PersonHired: { payload: { authSystemId: S.String }, oneFactPer: ["authSystemId"] },
+	},
+	Network: {
+		NetworkCreated: {
+			payload: { name: S.String },
+			backlinks: { createdBy: "PersonHired" },
+			oneFactPer: ["name", "createdBy"],
 		},
-	})
-	.add("RouteDocumented", {
-		domain: "Network",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {
-			origin: "TerminalDocumented",
-			documentedBy: "PersonHired",
+		TerminalDocumented: {
+			payload: { name: S.String },
+			backlinks: {
+				networkCreation: "NetworkCreated",
+				documentedBy: "PersonHired",
+			},
+			oneFactPer: ["name", "networkCreation", "documentedBy"],
 		},
-	})
-	.add("SurveyAssigned", {
-		domain: "Assignments",
-		payload: S.Struct({}),
-		backlinks: {
-			terminal: "TerminalDocumented",
-			assignee: "PersonHired",
+		RouteDocumented: {
+			payload: { name: S.String },
+			backlinks: {
+				origin: "TerminalDocumented",
+				documentedBy: "PersonHired",
+			},
+			oneFactPer: ["name", "origin", "documentedBy"],
 		},
-	})
+	},
+	Assignments: {
+		SurveyAssigned: {
+			payload: {},
+			backlinks: {
+				terminal: "TerminalDocumented",
+				assignee: "PersonHired",
+			},
+			oneFactPer: ["terminal", "assignee"],
+		},
+	},
+})
 
 // ============================================================================
 // Two-store harness — no sockets, no RPC, no server

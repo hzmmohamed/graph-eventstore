@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest"
 
 import { CommandRegistry } from "../CommandRegistry.js"
 import * as DomainMap from "../DomainMap.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import * as Model from "../Model.js"
 import { libraryRegistry } from "./libraryFixture.js"
 
@@ -30,17 +30,27 @@ const libraryCommands = new CommandRegistry(libraryRegistry).add(LoanBook).add(A
  * links two Orders tags, and Orders links back to Shipping once. One tag has
  * no domain, and a union backlink spans two domains.
  */
-const shippingCompany = new EventRegistry()
-	.add("OrderPlaced", { domain: "Orders", payload: S.Struct({}), backlinks: {} })
-	.add("CustomerJoined", { domain: "Orders", payload: S.Struct({}), backlinks: {} })
-	.add("ShipmentBooked", { domain: "Shipping", payload: S.Struct({}), backlinks: { order: "OrderPlaced" } })
-	.add("LabelPrinted", {
-		domain: "Shipping",
-		payload: S.Struct({}),
-		backlinks: { shipment: "ShipmentBooked", for: ["OrderPlaced", "CustomerJoined"] },
-	})
-	.add("OrderShipped", { domain: "Orders", payload: S.Struct({}), backlinks: { shipment: "ShipmentBooked" } })
-	.add("NoteAdded", { payload: S.Struct({}), backlinks: (opt) => ({ about: opt("OrderPlaced") }) })
+const defined = Registry.define({
+	Orders: {
+		OrderPlaced: { payload: {}, oneFactPer: [] },
+		CustomerJoined: { payload: {}, oneFactPer: [] },
+		OrderShipped: { payload: {}, backlinks: { shipment: "ShipmentBooked" }, oneFactPer: ["shipment"] },
+	},
+	Shipping: {
+		ShipmentBooked: { payload: {}, backlinks: { order: "OrderPlaced" }, oneFactPer: ["order"] },
+		LabelPrinted: {
+			payload: {},
+			backlinks: { shipment: "ShipmentBooked", for: ["OrderPlaced", "CustomerJoined"] },
+			oneFactPer: ["shipment", "for"],
+		},
+	},
+	Notes: {
+		NoteAdded: { payload: {}, backlinks: { about: Registry.optional("OrderPlaced") }, oneFactPer: ["about"] },
+	},
+})
+// `define` gives every tag a domain; a registry assembled by hand may leave one out.
+const { domain: _noDomain, ...noteAdded } = defined.events.NoteAdded
+const shippingCompany = { events: { ...defined.events, NoteAdded: noteAdded } }
 
 describe("DomainMap.domainMap (R01)", () => {
 	it("maps the library fixture: Lending imports two Catalog tags, which are Catalog's surface", () => {
@@ -93,14 +103,25 @@ describe("DomainMap.domainMap (R01)", () => {
 	})
 
 	it("breaks a three-domain cycle with one edge, and keeps two disjoint cycles apart", () => {
-		const ring = new EventRegistry()
-			.add("A0", { domain: "A", payload: S.Struct({}), backlinks: {} })
-			.add("B0", { domain: "B", payload: S.Struct({}), backlinks: { a: "A0" } })
-			.add("C0", { domain: "C", payload: S.Struct({}), backlinks: { b: "B0" } })
-			.add("A1", { domain: "A", payload: S.Struct({}), backlinks: { c: "C0" } })
-			.add("X0", { domain: "X", payload: S.Struct({}), backlinks: {} })
-			.add("Y0", { domain: "Y", payload: S.Struct({}), backlinks: { x: "X0" } })
-			.add("X1", { domain: "X", payload: S.Struct({}), backlinks: { y: "Y0" } })
+		const ring = Registry.define({
+			A: {
+				A0: { payload: {}, oneFactPer: [] },
+				A1: { payload: {}, backlinks: { c: "C0" }, oneFactPer: ["c"] },
+			},
+			B: {
+				B0: { payload: {}, backlinks: { a: "A0" }, oneFactPer: ["a"] },
+			},
+			C: {
+				C0: { payload: {}, backlinks: { b: "B0" }, oneFactPer: ["b"] },
+			},
+			X: {
+				X0: { payload: {}, oneFactPer: [] },
+				X1: { payload: {}, backlinks: { y: "Y0" }, oneFactPer: ["y"] },
+			},
+			Y: {
+				Y0: { payload: {}, backlinks: { x: "X0" }, oneFactPer: ["x"] },
+			},
+		})
 		const map = DomainMap.domainMap(ring)
 		expect(map.cycles.map((c) => [c.domains, c.breakBy.map((e) => `${e.from}->${e.to}`)])).toEqual([
 			[["A", "B", "C"], ["A->C"]],

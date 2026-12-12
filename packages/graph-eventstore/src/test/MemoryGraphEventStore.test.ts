@@ -4,7 +4,7 @@ import { Cause, DateTime, Effect, Exit, Layer, Result, Scheduler, Schema as S, S
 
 import { DraftEventChain } from "../DraftEventChain.js"
 import { hashEvent, toWireEventId } from "../EventHash.js"
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { and, or } from "../Filter.js"
 import { EventStore } from "../EventStore.js"
 import { StoredPayloadUndecodable } from "../StoreErrors.js"
@@ -332,10 +332,10 @@ describe("In-Memory Graph Event Store", () => {
 // ─── Undecodable stored rows ───────────────────────────────────────
 
 /** A thing whose payload a replica may hold in a shape this build cannot read. */
-const thingRegistry = new EventRegistry().add("Thing", {
-	domain: "Test",
-	payload: S.Struct({ name: S.String }),
-	backlinks: {},
+const thingRegistry = Registry.define({
+	Test: {
+		Thing: { payload: { name: S.String }, oneFactPer: ["name"] },
+	},
 })
 
 describe("In-Memory Graph Event Store: undecodable stored rows", () => {
@@ -397,10 +397,10 @@ describe("In-Memory Graph Event Store: undecodable stored rows", () => {
 // Two instances, as a store restored from a backup is another instance: a
 // context or position one issued is refused by the other (T27a).
 describe("In-Memory Graph Event Store: positions across instances", () => {
-	const positionRegistry = new EventRegistry().add("Ledger", {
-		domain: "Test",
-		payload: S.Struct({ name: S.String }),
-		backlinks: {},
+	const positionRegistry = Registry.define({
+		Test: {
+			Ledger: { payload: { name: S.String }, oneFactPer: ["name"] },
+		},
 	})
 	const ledger = DraftEventChain.create(positionRegistry).add("ledger", {
 		tag: "Ledger",

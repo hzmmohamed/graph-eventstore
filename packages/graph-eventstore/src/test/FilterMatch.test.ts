@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { DateTime, Schema as S } from "effect"
 import { JsonLogicError } from "json-logic-effect"
 
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import { and, or, tag } from "../Filter.js"
 import { filterMatcher, PredicateEvaluationError, windowContains } from "../FilterMatch.js"
 import { makeLineageEventFilter } from "../LineageEventFilter.js"
@@ -13,22 +13,20 @@ import type { FilterExpr } from "../LineageEventFilter.js"
 
 const Named = S.Struct({ name: S.String })
 
-const registry = new EventRegistry()
-	.add("Root", { domain: "Test", payload: S.Struct({}), backlinks: {} })
-	.add("Leaf", {
-		domain: "Test",
-		payload: S.Struct({ n: S.Number }),
-		backlinks: { root: "Root" },
-	})
-	.add("Note", { domain: "Test", payload: S.Struct({ n: S.Number }), backlinks: {} })
-	.add("Account", { domain: "Test", payload: Named, backlinks: {} })
-	// An account reaches a shift two ways: as its courier and as its actor.
-	.add("Shift", {
-		domain: "Test",
-		payload: Named,
-		backlinks: { courier: "Account", actor: "Account" },
-	})
-	.add("Handover", { domain: "Test", payload: Named, backlinks: { shift: "Shift" } })
+const registry = Registry.define({
+	Test: {
+		Root: { payload: {}, oneFactPer: [] },
+		Leaf: { payload: { n: S.Number }, backlinks: { root: "Root" }, oneFactPer: ["n", "root"] },
+		Note: { payload: { n: S.Number }, oneFactPer: ["n"] },
+		Account: { payload: Named.fields, oneFactPer: [] },
+		Shift: {
+			payload: Named.fields,
+			backlinks: { courier: "Account", actor: "Account" },
+			oneFactPer: ["courier", "actor"],
+		},
+		Handover: { payload: Named.fields, backlinks: { shift: "Shift" }, oneFactPer: ["shift"] },
+	},
+})
 
 type Reg = typeof registry
 

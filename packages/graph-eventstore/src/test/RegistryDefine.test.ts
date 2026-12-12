@@ -1,6 +1,6 @@
 /**
  * `Registry.define` (AE02, DR-65, DR-66): the registry as one literal grouped
- * by domain. It builds the registry today's `.add` chain builds (the same
+ * by domain. It builds the registry the internal `.add` chain builds (the same
  * fingerprint, the same identity modes, so the same ids), refuses a backlink
  * cycle and a payload field that shares a backlink's name when it runs, and
  * carries evolution as methods on its result. The mistakes the type refuses
@@ -18,7 +18,8 @@ const noMigrate = () => Effect.succeed(Option.none())
 const read = (registry: SealedEventRegistry) => registry.events
 
 // The shipping company of `examples/company/src/Company.ts`, both ways: the chain as the example wrote it before
-// `Registry.define`, and the literal it is written as now.
+// `Registry.define` (the internal builder `define` adds through, exported by no entry point since PR102), and the
+// literal it is written as now.
 const CaseReason = S.Literals(["LATE", "DAMAGED", "LOST"])
 const chained = () =>
 	new EventRegistry()
@@ -70,7 +71,6 @@ const chained = () =>
 			payload: S.Struct({ outcome: S.String }),
 			backlinks: { case: "CaseOpened" },
 		})
-		.seal()
 
 const defined = () =>
 	Registry.define({
@@ -213,7 +213,7 @@ describe("Registry.define", () => {
 		expect(() => Registry.define(dangling)).toThrow(`Registry.define: "A" backlinks "B", which no domain defines`)
 	})
 
-	it("refuses what the chain refuses: a personal field under plain content", () => {
+	it("refuses a personal field under plain content", () => {
 		expect(() =>
 			Registry.define({
 				Identity: { AccountOpened: { payload: { email: S.String }, oneFactPer: ["email"] } },

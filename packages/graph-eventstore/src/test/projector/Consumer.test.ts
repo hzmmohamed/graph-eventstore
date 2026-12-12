@@ -13,16 +13,19 @@ import { TestClock } from "effect/testing"
 import * as Arr from "effect/Array"
 
 import { DraftEventChain } from "../../DraftEventChain.js"
-import { EventRegistry } from "../../EventRegistry.js"
+import * as Registry from "../../Registry.js"
 import { EventStore } from "../../EventStore.js"
 import { InMemoryStoreLayer } from "../../EventStoreMemory.js"
 import * as Consumer from "../../projector/Consumer.js"
 import * as Feed from "../../projector/Feed.js"
 import { Freshness } from "../../projector/Freshness.js"
 
-const registry = new EventRegistry()
-	.add("Mine", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
-	.add("Other", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
+const registry = Registry.define({
+	T: {
+		Mine: { payload: { n: S.Number }, oneFactPer: ["n"] },
+		Other: { payload: { n: S.Number }, oneFactPer: ["n"] },
+	},
+})
 
 const append = (tag: "Mine" | "Other", n: number) =>
 	Effect.flatMap(EventStore, (store) =>

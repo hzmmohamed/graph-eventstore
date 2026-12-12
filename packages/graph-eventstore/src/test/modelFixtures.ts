@@ -7,47 +7,46 @@
  */
 import { Schema as S } from "effect"
 
-import { EventRegistry } from "../EventRegistry.js"
+import * as Registry from "../Registry.js"
 import * as Model from "../Model.js"
 
-export const assets = new EventRegistry()
-	.add("DeviceRegistered", {
-		identity: { key: ["serial"] },
-		domain: "Assets",
-		payload: S.Struct({ serial: S.String }),
-		backlinks: {},
-	})
-	.add("DeviceIssued", {
-		identity: { key: ["device"] },
-		domain: "Assets",
-		payload: S.Struct({}),
-		backlinks: { device: "DeviceRegistered" },
-	})
-	.add("DeviceReturned", {
-		identity: { key: ["issue"] },
-		domain: "Assets",
-		payload: S.Struct({}),
-		backlinks: { issue: "DeviceIssued" },
-	})
-	.seal()
-
-export const shipping = new EventRegistry({ DeviceIssued: assets.events.DeviceIssued })
-	.add("PackageRegistered", {
-		identity: { key: ["ref"] },
-		domain: "Shipping",
-		payload: S.Struct({ ref: S.String }),
-		backlinks: {},
-	})
-	.add("PackageScanned", {
-		identity: { key: ["pkg", "at"] },
-		domain: "Shipping",
-		payload: S.Struct({ at: S.String }),
-		backlinks: { pkg: "PackageRegistered", deviceIssue: "DeviceIssued" },
-	})
-	.seal()
+/** The model's domains, as `Registry.define` takes them (a test that grows the model spreads them). */
+export const companyDomains = {
+	Assets: {
+		DeviceRegistered: { payload: { serial: S.String }, oneFactPer: ["serial"] },
+		DeviceIssued: { payload: {}, backlinks: { device: "DeviceRegistered" }, oneFactPer: ["device"] },
+		DeviceReturned: { payload: {}, backlinks: { issue: "DeviceIssued" }, oneFactPer: ["issue"] },
+	},
+	Shipping: {
+		PackageRegistered: { payload: { ref: S.String }, oneFactPer: ["ref"] },
+		PackageScanned: {
+			payload: { at: S.String },
+			backlinks: { pkg: "PackageRegistered", deviceIssue: "DeviceIssued" },
+			oneFactPer: ["pkg", "at"],
+		},
+	},
+} as const
 
 /** The model's registry: every tag of both domains. */
-export const company = new EventRegistry({ ...assets.events, ...shipping.events }).seal()
+export const company = Registry.define(companyDomains)
+
+/** Assets' registry: its own tags. */
+export const assets = {
+	events: {
+		DeviceRegistered: company.events.DeviceRegistered,
+		DeviceIssued: company.events.DeviceIssued,
+		DeviceReturned: company.events.DeviceReturned,
+	},
+}
+
+/** Shipping's registry: its own tags and the `DeviceIssued` it shares (the same entry). */
+export const shipping = {
+	events: {
+		DeviceIssued: company.events.DeviceIssued,
+		PackageRegistered: company.events.PackageRegistered,
+		PackageScanned: company.events.PackageScanned,
+	},
+}
 
 export const assetsKit = Model.kit(assets)
 export const shippingKit = Model.kit(shipping)

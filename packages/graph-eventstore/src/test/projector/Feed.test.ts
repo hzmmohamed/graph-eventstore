@@ -11,7 +11,7 @@ import * as fc from "fast-check"
 import * as Arr from "effect/Array"
 
 import { DraftEventChain } from "../../DraftEventChain.js"
-import { EventRegistry } from "../../EventRegistry.js"
+import * as Registry from "../../Registry.js"
 import { EventStore } from "../../EventStore.js"
 import { InMemoryStoreLayer } from "../../EventStoreMemory.js"
 import * as Feed from "../../projector/Feed.js"
@@ -182,9 +182,12 @@ describe("feed window", () => {
 // The feed over the memory store
 // ============================================================================
 
-const registry = new EventRegistry()
-	.add("A", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
-	.add("B", { domain: "T", payload: S.Struct({ n: S.Number }), backlinks: {} })
+const registry = Registry.define({
+	T: {
+		A: { payload: { n: S.Number }, oneFactPer: ["n"] },
+		B: { payload: { n: S.Number }, oneFactPer: ["n"] },
+	},
+})
 
 const base = DateTime.makeUnsafe("2026-10-15T00:00:00Z")
 
