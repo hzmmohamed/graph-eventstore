@@ -21,13 +21,14 @@ export * as Model from "./Model.js"
 export * as Rule from "./Rule.js"
 export * as QueryRegistry from "./QueryRegistry.js"
 export * as Queries from "./Queries.js"
-// The registry. Helper types and functions only the registry itself reads
-// (the path-builder internals, `WritePayloadSchema`, `DeprecationInfo`,
+// The registry. It is written with `Registry.define` only (DR-65): the
+// `EventRegistry` builder behind it and its `.add` chain are not exported.
+// Helper types and functions only the registry itself reads (the
+// path-builder internals, `WritePayloadSchema`, `DeprecationInfo`,
 // `deprecationOf`, `tagsReaching`) stay inside the module.
 export {
 	backlinkTagMismatch,
 	backlinkTargets,
-	EventRegistry,
 	EventTagSchema,
 	ghostTagOf,
 	isOptionalBacklink,

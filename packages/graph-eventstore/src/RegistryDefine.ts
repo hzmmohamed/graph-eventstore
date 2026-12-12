@@ -7,7 +7,7 @@
  */
 import { Schema as S } from "effect"
 
-import { addBacklinkTo, EventRegistry, optionalBacklink } from "./EventRegistry.js"
+import { addBacklinkTo, EventRegistry, optionalBacklink, personalUnderContent, sealRegistry } from "./EventRegistry.js"
 
 import type { CommutesOption } from "./CommutativityPath.js"
 import type {
@@ -171,9 +171,22 @@ export const optional: <const T extends string>(target: T | ReadonlyArray<T>) =>
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the run-time registry is untyped; `define`'s signature types it
 type AnyRegistry = EventRegistry<any>
 
-/** Seals `registry` and gives the result its evolution methods. */
+/**
+ * Seals `registry` and gives the result its evolution methods. A tag still appended (not deprecated) whose
+ * current payload has a personal field under plain `"content"` is refused, here as after each revision.
+ */
 const defined = <Events extends RegistryEvents>(registry: AnyRegistry): DefinedRegistry<Events> => {
-	const sealed = registry.seal()
+	const refusals = Object.values(registry.events as RegistryEvents).flatMap((definition) => {
+		if (definition.deprecation !== undefined) return []
+		const refusal = personalUnderContent(
+			definition.tag,
+			definition.currentPayload ?? definition.payload,
+			definition.identity ?? "content"
+		)
+		return refusal === undefined ? [] : [refusal]
+	})
+	if (refusals.length > 0) throw new Error(`Registry.define: ${refusals.join("; ")}`)
+	const sealed = sealRegistry(registry)
 	const result: DefinedRegistry<RegistryEvents> = {
 		events: sealed.events,
 		revisePayload: (tag, options) => defined(registry.revisePayload(tag, options as never)),
@@ -214,11 +227,11 @@ const copyBacklink = (link: BacklinkDefinition): BacklinkDefinition =>
  * `"content-per-run"`) without an `actor`.
  *
  * When it runs, it refuses (throws) a backlink cycle, naming it, and a tag
- * whose payload field and backlink share a name (DR-67), as well as what
- * today's `.add` and `.seal()` refuse (a reserved payload member, a personal
- * field in a key, a personal field under `"content"`).
+ * whose payload field and backlink share a name (DR-67), a reserved payload
+ * member, a personal field in `oneFactPer`'s key, and a personal field under
+ * `"content"` (the type cannot see personal fields).
  *
- * The result is a sealed registry, with no `.seal()` to call; evolution
+ * The result is a sealed registry: it has no `.add` and no `.seal()`; evolution
  * (`revisePayload`, `addBacklink`, `deprecate`) and path agreements
  * (`addRules`) are methods on it ({@link DefinedRegistry}).
  */

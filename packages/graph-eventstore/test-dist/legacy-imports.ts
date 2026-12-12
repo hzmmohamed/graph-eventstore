@@ -7,18 +7,26 @@
  * `pnpm build`. The `./internal` entry (the store packages' and the testing package's kit, T44a, T47) names
  * the sync ports (`SyncQueue`, `SyncInbox`, `SyncStatus`, `Fetcher`) as types only; no sync value is exported
  * from it. The `./postgres` and `./sqlite`
- * entries are gone: the stores are the packages graph-eventstore-postgres and -sqlite.
+ * entries are gone: the stores are the packages graph-eventstore-postgres and -sqlite. The `.add` chain is
+ * gone from every entry: `Registry.define` is the only way to write a registry (DR-65).
  */
-import { EventRegistry, OptimisticLockError } from "graph-eventstore"
+import { OptimisticLockError, Registry } from "graph-eventstore"
 import { InMemoryStoreLayer } from "graph-eventstore/memory"
 import { hashDdl } from "graph-eventstore/internal"
 
-export const resolved = [EventRegistry, OptimisticLockError, InMemoryStoreLayer, hashDdl]
+export const resolved = [Registry.define, OptimisticLockError, InMemoryStoreLayer, hashDdl]
 
 // @ts-expect-error -- entry removed: the Postgres store is graph-eventstore-postgres (T44a)
 import { PostgresStoreLayer as _PostgresStoreLayer } from "graph-eventstore/postgres"
 // @ts-expect-error -- entry removed: the SQLite store is graph-eventstore-sqlite (T44a)
 import { SqliteStoreLayerWith as _SqliteStoreLayerWith } from "graph-eventstore/sqlite"
+
+// @ts-expect-error -- not exported: a registry is written with Registry.define (DR-65)
+import { EventRegistry as _EventRegistry_root } from "graph-eventstore"
+// @ts-expect-error -- not exported: a registry is written with Registry.define (DR-65)
+import { EventRegistry as _EventRegistry_memory } from "graph-eventstore/memory"
+// @ts-expect-error -- not exported: a registry is written with Registry.define (DR-65)
+import { EventRegistry as _EventRegistry_internal } from "graph-eventstore/internal"
 
 // @ts-expect-error -- not exported (DR-15)
 import { SyncQueue as _SyncQueue_root } from "graph-eventstore"
